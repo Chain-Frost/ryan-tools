@@ -2,12 +2,43 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Bounded native acceptance passed; current-main integration validated locally, with hosted checks and review tracked on #145 |
+| Status | #145 merged; #347 PAR writer reconciled, final-head CI and review pending |
 | Owner | ChatGPT / local maintainer agent |
 | Created | 2026-10-21 |
-| Updated | 2026-11-28 |
+| Updated | 2026-11-29 |
 | Next review | 2026-12-05 |
-| Baseline | main `5a237cb94841dfff250b30a376451c26680440c8`; existing branch `feature/rorb-parameter-calibration-20261021` |
+| Baseline | main `ba738afffb42efb599e2aea0a9c1ca81ffe8c09c`; branch `refactor/rorb-calibration-pyrorb` |
+
+## 2026-11-29 #347 reconciliation
+
+The owner-approved #145 squash `ba738afffb42efb599e2aea0a9c1ca81ffe8c09c` exactly matches its reviewed
+integrated Git tree (`d515192c8e362202ae4b5d3af237f113cb6a1df5`). This #347 reconciliation preserves the
+reviewed PAR writer and focused test blobs from `de93400cca089f878922e3204777e72dc7f1b22c` verbatim;
+only the documentation is reconciled with main. The earlier 72 byte-identical PAR comparisons and 27
+focused Windows tests apply to the unchanged child code. Final integrated-head CI and review remain pending.
+No native launch, package version change, publication or report reader adoption is included. The private
+archive comparison remains in [#348](https://github.com/Chain-Frost/ryan-tools/issues/348); the published-reader
+migration remains in [#346](https://github.com/Chain-Frost/ryan-tools/issues/346) after a qualified PyRORB release.
+
+## 2026-11-28 PyRORB ownership follow-up
+
+[PR #145](https://github.com/Chain-Frost/ryan-tools/pull/145) at `4578e223` has final-head hosted CI and independent
+review. Its single-case native CMD receipt below applies to that parent. The child branch
+`refactor/rorb-calibration-pyrorb` uses the published PyRORB CMD PAR serializer for both loss models.
+It rejects mode-2 coefficients outside 0..1 before creating runs. Existing archive scoring and per-run staging remain
+covered by the focused tests. On Windows 10 / Python 3.14.6 with installed PyRORB 26.11.24.1,
+`python -m pytest -q tests/test_rorb_calibrate.py` passed 27 tests. A separate comparison wrote 72 PAR files per
+revision and found byte-for-byte agreement between parent and child, including the 15/10/5 calibration case.
+Ruff lint, format and strict Pyright passed on the two changed Python files. This child was checked without a native
+launch. The child PR owns the pushed revision and hosted results.
+
+[Consumer handoff #346](https://github.com/Chain-Frost/ryan-tools/issues/346) owns the report-reader migration.
+The existing bare-table test accepts lowercase `end`; released PyRORB reports `table_boundary` for that input.
+Verify the accepted archive on the custody host when switching readers. PyRORB owns the
+[RORB-to-TUFLOW rainfall export](https://github.com/Chain-Frost/pyrorb/issues/249) and
+[direct-depth STM format](https://github.com/Chain-Frost/pyrorb/issues/250) for the reverse converter in
+[#118](https://github.com/Chain-Frost/ryan-tools/pull/118). Recheck both mains and the installed PyRORB API when
+retargeting or integrating the children after #145.
 
 ## 2026-11-28 reconciliation after #118
 

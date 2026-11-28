@@ -13,7 +13,7 @@ other projects must still verify their own labels and source data. On 2026-11-28
 successfully reproduced all seven archived hydrographs and all 289 printed time/increment rows exactly. The first
 single-case attempt exposed report placement beside the catchment input; a corrected single-case validation passed
 after staging inputs per run. See the [acceptance record](../../docs/work/2026-10-21-rorb-calibration.md).
-Final-head hosted checks, independent review and owner integration approval remain separate requirements.
+The #145 baseline has passed hosted checks and independent review and is merged. Subsequent changes require their own integrated-head qualification.
 
 When explicitly enabled, it generates a Cartesian product of **Kc × IL × CL/RoC**, writes an isolated RORB .par per combination, launches RORB_CMD, parses the returned labelled hydrograph table, and ranks successful simulations by *correctly calculated* RMSE. It also reports NSE, signed mean bias, modelled/observed peak flows and peak times, and optional PyHMA scores and hydrograph PNGs.
 
@@ -98,7 +98,10 @@ py -3.14 .\ryan-scripts\RORB-python\rorb_calibrate.py --catg "Q:\model\catchment
 
 Ranges are inclusive `start:end:step` or comma-separated values; use decimal numbers freely. The example explicitly authorises 12 combinations. The default maximum is 1,000 combinations. Multi-process RORB operation is **opt-in** via `--workers`; use one process until concurrency, licensing and file isolation are proven. When using external observed CSV, `--obs-time` and `--obs-flow` select the exact named columns and times must match RORB's numeric time values without interpolation. No automatic conversion of units or time references is performed.
 
-Set `--loss-model 2` for IL/RoC and adjust continuing-loss values accordingly. Optional `--hma` invokes the installed `vendor.PyHMA` from ryan-tools; `--hma-window` (time increments) and `--hma-weight` control scoring. PyHMA is not required for the default RMSE/NSE workflow.
+Live trials generate their CMD parameter files with PyRORB's published serializer. Install `pyrorb` if running
+a copied script outside a ryan-tools installation. Archived inspection and scoring use the local report adapter.
+Set `--loss-model 2` for IL/RoC and supply a dimensionless runoff coefficient between 0 and 1 with `--continuing`.
+For loss model 1, `--continuing` is a continuing loss in mm/h. Optional `--hma` invokes the installed `vendor.PyHMA` from ryan-tools; `--hma-window` (time increments) and `--hma-weight` control scoring. PyHMA is not required for the default RMSE/NSE workflow.
 
 ### Limitations and local acceptance
 
