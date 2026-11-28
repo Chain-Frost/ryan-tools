@@ -437,8 +437,12 @@ def write_tuflow_csv(path: Path, storms: Mapping[str, StormResult], *, kind: Lit
     Time in hours; mm per interval; leading/trailing zero, then blank for
     shorter storms. Gross and excess are deliberately separate choices.
     """
-    if not storms or any(not name.strip() or name.strip().casefold() == "time" for name in storms):
+    names = {name.strip().casefold() for name in storms}
+    if not storms or "" in names or "time" in names:
         msg = "Nonempty storm names required; Time is reserved"
+        raise ValueError(msg)
+    if len(names) != len(storms):
+        msg = "Storm CSV columns must be unique after trimming whitespace and ignoring case"
         raise ValueError(msg)
     if kind not in ("gross", "excess"):
         msg = "Select gross or excess rainfall explicitly"

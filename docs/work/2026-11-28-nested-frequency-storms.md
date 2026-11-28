@@ -2,12 +2,12 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Active — draft implementation, independent qualification open |
-| Owner | Unassigned |
+| Status | Active — scoped Windows and native acceptance complete; original BoM export open |
+| Owner | PR #350 maintainer |
 | Created | 2026-11-28 |
-| Updated | 2026-11-28 |
+| Updated | 2026-11-29 |
 | Next review | 2026-12-12 |
-| Baseline | main 5eda4f06cafbbdc5f528bb108909438302a13ce5 |
+| Baseline | main 5a237cb94841dfff250b30a376451c26680440c8 |
 | Branch | feat/nested-frequency-storms |
 
 ## Outcome and scope
@@ -69,11 +69,9 @@ Write a NEW file: `python ryan-scripts/hydrology-python/generate_nested_storms.p
 
 ## Next action and completion criteria
 
-1. Continue implementation and portable validation through GitHub and the available Python container. Review exact-head hosted Python 3.11 CI and address preflight, Ruff, strict Pyright and test failures without changing CI policy. Reserve Windows Python 3.14, installed-wheel or native model checks for a local agent only where they cannot be run here.
-2. Independently reproduce all 324 workbook storm combinations and per-interval comparisons against the authenticated source, with separate disposition of the 30 h defect and ML variations. Validate nonzero proportional/IL/CL conventions without silently preserving spreadsheet artefacts. Record test environment and exact hashes, no site data in public fixtures.
-3. Obtain real BoM and ARR JSON/RecIFD/ARF/preburst/loss sources for a permission-cleared test site. Use existing PyTUFLOW public APIs and exact matching durations/AEPs; provide source-specific CLI wiring without new scientific formula duplication. Preserve ARF cautions (notably extrapolation below 30 min and published area/frequency limits), distinguish calculated vs overridden unity. Test baseline and SSP rainfall and loss changes, event-specific overrides, NSW probability-neutral losses, missing PB and overflow, explicit prefix and no double reduction.
-4. Check native TUFLOW RF ingestion and stepped time convention with a minimal model; compare processed rainfall and independently verify correct loss application or loss disabling for excess. Verify the generated BC database/TEF and event loss variable controls. Promote and register wrapper/MCP only after stable acceptance.
-5. Do not merge or release without owner approval.
+1. Obtain a permission-cleared original BoM 2016 design rainfall CSV. Preserve its bytes and SHA-256, then verify exact AEP/header, duration and units, and compare generated values against the published table. The BoM source rejected the download from this host. The local transcription below establishes numerical use of the published values.
+2. Confirm final exact-head hosted checks on [PR #350](https://github.com/Chain-Frost/ryan-tools/pull/350). Keep the CLI experimental and the generic manifest flag at `native_qualified=false`. The native evidence applies to the tested Global Rainfall configuration, and the generated TRD alone does not qualify other model controls or promise equivalent within-interval timing across export kinds.
+3. Keep the work on the draft branch pending owner review. Merge and release require owner approval.
 
 ## Validation and delivery
 
@@ -146,3 +144,107 @@ Pin: `repo-scripts/pytuflow-requirement.txt`, accepted wheel `repo-scripts/wheel
 Remaining independent acceptance: Windows Python 3.14 focused source and copied-wrapper/installed-wheel tests against the pin, actual workbook/BoM/Data Hub data availability and live point query (including actual CC source factors), and a disposable native TUFLOW RF model verifying stepped interval timing and gross versus precomputed excess loss application, including preburst overflow. The CSV parser only verifies readable inputs and event selection; it cannot prove solver timing, infiltration or rainfall-loss equivalence. Retain native_qualified=false until independently verified. No new runtime dependency, CI policy change, RORB integration or merge to main.
 
 Run 46154177854 passed Ruff lint but failed a single line-wrap formatter check; applied the exact reported correction. No new parser test had executed in that run. Preserve the pinned wheel and ordinary PR CI policy.
+
+## 29 November 2026 — local and independent acceptance
+
+The exact starting PR head `594be6f5252c874afff40942a7dd4e3f4bf5852f` passed all seven checks in
+[run 46154249179](https://github.com/Chain-Frost/ryan-tools/actions/runs/46154249179). Hosted Python 3.11 reported
+3,558 passed, 16 skipped and 8 deselected across the full suite. All four pinned PyTUFLOW readback cases executed.
+The acceptance worktree is on `feat/nested-frequency-storms`; see the PR for its delivered SHA and exact-head CI.
+
+**Local parser and package.** Windows 10 Pro build 19045, Python 3.14.6 (64 bit). Installed the pinned PyTUFLOW 1.3.1
+wheel in a task-local target using the normal interpreter. The system's initial installation had the same version
+but a different wheel hash. Verified the pin's SHA-256 and the installed direct URL archive hash, and checked that the
+physical `pytuflow.__file__` was under the task target. The four focused files passed 36 tests with zero skips.
+The first run printed a Windows HDF5 DLL import-order diagnostic. Preloading installed h5py before pytest cleared the
+diagnostic, with no dependency or test-policy edits. Run from the feature worktree with the pin target on `PYTHONPATH`:
+
+```powershell
+python -c "import h5py,pytest,sys; sys.exit(pytest.main(sys.argv[1:]))" -q -ra `
+  tests/functions/hydrology/test_nested_storms.py tests/functions/hydrology/test_nested_storm_sources.py `
+  tests/functions/hydrology/test_nested_storm_pytuflow.py tests/scripts/test_nested_storm_wrapper.py
+python repo-scripts/build_library.py --skip-pip
+```
+
+TCF event selection, generated BC database source/column resolution, exact time and depth ordinates, leading and
+trailing zeros, total depth, mixed event timings, gross/excess choice and combined-file blank tails passed.
+Ruff lint/format, strict Pyright and compilation passed for the changed Python scope. The verified local package
+`ryan_tools-26.11.29.1-py3-none-any.whl` has SHA-256
+`6969a0dc284fe11f3e58830530f71fd54d64c9554e11b5cbca7a63723a46ceb6`.
+The ignored wheel is retained locally. A copy of the wrapper run outside the checkout verified the installed imports,
+preview, gross/excess export, source/installed CSV byte equality, no-clobber and explicit network opt-in.
+
+**Actual ARR sources.** Used public test coordinates −27.47, 153.02 and two genuine
+[ARR Data Hub](https://data.arr-software.org/) point responses retrieved with PyTUFLOW's pin. Retained the normalized
+JSON locally. Baseline SHA-256 `2394ff7e3886f5f640e256a9f1877efb6e7ea7486b43d6f5cd056ee9f33d3fb5`.
+Climate SHA-256 `556570cb66716a90593624e16b62bdcb28a016d4f2a90d827fb1f5c9724e487c`.
+For all five cases, saved inputs and explicit live wrapper requests produced byte-identical rainfall CSVs and equal
+event manifests apart from the source locator. Independently read the raw RecIFD, Preburst50, StormLossesNonNSW and
+ClimateChange tables and evaluated [ARR Book 2](https://www.arr-software.org/pdfs/ARR_190514_Book2_V4.2.pdf)
+short-duration ARFs (equations 2.4.1 and 2.4.4), including each tested anchor. Comparison used absolute 1e-9 mm
+and relative 1e-12. Baseline is the Data Hub's 2030 table. SSP2 uses the 1990 IFD and one multiplication of each
+source rainfall factor. Its IL factor is 1.03 and CL factor is 1.06. The preadjusted user loss case retains 26 mm
+and 3 mm/h with unity loss factors. The regional 120-minute event retains its 25.61229 mm preburst via a deliberately
+chosen 60-minute prefix against a 14.42 mm applied storm IL.
+
+| Case, all 1% AEP | Original point mm | Rainfall factor | ARF | Burst mm | Preburst mm | Adopted IL mm | Adopted CL mm/h |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 60 min baseline manual | 116.5 | 1 | 0.937481067 | 109.216544 | 0 | 22 | 2 |
+| 90 min baseline regional | 133.8 | 1 | 1 | 133.8 | 11.5068 | 2.4932 | 1.7 |
+| 60 min 2050 SSP2 scaled manual | 98.3 | 1.27 | 0.937481067 | 117.036074 | 13.607669 | 17.292331 | 4.24 |
+| 90 min 2050 SSP2 preadjusted manual | 114.4 | 1.24 | 1 | 141.856 | 0 | 26 | 3 |
+| 120 min 2050 SSP2 regional complete | 126.2 | 1.23 | 0.943833777 | 146.507542 | 25.61229 | 14.42 | 1.802 |
+
+**BoM original file gate.** HTTP 403 on the original CSV link. The published
+[BoM 2016 design rainfall table](https://www.bom.gov.au/water/designRainfalls/revised-ifd/?coordinate_type=dd&latitude=-33.81&longitude=151.124&sdday=true&sdhr=true&sdmin=true&user_label=&year=2016)
+for −33.81, 151.124 supplies a 1% depth of 5.89 mm at 1 minute and 68.3 mm at 60 minutes. A local 12-row
+transcription with the published depth headings was read through the BoM adapter. All 12 depth anchors matched,
+all three 1-minute loading patterns conserved 68.3 mm, and the 1-minute rolling maximum matched 5.89 mm.
+The transcription SHA-256 is `7254435dd5af9468e2e5aeaab211dcfa227384abd113fbb127144b0ef41ec426`.
+Authentic publisher CSV formatting and file-byte acceptance await an original download.
+
+**Native TUFLOW Classic.** Licensed 2026.3.0-iSP-w64, executable SHA-256
+`fd896c804717f1de94ea33fef7b7d2f559c87a22bdc03235757c613fbf486b47`.
+Six completed 45-minute runs, 64 closed 10 m cells on a flat grid, 1 s solver timestep, 60 s mass-balance output.
+Invoked `TUFLOW_iSP_w64.exe -b -e1 <event> rain_~e1~.tcf` in each gross/excess bundle directory. TCF read the
+generated TEF, BC database and TRD directly. The model's TBC set `Global Rainfall Initial Loss == <<IL_RF>>`
+and `Global Rainfall Continuing Loss == <<CL_RF>>` before `Global Rainfall BC == RF`. No material or soil loss
+mechanism was active. The log confirmed STEPPED and the resolved event files, IL/CL variables and model controls.
+Independent expected rates, depths and times were compared against the printed gauge, loss and final rainfall
+histograms. Tolerances followed the printed precision (0.000051 mm or mm/h, and 0.000501 h for three-decimal
+timestamps). The high-resolution rate histogram time used 3e-8 h for single-precision times. The 1 s integration
+comparison used one solver step times the sum of step-rate changes, plus the diagnostic's rounding allowance.
+The input hash manifest SHA-256 is `b29d53beb6d666c691a2ab67816546a9bd7bd60596f642f3f5b423a49833b76f`.
+
+| Event | Gross IL mm / CL mm/h | Gross depth mm / equivalent volume m³ | Binned excess mm | Native gross onset min | Analytical net m³ | Native gross / excess net m³ |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| FL, 5 min | 2 / 3 | 7.5 / 48 | 4.625 | 2.5 | 29.6 | 29.60000 / 29.58000 |
+| ML, 5 min, 10 min PB | 3 / 6 | 12.5 / 80 | 7.3 | 3 | 46.72 | 46.72000 / 46.70080 |
+| BL, 10 min | 1 / 2 | 7.5 / 48 | 6.05555556 | 6⅔ | 38.75555556 | 38.75555 / 38.75348 |
+
+The gross series includes the first and last wet bins, leading/trailing zeros and the dry second preburst bin
+in the ML case. TUFLOW retained 1.8 mm from the 5 mm preburst, applying 54 mm/h from minute 3 through
+minute 5. The excess export applies the same 1.8 mm at 21.6 mm/h over minutes 0–5 with both model losses at zero.
+FL similarly uses 45 mm/h from minute 2.5 versus 22.5 mm/h from minute 0. BL uses 7 mm/h from minute 6⅔ versus
+2⅓ mm/h from minute 0. The analytical bin volumes agree for fractional CL. Native cumulative-volume differences
+at the 1 s timestep are consistent with half a first timestep of precomputed inflow at simulation start.
+The exact crossing-bin representation and possible hydraulic response differ. `full_increment` precomputed CL
+can also change the crossing-bin depth, and the generated gross controls cannot encode that Python convention.
+Use the native result only within this Global Rainfall/Classic configuration. [TUFLOW 2026.3 reference](https://docs.tuflow.com/classic-hpc/manual/2026.3/07-Boundaries-and-Initial-Conditions.html)
+
+**Independent review.** Depth interpolation takes place between individually ARF- and climate-adjusted anchors
+and conserves target depth after reordering. Aligned rolling checks expose departures from input depths on
+non-concave curves. The known 30-hour workbook discrepancy stays documented above. Source factors apply before
+preburst reduction, point rainfall drives ARR ratios, and explicit complete preburst shares the storm IL state.
+The kernel tracks IL across a dry bin and applies proportional loss before IL/CL. Export now refuses duplicate
+combined CSV column names after case-folding and trimming. Saved and live scenario paths validate exact supported
+SSP tokens and years, closing permissive prefix matching and accidental truncation in the CLI. Bundle files keep
+exclusive creation, with the manifest written last. An interrupted export can leave a partial directory and the
+caller can retry with a fresh name. Python per-bin loss timing and TUFLOW within-bin timing are explicitly documented
+in generated controls. The experimental workflow remains outside the supported MCP catalogue.
+
+Local replay assets, source JSON, native diagnostics and hashes are retained under the task's
+`F:/Temp/CodexValidation/pr350-nested-20261129` directory. `arr_run.py` retrieves the public inputs,
+`arr_verify.py` compares saved and live wrapper cases, `bom_verify.py` checks the transcription,
+and `native_final.py` and `native_verify.py` construct and check the disposable native model. For a fresh run,
+choose a fresh evidence directory so all new bundle directories satisfy exclusive creation.

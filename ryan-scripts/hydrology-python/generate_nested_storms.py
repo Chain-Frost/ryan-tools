@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-SCRIPT_VERSION = "2026.11.28.3"
+SCRIPT_VERSION = "2026.11.29.1"
 CONFIG: Path | None = None
 OUTPUT: Path | None = None
 KIND = "gross"
@@ -91,7 +91,7 @@ def _source_curve(
     climate = None
     if "climate" in settings:
         year, ssp = settings["climate"]
-        climate = (int(year), str(ssp))
+        climate = (year, ssp)
     response, response_source = _response(
         settings, directory, cache, climate, raw["duration_min"], allow_network=allow_network
     )

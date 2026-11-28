@@ -46,6 +46,13 @@ class _ArrClient(Protocol):
     def fetch(self, config: object) -> ArrResponse: ...
 
 
+def _validate_climate(climate: tuple[int, str]) -> None:
+    year, ssp = climate
+    if type(year) is not int or year not in range(2030, 2101, 10) or ssp not in ("SSP1", "SSP2", "SSP3", "SSP5"):
+        msg = "ARR climate requires a decade from 2030 to 2100 and an exact SSP1, SSP2, SSP3 or SSP5"
+        raise ValueError(msg)
+
+
 def fetch_arr_response(
     latitude: float, longitude: float, *, aep: str, duration_min: int, climate: tuple[int, str] | None = None
 ) -> ArrResponse:
@@ -69,6 +76,7 @@ def fetch_arr_response(
         "output": {"path": "."},
     }
     if climate is not None:
+        _validate_climate(climate)
         year, ssp = climate
         settings["climate_change"] = {"enabled": True, "scenarios": [{"baseline_year": year, "ssp": ssp}]}
     client = cast("_ArrClient", import_module("pytuflow.arr.api_client").ArrApiClient())
@@ -156,6 +164,7 @@ def _interpolate_factor(value: float, axes: tuple[float, ...], factors: tuple[fl
 
 def _rainfall_factors(response: ArrResponse, durations: Sequence[int], climate: tuple[int, str]) -> dict[int, float]:
     """Match ArrEngine's log-duration interpolation of public source factors."""
+    _validate_climate(climate)
     hours, factors = response.climate_change_rainfall_factors(*climate)
     pairs = sorted(zip(hours, factors, strict=True))
     if not pairs or any(
@@ -385,6 +394,7 @@ def constant_preburst_increments(
 
 def apply_arr_loss_factors(response: ArrResponse, losses: EventLosses, climate: tuple[int, str]) -> EventLosses:
     """Apply source factors to baseline user-supplied IL/CL before PB reduction."""
+    _validate_climate(climate)
     if (
         losses.climate_factors_source is not None
         or losses.initial_loss_factor != 1

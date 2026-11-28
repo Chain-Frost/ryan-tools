@@ -65,6 +65,8 @@ def test_arr_source_without_ensemble_patterns() -> None:
         generate_storm(future, 120)
     with pytest.raises(ValueError, match="Missing or ambiguous"):
         curve_from_arr_response(response, "1.1%", source="site")
+    with pytest.raises(ValueError, match="exact SSP"):
+        curve_from_arr_response(response, "1%", source="site", climate=(2050, "SSP"))
 
 
 def test_arr_preburst_and_loss_factors_once() -> None:
@@ -80,6 +82,8 @@ def test_arr_preburst_and_loss_factors_once() -> None:
     assert storm.applied_losses.continuing_loss_mm_per_hour == 2
     with pytest.raises(ValueError, match="Do not combine"):
         apply_arr_loss_factors(response, losses, (2050, "SSP2"))
+    with pytest.raises(ValueError, match="exact SSP"):
+        apply_arr_loss_factors(response, baseline, (2050, "SSP"))
     with pytest.raises(KeyError):
         arr_preburst_ratio(response, "1%", 120, percentile="recommended")
 

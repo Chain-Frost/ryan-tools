@@ -66,6 +66,10 @@ def _write_controls(folder: Path, storms: Mapping[str, StormResult], boundary_na
         stream.write("! Candidate loss variables only; explicitly connect to the intended model loss mechanism.\n")
         if kind == "excess":
             stream.write("! Already excess rainfall: disable duplicate rainfall loss and review soil infiltration.\n")
+            stream.write("! Excess is spread over each CSV interval, including the interval where IL is exhausted.\n")
+        else:
+            stream.write("! Global Rainfall can start excess within the interval where IL is exhausted.\n")
+            stream.write("! The model determines CL timing; the Python crossing-bin option is not exported.\n")
         for index, (name, storm) in enumerate(storms.items()):
             initial, continuing = _loss_values(storm, kind)
             condition = "If" if index == 0 else "Else If"
@@ -105,7 +109,10 @@ def write_tuflow_bundle(folder: Path, storms: Mapping[str, StormResult], *, boun
 
     TRD sets loss variables only; it does not edit materials or soils.
     Gross mode requires ordinary IL/CL. Excess mode sets both model loss
-    variables to zero. Native RF/ILCL equivalence remains unqualified.
+    variables to zero. Native Global Rainfall with IL/CL can split the
+    crossing interval at IL exhaustion; the precomputed excess CSV holds
+    its average rate over the whole interval. Gross controls do not encode
+    the Python crossing-bin convention.
     """
     _validate_bundle(storms, boundary_name, kind)
     manifest = {

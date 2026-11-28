@@ -125,6 +125,10 @@ def test_csv_gross_and_excess_are_explicit_and_no_clobber(tmp_path: Path) -> Non
         write_tuflow_csv(path, {"long": storm}, kind="gross")
     with pytest.raises(ValueError, match="Missing"):
         write_tuflow_csv(tmp_path / "missing.csv", {"short": short}, kind="excess")
+    ambiguous = tmp_path / "ambiguous.csv"
+    with pytest.raises(ValueError, match="unique"):
+        write_tuflow_csv(ambiguous, {"long": storm, " LONG ": storm}, kind="gross")
+    assert not ambiguous.exists()
     write_tuflow_csv(tmp_path / "excess.csv", {"long": storm}, kind="excess")
 
 
