@@ -2,12 +2,23 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Parent #145 reviewed with green CI. Child PAR writer checked locally and submitted for review |
+| Status | #145 merged; #347 PAR writer reconciled, final-head CI and review pending |
 | Owner | ChatGPT / local maintainer agent |
 | Created | 2026-10-21 |
-| Updated | 2026-11-28 |
+| Updated | 2026-11-29 |
 | Next review | 2026-12-05 |
-| Baseline | main `5eda4f06cafbbdc5f528bb108909438302a13ce5`; existing branch `feature/rorb-parameter-calibration-20261021` |
+| Baseline | main `ba738afffb42efb599e2aea0a9c1ca81ffe8c09c`; branch `refactor/rorb-calibration-pyrorb` |
+
+## 2026-11-29 #347 reconciliation
+
+The owner-approved #145 squash `ba738afffb42efb599e2aea0a9c1ca81ffe8c09c` exactly matches its reviewed
+integrated Git tree (`d515192c8e362202ae4b5d3af237f113cb6a1df5`). This #347 reconciliation preserves the
+reviewed PAR writer and focused test blobs from `de93400cca089f878922e3204777e72dc7f1b22c` verbatim;
+only the documentation is reconciled with main. The earlier 72 byte-identical PAR comparisons and 27
+focused Windows tests apply to the unchanged child code. Final integrated-head CI and review remain pending.
+No native launch, package version change, publication or report reader adoption is included. The private
+archive comparison remains in [#348](https://github.com/Chain-Frost/ryan-tools/issues/348); the published-reader
+migration remains in [#346](https://github.com/Chain-Frost/ryan-tools/issues/346) after a qualified PyRORB release.
 
 ## 2026-11-28 PyRORB ownership follow-up
 
@@ -28,6 +39,28 @@ Verify the accepted archive on the custody host when switching readers. PyRORB o
 [direct-depth STM format](https://github.com/Chain-Frost/pyrorb/issues/250) for the reverse converter in
 [#118](https://github.com/Chain-Frost/ryan-tools/pull/118). Recheck both mains and the installed PyRORB API when
 retargeting or integrating the children after #145.
+
+## 2026-11-28 reconciliation after #118
+
+The reconciliation commit joins reviewed #145 head `4578e22319ecca897c7ded27a9f7f57e321fa21b` and
+the accepted #118 squash `5a237cb94841dfff250b30a376451c26680440c8` in an isolated worktree.
+Calibration and converter code and tests match their respective parent trees. The combined guide and per-file
+ledger cover 165 tracked paths, with 84 wheel selections and 81 exclusions. Both RORB scripts and their guide
+are repository-only. The existing bare PyRORB dependency and the bounded CMD 6.44 native receipt carry forward.
+
+Windows / Python 3.14.6 validation: 83 focused calibration, reader compatibility, conversion and inventory tests
+passed. Six Windows symlink tests skipped for lack of symlink privilege. The Windows junction test passed.
+Ruff lint and format passed on ten Python files. Strict Pyright on the same files passed with the repository CI
+typing constraint NumPy 2.3.5 supplied from a scratch install. The normal runtime NumPy remained 2.5.3.
+The inventory audit, documentation/links and whitespace checks passed. The no-bump
+`python repo-scripts/build_library.py --no-bump --skip-pip` build and `verify_wheel.py` verified
+26.11.17.3. The copied converter imported both conversion modules from the installed wheel and passed a
+synthetic dry run, STM write and existing-output refusal. This reconciliation required no new local RORB_CMD run.
+
+[PR #145](https://github.com/Chain-Frost/ryan-tools/pull/145) tracks hosted acceptance and independent review
+for the integrated head. Owner approval is required before merge or release. Once #145 is on main, reconcile
+and retarget [PR #347](https://github.com/Chain-Frost/ryan-tools/pull/347). Keep the private archive reader
+qualification under [#348](https://github.com/Chain-Frost/ryan-tools/issues/348).
 
 ## 2026-11-28 other-PC native acceptance (#345)
 
