@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Active — scoped Windows and native acceptance complete; original BoM export open |
+| Status | Active — original BoM, Windows, live ARR and scoped native acceptance complete; refreshed integration CI and owner review pending |
 | Owner | PR #350 maintainer |
 | Created | 2026-11-28 |
 | Updated | 2026-11-29 |
@@ -69,8 +69,8 @@ Write a NEW file: `python ryan-scripts/hydrology-python/generate_nested_storms.p
 
 ## Next action and completion criteria
 
-1. Obtain a permission-cleared original BoM 2016 design rainfall CSV. Preserve its bytes and SHA-256, then verify exact AEP/header, duration and units, and compare generated values against the published table. The BoM source rejected the download from this host. The local transcription below establishes numerical use of the published values.
-2. Confirm final exact-head hosted checks on [PR #350](https://github.com/Chain-Frost/ryan-tools/pull/350). Keep the CLI experimental and the generic manifest flag at `native_qualified=false`. The native evidence applies to the tested Global Rainfall configuration, and the generated TRD alone does not qualify other model controls or promise equivalent within-interval timing across export kinds.
+1. Original BoM export gate closed using two unchanged, owner-supplied Margaret River CSVs previously verified by the PyRORB project. See the 29 November source-file replay below. No redistribution of the original files.
+2. Confirm refreshed integrated-head hosted checks on [PR #350](https://github.com/Chain-Frost/ryan-tools/pull/350). Keep the CLI experimental and the generic manifest flag at `native_qualified=false`. The native evidence applies to the tested Global Rainfall configuration, and the generated TRD alone does not qualify other model controls or promise equivalent within-interval timing across export kinds.
 3. Keep the work on the draft branch pending owner review. Merge and release require owner approval.
 
 ## Validation and delivery
@@ -248,3 +248,21 @@ Local replay assets, source JSON, native diagnostics and hashes are retained und
 `arr_verify.py` compares saved and live wrapper cases, `bom_verify.py` checks the transcription,
 and `native_final.py` and `native_verify.py` construct and check the disposable native model. For a fresh run,
 choose a fresh evidence directory so all new bundle directories satisfy exclusive creation.
+
+
+## 29 November 2026 — original BoM export acceptance and main reconciliation
+
+The delivered local-agent head `a71f317927f996849a94c75d6b454f0e2e2b6e20` passed Python CI run [46166155047](https://github.com/Chain-Frost/ryan-tools/actions/runs/46166155047) and RORB reader acceptance run [46166155048](https://github.com/Chain-Frost/ryan-tools/actions/runs/46166155048). Preserve the scoped Windows, live ARR and licensed TUFLOW results above, including the within-bin loss timing difference. Do not repeat native runs for documentation-only reconciliation.
+
+Recovered two original owner-supplied Margaret River BoM design rainfall CSVs (issued 11 November 2026) from the private source collection used in PyRORB's [S6 source replay](https://github.com/Chain-Frost/pyrorb/blob/main/docs/work/2026-11-12-s6-bom-tp-gross.md). Both SHA-256 values match the previously recorded originals. No need to retry the HTTP 403 download or redistribute source data.
+
+| Original export | Bytes | SHA-256 | Axes |
+| --- | ---: | --- | --- |
+| `depths_margaret_river_all_design.csv` | 3352 | `7a739958861f82c26e37a568ebabc56fe1dfe16f442b891d7978d54e710a5197` | 29 durations × 18 probability labels |
+| `depths_margaret_river_ifds.csv` | 1721 | `0ca11f66c2a1cb7e48e8bd6fc852f52dfa68014377c16301f5d57495c54864db` | 29 durations × 7 probability labels |
+
+Executed the actual hosted ryan-tools wheel from artifact 15271407769 of run 46166155047 (version 26.11.29.1, SHA-256 `76ec2a755a78deab2aed56ab953f29140b7b164528a100a981ca9be64c7cca9c`) and published PyRORB wheel from artifact 14920006456 of run 45392180579 (version 26.11.24.1, SHA-256 `d5987b0213fb4fc1b709f268c0c2f0ae2de0b643b97563a7d6f2a26463e703f1`). Linux Python 3.13.5 imported the two wheel archives directly. Verified the Git blob SHA-1 of the four relevant ryan-tools modules against a71f317 and of the BoM reader against the PyRORB release source revision 72d0d72154da7f63e5e7c907e1efce435afcac17. PyTUFLOW was not imported for this additional offline unity-ARF replay; the accepted pinned-wheel and native tests remain the preceding Windows evidence.
+
+Read both unchanged originals through `read_bom_ifd_csv` and `curve_from_bom_file`; independently parsed publisher CSV rows as Decimal values and compared exact labels, duration axes and all 725 anchor values. All 203 common cells agree. Tested all six workbook durations, all available probability columns and all three loading orders at 1-minute timestep with unity ARF and zero losses: 450 storms, 531,000 increments, independently calculated using 50-digit Decimal interpolation and the workbook permutation. Maximum absolute interval error 3.031602746617068e-14 mm; maximum total-depth error zero. Six combined output CSVs passed all 531,900 numeric rainfall-cell comparisons, 1,413,000 blank tails, and all timestamps. Of 8,175 aligned rolling-depth checks, two exceed the source target by more than 1e-10 mm; maximum 0.5000000000001705 mm (72-hour ML storm, 24-hour rolling window, one-in-500 AEP). None fall below by more than 1e-10 mm. This is retained as a QA diagnostic of the original duration-order method on non-concave depth-duration data, not hidden or corrected by changing the permutation. Source files remained byte-identical. Original-file BoM formatting/readback acceptance is complete. These are independent portable wheel tests, not a new native solver campaign.
+
+Reconciled the feature branch with main `e11d694b32d731a5d1fd08a0f05ab7676c46297a` (merged RORB calibration scope #145 and subsequent documentation reconciliation). Preserved main's deliberate unconstrained PyRORB dependency and all unrelated changes; retained feature version 26.11.29.1, the existing pinned PyTUFLOW wheel and current CI policy. Combined inventory: 166 source paths (84 selected, 82 excluded). Fresh hosted checks are required for the integrated head. No change to the numerical engine or native qualification flag. Owner approval remains necessary for merge/release; the separate overdue rainfall-loss screening record is not part of this assignment.
