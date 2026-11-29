@@ -172,7 +172,9 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
             or grid_footprint is not None
             or grid_index is not None
         ):
-            if grd_source is not None and any(item is not None for item in (grid_material, grid_soil, grid_mask, grid_footprint)):
+            if grd_source is not None and any(
+                item is not None for item in (grid_material, grid_soil, grid_mask, grid_footprint)
+            ):
                 message = "Choose either native --grd-check GIS or an aligned pair of raster checks"
                 raise ValueError(message)
             if grd_source is None and grd_layer is not None:
