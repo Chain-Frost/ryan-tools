@@ -662,3 +662,7 @@ authentic ARR 2026 Data Hub response, or installed-PyTUFLOW end-to-end
 numerical acceptance has been performed.** Results should be used for design
 run pruning only after loss-convention parity and representative event coverage
 have been independently verified against the target model.
+
+### Cached public ARR source replay
+
+The regression fixtures under `tests/functions/hydrology/fixtures/arr_cached` retain selected baseline layers and unmodified 60/720-minute ECsouth increments from the public upstream PyTUFLOW test dataset at `0121101650fd8e931af8d09cadb23bd43f6fefbd`. Source Git blob IDs: baseline 95621ea57f915dc74a72d86ff0aa02f1309938e9; separate NSW climate table a84707e11774a8eebb6653b39c1509ada3b397b1; point archive c2d92458dc9badc0bd2b3cfb085177109e39233d; areal archive c24cf84387df25f9eee9ad8cfddcd6ce86fbe124. The climate response is from a different site and has no matching preburst/TP layers; test its loss factors separately, not as a matched complete-storm climate replay. Data attribution: ARR Data Hub, via the BMT PyTUFLOW upstream test fixtures. The supplied extracts are test evidence only, never production regional factors. Native hydraulic equivalence remains outside this validation.
