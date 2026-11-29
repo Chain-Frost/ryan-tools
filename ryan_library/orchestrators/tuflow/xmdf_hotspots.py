@@ -258,7 +258,10 @@ def _write_points(path: Path, layer: str, records: Sequence[dict[str, object]], 
         return 0
     with fiona.open(path, "a", layer=layer) as output:
         output.writerecords(
-            cast("FeatureRecord", {"geometry": record["geometry"], "properties": {key: record.get(key) for key in fields}})
+            cast(
+                "FeatureRecord",
+                {"geometry": record["geometry"], "properties": {key: record.get(key) for key in fields}},
+            )
             for record in records
         )
     return len(records)
