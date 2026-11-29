@@ -35,4 +35,13 @@ coordination [#198](https://github.com/Chain-Frost/ryan-tools/issues/198) and
 Iterator overload of contextmanager. #354 initial preflight rejected main
 complexity and two test lint findings; extracted the process-pool loop and
 corrected the tests, adding compact rendering for short terminals. Initial
-Codex review on `9bf0162b` completed without findings; new head needs review.
+Codex review on `9bf0162b` completed without findings; subsequent review
+identified regression expectations for transported worker exceptions and
+matching spawn contexts. Both corrected at `ec29e37d`. Latest review reports
+40 focused passes with TERM=xterm, with the synthetic terminal case failing
+under TERM=dumb; set TERM explicitly in the follow-up test. Final-head CI
+and review remain required. #310 strict typing corrections and test-only
+private-helper suppression are complete at `6260158f`; exact-head Codex
+review has no findings, and run 46275214417 passed Ruff/POSIX preflight,
+with remaining jobs pending. #341 implementation PR is #354. Agent E
+coordination is recorded on #311 and #240; native acceptance remains open.

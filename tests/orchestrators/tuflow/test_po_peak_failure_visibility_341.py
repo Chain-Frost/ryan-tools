@@ -67,7 +67,10 @@ def test_omitted_count_and_record_path_with_bounded_rows(tmp_path: Path, width: 
 
 
 @pytest.mark.parametrize("enabled", [False, True])
-def test_spawn_pool_retains_complete_failure_record_and_report_rows(tmp_path: Path, enabled: bool) -> None:
+def test_spawn_pool_retains_complete_failure_record_and_report_rows(
+    tmp_path: Path, enabled: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TERM", "xterm")
     source = tmp_path / "source"
     source.mkdir()
     invalid = [source / f"bad_{index}_PO.csv" for index in range(2)]

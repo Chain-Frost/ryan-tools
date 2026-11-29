@@ -183,6 +183,14 @@ def _failure_summary(detail: str, failure_record: Path | None) -> str:
     return f"{detail}; full failure record: {failure_record}"
 
 
+def _log_workflow_failure(failure_record: Path | None) -> None:
+    """Keep the durable record pointer in the final error even without a dashboard."""
+    if failure_record is None:
+        logger.exception("PO peak-check workflow failed.")
+    else:
+        logger.exception("PO peak-check workflow failed. Full failure record: {}", failure_record)
+
+
 def main_processing(
     *,
     paths_to_process: Sequence[Path],
@@ -360,6 +368,6 @@ def main_processing(
                 raise
             except Exception:
                 detail = _failure_summary("processing or export failed", failure_record)
-                logger.exception("PO peak-check workflow failed.")
+                _log_workflow_failure(failure_record)
                 dashboard.finish(outcome="FAILED", detail=detail)
                 raise
