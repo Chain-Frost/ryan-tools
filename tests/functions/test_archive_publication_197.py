@@ -208,7 +208,7 @@ def test_windows_staging_uses_default_directory_permissions(tmp_path: Path, monk
         mkdir(path, mode=mode, parents=parents, exist_ok=exist_ok)
 
     monkeypatch.setattr(Path, "mkdir", record_mkdir)
-    with archive_utils._archive_staging_directory(archive) as name:
+    with archive_utils._archive_staging_directory(archive) as name:  # pyright: ignore[reportPrivateUsage]
         staging = Path(name)
         (staging / "data").write_text("accessible", encoding="utf-8")
     assert modes == [0o777]
