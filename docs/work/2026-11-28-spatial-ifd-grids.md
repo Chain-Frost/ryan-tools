@@ -2,10 +2,10 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Draft; GDA94 Windows software validation passed; owner reference comparison pending |
+| Status | Blocked; scientific acceptance awaits authentic BoM raster, request-coordinate evidence and catchment geometry; software validation passed |
 | Owner | Unassigned |
 | Created | 2026-11-28 |
-| Updated | 2026-11-28 |
+| Updated | 2026-11-29 |
 | Next review | 2026-12-12 or receipt of reference data |
 | Baseline | main 5eda4f06cafbbdc5f528bb108909438302a13ce5; branch feat/spatial-ifd-grid-cache |
 
@@ -141,3 +141,162 @@ Catchment geometry must already use the grid CRS. GDA94 uses the GRS80 ellipsoid
 - With four synthetic cache points and a zero network budget, the copied CLI produced GDA94 GeoTIFFs for both native GDA94 and PROJ-mapped WGS84 request coordinates. Rasterio reopened the outputs with EPSG:4283, the expected 2 ? 2 pixel values, 0.025? spacing and native centres, and matching grid/request CRS and mapping tags. Reference-led export preserved those values and registration. Explicit WGS84 grid geometry retained EPSG:4326 and the implicit WGS84 request convention. The CLI rejected a GDA94 grid without a request datum, a conflicting reference-CRS declaration, and a WGS84 catchment against the GDA94 grid. The focused tests also rejected cross-CRS numerical comparison.
 - All seven [hosted checks](https://github.com/Chain-Frost/ryan-tools/actions/runs/46145677554) passed on the implementation commit. The Windows Python 3.11 job reported 3,502 passes, 16 skips and eight deselections, including all 21 spatial IFD tests. The Windows Python 3.14 evidence advances draft [PR #351](https://github.com/Chain-Frost/ryan-tools/pull/351) as a documentation update.
 - The owner-provided BoM raster, its datum/registration, the ARR request-coordinate convention, numerical comparison and authentic catchment-geometry validation remain open. Next review is 2026-12-12 or receipt of the reference.
+
+## Scientific acceptance protocol (2026-11-29; WP-F)
+
+**Status: blocked on external inputs.** The owner has not supplied the reference raster or authentic
+catchment. No new point requests, reference comparisons or authentic geometry tests have been executed.
+This protocol is established before seeing residuals. It supplements the existing experimental CLI
+and comparison API; do not rewrite them or treat this protocol as evidence of successful parity.
+
+### F1/F4 — source and coordinate controls
+
+- [BoM's 2017 technical paper, Table 1 on p. 2](https://www.bom.gov.au/water/designRainfalls/document/Jolly-Green-2017.pdf)
+  identifies the IFD 2016 native grid as GDA94 with 0.025-degree spacing and a national extent from
+  110 to 155 degrees east and -44 to -9 degrees latitude. The table does not establish the corner/centre
+  registration of an individual delivered extent. Read its original header.
+- [BoM's coordinate caveat](https://www.bom.gov.au/water/designRainfalls/revised-ifd/?content=caveat)
+  specifies nearest-grid-point extraction. [BoM extent guidance](https://www.bom.gov.au/water/designRainfalls/revised-ifd/?content=help)
+  describes downloadable per-probability ZIPs of ASCII depths in mm for standard durations.
+  [BoM's overview](https://www.bom.gov.au/water/designRainfalls/index.shtml) limits rectangular extent
+  downloads to 10,000 cells and recommends three significant figures for engineering use.
+  That is neither a statement of the stored ASCII precision nor permission for automated point batches.
+- [ARR API documentation](https://data.arr-software.org/about) explicitly describes WGS84 shapefile
+  handling, but does not declare the scalar GET datum, BoM raster registration or sampling algorithm.
+  Request operator confirmation of the scalar datum, native grid origin, nearest-cell versus
+  interpolation behaviour, ties and NoData handling for the BoM table. Do not infer these from the
+  coordinate echo or the shapefile instructions. The [ARR changelog](https://data.arr-software.org/changelog)
+  documents three-significant-figure presentation in 2026v1; the retained JSON/HTML differences
+  mean presentation precision cannot be assumed for raw JSON.
+- Select only the observed `AllIFDDatasets / BoM IFD Depths` table, BoM 2016 native 1961–1990
+  baseline (see [ARR source metadata](https://data.arr-software.org/ifd_general)), exact tabulated
+  duration in minutes and AEP in percent, depths in mm. Do not substitute the default regional,
+  enveloped or climate-adjusted table. Verify the version in every accepted raw response; the
+  immutable local snapshot does not pin upstream versions.
+- Keep native EPSG:4283 registration and explicitly declare the ARR request-coordinate hypothesis.
+  If testing EPSG:4326, map centres only with PROJ, record the operation and its accuracy/versions,
+  and preserve EPSG:4283 on the raster. GDA94 and WGS84 hypotheses may select the same cells;
+  matching values at centres alone cannot distinguish them. If needed, only with operator-approved
+  access, preselect a small interior set of centre and opposite-side-of-boundary diagnostic points
+  where adjacent native depths differ beyond quantisation. Use offsets that avoid exact ties and
+  record expected cells before acquisition. Do not fit a shift to improve acceptance.
+- Prefer the official extent download over constructing a raster through uncontrolled point requests.
+  Retain serial, bounded, resumable collection, inspect cache first and agree any new-point budget
+  with the service operator. No published numeric automated quota has been established.
+
+### F2 — reference intake and frozen comparison criteria
+
+Request one original BoM extent ZIP (prefer a 5-by-5 to 10-by-10 inland, nonconstant grid with
+meaningful gradients and complete valid coverage) and its unchanged ASCII member(s), initially
+120 minutes / 1% AEP; add 60 minutes / 1% AEP and another common probability if available on the
+same footprint. A coastal/NoData case is a separate diagnostic. The 120-minute case distinguishes
+depth from intensity. All events must overlap the actual ARR table, not merely the BoM event list.
+
+Before requesting ARR values or inspecting residuals, record a private immutable intake manifest:
+
+- Provider, original URL, download date/time, version and release, archive/member names and SHA-256,
+  attribution and permissions; depth units, duration, AEP, native baseline and any processing.
+- Original ASCII header including corner versus centre fields, dimensions, spacing and NoData,
+  CRS evidence/sidecar, exact extent, raw decimal precision/storage precision and valid/masked counts.
+  Record the affine and independent first/last centre coordinates. Confirm row zero is north;
+  independently check representative interior and corner centres against the original header.
+- Request CRS confirmation or explicitly provisional hypothesis, cache snapshot, approved request
+  budget, selected events and preselected controls. Log raw JSON body hashes, UTC retrieval
+  timestamps and exact request coordinates, ARR version and source table. Preserve original bytes;
+  retain failed/nonconforming raw response bodies separately in private evidence if needed, without
+  inserting them as successful cache records.
+- **Freeze a precision-derived criterion before comparing values.** Use exact agreement subject
+  only to documented source representation. When independently established as rounded-to-nearest
+  increments, the per-cell bound is half the reference increment plus half the ARR increment plus
+  a separately justified floating representation allowance (including the reader's actual dtype).
+  For significant figures use the appropriate magnitude-dependent rounding intervals, taking care
+  at powers of ten; for fixed decimal places use the declared decimal increment. Use exact decimal
+  ASCII tokens for an independent check of any raster reader conversion. Record the rounding mode,
+  units and allowance; if precision is unknown, report raw residuals as diagnostic only and leave
+  acceptance blocked. Do not set a blanket percentage or 0.05 mm tolerance from observed errors.
+  The previously recorded 0.05 mm JSON/HTML difference is not an ARR-versus-BoM bound.
+- Require matching event, source, baseline, CRS, dimensions, spacing, centre registration and
+  orientation; require every valid paired cell to pass the frozen precision criterion. Do not
+  resample, interpolate, swap axes or apply a correction factor. Any systematic shift, mixed
+  upstream version, unexplained bias or unsupported precision remains a scientific blocker.
+
+Use the existing wrapper (private working directory; substitute authenticated reference and
+unique snapshot; this example assumes confirmed native GDA94 reference and an explicitly
+provisional GDA94 scalar hypothesis, not provider confirmation):
+
+```powershell
+python ryan-scripts/hydrology-python/generate_spatial_ifd.py --reference original_120min_01000aep.txt.asc --crs EPSG:4283 --request-crs EPSG:4283 --source-path AllIFDDatasets "BoM IFD Depths" --snapshot native-2016-acceptance-gda94 --cache private-cache.sqlite3 --duration-min 120 --aep-percent 1 --inspect-cache --no-pause
+```
+
+After approved bounded acquisition, repeat without `--inspect-cache` and with
+`--max-new-points 0 --output candidate_120min.tif`. Use a distinct snapshot for any competing datum
+hypothesis. The existing `compare_reference` returns compared-cell and reference-NoData counts,
+signed mean bias (candidate minus reference), MAE, RMSE, maximum absolute and maximum absolute
+percentage error. Independently reproduce those metrics using the raw reference values and
+cached selected-event values. Also report signed/absolute mean percentage errors, per-cell
+residuals with row, column and centre, number outside the frozen criterion, and separate
+reference-valid/candidate-missing and reference-missing/candidate-valid counts. Inspect a
+residual map and neighbouring cells for spatial offsets, without changing alignment.
+
+The current API requires every candidate cell to be finite and positive; it excludes reference
+NoData from numerical metrics and does not support an ARR missing-cell mask. Thus a successful
+candidate has zero candidate-missing cells, and each reference NoData cell is an explicit
+reference-missing/candidate-valid difference. If ARR refuses or lacks any point/event, the
+collector fails closed; report unavailable cells separately, retain evidence, and do not
+claim a complete-grid comparison or invent a fill value. A mask-aware workflow requires
+genuine evidence and a separate bounded correction if needed.
+
+### F3 — independent catchment acceptance
+
+Obtain an authentic owner-approved polygon or multipolygon layer, its identity/hash and CRS,
+with no project data committed. Prefer fractional boundaries, a hole and multiple parts across
+the representative geometries; supplement missing topologies with synthetic controls, clearly
+labelled. Use a complete native grid footprint and verify valid rainfall in every nonzero-area
+cell. If a source is projected or differently referenced, retain the original and document a
+separately verified transformation of a copy; never assign a different CRS to its coordinates.
+
+- Independently derive every cell polygon from the original raster affine, intersect with the
+  authentic geometry in its native geographic CRS, and independently measure areas (e.g. a
+  densified GDA94-to-Australian-Albers EPSG:3577 equal-area calculation for GDA94; choose and
+  document an equivalent appropriate ellipsoidal equal-area method for WGS84). Preserve holes
+  and multipart features. Densify before projection, repeat with finer segmentation and
+  demonstrate convergence well below the declared area tolerance. Do not reuse the production
+  ellipsoidal-area function as the independent comparator.
+- Before evaluating the production results, retain the existing relative total-area closure
+  threshold of 1e-6. For the independent check require total and sum-of-cell area agreement
+  within 1e-6 of the independent total, and the sum of absolute per-cell area differences
+  within 1e-6 of that total (subject to demonstrated convergence of the independent method).
+  Report the maximum individual area difference as well. These are proposed numerical
+  verification criteria, not a change to the runtime area-closure control.
+- Independently compute catchment mean depth as sum(area times depth) / sum(area) on the
+  identical footprint. First compare using the same depth array, isolating the area algorithm;
+  require mean relative agreement within 1e-6 and weighted mean of factors within 1e-12 of one.
+  Then compare ARR versus BoM catchment mean and factors from their separate depth arrays,
+  reporting absolute/relative differences and propagating the frozen per-cell depth bounds.
+  Compare factors with a common denominator first, then their separately normalized
+  denominators. Do not mistake normalization closure for rainfall equivalence.
+- Exercise a deliberately truncated grid and verify rejection; verify that holes subtract area,
+  parts add without overlap, zero-area intersections carry zero weight, and NoData touching
+  positive weights cannot qualify. Report repeatability from the unchanged cache: zero new
+  requests, identical values, metrics, means, factors and raw payload hashes. Do not require
+  binary equality of unrelated file metadata. No ARF, climate adjustment or RORB integration.
+
+### Delivery and next gate
+
+Re-read main, #351 and coordination [#240](https://github.com/Chain-Frost/ryan-tools/issues/240)
+when authentic data arrive. Main at this checkpoint is
+`500feb7eca4389b3a32cbfda1cf90a1029b70a5c`; reviewed head is
+`b6fa351a1bd405fdfab229d24f5f08ff7f7c209e`. [Exact-head hosted run](https://github.com/Chain-Frost/ryan-tools/actions/runs/46149339105)
+has seven successful jobs (verified), and Codex recorded no findings at that head. Prior Windows
+3.14 source/wheel/CLI evidence remains applicable to the unchanged numerical implementation;
+no new Python execution or scientific measurements are claimed here.
+
+Current main has advanced the shared documentation index, work register, installed-script inventory,
+package metadata and wheel-smoke dependency requirements. GitHub reports a conflict; reconcile
+all shared files/version with current main once, in the authentic scientific acceptance batch,
+preserving unrelated changes. Do not trigger reconciliation-only hosted CI. Keep the wrapper
+experimental and repository-only, keep scientific acceptance open, and do not merge or publish
+without owner and integration-coordinator approval. Validate Python 3.11 first and qualify Python
+3.14 before release, rerunning only affected prior acceptance. Record exact tested SHAs, reference
+identities, tolerances, metrics and limitations. Next review remains 2026-12-12 or receipt of
+reference data.
