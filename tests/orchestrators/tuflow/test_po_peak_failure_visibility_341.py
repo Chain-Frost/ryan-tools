@@ -80,11 +80,14 @@ def test_spawn_pool_retains_complete_failure_record_and_report_rows(tmp_path: Pa
     output_dir = tmp_path / "reports"
     # Actual workers, explicitly spawned even on POSIX; retain the production
     # Loguru queue and ordered/chunked ProcessPoolExecutor.map.
-    spawn_executor = partial(cf.ProcessPoolExecutor, mp_context=multiprocessing.get_context("spawn"))
+    spawn_context = multiprocessing.get_context("spawn")
+    spawn_executor = partial(cf.ProcessPoolExecutor, mp_context=spawn_context)
     stream = StringIO()
     console = Console(file=stream, width=100, height=30, force_terminal=enabled)
     with (
         patch.object(peak.cf, "ProcessPoolExecutor", side_effect=spawn_executor),
+        patch("ryan_library.functions.loguru_helpers.Queue", side_effect=spawn_context.Queue),
+        patch("ryan_library.functions.loguru_helpers.Process", side_effect=spawn_context.Process),
         patch("ryan_library.functions.live_dashboard._DashboardConsole", return_value=console),
         patch.object(peak, "ExcelExporter") as exporter,
     ):
@@ -104,6 +107,7 @@ def test_spawn_pool_retains_complete_failure_record_and_report_rows(tmp_path: Pa
         report = exporter.return_value.save_to_excel.call_args.kwargs["data_frame"]
         assert len(report) == 14
         assert report["status"].tolist().count("EMPTY_FILE") == 2
+        assert report["status"].tolist().count("WARN_1H") == 12
 
     if enabled:
         assert "Full failure record:" in stream.getvalue()
@@ -135,6 +139,6 @@ def test_fatal_worker_exception_keeps_identity_across_pickle(tmp_path: Path) -> 
         with pytest.raises(peak._PeakWorkerError) as exc:
             peak._analyze_peak_worker(str(path), config)
     restored = pickle.loads(pickle.dumps(exc.value))  # noqa: S301 - trusted synthetic exception
-    assert restored.path == str(path)
     assert isinstance(restored, peak._PeakWorkerError)
+    assert restored.path == str(path)
     assert restored.reason == "OSError: read failed"

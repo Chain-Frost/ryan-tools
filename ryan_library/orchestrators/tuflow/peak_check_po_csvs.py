@@ -360,6 +360,6 @@ def main_processing(
                 raise
             except Exception:
                 detail = _failure_summary("processing or export failed", failure_record)
-                logger.exception("{}", _failure_summary("PO peak-check workflow failed.", failure_record))
+                logger.exception("PO peak-check workflow failed.")
                 dashboard.finish(outcome="FAILED", detail=detail)
                 raise

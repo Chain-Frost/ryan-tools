@@ -316,7 +316,8 @@ def test_qa_failure_logs_full_path_and_diagnostic_reasons(tmp_path: Path, workfl
         patch.object(module.logger, "error") as error,
     ):
         pool.return_value.__enter__.return_value.map.return_value = [invalid_rows]
-        assert module.main_processing(paths_to_process=[tmp_path], use_live_dashboard=False) is False
+        result = module.main_processing(paths_to_process=[tmp_path], output_dir=tmp_path, use_live_dashboard=False)
+        assert result is False
         exporter.return_value.save_to_excel.assert_called_once()
 
     error.assert_any_call(
@@ -344,9 +345,11 @@ def test_qa_worker_attributes_exception_to_actual_csv_path(tmp_path: Path, workf
         with (
             patch.object(peak, "analyze_peak_csv", side_effect=error),
             patch.object(peak.logger, "exception") as exception_log,
-            pytest.raises(OSError, match="synthetic failure"),
+            pytest.raises(peak._PeakWorkerError, match="synthetic failure") as raised,
         ):
             peak._analyze_peak_worker(str(failing_path), MagicMock())
+        assert raised.value.path == str(failing_path)
+        assert raised.value.reason == "OSError: synthetic failure in second CSV"
         exception_log.assert_called_once_with("Failed to analyse CSV input {}", failing_path)
     else:
         with (
