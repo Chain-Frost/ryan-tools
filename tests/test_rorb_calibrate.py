@@ -114,6 +114,29 @@ def test_canonical_reader_rejects_invalid_or_ambiguous_table(tmp_path: Path, rep
         calibration.parse_hydrographs(output)
 
 
+def test_reject_exact_clock_collapsing_at_float_precision(tmp_path: Path) -> None:
+    output = tmp_path / "collapsed.out"
+    output.write_text(
+        "Inc Time Hyd001 Hyd002\n1 1.00000000000000001 2 3\n2 1.00000000000000002 4 5\nEnd\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Hydrograph times are not strictly increasing"):
+        calibration.parse_hydrographs(output)
+
+
+def test_accept_distinct_float_clock_at_scoring_boundary(tmp_path: Path) -> None:
+    output = tmp_path / "distinct.out"
+    output.write_text(
+        "Inc Time Hyd001 Hyd002\n1 1.0 2 3\n2 1.000000000000001 4 5\nEnd\n",
+        encoding="utf-8",
+    )
+    assert calibration.parse_hydrographs(output) == {
+        "Inc": [1, 2],
+        "Time": [1.0, 1.000000000000001],
+        "Hyd001": [2, 4],
+        "Hyd002": [3, 5],
+    }
+
 def test_signed_report_preserves_printed_clock_and_footer_scope(tmp_path: Path) -> None:
     output = tmp_path / "signed.out"
     report = (

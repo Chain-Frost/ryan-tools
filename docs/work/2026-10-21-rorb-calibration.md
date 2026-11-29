@@ -289,3 +289,24 @@ installed-wheel pass is claimed. After publication reconcile to then-current mai
 verify actual public wheel version/hash/imports, run calibration suite on 3.11 then
 3.14, repeat the exact custody replay with the final consumer and published wheel,
 obtain independent review and submit a PR for separate coordinator approval.
+
+### Retain the legacy scoring-clock guard
+
+The independent upstream #251 Windows review explicitly noted that distinct exact source
+times can collapse at float precision. Reproduced against installed published PyRORB
+26.11.29.2 (authenticated wheel SHA-256
+`9b0c993fb1515ac4bcd6ac0639ff92fae8901dd6adda531e10dd485537a0eedf`):
+the canonical table correctly retains two distinct Decimal source times, while both
+float convenience values are 1.0. The prior prepared adapter incorrectly admitted
+that scoring clock. Restore #145's strict increasing-float check **after** adapting the
+validated canonical rows. This is a consumer representation guard, not a change to the
+upstream parser, clocks or numerical source grammar.
+
+Focused extracted-function probes on Python 3.13.5 using the installed public wheel:
+reproduced the prior acceptance of collapsed clocks, verified rejection after the fix,
+verified a nearby representably distinct clock retained all four columns, and confirmed
+the existing lowercase bare-table publication dependency remains. Added the two
+clock controls to the committed calibration tests. Full candidate suite and published
+compatibility wheel qualification remain pending; no upstream changes, native launches,
+or private archive acceptance. Coordinate the eventual import namespace with PY-F
+against its actual published artifact, not an unpublished import path.

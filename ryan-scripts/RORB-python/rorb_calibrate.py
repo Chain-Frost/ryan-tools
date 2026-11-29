@@ -26,7 +26,7 @@ from pathlib import Path
 from statistics import mean
 from typing import Any, cast
 
-SCRIPT_VERSION = "2026-11-29.1"
+SCRIPT_VERSION = "2026-11-29.2"
 
 # Editable settings. Paths are relative to the invocation directory unless absolute.
 # Leave both report paths unset for calibration; choose only one observation source.
@@ -58,6 +58,7 @@ HMA_WINDOW = 50
 # DRY_RUN also suppresses archive exports and overrides EXECUTE.
 EXECUTE = False
 DRY_RUN = False
+
 
 @dataclass(frozen=True)
 class Combination:
@@ -125,11 +126,16 @@ def parse_hydrographs(path: Path) -> dict[str, list[float]]:
 
     # Canonical rows already contain validated finite numeric values. Keep the
     # script's float-list interface, printed column names and clocks unchanged.
-    return {
-        column: [float(cast(int | float, row[column])) for row in table.rows]
+    data = {
+        column: [float(cast("int | float", row[column])) for row in table.rows]
         for column in table.columns
         if column != "line"
     }
+    # Exact printed times can round to equal floats at the scoring boundary.
+    if any(b <= a for a, b in itertools.pairwise(data["Time"])):
+        message = "Hydrograph times are not strictly increasing"
+        raise ValueError(message)
+    return data
 
 
 def csv_observations(path: Path, time_field: str, flow_field: str) -> tuple[list[float], list[float]]:
