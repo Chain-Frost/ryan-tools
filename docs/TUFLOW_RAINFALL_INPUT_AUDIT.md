@@ -152,3 +152,5 @@ This does not establish the effective global or spatial rainfall. Other
 rainfall commands, including grid and SA rainfall, remain unsupported.
 
 Forcing-definition groups additionally compare the full BC-adjusted time series, time adjustment, selected column, and source identities. Equal totals alone do not establish equal forcing; neither grouping certifies spatial application. Resolved source paths are retained when exposed by the BC database reader.
+
+Explicit nonfinite materials values are unresolved. When the dependency collapses blank and NaN tokens, the audit only restores a neutral default when the original material-table field is proven blank under an explicit, unambiguous Material ID header. Other ambiguous missing values fail closed.

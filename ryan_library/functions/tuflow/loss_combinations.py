@@ -210,18 +210,18 @@ def observed_pairs_from_check_grids(
             _check_raster_alignment(datasets)
             counts: Counter[tuple[int, int]] = Counter()
             for _, window in mat.block_windows(1):
-                m = mat.read(1, window=window, masked=True)
-                s = soil.read(1, window=window, masked=True)
-                missing = np.ma.getmaskarray(m) | np.ma.getmaskarray(s)
+                m = mat.read(1, window=window)
+                s = soil.read(1, window=window)
+                missing = (mat.read_masks(1, window=window) == 0) | (soil.read_masks(1, window=window) == 0)
                 if active is not None:
-                    a = active.read(1, window=window, masked=True)
-                    selected = ~np.ma.getmaskarray(a) & (np.asarray(a.data) != 0)
+                    a = active.read(1, window=window)
+                    selected = (active.read_masks(1, window=window) != 0) & (a != 0)
                     if bool(np.any(selected & missing)):
                         _fail("Explicitly active cells have missing material/soil assignments")
                     valid = selected & ~missing
                 else:
                     valid = ~missing
-                _add_raster_pairs(counts, np.asarray(m.data)[valid], np.asarray(s.data)[valid])
+                _add_raster_pairs(counts, m[valid], s[valid])
     return tuple(ObservedPair(a, b, count) for (a, b), count in sorted(counts.items()))
 
 

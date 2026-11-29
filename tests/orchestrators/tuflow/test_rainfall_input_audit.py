@@ -297,3 +297,33 @@ def test_unresolved_bc_time_coordinates(times: tuple[float, float]) -> None:
 
     with pytest.raises(ValueError, match="strictly increasing"):
         audit_module._bc_series(InvalidTimeBC(), "RF1", {}, "TP01")
+
+
+@pytest.mark.parametrize("value", ["nan", float("nan"), "inf", "<NA>"])
+def test_explicit_invalid_material_values_are_not_neutral(value: str | float) -> None:
+    assert _material_definition(1, {"Manning's n": 0.03, "Rainfall Losses": value}).status == "unresolved"
+    assert _material_definition(1, {"Manning's n": 0.03, "Fraction Impervious": value}).status == "unresolved"
+
+
+def test_installed_reader_distinguishes_blank_and_nan_material_fields(tmp_path: Path) -> None:
+    from pytuflow import TCF
+
+    materials = tmp_path / "materials.csv"
+    materials.write_text(
+        "Material ID,Manning's n,Rainfall Losses,Fraction Impervious\n"
+        "1,0.03,,\n"
+        "2,0.03,nan,0\n"
+        '3,0.03,"0,0",nan\n'
+        '4,0.03,"30,5",0.5\n',
+        encoding="utf-8",
+    )
+    control = tmp_path / "model.tcf"
+    control.write_text("Read Materials File == materials.csv\n", encoding="utf-8")
+    findings: list[audit_module.Finding] = []
+    rows = audit_module._material_rows(TCF(control).context(), findings, 1)
+    assert [row.status for row in rows] == ["defined", "unresolved", "unresolved", "defined"]
+    assert rows[0].initial_loss_mm == rows[0].continuing_loss_mm_h == rows[0].fraction_impervious == 0
+    assert rows[3].initial_loss_mm == 30
+    assert rows[3].continuing_loss_mm_h == 5
+    assert rows[3].fraction_impervious == 0.5
+    assert any(finding.code == "MATERIAL_LOSS_UNRESOLVED" for finding in findings)
