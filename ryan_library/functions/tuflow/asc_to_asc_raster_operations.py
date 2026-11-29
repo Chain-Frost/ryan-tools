@@ -877,6 +877,7 @@ def compute_stat(
     nested_source_files: list[str] | None = None,
     original_input_groups: list[list[str]] | None = None,
     normalize_raster_row_direction: bool = False,
+    output_nodata_nan: bool = False,
 ) -> None:
     """Write a supported cell-wise ASC_to_ASC-style statistic.
 
@@ -908,7 +909,8 @@ def compute_stat(
     Only mean, median, minimum and maximum statistics are supported. With
     normalize_raster_row_direction=True, compatible south-up inputs are read
     in north-up window order; masks and source IDs follow the same rows.
-    The default requires identical input transforms.
+    The default requires identical input transforms. With output_nodata_nan,
+    finite statistic values cannot collide with the output NoData sentinel.
 
     For a maximum over duration statistics, ``nested_source_files`` and
     ``original_input_groups`` compose the original TP IDs while writing the
@@ -965,6 +967,9 @@ def compute_stat(
                 _validate_inputs([datasets[0], *nested_sources], [input_paths[0], *nested_paths])
             _record_inputs([*datasets, *nested_sources], options, measured)
             profile, output_nodata = _output_profile(datasets[0], extra_args, threads=options.threads_text)
+            if output_nodata_nan:
+                output_nodata = float("nan")
+                profile["nodata"] = output_nodata
             destination = stack.enter_context(closing(_open_raster(temporary_path, "w", profile)))
             source_destination: _RasterDataset | None = None
             source_counts = np.zeros(len(legend_inputs) + 1, dtype=np.int64)
