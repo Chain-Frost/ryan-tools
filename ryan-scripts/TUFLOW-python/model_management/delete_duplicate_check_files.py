@@ -470,7 +470,7 @@ def _sqlite_readonly_uri(path: Path) -> str:
 
 
 def _check_gpkg_sidecars(path: Path) -> None:
-    for suffix in ("-wal", "-journal"):
+    for suffix in ("-wal", "-journal", "-shm"):
         if Path(f"{path}{suffix}").exists():
             raise GeoPackageComparisonError(f"SQLite sidecar is present: {path.name}{suffix}")  # noqa: EM102
 

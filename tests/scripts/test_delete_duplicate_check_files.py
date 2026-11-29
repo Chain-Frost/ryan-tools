@@ -317,6 +317,17 @@ def test_geopackage_sqlite_uri_escapes_network_share_path_components(utility: Mo
     assert uri.endswith("/Model%20Results/Run%20%231.gpkg?mode=ro")
 
 
+def test_logical_gpkg_comparator_rejects_sqlite_sidecars(utility: ModuleType, tmp_path: Path) -> None:
+    first = tmp_path / "Model_32m_TP01_Check.gpkg"
+    second = tmp_path / "Model_32m_TP02_Check.gpkg"
+    rows = [(point_blob(1, 2), "same")]
+    write_geopackage(first, "TP01", rows=rows, timestamp="2026-01-01T00:00:00Z")
+    write_geopackage(second, "TP02", rows=rows, timestamp="2026-01-02T00:00:00Z")
+    Path(f"{first}-shm").touch()
+    with pytest.raises(utility.GeoPackageComparisonError, match="sidecar"):
+        utility.compare_geopackages(first, second)
+
+
 def test_non_scan_report_does_not_claim_a_logical_comparison(utility: ModuleType, tmp_path: Path) -> None:
     report = utility.write_report(
         duplicate_groups=[],
