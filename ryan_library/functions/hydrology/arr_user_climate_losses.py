@@ -11,13 +11,13 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from math import isfinite
-from typing import Any, cast
+from typing import Any, TypeAlias, cast
 
 from .rainfall_loss_screening import LossSpec
 
-type ArrEventKey = tuple[str, int, str | None]
-type ArrLossSchedules = Mapping[str, LossSpec | Mapping[int, LossSpec]]
-type ArrFactorProvider = Callable[[int, str], tuple[float, float]]
+ArrEventKey: TypeAlias = tuple[str, int, str | None]
+ArrLossSchedules: TypeAlias = Mapping[str, LossSpec | Mapping[int, LossSpec]]
+ArrFactorProvider: TypeAlias = Callable[[int, str], tuple[float, float]]
 
 
 @dataclass(frozen=True, slots=True)
