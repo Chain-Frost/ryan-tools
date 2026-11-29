@@ -15,7 +15,7 @@ NODATA_POLICY: Literal["require_all", "zero", "exclude"] = "require_all"
 ALL_ORIGINAL_RUNS = False
 NORMALIZE_RASTER_ROW_DIRECTION = False
 DIRECT_RESULT_TYPES = ("d_Max", "h_Max", "d_HR_Max", "h_HR_Max", "V_Max")
-DIRECT_INPUT_GLOB_TEMPLATE = "**/*_{result_type}.tif"
+DIRECT_INPUT_GLOB_TEMPLATE = "**/*{result_type}.tif"
 DIRECT_OUTPUT_FILENAME_TEMPLATE = "all_runs_maximum_{result_type}.tif"
 
 # Add, remove, or rename axes freely. One maximum job is created for every combination.
@@ -27,12 +27,12 @@ TEMPLATE_AXES: dict[str, list[str]] = {
 INPUT_GLOB_TEMPLATE = "{scenario}/{event}/grids/*_{result_type}.tif"
 OUTPUT_FILENAME_TEMPLATE = "site_05_mineModel_{scenario}_{event}_Max_08M_{result_type}.tif"
 WORKERS: int | None = None
-CACHE_MB = 128
-CHUNK_MB = 256
-MEMORY_BUDGET_MB: int | None = None
+GDAL_CACHE_MB = 128
+CHUNK_MEMORY_MB = 256
+TOTAL_MEMORY_BUDGET_MB: int | None = None
 GDAL_THREADS: int | None = None
 VSI_CACHE_MB = 0
-REPORT_PHASES = True
+REPORT_PHASE_TIMINGS = True
 USE_LIVE_DASHBOARD = True
 LIVE_REFRESH_PER_SECOND = 2.0
 LIVE_MAX_ROWS = 10
@@ -131,12 +131,12 @@ def main(
         normalize_raster_row_direction=(
             NORMALIZE_RASTER_ROW_DIRECTION if normalize_raster_row_direction is None else normalize_raster_row_direction
         ),
-        cache_mb=CACHE_MB if cache_mb is None else cache_mb,
-        chunk_mb=CHUNK_MB if chunk_mb is None else chunk_mb,
-        memory_budget_mb=MEMORY_BUDGET_MB if memory_budget_mb is None else memory_budget_mb,
+        cache_mb=GDAL_CACHE_MB if cache_mb is None else cache_mb,
+        chunk_mb=CHUNK_MEMORY_MB if chunk_mb is None else chunk_mb,
+        memory_budget_mb=TOTAL_MEMORY_BUDGET_MB if memory_budget_mb is None else memory_budget_mb,
         gdal_threads=GDAL_THREADS if gdal_threads is None else gdal_threads,
         vsi_cache_mb=VSI_CACHE_MB if vsi_cache_mb is None else vsi_cache_mb,
-        report_phases=REPORT_PHASES if report_phases is None else report_phases,
+        report_phases=REPORT_PHASE_TIMINGS if report_phases is None else report_phases,
         workers=workers if workers is not None else WORKERS,
         dry_run=dry_run,
         use_live_dashboard=USE_LIVE_DASHBOARD if use_live_dashboard is None else use_live_dashboard,

@@ -1,0 +1,32 @@
+# Raster processing integration (WP-A)
+
+| Field | Value |
+| --- | --- |
+| Status | Implementation candidate; acceptance pending |
+| Owner | WP-A / integration coordinator |
+| Created | 2026-11-29 |
+| Updated | 2026-11-29 |
+| Next review | 2026-12-06 |
+| Baseline | main `500feb7eca4389b3a32cbfda1cf90a1029b70a5c` |
+| Integration branch | `integration/raster-processing-wp-a` |
+
+## Delivery
+
+- PR #325 exact original head `3d1d3858b07ec35593510c4026ca6af9440204eb` is retained as a merge parent of `8c0f6f4f2dcb81de2dbb003b8e3ab4126812a1e1`. Preserve performance, source output, current metadata and Python 3.11 type aliases.
+- PR #207 exact original head `c7d063502e43391560fdd877e117cc6bcd064faf` is retained as a merge parent of `21bf0383b5fbd86626542dc9943e10af9cab8846`. Integrate raster-only changes. Do not revert POMM from WP03/#267/#251, official Rasterio typing or current NoData semantics.
+- #333: opt-in canonical north-up view via bounded row-reversed value and mask reads; preserve exact affine matching, TP and duration provenance. Implementation commit `3da25ed4b27068300cdc750b376e6bd89f1efd27`.
+- #343: separate roots, explicit policy, five-result-type original-run preset, shared raster engine, read-only dry-run and selection manifest, catalogue discovery. Implementation commit `f1970735b25b3259196405ec24dba75b0a6af9a4`.
+- #328 stays deferred; no automatic input staging, copying, conversion or extensive new SMB optimisation.
+- #119 remains separate: shared GDAL/helper/package reconciliation on its own branch after WP-A integration; existing contributor/RTIO project gates remain mandatory.
+
+## Validation
+
+Historical evidence: #325 143 focused tests, installed wheel, independent review and successful hosted CI at its original head; #207 successful hosted CI, source/legend and real-raster evidence at its original head. These are not tests of the integrated candidate. New synthetic fixture regressions are supplied for mixed orientation, masks, COG, multiwindow TP/duration provenance, direct zero policy, all five result types, discovery and dry-run. Full final-head Python 3.11 tests, Ruff, strict Pyright, build and installed-wrapper tests require a repository checkout or hosted runner. Python 3.14 is required before release.
+
+The execution container could not resolve github.com for git access. The authenticated GitHub connector was used to create commits and advance the integration branch; no main merge or release is authorised. A standalone south-up COG fixture check using available Rasterio is not integrated numerical acceptance.
+
+## Acceptance and integration
+
+1. Qualify the combined candidate at exact SHA (Python 3.11 CI, focused real-GDAL tests, Ruff, strict typing, isolated wheel and copied-wrapper checks); resolve review findings. Retain original evidence.
+2. Local Windows project acceptance: #333 mixed 120-input ensemble, independently compare values, masks, canonical transforms, exact source IDs and counts, including 12 TP groups and six maxima. Replace the project-local reader override with the maintained flag only in a separate test wrapper. #207 real incomplete-bin control and opt-in results; #343 15 runs / 75 grids, five maximum rasters in a NEW destination, masks and cellwise references. No writes to reference outputs or inputs.
+3. Obtain integration-coordinator approval; use a history-preserving merge commit for the parent rather than squash/rebase if repository settings permit. Original PRs must be linked as integrated, not separately merged. Keep #328 and #119 outside the candidate. Python 3.14 and release acceptance follow repository policy.

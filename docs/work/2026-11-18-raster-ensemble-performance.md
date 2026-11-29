@@ -31,6 +31,10 @@ this work starts from current main and does not adopt or resolve that separate s
 - Verify values, masks, source IDs, legend counts and metadata, then build and smoke-test the installed wheel.
 - Record bounded synthetic performance separately from genuine Windows/full-resolution/SMB acceptance.
 
+## Integration update (2026-11-29)
+
+The original #325 evidence below is retained. WP-A reconciles it with #207, adds #333/#343, and owns combined qualification in the [integration record](2026-11-29-raster-processing-integration.md). The direct maximum wrapper is now catalogued by #343; the mean/median wrappers remain uncatalogued. Full project and SMB optimisation remains separate in #328.
+
 ## Current state
 
 Implementation and local acceptance are complete. Source output remains enabled by default in both maintained wrappers.

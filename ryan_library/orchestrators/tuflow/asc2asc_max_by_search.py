@@ -114,6 +114,9 @@ def discover_max_jobs(
     if any(search.original_result_type is not None for search in searches) and destination_directory == source_directory:
         msg = "Original-run maximums require a separate output root"
         raise ValueError(msg)
+    if destination.exists() and not destination.is_dir():
+        msg = f"Output root is not a directory: {destination}"
+        raise ValueError(msg)
     exclude_subtree = (
         destination_directory != source_directory and destination_directory.is_relative_to(source_directory)
     )
@@ -126,6 +129,9 @@ def discover_max_jobs(
             raise ValueError(msg)
         output_file = destination / validate_output_filename(search.output_filename)
         normalized_output = output_file.resolve()
+        if output_file.is_symlink() or (output_file.exists() and not output_file.is_file()):
+            msg = f"Output must be a regular file destination: {output_file}"
+            raise ValueError(msg)
         if normalized_output in seen_outputs:
             msg = f"Multiple searches produce the same output: {output_file}"
             raise ValueError(msg)
@@ -144,6 +150,11 @@ def discover_max_jobs(
                 continue
             resolved = path.resolve()
             if resolved in seen_outputs or (exclude_subtree and resolved.is_relative_to(destination_directory)):
+                continue
+            if path.stat().st_size == 0 and search.original_result_type is not None:
+                if _is_original_run(path, search.original_result_type):
+                    msg = f"Original run raster is empty: {path}"
+                    raise ValueError(msg)
                 continue
             if not resolved.is_relative_to(source_directory):
                 msg = f"Input resolves outside the search root: {path}"

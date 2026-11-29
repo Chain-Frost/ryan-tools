@@ -9,6 +9,7 @@ Current script inventory scope with #118, #145 and #350: 166-file lifecycle audi
 
 | Work front / status record | Status | Owner | Updated | Next review | Next action / dependency |
 | --- | --- | --- | --- | --- | --- |
+| [Raster processing integration](2026-11-29-raster-processing-integration.md) | Implementation candidate; acceptance pending | WP-A / coordinator | 2026-11-29 | 2026-12-06 | Integrated #207/#325; #333 and #343 implemented with new regressions, exact-head qualification pending. #328 deferred, #119 external acceptance separate. |
 | [Raster ensemble performance](2026-11-18-raster-ensemble-performance.md) | Active integration | WP-A / maintainer | 2026-11-29 | 2026-12-06 | Source-enabled pipeline verified: 143 focused tests, copied installed wrappers and bounded 1.56x/3.52x strip/tile throughput gains. Review `perf/raster-ensemble-throughput` PR/CI, then measure full project data on Windows; no merge authorised. |
 | [Raster source output and incomplete TP bins](2026-11-05-raster-source-pr207.md) | Active integration | WP-A / maintainer | 2026-11-29 | 2026-12-06 | Reconciled raster-specific #207 changes with #325; final candidate checks and real-data incomplete-bin acceptance pending. POMM remains on current main. |
 | [TUFLOW rainfall to RORB STM](2026-11-28-rorb-storm-conversion.md) | Public rainfall conversion verified; native and upstream release pending | #118 maintainer | 2026-11-28 | 2026-12-05 | Compare a matching RORBwin 6.52 reference, then qualify adoption of the released #252 codec under #346. |

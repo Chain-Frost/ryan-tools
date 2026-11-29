@@ -121,6 +121,46 @@ legend paths and cell counts are unchanged. Both TP statistics and duration
 maxima receive the same setting through their job records, including spawned
 workers and COG inputs.
 
+## Direct maximum of all original runs
+
+The maintained `run_asc_to_asc_maximum_searches.py` wrapper retains its
+editable scenario/event/result templates and default `require_all` policy.
+For #343, opt into the result-type-only preset and explicitly select zero:
+
+```powershell
+python run_asc_to_asc_maximum_searches.py --all-original-runs --input-root "C:\data\grids" --output-root "C:\data\maximum_candidate" --nodata-policy zero --dry-run --no-pause
+```
+
+Review the exact paths and counts, then omit `--dry-run` to execute. The
+wrapper can run from a different drive from either root. It never stages,
+copies or synchronizes input files. Editable settings are `WORKING_DIR`,
+`OUTPUT_ROOT`, `ALL_ORIGINAL_RUNS`, `NODATA_POLICY` and the
+`DIRECT_*_TEMPLATE` / `DIRECT_RESULT_TYPES` constants. The original-run preset
+requires a distinct destination, defaults to recursive matching for
+`d_Max`, `h_Max`, `d_HR_Max`, `h_HR_Max`, `V_Max`, and uses the shared
+TUFLOW parser to require original AEP, duration and TP components.
+It excludes the separate destination subtree, every configured output, and
+non-original ensemble statistics/check/DEM files. An empty matched original
+raster is an error. Select a root containing only the intended runs and check
+the manifest; filename discovery does not establish simulation completion.
+
+The five jobs use the same explicitly chosen policy, not elevation-specific
+TP statistics defaults. Under zero, invalid cells contribute zero only when
+at least one input is valid; all-invalid cells remain NoData. Output NoData is
+NaN for maximum-search jobs with this policy, avoiding collisions with any
+finite valid value, including zero and negative values. This does not change
+the library or TP workflow default output sentinel. The workflow applies no
+TP/duration grouping or implicit resampling. Row normalization is independently
+opt-in, and all resource options from the ensemble wrappers are available.
+
+Dry-run prints a complete selection and resource manifest without creating
+a destination or other files. A real original-run execution writes a uniquely
+named JSON selection manifest before starting the process pool; it describes
+planned jobs, not a completion receipt. Existing output files may be replaced
+by the normal safe raster publication mechanism: use a new output root for
+acceptance runs. Discovery is exposed in the MCP workflow catalogue as
+`tuflow_raster_direct_maximum`.
+
 ## Source rasters and legends
 
 Every supported `compute_stat()` operation can write a source raster by passing
