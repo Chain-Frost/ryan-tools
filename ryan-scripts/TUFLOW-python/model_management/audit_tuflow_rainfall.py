@@ -186,7 +186,9 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
             if grd_source is None and grd_layer is not None:
                 message = "--grd-check-layer requires --grd-check"
                 raise ValueError(message)
-            if reconstruct and (grid_mask is None or any(p is not None for p in (grd_source, grid_material, grid_soil))):
+            if reconstruct and (
+                grid_mask is None or any(p is not None for p in (grd_source, grid_material, grid_soil))
+            ):
                 message = "Reconstruction requires only an active mask and optional rainfall footprint, not check IDs"
                 raise ValueError(message)
             if not reconstruct and grd_source is None and (grid_material is None or grid_soil is None):
