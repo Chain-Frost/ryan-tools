@@ -15,6 +15,7 @@ import rasterio
 import rasterio.crs
 import rasterio.io
 from shapely.geometry import Point, shape
+from shapely.geometry.base import BaseGeometry
 
 from ...functions.geometry.raster_coordinates import pixel_centre
 from ...functions.tuflow.loss_combinations import (
@@ -133,19 +134,26 @@ def _polygon_assignments(
                 message = f"Unsupported assignment polygon: {path}"
                 raise UnresolvedLossCombinationError(message)
             value = _identifier(feature.properties[fields[0]])
-            members: list[int] = []
-            for cell, point in centres.items():
-                if geometry.touches(point):
-                    message = f"Ambiguous cell centre on polygon boundary: {path}, cell {cell}"
-                    raise UnresolvedLossCombinationError(message)
-                if geometry.contains(point):
-                    if cell in seen and seen[cell] != value:
-                        message = f"Conflicting polygon IDs in one layer: {path}, cell {cell}"
-                        raise UnresolvedLossCombinationError(message)
-                    seen[cell] = value
-                    members.append(cell)
-            assignments.append(CellAssignment(value, f"{_source(item)} {path} feature {feature.id}", tuple(members)))
+            members = _polygon_members(geometry, centres, seen, value, path)
+            assignments.append(CellAssignment(value, f"{_source(item)} {path} feature {feature.id}", members))
     return assignments
+
+
+def _polygon_members(
+    geometry: BaseGeometry, centres: dict[int, Point], seen: dict[int, int], value: int, path: Path
+) -> tuple[int, ...]:
+    members: list[int] = []
+    for cell, point in centres.items():
+        if geometry.touches(point):
+            message = f"Ambiguous cell centre on polygon boundary: {path}, cell {cell}"
+            raise UnresolvedLossCombinationError(message)
+        if geometry.contains(point):
+            if cell in seen and seen[cell] != value:
+                message = f"Conflicting polygon IDs in one layer: {path}, cell {cell}"
+                raise UnresolvedLossCombinationError(message)
+            seen[cell] = value
+            members.append(cell)
+    return tuple(members)
 
 
 def _footprint_cells(path: Path, grid: _CellGrid) -> tuple[int, ...]:
