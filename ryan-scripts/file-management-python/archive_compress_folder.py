@@ -130,7 +130,9 @@ def _monitor_staging(archive: Path, progress: Progress, task: TaskID, stop: thre
         rate = max(0, size - previous_size) / max(now - previous_time, 0.001) / 1024**2
         status = f"{size / 1024**3:.2f} GiB"
         progress.update(
-            task, activity=status, rate=f"{rate:.2f} MiB/s",
+            task,
+            activity=status,
+            rate=f"{rate:.2f} MiB/s",
             last_growth=f"{int(now - last_growth)} seconds ago",
         )
         previous_size, previous_time = size, now
@@ -266,7 +268,9 @@ def main(
         disable=not interactive,
     ) as progress:
         task = progress.add_task(
-            "Compressing folders", total=len(jobs), activity="Waiting for 7-Zip output",
+            "Compressing folders",
+            total=len(jobs),
+            activity="Waiting for 7-Zip output",
             folder=jobs[0].folder.name if len(jobs) == 1 else f"{len(jobs)} selected folders",
         )
         stop_monitor = threading.Event()
