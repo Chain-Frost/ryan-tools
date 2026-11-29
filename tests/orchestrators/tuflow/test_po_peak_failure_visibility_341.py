@@ -59,6 +59,7 @@ def test_omitted_count_and_record_path_with_bounded_rows(tmp_path: Path, width: 
     assert str(path) in note.plain
     dashboard.console.print(dashboard._render())
     assert "Failed files not shown: 5" in output.getvalue()
+    assert len(output.getvalue().splitlines()) <= height
 
 
 @pytest.mark.parametrize("enabled", [False, True])
@@ -76,8 +77,11 @@ def test_spawn_pool_retains_complete_failure_record_and_report_rows(tmp_path: Pa
     # Actual workers, explicitly spawned even on POSIX; retain the production
     # Loguru queue and ordered/chunked ProcessPoolExecutor.map.
     spawn_executor = partial(cf.ProcessPoolExecutor, mp_context=multiprocessing.get_context("spawn"))
+    stream = StringIO()
+    console = Console(file=stream, width=100, height=30, force_terminal=enabled)
     with (
         patch.object(peak.cf, "ProcessPoolExecutor", side_effect=spawn_executor),
+        patch("ryan_library.functions.live_dashboard._DashboardConsole", return_value=console),
         patch.object(peak, "ExcelExporter") as exporter,
     ):
         assert peak.main_processing(
@@ -92,6 +96,13 @@ def test_spawn_pool_retains_complete_failure_record_and_report_rows(tmp_path: Pa
         exporter.return_value.save_to_excel.assert_called_once()
         report = exporter.return_value.save_to_excel.call_args.kwargs["data_frame"]
         assert len(report) == 14
+        assert report["status"].tolist().count("EMPTY_FILE") == 2
+
+    if enabled:
+        assert "Full failure record:" in stream.getvalue()
+        assert "bad_0_PO.csv" in stream.getvalue()
+    else:
+        assert stream.getvalue() == ""
 
     records = list(output_dir.glob("po_peak_failures_*.jsonl"))
     assert len(records) == 1
@@ -116,6 +127,7 @@ def test_fatal_worker_exception_keeps_identity_across_pickle(tmp_path: Path) -> 
         )
         with pytest.raises(peak._PeakWorkerError) as exc:
             peak._analyze_peak_worker(str(path), config)
-    restored = pickle.loads(pickle.dumps(exc.value))
+    restored = pickle.loads(pickle.dumps(exc.value))  # noqa: S301 - trusted synthetic exception
     assert restored.path == str(path)
-    assert "OSError: read failed" == restored.reason
+    assert isinstance(restored, peak._PeakWorkerError)
+    assert restored.reason == "OSError: read failed"

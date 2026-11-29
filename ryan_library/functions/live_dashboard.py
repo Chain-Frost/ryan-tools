@@ -535,7 +535,43 @@ class LiveWorkflowDashboard:
                 self._live.update(self._render(), refresh=True)
             self._last_refresh = now_monotonic
 
+    def _compact_failure_render(self, *, failed_count: int) -> RenderableType | None:
+        """Keep the record and progress accessible if a full table would be cropped."""
+        note = self._failure_note(omitted=failed_count)
+        if note is None:
+            return None
+        width = max(1, self.console.size.width)
+        height = self.console.size.height
+        note_rows = len(note.wrap(self.console, width))
+        if height - note_rows > _LIVE_PANEL_FIXED_ROW_ALLOWANCE:
+            return None
+
+        capacity = min(max(1, self.max_rows // 2), max(height - note_rows - 1, 0))
+        failures = list(islice((task for task in self._tasks.values() if task.status == "FAIL"), capacity))
+        compact_note = self._failure_note(omitted=failed_count - len(failures))
+        if compact_note is None:
+            return None
+        finished = sum(task.status in {"OK", "SKIP", "FAIL"} for task in self._tasks.values())
+        progress = Text(
+            f"Finished {finished}/{len(self._tasks)} | FAIL {failed_count} | {self._phase}",
+            no_wrap=True,
+            overflow="ellipsis",
+        )
+        details = [
+            Text(f"{task.index:03d} {task.label}: {task.detail}", style="red", no_wrap=True, overflow="ellipsis")
+            for task in failures
+        ]
+        return Group(compact_note, progress, *details)
+
     def _render(self) -> RenderableType:
+        failed_count = 0
+        if self._failure_record_path is not None:
+            failed_count = sum(task.status == "FAIL" for task in self._tasks.values())
+            if self._alert is None:
+                compact = self._compact_failure_render(failed_count=failed_count)
+                if compact is not None:
+                    return compact
+
         summary: Table = self._build_summary()
         task_tables: RenderableType = (
             self._build_task_table() if self.group_by is None else self._build_grouped_task_tables()
@@ -548,7 +584,6 @@ class LiveWorkflowDashboard:
         )
         renderable: RenderableType = dashboard_panel
         if self._failure_record_path is not None:
-            failed_count = sum(task.status == "FAIL" for task in self._tasks.values())
             visible_failures = sum(task.status == "FAIL" for task in self._visible_tasks())
             note = self._failure_note(omitted=failed_count - visible_failures)
             if note is not None:
@@ -734,8 +769,11 @@ class LiveWorkflowDashboard:
         terminal_height: int = self.console.size.height
         alert_rows = len(self._alert.lines) + 2 if self._alert is not None else 0
         # Budget for the actual wrapped record path, including narrow terminals.
-        note = self._failure_note(omitted=sum(task.status == "FAIL" for task in self._tasks.values()))
-        note_rows = len(note.wrap(self.console, max(1, self.console.size.width))) if note is not None else 0
+        note_rows = 0
+        if self._failure_record_path is not None:
+            note = self._failure_note(omitted=sum(task.status == "FAIL" for task in self._tasks.values()))
+            if note is not None:
+                note_rows = len(note.wrap(self.console, max(1, self.console.size.width)))
         available_rows = terminal_height - _LIVE_PANEL_FIXED_ROW_ALLOWANCE - alert_rows - note_rows
         max_rows = min(self.max_rows, max(available_rows, 1))
         if self.group_by is None:

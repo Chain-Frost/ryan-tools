@@ -12,7 +12,7 @@ __lazy_modules__: list[str] = ["pandas"]
 import concurrent.futures as cf
 import json
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -23,7 +23,7 @@ from pandas import DataFrame
 from ryan_library.functions.dashboard_workflow import await_future_with_dashboard_refresh
 from ryan_library.functions.excel_export import ExcelExporter
 from ryan_library.functions.live_dashboard import LiveWorkflowDashboard, WorkflowColumn, WorkflowStatus
-from ryan_library.functions.loguru_helpers import setup_logger, worker_initializer
+from ryan_library.functions.loguru_helpers import LogQueue, setup_logger, worker_initializer
 from ryan_library.functions.tuflow.po_timeseries_checks import (
     MALFORMED_INPUT_STATUSES,
     PeakCheckConfig,
@@ -117,6 +117,66 @@ def _file_outcome(rows: list[dict[str, object]]) -> WorkflowStatus:
     return "OK"
 
 
+def _process_files(
+    *,
+    files: Sequence[Path],
+    config: PeakCheckConfig,
+    max_workers: int | None,
+    chunksize: int,
+    log_queue: LogQueue,
+    dashboard: LiveWorkflowDashboard,
+    live_refresh_per_second: float,
+    record_failure: Callable[[Path, str, int | None], None],
+) -> tuple[list[dict[str, object]], Counter[WorkflowStatus]]:
+    """Collect ordered results and persist failures in the coordinator."""
+    all_rows: list[dict[str, object]] = []
+    status_counts: Counter[WorkflowStatus] = Counter()
+    # Keep ProcessPoolExecutor.map's ordered/chunked output contract,
+    # but wait on its blocking iterator in one helper thread so this
+    # coordinator can refresh Rich while a slow CSV is still running.
+    with (
+        cf.ProcessPoolExecutor(
+            max_workers=max_workers,
+            initializer=worker_initializer,
+            initargs=(log_queue,),
+        ) as executor,
+        cf.ThreadPoolExecutor(max_workers=1) as waiter,
+    ):
+        rows_iter = iter(
+            executor.map(
+                _analyze_peak_worker,
+                (str(path) for path in files),
+                (config for _ in files),
+                chunksize=chunksize,
+            )
+        )
+        for index in range(1, len(files) + 1):
+            dashboard.mark_running(index=index)
+            dashboard.refresh(force=True)
+            pending = waiter.submit(next, rows_iter)
+            try:
+                rows = await_future_with_dashboard_refresh(
+                    future=pending,
+                    dashboard=dashboard,
+                    refresh_per_second=live_refresh_per_second,
+                )
+            except _PeakWorkerError as exc:
+                failed_path = Path(exc.path)
+                failed_index = next((i for i, path in enumerate(files, 1) if path == failed_path), None)
+                record_failure(failed_path, exc.reason, failed_index)
+                if failed_index is not None:
+                    dashboard.mark_finished(index=failed_index, status="FAIL", detail=exc.reason)
+                raise
+            status = _file_outcome(rows)
+            status_counts[status] += 1
+            detail = _file_detail(rows=rows, file_path=files[index - 1], status=status)
+            if status == "FAIL":
+                record_failure(files[index - 1], detail, index)
+            dashboard.mark_finished(index=index, status=status, detail=detail)
+            all_rows.extend(rows)
+    return all_rows, status_counts
+
+
 def main_processing(
     *,
     paths_to_process: Sequence[Path],
@@ -178,7 +238,7 @@ def main_processing(
     )
     failure_record: Path | None = None
 
-    def record_failure(*, file_path: Path, reason: str, index: int | None) -> None:
+    def record_failure(file_path: Path, reason: str, index: int | None) -> None:
         nonlocal failure_record
         first_failure = failure_record is None
         failure_record = _append_failure_record(
@@ -205,52 +265,16 @@ def main_processing(
 
                 logger.info("Processing {} PO CSV file(s) for peak checks.", len(files))
                 dashboard.set_phase("Processing")
-                all_rows: list[dict[str, object]] = []
-                status_counts: Counter[WorkflowStatus] = Counter()
-                # Keep ProcessPoolExecutor.map's ordered/chunked output contract,
-                # but wait on its blocking iterator in one helper thread so this
-                # coordinator can refresh Rich while a slow CSV is still running.
-                with (
-                    cf.ProcessPoolExecutor(
-                        max_workers=max_workers,
-                        initializer=worker_initializer,
-                        initargs=(log_queue,),
-                    ) as executor,
-                    cf.ThreadPoolExecutor(max_workers=1) as waiter,
-                ):
-                    rows_iter = iter(
-                        executor.map(
-                            _analyze_peak_worker,
-                            (str(path) for path in files),
-                            (config for _ in files),
-                            chunksize=chunksize,
-                        )
-                    )
-                    for index in range(1, len(files) + 1):
-                        dashboard.mark_running(index=index)
-                        dashboard.refresh(force=True)
-                        pending = waiter.submit(next, rows_iter)
-                        try:
-                            rows = await_future_with_dashboard_refresh(
-                                future=pending,
-                                dashboard=dashboard,
-                                refresh_per_second=live_refresh_per_second,
-                            )
-                        except _PeakWorkerError as exc:
-                            failed_path = Path(exc.path)
-                            failed_index = next((i for i, path in enumerate(files, 1) if path == failed_path), None)
-                            record_failure(file_path=failed_path, reason=exc.reason, index=failed_index)
-                            if failed_index is not None:
-                                dashboard.mark_finished(index=failed_index, status="FAIL", detail=exc.reason)
-                            raise
-                        status = _file_outcome(rows)
-                        status_counts[status] += 1
-                        detail = _file_detail(rows=rows, file_path=files[index - 1], status=status)
-                        if status == "FAIL":
-                            record_failure(file_path=files[index - 1], reason=detail, index=index)
-                        dashboard.mark_finished(index=index, status=status, detail=detail)
-                        if rows:
-                            all_rows.extend(rows)
+                all_rows, status_counts = _process_files(
+                    files=files,
+                    config=config,
+                    max_workers=max_workers,
+                    chunksize=chunksize,
+                    log_queue=log_queue,
+                    dashboard=dashboard,
+                    live_refresh_per_second=live_refresh_per_second,
+                    record_failure=record_failure,
+                )
 
                 dashboard.set_phase("Aggregating")
                 if not all_rows:

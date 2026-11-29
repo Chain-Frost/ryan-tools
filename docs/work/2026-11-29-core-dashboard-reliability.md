@@ -29,3 +29,10 @@ coordination [#198](https://github.com/Chain-Frost/ryan-tools/issues/198) and
   installed-wheel/copied-wrapper validation; fresh independent review.
   Native Windows VS Code #308 and combined acceptance remain external.
   Python 3.14 must pass before release.
+
+2026-11-29: #308 exact-head independent review completed without findings.
+#310 annotation-only follow-up `ae8ee19b` fixes strict Pyright's deprecated
+Iterator overload of contextmanager. #354 initial preflight rejected main
+complexity and two test lint findings; extracted the process-pool loop and
+corrected the tests, adding compact rendering for short terminals. Initial
+Codex review on `9bf0162b` completed without findings; new head needs review.
