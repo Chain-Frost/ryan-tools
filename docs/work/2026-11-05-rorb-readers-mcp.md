@@ -2,10 +2,10 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Phase B complete; owner-requested dependency-policy follow-up in PR #145 |
+| Status | Phase B complete and #145 dependency policy merged; rainfall exporter consumer checks pending |
 | Owner | ChatGPT / maintainer |
 | Created | 2026-11-05 |
-| Updated | 2026-11-28 |
+| Updated | 2026-11-29 |
 | Next review | 2026-12-05 |
 | Baseline | Local main at `10b71898220d11feaff8256618ffb8eeec35f4ef` |
 | Delivery | [PR #344](https://github.com/Chain-Frost/ryan-tools/pull/344) merged; [v26.11.27.1](https://github.com/Chain-Frost/ryan-tools/releases/tag/v26.11.27.1) published; follow-up in [PR #145](https://github.com/Chain-Frost/ryan-tools/pull/145) |
@@ -481,3 +481,19 @@ The original 420-run receipt remains unrepeatable and is not relabelled
 physical output site identity, representative selection or critical duration.
 No native RORB execution, parent submodule gitlink edit, release or merge
 is part of this work. Review actual final-head CI before claiming success.
+
+
+## 2026-11-29 published rainfall exporter handoff
+
+PyRORB #249/#253 is integrated and the [26.11.29.2 release](https://pypi.org/project/pyrorb/26.11.29.2/)
+contains `runoff_routing.tuflow_rainfall.export_tuflow_rainfall` and the module CLI.
+The [release receipt](https://github.com/Chain-Frost/pyrorb/issues/213#issuecomment-7253378168)
+records public wheel SHA-256 `9b0c993fb1515ac4bcd6ac0639ff92fae8901dd6adda531e10dd485537a0eedf`
+and 93 installed-wheel tests. The existing rainfall presentation extractor has different
+row selection, bin-combination, metadata and output contracts; it is not a native-qualified
+boundary generator. Preserve that copied-script workflow and provide an explicit
+`--boundary` delegation to the released CLI rather than duplicating its numeric producer.
+The synthetic delayed-start two-column fixture, no-clobber and copied legacy entry point
+are consumer regression controls. Their execution and independent review remain pending.
+See [#346](https://github.com/Chain-Frost/ryan-tools/issues/346) for acceptance, with private
+calibration custody (#348) and matched project STM (#349) tracked independently.
