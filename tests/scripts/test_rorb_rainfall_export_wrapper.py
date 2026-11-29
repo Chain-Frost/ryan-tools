@@ -71,7 +71,8 @@ def test_copied_no_argument_legacy_presentation(tmp_path: Path) -> None:
         records = list(csv.reader(stream))
     assert records[0][0] == "Source File:"
     assert records[1] == ["Rows Extracted:", "475-519"]
-    assert records[2] == ["Time Increment", "Time (hour)", "Sub-catchment area", "Sub-area A"]
+    # Preserve the historical repeated "area" label rather than silently altering legacy CSVs.
+    assert records[2] == ["Time Increment", "Time (hour)", "Sub-catchment area area", "Sub-area A"]
     assert len(records[3:]) == 46
     assert [float(row[-1]) for row in records[3:5]] == [0.0, 7.0]
     assert float(records[-1][-1]) == 0.0
