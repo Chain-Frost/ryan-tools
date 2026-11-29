@@ -21,7 +21,9 @@ from ryan_library.orchestrators.tuflow import peak_check_po_csvs as peak
 
 
 def test_failure_survives_recent_successes(tmp_path: Path) -> None:
-    dashboard = LiveWorkflowDashboard(title="Peak checks", enabled=False, max_rows=3, columns=peak._QA_DASHBOARD_COLUMNS)
+    dashboard = LiveWorkflowDashboard(
+        title="Peak checks", enabled=False, max_rows=3, columns=peak._QA_DASHBOARD_COLUMNS
+    )
     dashboard.console = Console(width=100, height=30)
     dashboard.set_tasks([f"file_{i}_PO.csv" for i in range(20)])
     dashboard.set_failure_record_path(tmp_path / "failures.jsonl")
@@ -43,7 +45,9 @@ def test_failure_survives_recent_successes(tmp_path: Path) -> None:
 @pytest.mark.parametrize(("width", "height"), [(100, 30), (45, 12)])
 def test_omitted_count_and_record_path_with_bounded_rows(tmp_path: Path, width: int, height: int) -> None:
     output = StringIO()
-    dashboard = LiveWorkflowDashboard(title="Peak checks", enabled=False, max_rows=3, columns=peak._QA_DASHBOARD_COLUMNS)
+    dashboard = LiveWorkflowDashboard(
+        title="Peak checks", enabled=False, max_rows=3, columns=peak._QA_DASHBOARD_COLUMNS
+    )
     dashboard.console = Console(file=output, width=width, height=height)
     path = tmp_path / "complete.jsonl"
     dashboard.set_tasks([f"bad_{i}" for i in range(6)])

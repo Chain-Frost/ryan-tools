@@ -177,6 +177,12 @@ def _process_files(
     return all_rows, status_counts
 
 
+def _failure_summary(detail: str, failure_record: Path | None) -> str:
+    if failure_record is None:
+        return detail
+    return f"{detail}; full failure record: {failure_record}"
+
+
 def main_processing(
     *,
     paths_to_process: Sequence[Path],
@@ -353,11 +359,7 @@ def main_processing(
                 dashboard.finish(outcome="INTERRUPTED", detail=detail)
                 raise
             except Exception:
-                detail = "processing or export failed"
-                if failure_record is not None:
-                    detail += f"; full failure record: {failure_record}"
-                    logger.exception("PO peak-check workflow failed; full failure record: {}", failure_record)
-                else:
-                    logger.exception("PO peak-check workflow failed.")
+                detail = _failure_summary("processing or export failed", failure_record)
+                logger.exception("{}", _failure_summary("PO peak-check workflow failed.", failure_record))
                 dashboard.finish(outcome="FAILED", detail=detail)
                 raise
