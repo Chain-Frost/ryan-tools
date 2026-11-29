@@ -348,3 +348,38 @@ def test_installed_context_preserves_nested_conditional_assignment_order(tmp_pat
         assert [item.value for item in assignments] == ["1", value, "10"]
         assert all(item.control_file and item.line_number for item in assignments)
         assert any(item.command.casefold() == "rainfall boundary factor" and item.value == "1.2" for item in selected)
+
+
+@pytest.mark.parametrize("header", ["Rainfall Losses", "Rainfall Loss Parameters", "Infiltration Parameters"])
+def test_material_loss_header_aliases(header: str) -> None:
+    material = _material_definition(1, {"Manning's n": 0.03, header: "30,5"})
+    assert (material.initial_loss_mm, material.continuing_loss_mm_h, material.status) == (30, 5, "defined")
+
+
+def test_actual_pytuflow_global_boundary_bc_adjustments(tmp_path: Path) -> None:
+    from pytuflow import TCF
+
+    control = tmp_path / "model.tcf"
+    control.write_text(
+        "BC Control File == model.tbc\nBC Database == bc.csv\nRainfall Boundary Factor == 1.5\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "model.tbc").write_text("Global Rainfall BC == RF1\n", encoding="utf-8")
+    (tmp_path / "bc.csv").write_text(
+        "Name,Source,Column 1,Column 2,Add Col 1,Mult Col 2,Add Col 2\n"
+        "RF1,rain.csv,Time,Depth,0.5,2,1\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "rain.csv").write_text("Time,Depth\n0,0\n1,2\n2,3\n", encoding="utf-8")
+    findings: list[audit_module.Finding] = []
+    rows = audit_module._rainfall_rows(TCF(control).context(), findings, 1)
+    assert len(rows) == 1
+    result = rows[0]
+    assert result.boundary_kind == "global"
+    assert result.bc_adjusted_series == ((0.5, 1.0), (1.5, 5.0), (2.5, 7.0))
+    assert result.bc_adjusted_sum_mm == 13.0
+    assert result.global_boundary_factor == 1.5
+    assert result.boundary_factored_sum_mm == 19.5
+    assert result.spatially_adjusted_sum_mm is None
+    assert result.resolved_sources
+    assert {item.code for item in findings} == {"SPATIAL_RF_UNVERIFIED"}

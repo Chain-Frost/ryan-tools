@@ -47,6 +47,9 @@ class RainfallBoundary:
     database_time_addition: str = "0"
     bc_adjusted_series: tuple[tuple[float, float], ...] = ()
     resolved_sources: tuple[str, ...] = ()
+    boundary_kind: str = "gis-polygon"
+    global_boundary_factor: float | None = None
+    boundary_factored_sum_mm: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +147,17 @@ def _material_token(value: object) -> str:
     return "" if value is None else str(value).strip()
 
 
+_MATERIAL_PAIR_FIELDS = frozenset({"rainfall losses", "rainfall loss parameters", "infiltration parameters"})
+
+
+def _material_loss_pair(data: Mapping[str, object]) -> str | None:
+    """Recognise documented/legacy materials CSV loss-column labels."""
+    keys = [key for key in data if key.casefold() in _MATERIAL_PAIR_FIELDS]
+    if len(keys) > 1:
+        return None
+    return _material_token(data[keys[0]]) if keys else ""
+
+
 def _material_definition(material_id: int, data: Mapping[str, object]) -> MaterialDefinition:
     """Read material IL/CL, applying only documented TUFLOW optional defaults.
 
@@ -155,9 +169,11 @@ def _material_definition(material_id: int, data: Mapping[str, object]) -> Materi
     # PyTUFLOW's recognized materials schema permits an ID and Manning's n
     # alone. Optional rainfall losses and imperviousness then default to zero.
     # An unrecognized column set must still fail closed, not imply no losses.
-    if not any(key.casefold() in {"manning's n", "rainfall losses", "il", "cl"} for key in data):
+    if not any(key.casefold() in ({"manning's n", "il", "cl"} | _MATERIAL_PAIR_FIELDS) for key in data):
         return MaterialDefinition(material_id, None, None, None, "unresolved")
-    pair = _material_token(_row_value(data, "Rainfall Losses"))
+    pair = _material_loss_pair(data)
+    if pair is None:
+        return MaterialDefinition(material_id, None, None, None, "unresolved")
     if pair:
         values = pair.strip('"').split(",")
         il, cl = (_float(value) for value in values) if len(values) == 2 else (None, None)
@@ -207,7 +223,7 @@ def _db_rows(db: Any) -> list[tuple[object, dict[str, object]]]:
     return [(index, dict(zip(columns, row.tolist(), strict=True))) for index, row in frame.iterrows()]
 
 
-_MATERIAL_OPTIONAL_FIELDS = frozenset({"rainfall losses", "il", "cl", "fraction impervious"})
+_MATERIAL_OPTIONAL_FIELDS = _MATERIAL_PAIR_FIELDS | {"il", "cl", "fraction impervious"}
 
 
 def _blank_material_columns(header: tuple[str, ...], fields: list[str]) -> frozenset[str]:
@@ -360,7 +376,11 @@ def _add_rainfall_location(
 
 
 def _active_rainfall_names(
-    context: Any, index: int, findings: list[Finding], sources: dict[str, set[str]] | None = None
+    context: Any,
+    index: int,
+    findings: list[Finding],
+    sources: dict[str, set[str]] | None = None,
+    global_names: set[str] | None = None,
 ) -> dict[str, tuple[str | None, str | None]]:
     """Get names from active GIS RF polygon features, not all BC database rows."""
     locations: dict[str, tuple[str | None, str | None]] = {}
@@ -374,7 +394,8 @@ def _active_rainfall_names(
             or "rf" in _text(getattr(inp, "lhs", "")).casefold().split()
             or "sa_rf" in _text(getattr(inp, "lhs", "")).casefold().split()
         )
-        and inp not in rf_inputs
+        and _text(getattr(inp, "lhs", "")).casefold()
+        not in {"read gis rf", "global rainfall bc", "rainfall boundary factor"}
     ]
     if unsupported:
         findings.append(
@@ -387,11 +408,45 @@ def _active_rainfall_names(
                     _add_rainfall_location(locations, record, path, index, findings, sources)
         except (OSError, ValueError, AttributeError, ImportError, RuntimeError) as exc:
             findings.append(Finding(index, "RF_GIS_UNRESOLVED", f"Cannot inspect {inp}: {exc}"))
-    if not rf_inputs:
-        findings.append(
-            Finding(index, "NO_SUPPORTED_RF_GIS", "No Read GIS RF polygon found; other RF methods not inferred")
-        )
+    _add_global_rainfall(inputs, locations, index, findings, global_names)
+    if not locations:
+        findings.append(Finding(index, "NO_SUPPORTED_RF_GIS", "No supported RF boundary name resolved"))
     return locations
+
+
+def _add_global_rainfall(
+    inputs: Iterable[Any],
+    locations: dict[str, tuple[str | None, str | None]],
+    index: int,
+    findings: list[Finding],
+    global_names: set[str] | None,
+) -> None:
+    """Inventory simple global BCs without applying losses or certifying domains."""
+    for item in inputs:
+        if _text(getattr(item, "lhs", "")).casefold() != "global rainfall bc":
+            continue
+        name = _text(getattr(item, "value", getattr(item, "rhs", "")))
+        if not name or name in locations:
+            findings.append(Finding(index, "GLOBAL_RF_UNRESOLVED", f"Blank or duplicate global RF name: {name!r}"))
+            continue
+        locations[name] = (None, None)
+        if global_names is not None:
+            global_names.add(name)
+
+
+def _boundary_factor(context: Any, findings: list[Finding], index: int) -> float | None:
+    values = [
+        _text(getattr(item, "value", getattr(item, "rhs", "")))
+        for item in context.find_input(recursive=True)
+        if _text(getattr(item, "lhs", "")).casefold() == "rainfall boundary factor"
+    ]
+    if not values:
+        return 1.0
+    factor = _float(values[0]) if len(values) == 1 else None
+    if factor is None or factor < 0:
+        findings.append(Finding(index, "GLOBAL_RF_FACTOR_UNRESOLVED", f"Ambiguous or invalid factor: {values}"))
+        return None
+    return factor
 
 
 def _bc_series(database: Any, name: str, row: Mapping[str, object], column: str) -> tuple[tuple[float, float], ...]:
@@ -420,9 +475,17 @@ def _bc_series(database: Any, name: str, row: Mapping[str, object], column: str)
     return tuple(zip(times, values, strict=True))
 
 
+def _factored_sum(depth: float | None, factor: float | None) -> float | None:
+    if depth is None or factor is None:
+        return None
+    total = depth * factor
+    return total if isfinite(total) else None
+
+
 def _rainfall_rows(context: Any, findings: list[Finding], index: int) -> tuple[RainfallBoundary, ...]:
     sources: dict[str, set[str]] = {}
-    selected = _active_rainfall_names(context, index, findings, sources)
+    global_names: set[str] = set()
+    selected = _active_rainfall_names(context, index, findings, sources, global_names)
     if not selected:
         return ()
     try:
@@ -432,6 +495,7 @@ def _rainfall_rows(context: Any, findings: list[Finding], index: int) -> tuple[R
             Finding(index, "NO_BC_DATABASE", "RF GIS names cannot be resolved without an active BC database")
         )
         return ()
+    boundary_factor = _boundary_factor(context, findings, index)
     by_name = {str(key).casefold(): row for key, row in _db_rows(database)}
     rainfall: list[RainfallBoundary] = []
     for name, (f1, f2) in sorted(selected.items()):
@@ -471,6 +535,9 @@ def _rainfall_rows(context: Any, findings: list[Finding], index: int) -> tuple[R
                 database_time_addition=_text(_row_value(row, "Add Col 1")) or "0",
                 bc_adjusted_series=series,
                 resolved_sources=resolved_sources,
+                boundary_kind="global" if name in global_names else "gis-polygon",
+                global_boundary_factor=boundary_factor,
+                boundary_factored_sum_mm=_factored_sum(data_sum, boundary_factor),
             )
         )
     if rainfall:
@@ -498,6 +565,7 @@ def _relevant_command(command: str) -> bool:
         or command.casefold()
         in {
             "bc database",
+            "units",
             "cell size",
             "grid size (x,y)",
             "grid origin",
@@ -535,6 +603,13 @@ def selected_input_inventory(context: Any) -> tuple[SelectedInput, ...]:
     return tuple(selected)
 
 
+def _require_metric_units(inputs: Sequence[SelectedInput]) -> None:
+    for item in inputs:
+        if item.command.casefold() == "units" and item.value.casefold() not in {"metric", "si"}:
+            message = f"Unsupported model units: {item.value!r}; millimetre totals cannot be certified"
+            raise ValueError(message)
+
+
 def audit_command_plan(
     plan: CommandPlan,
     *,
@@ -563,6 +638,7 @@ def audit_command_plan(
                 cached[key] = model_factory(Path(key))
             context = cached[key].context(run.flags)
             selected_inputs = selected_input_inventory(context)
+            _require_metric_units(selected_inputs)
             rainfall = _rainfall_rows(context, findings, run.index)
             materials = _material_rows(context, findings, run.index)
             soils = _soil_rows(context, findings, run.index)
@@ -604,6 +680,8 @@ def _rainfall_inventory_complete(run: RunAudit) -> bool:
         "NO_BC_DATABASE",
         "NO_SUPPORTED_RF_GIS",
         "OTHER_RAINFALL_INPUT",
+        "GLOBAL_RF_UNRESOLVED",
+        "GLOBAL_RF_FACTOR_UNRESOLVED",
         "MODEL_CONTEXT_UNRESOLVED",
     }
     return (
@@ -613,15 +691,24 @@ def _rainfall_inventory_complete(run: RunAudit) -> bool:
     )
 
 
-def factor_groups(audit: RainfallAudit) -> dict[tuple[tuple[str, str, str, str, str], ...], tuple[int, ...]]:
+def factor_groups(audit: RainfallAudit) -> dict[tuple[tuple[str, ...], ...], tuple[int, ...]]:
     """Group same selected factors, deliberately ignoring event-specific depths."""
-    groups: dict[tuple[tuple[str, str, str, str, str], ...], list[int]] = defaultdict(list)
+    groups: dict[tuple[tuple[str, ...], ...], list[int]] = defaultdict(list)
     for run in audit.runs:
         if not _rainfall_inventory_complete(run):
             continue
         signature = tuple(
             sorted(
-                (b.name, b.database_multiplier, b.database_addition, b.gis_f1 or "", b.gis_f2 or "")
+                (
+                    b.name,
+                    b.boundary_kind,
+                    b.database_multiplier,
+                    b.database_addition,
+                    b.database_time_addition,
+                    b.gis_f1 or "",
+                    b.gis_f2 or "",
+                    str(b.global_boundary_factor),
+                )
                 for b in run.rainfall
             )
         )

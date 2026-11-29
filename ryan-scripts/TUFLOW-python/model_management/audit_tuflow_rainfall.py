@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-29.1"
+WRAPPER_VERSION = "2026-11-30.2"
 RUN_FILES: list[Path] = []  # e.g. [Path('run_tuflow_simulations.txt')]
 WORKING_DIR: Path | None = None
 TCF: Path | None = None  # Optional fallback TCF for bare command rows.
@@ -88,12 +88,14 @@ def _print_report(report: object) -> None:
         c.print(f"Run {run.run_index}: {run.source}; working directory={run.working_directory}")
         for rain in run.rainfall:
             c.print(
-                f"  RF {rain.name}: {rain.source} [{rain.column}], "
+                f"  RF {rain.name} ({rain.boundary_kind}): {rain.source} [{rain.column}], "
                 f"BC database={rain.bc_database}, GIS={rain.gis_sources}, "
                 f"BC multiplier={rain.database_multiplier}, add={rain.database_addition}, "
                 f"time add={rain.database_time_addition}, time column={rain.time_column}, "
                 f"GIS f1={rain.gis_f1}, f2={rain.gis_f2}, "
                 f"BC-adjusted sum={rain.bc_adjusted_sum_mm!r} mm; "
+                f"rainfall boundary factor={rain.global_boundary_factor}; "
+                f"pre-spatial/loss factored sum={rain.boundary_factored_sum_mm!r} mm; "
                 "effective spatial rainfall=UNVERIFIED"
             )
         for material in run.materials:
