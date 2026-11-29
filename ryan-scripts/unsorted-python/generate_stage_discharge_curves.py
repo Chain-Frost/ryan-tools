@@ -725,7 +725,9 @@ def _build_report(
     comparison_rows: list[dict[str, object]] = []
 
     for case in cases:
-        curve_selections = select_curve_files(curve_folder, references, case, moving_average_minutes, align_flow=align_flow)
+        curve_selections = select_curve_files(
+            curve_folder, references, case, moving_average_minutes, align_flow=align_flow
+        )
         peak_flows = select_peak_flows(results_root, references, case)
 
         for reference in references:
@@ -823,8 +825,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.dry_run:
         _build_report(
-            results_root, curve_folder, references, cases, moving_average_minutes, track_level, formation_level,
-            align_flow=not args.no_align_flow, output_dir=None,
+            results_root,
+            curve_folder,
+            references,
+            cases,
+            moving_average_minutes,
+            track_level,
+            formation_level,
+            align_flow=not args.no_align_flow,
+            output_dir=None,
         )
         return 0
 
@@ -833,8 +842,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     stage = Path(tempfile.mkdtemp(prefix=f".{output_dir.name}.staging-", dir=output_dir.parent))
     try:
         _build_report(
-            results_root, curve_folder, references, cases, moving_average_minutes, track_level, formation_level,
-            align_flow=not args.no_align_flow, output_dir=stage,
+            results_root,
+            curve_folder,
+            references,
+            cases,
+            moving_average_minutes,
+            track_level,
+            formation_level,
+            align_flow=not args.no_align_flow,
+            output_dir=stage,
         )
         (stage / _REPORT_MARKER).write_text(
             f"Created by generate_stage_discharge_curves.py {SCRIPT_VERSION}\n", encoding="utf-8"
