@@ -7,7 +7,7 @@
 | Created | 2026-11-29 |
 | Updated | 2026-11-29 |
 | Next review | 2026-12-06 |
-| Baseline | `codex/issue-309-gpkg-logical-equivalence` from `500feb7eca4389b3a32cbfda1cf90a1029b70a5c`; commit `7f2625a` |
+| Baseline | `codex/issue-309-gpkg-logical-equivalence` from `500feb7eca4389b3a32cbfda1cf90a1029b70a5c`; implementation commit `c91e2e1` |
 
 ## Outcome and scope
 
@@ -35,7 +35,7 @@ Push the validated commit and open a draft PR linked to #309. Obtain independent
 
 ## Validation and delivery
 
-Validation on the available Python 3.12 runtime: 55 focused script tests passed (one unrelated pytest deprecation warning); Ruff format/check passed; strict Pyright on the modified script passed with zero errors; Python compilation and the documentation checker passed. Synthetic fixtures were used. Python 3.14, Windows, actual UNC/SMB GeoPackages and the issue's project files have not been exercised. Commit `7f2625a` is local and not yet pushed.
+Validation on the available Python 3.12 runtime: 55 focused script tests passed (one unrelated pytest deprecation warning); Ruff format/check passed; strict Pyright on the modified script passed with zero errors; Python compilation and the documentation checker passed. Synthetic fixtures were used. Python 3.14, Windows, actual UNC/SMB GeoPackages and the issue's project files have not been exercised. Implementation commit `c91e2e1` is local and not yet pushed.
 
 ## Progress
 
@@ -43,4 +43,4 @@ Validation on the available Python 3.12 runtime: 55 focused script tests passed 
 
 Rebuilt from the current `main` because the previous local branch/commit no longer existed and GitHub had no matching branch. Added the comparator, report-only integration, anonymised fixtures and user documentation. The previous issue-specific sample files remain unavailable; no equivalence claim is made about them.
 
-Committed validated changes as `7f2625a`; push and draft PR are next.
+Committed validated changes as `c91e2e1`; push and draft PR are next.
