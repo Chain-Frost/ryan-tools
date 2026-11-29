@@ -365,7 +365,7 @@ def _add_rainfall_location(
         return
     if sources is not None:
         sources.setdefault(name, set()).add(str(source))
-    factors = (_text(item.get("f1")) or None, _text(item.get("f2")) or None)
+    factors = (_material_token(item.get("f1")) or None, _material_token(item.get("f2")) or None)
     if name in locations and locations[name] != factors:
         findings.append(Finding(index, "RF_FACTOR_CONFLICT", f"Different GIS factors for RF name {name}"))
         return
@@ -449,11 +449,78 @@ def _boundary_factor(context: Any, findings: list[Finding], index: int) -> float
     return factor
 
 
+_BC_ALIASES = {
+    "time": "column 1",
+    "value": "column 2",
+    "id": "column 2",
+    "timeadd": "add col 1",
+    "valuemult": "mult col 2",
+    "valueadd": "add col 2",
+}
+_BC_ADJUSTMENTS = ("mult col 2", "add col 1", "add col 2")
+
+
+def _bc_field_name(name: str) -> str:
+    key = name.strip().casefold()
+    return _BC_ALIASES.get(key, key)
+
+
+def _bc_blank_evidence(database: Any) -> dict[str, frozenset[str]]:
+    """Prove blanks in the standard BC CSV without replacing PyTUFLOW's reader."""
+    source = getattr(database, "fpath", None)
+    if source is None:
+        return {}
+    try:
+        with Path(str(source)).open(encoding="utf-8-sig", newline="") as stream:
+            return _bc_blank_rows(csv.reader(stream, skipinitialspace=True))
+    except (OSError, UnicodeError, csv.Error):
+        return {}
+
+
+def _bc_blank_rows(rows: Iterable[list[str]]) -> dict[str, frozenset[str]]:
+    iterator = iter(rows)
+    header = tuple(_bc_field_name(field) for field in next(iterator, []))
+    if not header or header[0] != "name" or len(header) != len(set(header)):
+        return {}
+    blanks: dict[str, frozenset[str]] = {}
+    for fields in iterator:
+        if not fields or not fields[0].strip() or fields[0].lstrip().startswith(("!", "#")):
+            continue
+        key = fields[0].strip().casefold()
+        if key in blanks:
+            return {}
+        blanks[key] = frozenset(
+            field
+            for index, field in enumerate(header)
+            if field in _BC_ADJUSTMENTS and (index >= len(fields) or not fields[index].strip())
+        )
+    return blanks
+
+
+def _normalized_bc_row(
+    row: Mapping[str, object], blanks: frozenset[str], *, verify_order: bool
+) -> dict[str, object]:
+    normalized: dict[str, object] = {}
+    for field, value in row.items():
+        key = _bc_field_name(field)
+        if key in normalized:
+            message = f"Ambiguous BC database column {field!r}"
+            raise ValueError(message)
+        if key in blanks and _material_token(value).casefold() in {"nan", "<na>"}:
+            value = None
+        normalized[key] = value
+    expected = ("source", "column 1", "column 2", "add col 1", "mult col 2", "add col 2")
+    if verify_order and tuple(normalized)[: min(len(normalized), len(expected))] != expected[: len(normalized)]:
+        message = "BC database columns do not match the pinned reader's supported positional schema"
+        raise ValueError(message)
+    return normalized
+
+
 def _bc_series(database: Any, name: str, row: Mapping[str, object], column: str) -> tuple[tuple[float, float], ...]:
     """Delegate adjusted series to PyTUFLOW, rejecting its silent invalid-field fallbacks."""
     for field in ("Mult Col 2", "Add Col 1", "Add Col 2"):
         raw = _row_value(row, field)
-        if raw is not None and _text(raw) and _float(raw) is None:
+        if _material_token(raw) and _float(raw) is None:
             message = f"Nonfinite/invalid explicit BC adjustment {field}={raw!r}"
             raise ValueError(message)
     resolved = database.value(name)
@@ -498,6 +565,7 @@ def _rainfall_rows(context: Any, findings: list[Finding], index: int) -> tuple[R
     boundary_factor = _boundary_factor(context, findings, index)
     by_name = {str(key).casefold(): row for key, row in _db_rows(database)}
     rainfall: list[RainfallBoundary] = []
+    blank_adjustments = _bc_blank_evidence(database)
     for name, (f1, f2) in sorted(selected.items()):
         selector, group = name.split("|", 1) if "|" in name else ("", name)
         row = by_name.get(group.strip().casefold())
@@ -509,6 +577,10 @@ def _rainfall_rows(context: Any, findings: list[Finding], index: int) -> tuple[R
         column = _text(_row_value(row, "Column 2")) or selector.strip()
         resolved_sources: tuple[str, ...] = ()
         try:
+            row = _normalized_bc_row(
+                row, blank_adjustments.get(group.strip().casefold(), frozenset()), verify_order=hasattr(database, "entries")
+            )
+            column = _text(_row_value(row, "Column 2")) or selector.strip()
             series = _bc_series(database, name, row, column)
             data_sum = fsum(value for _, value in series)
             if hasattr(database, "entries"):
@@ -517,13 +589,16 @@ def _rainfall_rows(context: Any, findings: list[Finding], index: int) -> tuple[R
             data_sum = None
             series = ()
             findings.append(Finding(index, "RF_SERIES_UNRESOLVED", f"{name}: {exc}"))
+        boundary_total = _factored_sum(data_sum, boundary_factor)
+        if data_sum is not None and boundary_factor is not None and boundary_total is None:
+            findings.append(Finding(index, "GLOBAL_RF_FACTOR_UNRESOLVED", f"Nonfinite factored total for {name}"))
         rainfall.append(
             RainfallBoundary(
                 name=name,
                 source=_text(_row_value(row, "Source")),
                 column=column,
-                database_multiplier=_text(_row_value(row, "Mult Col 2")) or "1",
-                database_addition=_text(_row_value(row, "Add Col 2")) or "0",
+                database_multiplier=_material_token(_row_value(row, "Mult Col 2")) or "1",
+                database_addition=_material_token(_row_value(row, "Add Col 2")) or "0",
                 gis_f1=f1,
                 gis_f2=f2,
                 bc_adjusted_sum_mm=data_sum,
@@ -532,12 +607,12 @@ def _rainfall_rows(context: Any, findings: list[Finding], index: int) -> tuple[R
                 gis_sources=tuple(sorted(sources.get(name, ()))),
                 bc_database=_text(getattr(database, "fpath", None)) or None,
                 time_column=_text(_row_value(row, "Column 1")),
-                database_time_addition=_text(_row_value(row, "Add Col 1")) or "0",
+                database_time_addition=_material_token(_row_value(row, "Add Col 1")) or "0",
                 bc_adjusted_series=series,
                 resolved_sources=resolved_sources,
                 boundary_kind="global" if name in global_names else "gis-polygon",
                 global_boundary_factor=boundary_factor,
-                boundary_factored_sum_mm=_factored_sum(data_sum, boundary_factor),
+                boundary_factored_sum_mm=boundary_total,
             )
         )
     if rainfall:
@@ -561,7 +636,9 @@ def _selected_file(value: object) -> SelectedFile:
 def _relevant_command(command: str) -> bool:
     tokens = set(command.casefold().split())
     return bool(
-        tokens.intersection({"rainfall", "rf", "sa_rf", "mat", "material", "materials", "soil", "soils"})
+        tokens.intersection(
+            {"rainfall", "rf", "sa_rf", "mat", "material", "materials", "soil", "soils", "groundwater", "gwd", "gwl", "interflow"}
+        )
         or command.casefold()
         in {
             "bc database",
