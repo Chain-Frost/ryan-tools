@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from threading import Event
@@ -10,6 +11,7 @@ import pytest
 
 from ryan_library.functions.tuflow.command_plan import CommandPlan, PlannedRun
 from ryan_library.functions.tuflow.execution_history import CsvExecutionLog
+from ryan_library.functions.tuflow.model_features import ModelFeatures
 from ryan_library.functions.tuflow.runner_settings import OP
 from ryan_library.orchestrators.tuflow import simulation_workflow as workflow
 from ryan_library.orchestrators.tuflow.simulation_runner import BatchOutcome, RunnerSettings, RunOutcome
@@ -142,3 +144,33 @@ def test_library_session_resumes_outside_main_thread_and_releases_history(
     assert launched == [1]
     assert history_path.read_bytes() == before_resume
     assert not (settings.working_directory / history_path.name).exists()
+
+
+def test_model_advisory_inspects_each_imported_tcf_without_blocking_export(
+    settings: RunnerSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = settings.working_directory / "model.tcf"
+    second = settings.working_directory / "second.tcf"
+    source = settings.working_directory / "additional.bat"
+    source.write_text(
+        f'START /WAIT "" "TUFLOW.exe" -b -e1 B "{first}"\n'
+        f'START /WAIT "" "TUFLOW.exe" -b -e1 C "{second}"\n',
+        encoding="utf-8",
+    )
+    settings = replace(settings, input_files=(*settings.input_files, source))
+    visited: list[Path] = []
+
+    def inspect(path: Path) -> ModelFeatures:
+        visited.append(path)
+        if path == first:
+            message = "Synthetic advisory failure"
+            raise RuntimeError(message)
+        return ModelFeatures("ON", "1.5 (explicit)", "ON (Single Level)")
+
+    monkeypatch.setattr(workflow, "inspect_model_features", inspect)
+    monkeypatch.setattr(workflow, "launch_plan", _forbid_runtime)
+    result = workflow.run_simulation_workflow(settings, workflow.WorkflowControls(operation=OP.EXPORT_ONLY))
+    assert result.exit_code == 0
+    assert visited == [first, second]
+    assert result.export_path is not None
+    assert result.export_path.is_file()

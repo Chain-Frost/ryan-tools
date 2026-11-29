@@ -325,11 +325,11 @@ log messages, prompts, and failures remain visible.
 | `file-management-python` | Copy files or folders and rename Outlook MSG files. |
 | `gdal-python` | Current library-backed GDAL raster and point-cloud workflows; see its own README. |
 | `gdal-bat`, `TUFLOW-bat`, `misc-bat` | Legacy drag-and-drop or command-shell workflows. Prefer maintained Python replacements and review local paths before use. |
-| `hydrology-python` | ARF, IFD, RFFE, and related hydrology calculations. |
+| `hydrology-python` | ARF, IFD, RFFE, and the maintained [rainfall-loss screening wrapper](hydrology-python/screen_rainfall_losses.py) for BoM/ARR events; see [the screening guide](../docs/RAIN_LOSS_SCREENING.md). |
 | `misc-python` | Small maintained utilities that do not belong to a domain-specific workflow. |
 | `pdf-python`, `docx-python` | PDF and Word document utilities. |
 | `point-cloud-python`, `raster-python` | XYZ/LAS and raster conversion or cleanup. |
-| `RORB-python` | RORB rainfall, hydrograph, peak, and closure-period processing. |
+| `RORB-python` | RORB rainfall, hydrograph, peak, closure-period processing and [TUFLOW rainfall-to-STM conversion](RORB-python/README.md#tuflow-rainfall-csv-to-rorb-stm), plus [RORB_CMD calibration](RORB-python/README.md#rorb-command-line-calibration). |
 | `TUFLOW-python` | TUFLOW result processing, GIS preparation, copying, model checks and project initialization; see its README and [project setup guide](TUFLOW-python/model_management/PROJECT_SETUP.md) for maintained-wrapper and shared-CLI conventions. |
 | `powershell`, `GlobalMapper` | PowerShell helpers and Global Mapper scripts. |
 | `other` | Narrow utilities that do not fit a maintained workflow category; review each module docstring and implementation. |

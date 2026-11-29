@@ -28,7 +28,6 @@ class _Values:
     distance: str | None = None
     frequency: str | None = None
     quadtree: str | None = None
-    uncertain: bool = False
 
     def unreadable(self) -> None:
         """An unknown include may override any previously declared setting."""
@@ -36,95 +35,121 @@ class _Values:
         self.distance = _UNKNOWN
         self.frequency = _UNKNOWN
         self.quadtree = _UNKNOWN
-        self.uncertain = True
 
 
-def _visit(path: Path, values: _Values, *, stack: frozenset[Path], conditional: bool) -> None:
-    """Process ordered TCF/Read File declarations without following other control files."""
-    if path in stack or len(stack) >= _MAX_INCLUDE_DEPTH:
+def _literal(value: str) -> bool:
+    return bool(value) and not any(marker in value for marker in ('"', "<", ">", "|", "~", "%", "\x00"))
+
+
+def _apply_option(key: str, value: str, values: _Values, *, conditional: bool) -> None:
+    declared = value if not conditional and _literal(value) else _UNKNOWN
+    if key == "sgs":
+        values.sgs = declared.upper() if declared.casefold() in {"on", "off"} else _UNKNOWN
+    elif key == "sgs sample target distance":
+        values.distance = declared
+    elif key == "sgs sample frequency":
+        values.frequency = declared
+    elif key == "quadtree control file":
+        values.quadtree = declared
+
+
+def _read_include(path: Path, value: str, values: _Values, *, stack: frozenset[Path], conditional: bool) -> None:
+    if not _literal(value):
         values.unreadable()
         return
-    try:
-        if path.stat().st_size > _MAX_FILE_BYTES:
-            values.unreadable()
-            return
-        content = path.read_text(encoding="utf-8-sig", errors="replace")
-    except (OSError, UnicodeError):
-        values.unreadable()
-        return
+    included = Path(value.replace("\\", "/"))
+    _visit(path.parent / included, values, stack=stack, conditional=conditional)
 
-    active_stack = stack | {path}
+
+def _unquote(value: str) -> str:
+    value = value.strip()
+    if value.startswith('"') and value.endswith('"'):
+        return value[1:-1]
+    return value
+
+
+def _scan(path: Path, content: str, values: _Values, *, stack: frozenset[Path], conditional: bool) -> None:
+    """Scan only the four advisory declarations and direct Read File commands."""
     depth = 0
     for raw in content.splitlines():
         statement = raw.partition("!")[0].strip()
-        if "==" not in statement:
-            # End If and Else also occur without an == separator.
-            key = " ".join(statement.casefold().split())
-            if key in {"end if", "endif"}:
-                depth = max(depth - 1, 0)
-            continue
-        lhs, rhs = statement.split("==", 1)
+        lhs, separator, rhs = statement.partition("==")
         key = " ".join(lhs.casefold().split())
-        value = rhs.strip().strip('"')
-        if key in {"if scenario", "if event"}:
+        value = _unquote(rhs)
+        if key == "if" or key.startswith("if "):
             depth += 1
-            continue
-        if key.startswith("else if"):
-            continue
-        uncertain_command = conditional or depth > 0
-        if key == "read file":
-            if not value or "<<" in value or ">>" in value or "|" in value:
+        elif key in {"end if", "endif"}:
+            if depth == 0:
                 values.unreadable()
-                continue
-            included = Path(value.replace("\\", "/"))
-            if not included.is_absolute():
-                included = path.parent / included
-            _visit(included.absolute(), values, stack=active_stack, conditional=uncertain_command)
-        elif key == "sgs":
-            values.sgs = _UNKNOWN if uncertain_command or value.casefold() not in {"on", "off"} else value.upper()
-        elif key == "sgs sample target distance":
-            values.distance = _UNKNOWN if uncertain_command or not value or "<<" in value else value
-        elif key == "sgs sample frequency":
-            values.frequency = _UNKNOWN if uncertain_command or not value or "<<" in value else value
-        elif key == "quadtree control file":
-            values.quadtree = _UNKNOWN if uncertain_command or not value or "<<" in value else value
+                return
+            depth -= 1
+        elif key == "else" or key.startswith("else if"):
+            if depth == 0:
+                values.unreadable()
+                return
+        elif separator:
+            if key == "read file":
+                _read_include(path, value, values, stack=stack, conditional=conditional or depth > 0)
+            else:
+                _apply_option(key, value, values, conditional=conditional or depth > 0)
     if depth:
         values.unreadable()
+
+
+def _visit(path: Path, values: _Values, *, stack: frozenset[Path], conditional: bool) -> None:
+    """Bound reads and detect include cycles by physical file identity."""
+    try:
+        # Follow aliases only for cycle detection; retain the including path for relative reads.
+        identity = path.resolve(strict=True)
+        if identity in stack or len(stack) >= _MAX_INCLUDE_DEPTH or not path.is_file():
+            values.unreadable()
+            return
+        with path.open("rb") as source:
+            raw = source.read(_MAX_FILE_BYTES + 1)
+        if len(raw) > _MAX_FILE_BYTES:
+            values.unreadable()
+            return
+        content = raw.decode("utf-8-sig")
+    except (OSError, RuntimeError, ValueError):
+        values.unreadable()
+        return
+    _scan(path, content, values, stack=stack | {identity}, conditional=conditional)
+
+
+def _target_description(values: _Values) -> str:
+    if values.sgs == "OFF":
+        return "N/A (SGS OFF)"
+    if values.frequency == _UNKNOWN:
+        return "UNKNOWN (conditional or unavailable)"
+    if values.frequency is not None:
+        return f"not applicable (SGS frequency {values.frequency} takes precedence)"
+    if values.distance == _UNKNOWN:
+        return "UNKNOWN (conditional or unavailable)"
+    if values.distance is not None:
+        return f"{values.distance} (model distance units; explicit)"
+    return "automatic / not specified (check solver TLF)"
+
+
+def _quadtree_description(value: str | None) -> str:
+    if value == _UNKNOWN:
+        return "UNKNOWN (conditional or unavailable)"
+    if value is None:
+        return "OFF (no QCF declared)"
+    if value.casefold() == "single level":
+        return "ON (Single Level)"
+    return "ON (QCF declared)"
 
 
 def inspect_model_features(tcf: Path) -> ModelFeatures:
     """Return non-blocking TCF declarations, never guessed solver-resolved settings.
 
     Reads only the TCF and its ordinary Read File includes; no model data,
-    raster sampling, TUFLOW launch or filesystem mutation occurs.
+    raster sampling, TUFLOW launch or filesystem mutation occurs. QCF contents
+    and existence are not checked: the advisory reports the declaration only.
     """
     values = _Values()
     _visit(tcf.absolute(), values, stack=frozenset(), conditional=False)
-
-    if values.sgs in {"ON", "OFF"}:
+    sgs = "UNKNOWN (conditional, unavailable or not declared)"
+    if values.sgs == "ON" or values.sgs == "OFF":
         sgs = values.sgs
-    else:
-        sgs = "UNKNOWN (conditional, unavailable or not declared)"
-
-    if values.sgs == "OFF":
-        target = "N/A (SGS OFF)"
-    elif values.frequency == _UNKNOWN or values.distance == _UNKNOWN:
-        target = "UNKNOWN (conditional or unavailable)"
-    elif values.frequency is not None:
-        target = f"not applicable (SGS frequency {values.frequency} takes precedence)"
-    elif values.distance is not None:
-        target = f"{values.distance} (model distance units; explicit)"
-    elif values.uncertain:
-        target = "UNKNOWN (unresolved include)"
-    else:
-        target = "automatic / not specified (check solver TLF)"
-
-    if values.quadtree == _UNKNOWN:
-        quadtree = "UNKNOWN (conditional or unavailable)"
-    elif values.quadtree is None:
-        quadtree = "UNKNOWN (unresolved include)" if values.uncertain else "OFF (no QCF declared)"
-    elif values.quadtree.casefold() == "single level":
-        quadtree = "ON (Single Level)"
-    else:
-        quadtree = "ON (QCF declared)"
-    return ModelFeatures(sgs, target, quadtree)
+    return ModelFeatures(sgs, _target_description(values), _quadtree_description(values.quadtree))

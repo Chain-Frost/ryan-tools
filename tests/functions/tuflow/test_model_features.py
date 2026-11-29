@@ -70,3 +70,33 @@ def test_cycles_do_not_recurse_indefinitely(tmp_path: Path) -> None:
     tcf = tmp_path / "model.tcf"
     tcf.write_text("Read File == model.tcf\n", encoding="utf-8")
     assert inspect_model_features(tcf).quadtree.startswith("UNKNOWN")
+
+
+def test_later_frequency_overrides_uncertain_distance(tmp_path: Path) -> None:
+    tcf = tmp_path / "model.tcf"
+    tcf.write_text(
+        "SGS == ON\nIf Event == A\nSGS Sample Target Distance == 3\nEnd If\nSGS Sample Frequency == 11\n",
+        encoding="utf-8",
+    )
+    assert "SGS frequency 11" in inspect_model_features(tcf).target_distance
+
+
+def test_nested_conditional_include_and_later_override(tmp_path: Path) -> None:
+    tcf = tmp_path / "model.tcf"
+    included = tmp_path / "settings.trd"
+    included.write_text("SGS == OFF\nQuadtree Control File == grid.qcf\n", encoding="utf-8")
+    tcf.write_text(
+        'If Event == A\nIf Scenario == B\nRead File == "settings.trd"\nEnd If\nEnd If\nSGS == ON\n',
+        encoding="utf-8",
+    )
+    features = inspect_model_features(tcf)
+    assert features.sgs == "ON"
+    assert features.quadtree.startswith("UNKNOWN")
+
+
+def test_unresolved_variables_and_invalid_encoding(tmp_path: Path) -> None:
+    tcf = tmp_path / "model.tcf"
+    tcf.write_text("SGS == ON\nRead File == <<configuration>>.trd\n", encoding="utf-8")
+    assert inspect_model_features(tcf).sgs.startswith("UNKNOWN")
+    tcf.write_bytes(b"SGS == ON\n\xff")
+    assert inspect_model_features(tcf).sgs.startswith("UNKNOWN")
