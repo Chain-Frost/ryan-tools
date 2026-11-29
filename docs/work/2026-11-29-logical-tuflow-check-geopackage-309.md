@@ -35,7 +35,7 @@ Obtain hosted checks and independent review on [draft PR #358](https://github.co
 
 ## Validation and delivery
 
-Validation on the available Python 3.12 runtime: 57 focused script tests passed (one unrelated pytest deprecation warning); Ruff format/check passed; strict Pyright on the modified script passed with zero errors; Python compilation and the documentation checker passed. Synthetic fixtures were used. Python 3.14, Windows, actual UNC/SMB GeoPackages and the issue's project files have not been exercised. Draft PR #358 is published at head `29af43b9346f3edd5e1998602b8670304eb87379`; hosted checks and review remain pending.
+Validation on the available Python 3.12 runtime: 57 focused script tests passed (one unrelated pytest deprecation warning); Ruff format/check passed; strict Pyright on the modified script passed with zero errors; Python compilation and the documentation checker passed. Synthetic fixtures were used. Python 3.14, Windows, actual UNC/SMB GeoPackages and the issue's project files have not been exercised. Draft PR #358 is published and updated through the final report and sidecar fixes; hosted checks and independent review are pending.
 
 ## Progress
 
