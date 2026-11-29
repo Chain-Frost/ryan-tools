@@ -14,7 +14,6 @@ import argparse
 import csv
 import itertools
 import math
-import re
 import shutil
 import subprocess
 import sys
@@ -27,7 +26,7 @@ from pathlib import Path
 from statistics import mean
 from typing import Any, cast
 
-SCRIPT_VERSION = "2026-11-28.3"
+SCRIPT_VERSION = "2026-11-29.1"
 
 # Editable settings. Paths are relative to the invocation directory unless absolute.
 # Leave both report paths unset for calibration; choose only one observation source.
@@ -59,9 +58,6 @@ HMA_WINDOW = 50
 # DRY_RUN also suppresses archive exports and overrides EXECUTE.
 EXECUTE = False
 DRY_RUN = False
-
-HEADER = re.compile(r"\bInc\s+Time\b", re.IGNORECASE)
-
 
 @dataclass(frozen=True)
 class Combination:
@@ -102,66 +98,38 @@ def values(text: str) -> list[Decimal]:
     return list(dict.fromkeys(result))
 
 
-def parse_hydrographs(path: Path) -> dict[str, list[float]]:  # noqa: C901 -- strict table parser
-    """Read a labelled Inc/Time/HydNNN numeric table from RORB text output.
+def parse_hydrographs(path: Path) -> dict[str, list[float]]:
+    """Adapt one valid canonical hydrograph table without inferring site mappings."""
+    from runoff_routing.rorb_readers.readers import read_rorb_table_file
 
-    Fail on ambiguity rather than treating a second calculated hydrograph as
-    an observed series. Validate the local RORB_CMD output format before use.
-    """
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    blocks: list[dict[str, list[float]]] = []
-    for i, line in enumerate(lines):
-        if not HEADER.search(line):
-            continue
-        columns = line.split()
-        if len(columns) < 3 or columns[:2] != ["Inc", "Time"]:
-            continue
-        data: dict[str, list[float]] = {column: [] for column in columns}
-        started = False
-        for row_number, row in enumerate(lines[i + 1 :], start=i + 2):
-            parts = row.split()
-            if not parts:
-                if started:
-                    break
-                continue
-            # RORB report footers start with text; a numeric Inc denotes a data
-            # row that must be complete. Never score only the valid prefix of a
-            # damaged table (including an invalid first or middle row).
-            try:
-                float(parts[0])
-            except ValueError:
-                if started:
-                    break
-                continue
-            if len(parts) != len(columns):
-                message = (
-                    f"Malformed hydrograph row {row_number} in {path}: expected {len(columns)} values, got {len(parts)}"
-                )
-                raise ValueError(message)
-            try:
-                numbers = [float(value) for value in parts]
-            except ValueError as exc:
-                message = f"Malformed hydrograph row {row_number} in {path}: nonnumeric value"
-                raise ValueError(message) from exc
-            if not all(math.isfinite(value) for value in numbers):
-                message = f"Non-finite hydrograph values in {path} at row {row_number}"
-                raise ValueError(message)
-            started = True
-            for column, value in zip(columns, numbers, strict=True):
-                data[column].append(value)
-        if data["Time"]:
-            blocks.append(data)
-    if not blocks:
+    document = read_rorb_table_file(path)
+    tables = [section for section in document.sections if section.name.startswith("hydrographs_")]
+    if not tables:
         message = f"No Inc/Time hydrograph table found in {path}"
         raise ValueError(message)
-    if len(blocks) != 1:
-        message = f"Found {len(blocks)} hydrograph tables in {path}; inspect manually"
+    if len(tables) != 1:
+        message = f"Found {len(tables)} hydrograph tables in {path}; inspect manually"
         raise ValueError(message)
-    data = blocks[0]
-    if any(b <= a for a, b in itertools.pairwise(data["Time"])):
-        message = "Hydrograph times are not strictly increasing"
+    table = tables[0]
+    if (
+        document.kind not in {"standard_output", "isolated_hydrograph_table"}
+        or document.status == "invalid"
+        or not table.valid
+        or not table.rows
+    ):
+        details = "; ".join(
+            f"{item.code}: {item.message}" for item in document.diagnostics if item.severity == "error"
+        )
+        message = f"Invalid hydrograph table in {path}: {details}"
         raise ValueError(message)
-    return data
+
+    # Canonical rows already contain validated finite numeric values. Keep the
+    # script's float-list interface, printed column names and clocks unchanged.
+    return {
+        column: [float(cast(int | float, row[column])) for row in table.rows]
+        for column in table.columns
+        if column != "line"
+    }
 
 
 def csv_observations(path: Path, time_field: str, flow_field: str) -> tuple[list[float], list[float]]:

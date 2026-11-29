@@ -2,12 +2,12 @@
 
 | Field | Value |
 | --- | --- |
-| Status | #145 merged; #347 PAR writer reconciled, final-head CI and review pending |
+| Status | #145/#347 merged; reader candidate prepared; blocked on #348 and published #251 compatibility |
 | Owner | ChatGPT / local maintainer agent |
 | Created | 2026-10-21 |
 | Updated | 2026-11-29 |
 | Next review | 2026-12-05 |
-| Baseline | main `ba738afffb42efb599e2aea0a9c1ca81ffe8c09c`; branch `refactor/rorb-calibration-pyrorb` |
+| Baseline | main `500feb7eca4389b3a32cbfda1cf90a1029b70a5c`; branch `feat/pyrorb-calibration-reader-adoption-346` |
 
 ## 2026-11-29 #347 reconciliation
 
@@ -262,3 +262,30 @@ and explicit --execute --no-pause. Reconcile the observed peak clock against the
 original series. Final pushed-head CI/review and owner acceptance remain required.
 The historical P1 threads have implementation fixes and a clean independent review;
 no native or engineering acceptance follows from resolving software review.
+
+
+## 2026-11-29 canonical reader consumer candidate (release-gated)
+
+#145 and #347 are merged. The consumer branch replaces only `parse_hydrographs`
+and removes the duplicate local numeric grammar. It calls the released
+`runoff_routing.rorb_readers.readers.read_rorb_table_file`, accepts only one nonempty
+valid hydrograph table in a valid standard report or explicitly admitted bare table,
+and adapts canonical parsed rows to the existing float-list interface. Explicit
+series selection, archive-only scoring, CSV clock comparison, scores and plots
+are unchanged. No fallback numeric parsing or inferred sites/clocks.
+
+**Do not open for integration until upstream PyRORB #251 and a compatible public
+wheel are accepted.** The lowercase bare-table positive fixture is retained
+unchanged and is known to fail with currently published 26.11.29.2. Upstream
+#251 head `e5561744c5b4b90ca017851431e0c1d98597743b` passed software checks on
+its prior integrated base; the upstream integration owner owns reconciliation.
+Original RT345 custody remains blocked in #348. Preserve the accepted #145
+comparator `4578e22319ecca897c7ded27a9f7f57e321fa21b`; no native launches.
+
+Candidate tests retain malformed/ambiguous table rejection (canonical error codes),
+add missing increments, repeated times, duplicate ordinals and unsupported footer
+cases, and exercise signed-report lowercase-footer refusal. No new source or
+installed-wheel pass is claimed. After publication reconcile to then-current main,
+verify actual public wheel version/hash/imports, run calibration suite on 3.11 then
+3.14, repeat the exact custody replay with the final consumer and published wheel,
+obtain independent review and submit a PR for separate coordinator approval.

@@ -68,6 +68,8 @@ def test_parse_hydrographs(tmp_path: Path) -> None:
     output = tmp_path / "sample.out"
     output.write_text("junk\n Inc    Time    Hyd001   Hyd002\n 1  0.0  12.0  11.0\n 2  1.0  15.0  14.0\nend\n")
     data = calibration.parse_hydrographs(output)
+    assert data["Inc"] == [1, 2]
+    assert data["Time"] == [0, 1]
     assert data["Hyd001"] == [12, 15]
     assert data["Hyd002"] == [11, 14]
 
@@ -75,11 +77,11 @@ def test_parse_hydrographs(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("rows", "error"),
     [
-        ("1 0 1 1\n2 1 ******** 5\n3 2 3 4\n", "Malformed hydrograph row"),
-        ("1 0 1 1\n2 1 3\n3 2 3 4\n", "Malformed hydrograph row"),
-        ("1 0 1 1\n2 1 3 4 extra\n3 2 3 4\n", "Malformed hydrograph row"),
-        ("1 0 1 1\n2 1 3 nan\n3 2 3 4\n", "Non-finite hydrograph"),
-        ("1 0 invalid 2\n2 1 3 4\n", "Malformed hydrograph row"),
+        ("1 0 1 1\n2 1 ******** 5\n3 2 3 4\n", "output_record"),
+        ("1 0 1 1\n2 1 3\n3 2 3 4\n", "output_record"),
+        ("1 0 1 1\n2 1 3 4 extra\n3 2 3 4\n", "output_record"),
+        ("1 0 1 1\n2 1 3 nan\n3 2 3 4\n", "output_record"),
+        ("1 0 invalid 2\n2 1 3 4\n", "output_record"),
     ],
 )
 def test_reject_malformed_numeric_hydrograph_rows(tmp_path: Path, rows: str, error: str) -> None:
@@ -93,6 +95,41 @@ def test_reject_ambiguous_hydrograph_tables(tmp_path: Path) -> None:
     output = tmp_path / "two.out"
     output.write_text("Inc Time Hyd001\n1 0 1\nEnd\nInc Time Hyd001\n1 0 1\n")
     with pytest.raises(ValueError, match="2 hydrograph tables"):
+        calibration.parse_hydrographs(output)
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        "Inc Time Hyd001 Hyd002\n1 0 1 2\n3 1 3 4\nEnd\n",
+        "Inc Time Hyd001 Hyd002\n1 0 1 2\n2 0 3 4\nEnd\n",
+        "Inc Time Hyd001 Hyd0001\n1 0 1 2\n2 1 3 4\nEnd\n",
+        "Inc Time Hyd001 Hyd002\n1 0 1 2\n2 1 3 4\nunknown footer\n",
+    ],
+)
+def test_canonical_reader_rejects_invalid_or_ambiguous_table(tmp_path: Path, report: str) -> None:
+    output = tmp_path / "invalid.out"
+    output.write_text(report, encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid hydrograph table"):
+        calibration.parse_hydrographs(output)
+
+
+def test_signed_report_preserves_printed_clock_and_footer_scope(tmp_path: Path) -> None:
+    output = tmp_path / "signed.out"
+    report = (
+        "RORBWin Output File\nProgram version 6.52\nVector file : sample.catg\n"
+        "Time increment (hours)= 0.5\nDuration of calculations: 1\n"
+        "Inc Time Hyd001 Hyd002\n0 0.0 12.0 11.0\n1 0.5 15.0 14.0\n"
+    )
+    output.write_text(report + "End\n", encoding="utf-8")
+    assert calibration.parse_hydrographs(output) == {
+        "Inc": [0, 1],
+        "Time": [0, 0.5],
+        "Hyd001": [12, 15],
+        "Hyd002": [11, 14],
+    }
+    output.write_text(report + "end\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="table_boundary"):
         calibration.parse_hydrographs(output)
 
 
@@ -438,5 +475,5 @@ def test_malformed_live_output_marks_run_failed(tmp_path: Path, monkeypatch: pyt
     with next(root.glob("*/results.csv")).open(newline="") as stream:
         record = next(csv.DictReader(stream))
     assert record["status"] == "failed"
-    assert "Malformed hydrograph row" in record["error"]
+    assert "output_record" in record["error"]
     assert not record["rmse"]
