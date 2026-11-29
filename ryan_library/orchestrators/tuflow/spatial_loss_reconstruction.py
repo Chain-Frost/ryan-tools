@@ -231,6 +231,8 @@ def reconstruct_loss_pairs(
 
 def _unsupported_loss_control(item: SelectedInput) -> bool:
     command = item.command.casefold()
+    if set(command.split()).intersection({"groundwater", "gwd", "gwl", "interflow"}):
+        return True
     return command.startswith(
         (
             "global rainfall initial loss",
@@ -268,4 +270,6 @@ def group_run_loss_pairs(run: RunAudit, observed: Sequence[ObservedPair]) -> tup
             message = "Missing Soil_ID assignment while soil data may be active or unresolved"
             raise UnresolvedLossCombinationError(message)
         soil_definitions[-1] = SoilDefinition(-1, "NONE", (), "defined")
-    return group_observed_pairs(observed, {material.material_id: material for material in run.materials}, soil_definitions)
+    return group_observed_pairs(
+        observed, {material.material_id: material for material in run.materials}, soil_definitions
+    )

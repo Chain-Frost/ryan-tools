@@ -366,8 +366,7 @@ def test_actual_pytuflow_global_boundary_bc_adjustments(tmp_path: Path) -> None:
     )
     (tmp_path / "model.tbc").write_text("Global Rainfall BC == RF1\n", encoding="utf-8")
     (tmp_path / "bc.csv").write_text(
-        "Name,Source,Column 1,Column 2,Add Col 1,Mult Col 2,Add Col 2\n"
-        "RF1,rain.csv,Time,Depth,0.5,2,1\n",
+        "Name,Source,Column 1,Column 2,Add Col 1,Mult Col 2,Add Col 2\nRF1,rain.csv,Time,Depth,0.5,2,1\n",
         encoding="utf-8",
     )
     (tmp_path / "rain.csv").write_text("Time,Depth\n0,0\n1,2\n2,3\n", encoding="utf-8")
@@ -383,3 +382,33 @@ def test_actual_pytuflow_global_boundary_bc_adjustments(tmp_path: Path) -> None:
     assert result.spatially_adjusted_sum_mm is None
     assert result.resolved_sources
     assert {item.code for item in findings} == {"SPATIAL_RF_UNVERIFIED"}
+
+
+@pytest.mark.parametrize("token", ["nan", float("nan"), "inf", "<NA>"])
+def test_invalid_gis_factor_is_not_treated_as_blank(token: str | float) -> None:
+    findings: list[audit_module.Finding] = []
+    locations: dict[str, tuple[str | None, str | None]] = {}
+    audit_module._add_rainfall_location(locations, {"Name": "RF1", "f1": token}, "rf.shp", 1, findings)
+    assert locations["RF1"][0] is not None
+    assert any(item.code == "RF_FACTOR_UNRESOLVED" for item in findings)
+
+
+def test_bc_aliases_and_proven_blank_adjustments(tmp_path: Path) -> None:
+    from pytuflow import TCF
+
+    control = tmp_path / "model.tcf"
+    control.write_text("BC Control File == model.tbc\nBC Database == bc.csv\n", encoding="utf-8")
+    (tmp_path / "model.tbc").write_text("Global Rainfall BC == RF1\nGlobal Rainfall BC == RF2\n", encoding="utf-8")
+    (tmp_path / "bc.csv").write_text(
+        "Name,Source,Time,Value,TimeAdd,ValueMult,ValueAdd\nRF1,rain.csv,Time,Depth,,,\nRF2,rain.csv,Time,Depth,,nan,\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "rain.csv").write_text("Time,Depth\n0,0\n1,2\n2,3\n", encoding="utf-8")
+    findings: list[audit_module.Finding] = []
+    rows = audit_module._rainfall_rows(TCF(control).context(), findings, 1)
+    assert len(rows) == 2
+    assert rows[0].bc_adjusted_sum_mm == 5.0
+    assert rows[0].database_multiplier == "1"
+    assert rows[1].bc_adjusted_sum_mm is None
+    assert rows[1].database_multiplier.casefold() == "nan"
+    assert any(item.code == "RF_SERIES_UNRESOLVED" and "RF2" in item.detail for item in findings)
