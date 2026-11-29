@@ -106,7 +106,10 @@ def _normalize_row_direction(dataset: _RasterDataset, path: Path) -> _RasterData
     transform = dataset.transform
     if (
         not isinstance(transform, Affine)
-        or not all(np.isfinite(coefficient) for coefficient in transform[:6])
+        or not all(
+            np.isfinite(coefficient)
+            for coefficient in (transform.a, transform.b, transform.c, transform.d, transform.e, transform.f)
+        )
         or transform.b != 0
         or transform.d != 0
         or transform.a <= 0
@@ -116,7 +119,7 @@ def _normalize_row_direction(dataset: _RasterDataset, path: Path) -> _RasterData
         raise ValueError(msg)
     if transform.e < 0:
         return dataset
-    north_up = transform * Affine.translation(0, dataset.height) * Affine.scale(1, -1)
+    north_up = Affine(transform.a, 0.0, transform.c, 0.0, -transform.e, transform.f + transform.e * dataset.height)
     return _RowReversedRaster(dataset, north_up)
 
 
@@ -723,8 +726,9 @@ def _sum_mean_values(
     if values.shape[1:] == (1, 1) and not all_legacy_singletons and row_offset != legacy_single_row:
         padded = np.zeros((values.shape[0], 1, 2), dtype=np.float64)
         padded[:, :, :1] = values
-        return np.sum(padded, axis=0, dtype=np.float64)[:, :1].copy()
-    result = np.sum(values, axis=0, dtype=np.float64)
+        padded_sum = cast("npt.NDArray[np.float64]", np.sum(padded, axis=0, dtype=np.float64))
+        return padded_sum[:, :1].copy()
+    result = cast("npt.NDArray[np.float64]", np.sum(values, axis=0, dtype=np.float64))
     if all_legacy_singletons:
         for local_row in range(values.shape[1]):
             result[local_row, 0] = np.sum(values[:, local_row, 0], dtype=np.float64)

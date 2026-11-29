@@ -25,6 +25,15 @@ Historical evidence: #325 143 focused tests, installed wheel, independent review
 
 The execution container could not resolve github.com for git access. The authenticated GitHub connector was used to create commits and advance the integration branch; no main merge or release is authorised. A standalone south-up COG fixture check using available Rasterio is not integrated numerical acceptance.
 
+## Integrated CI progress
+
+At `b4ce18b0`, [run 46275523772](https://github.com/Chain-Frost/ryan-tools/actions/runs/46275523772) passed
+Ruff, whitespace, POSIX wrapper security and the Windows package/isolated-wheel lane. Strict Pyright reported nine
+findings in the affine coefficient validation and NumPy sum overload typing. The hosted Python 3.11 suite stopped
+at the first stale MCP count assertion after 1,407 passes; remaining tests did not run. The following corrective
+batch explicitly constructs the same north-up affine, narrows the sum types without changing the reductions, and
+updates the catalogue-count and direct-wrapper identity contracts. This batch requires fresh exact-head checks.
+
 ## Acceptance and integration
 
 1. Qualify the combined candidate at exact SHA (Python 3.11 CI, focused real-GDAL tests, Ruff, strict typing, isolated wheel and copied-wrapper checks); resolve review findings. Retain original evidence.
