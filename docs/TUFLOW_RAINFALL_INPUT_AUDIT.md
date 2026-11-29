@@ -152,3 +152,9 @@ This does not establish the effective global or spatial rainfall. Other
 rainfall commands, including grid and SA rainfall, remain unsupported.
 
 Forcing-definition groups additionally compare the full BC-adjusted time series, time adjustment, selected column, and source identities. Equal totals alone do not establish equal forcing; neither grouping certifies spatial application. Resolved source paths are retained when exposed by the BC database reader.
+
+### Ordered memberships and rainfall-footprint evidence (#324)
+
+The reusable `observed_pairs_from_assignments` helper accepts active cell IDs and already-resolved, ordered material and soil assignments. Later commands overwrite earlier membership; every active cell must have both assignments. An optional resolved rainfall membership intersects the active set. Raw pair counts and the winning material/soil command provenance are retained. The helper deliberately does not resolve TUFLOW control syntax, nested/conditional contexts, geometry, or cell centres: those must be established by the supported readers or verified native evidence before calling it.
+
+For aligned raster check grids, optionally provide `--rainfall-footprint-grid` (1 inside, 0 outside), together with an explicit active mask. Missing or nonbinary footprint cells inside the active domain are unresolved. The count represents the supplied grid intersection only; neither run identity nor actual rainfall exposure or area is certified. Native GIS check-grid co-location is labelled separately from raster co-location. No spatial factor is applied. Zero IL/CL with extra soil-state parameters is not automatically neutral, and distinct finite soil parameter values are not rounded together.

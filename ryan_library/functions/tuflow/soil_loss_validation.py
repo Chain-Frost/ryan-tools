@@ -71,7 +71,10 @@ def _normalize_value(method: str, key: str, raw: object) -> str:
     if key == "porosity" and number == 0:
         message = "Soil porosity must be positive"
         raise ValueError(message)
-    return "0" if number == 0 else format(number.normalize(), "f")
+    if number.is_zero():
+        return "0"
+    exact = format(number, "f")
+    return exact.rstrip("0").rstrip(".") if "." in exact else exact
 
 
 def _validate_required(method: str, normal: Mapping[str, str]) -> None:

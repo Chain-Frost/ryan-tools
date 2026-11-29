@@ -26,6 +26,7 @@ GRD_CHECK_LAYER: str | None = None  # Required only if GPKG check layer is ambig
 MATERIAL_CHECK_GRID: Path | None = None
 SOIL_CHECK_GRID: Path | None = None
 ACTIVE_CELL_MASK_GRID: Path | None = None
+RAINFALL_FOOTPRINT_GRID: Path | None = None
 GRID_RUN_INDEX: int | None = None
 PAUSE_ON_FINISH = True
 
@@ -56,6 +57,7 @@ def _arguments() -> argparse.Namespace:
     p.add_argument("--material-check-grid", type=Path, help="Native check-grid raster of material IDs.")
     p.add_argument("--soil-check-grid", type=Path, help="Aligned check-grid raster of soil IDs.")
     p.add_argument("--active-cell-mask-grid", type=Path, help="Optional aligned 1=active/0=inactive raster.")
+    p.add_argument("--rainfall-footprint-grid", type=Path, help="Aligned 1/0 rainfall footprint; requires active mask.")
     p.add_argument("--grid-run-index", type=int, help="Run index these check grids were obtained from.")
     p.add_argument("--no-pause", action="store_true", help="Suitable for automation.")
     return p.parse_args()
@@ -149,6 +151,9 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
         grid_mask = (
             options.active_cell_mask_grid if options.active_cell_mask_grid is not None else ACTIVE_CELL_MASK_GRID
         )
+        grid_footprint = (
+            options.rainfall_footprint_grid if options.rainfall_footprint_grid is not None else RAINFALL_FOOTPRINT_GRID
+        )
         grid_index = options.grid_run_index if options.grid_run_index is not None else GRID_RUN_INDEX
         paired: dict[str, object] | None = None
         if (
@@ -157,9 +162,10 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
             or grid_material is not None
             or grid_soil is not None
             or grid_mask is not None
+            or grid_footprint is not None
             or grid_index is not None
         ):
-            if grd_source is not None and any(item is not None for item in (grid_material, grid_soil, grid_mask)):
+            if grd_source is not None and any(item is not None for item in (grid_material, grid_soil, grid_mask, grid_footprint)):
                 message = "Choose either native --grd-check GIS or an aligned pair of raster checks"
                 raise ValueError(message)
             if grd_source is None and grd_layer is not None:
@@ -197,6 +203,7 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
                     anchored(grid_material),
                     anchored(grid_soil),
                     active_mask_grid=anchored(grid_mask) if grid_mask is not None else None,
+                    rainfall_footprint_grid=anchored(grid_footprint) if grid_footprint is not None else None,
                 )
                 check_source = "paired-raster-check-grids"
             soil_definitions = {soil.soil_id: soil for soil in run.soils}
@@ -232,7 +239,16 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
                 "material_grid": str(anchored(grid_material)) if grid_material is not None else None,
                 "soil_grid": str(anchored(grid_soil)) if grid_soil is not None else None,
                 "active_mask_grid": str(anchored(grid_mask)) if grid_mask is not None else None,
-                "spatial_pairing": "raster alignment and cell co-location established",
+                "rainfall_footprint_grid": str(anchored(grid_footprint)) if grid_footprint is not None else None,
+                "spatial_pairing": (
+                    "native Code=1 feature co-location"
+                    if grd_source is not None
+                    else "aligned raster cell co-location (active mask supplied)"
+                    if grid_mask is not None
+                    else "aligned raster valid-cell co-location (active extent unverified)"
+                ),
+                "rainfall_footprint_verified": False,
+                "active_cell_counts_verified": False,
                 "run_provenance": "externally supplied / not independently established",
                 "observed_pairs": [asdict(pair) for pair in observed],
                 "effective_loss_groups": [asdict(group) for group in groups],

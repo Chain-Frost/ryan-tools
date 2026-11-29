@@ -53,3 +53,7 @@
 - Historical exact-head Python CI run 44239500524 succeeded; review threads resolved. Fresh CI, strict Pyright, package/copied wrapper and native evidence are pending.
 - Add BC/GIS provenance, ordered adjusted rainfall series and validated time coordinates. Effective spatial and global rainfall remain unresolved.
 - Next review: 2026-12-06. Validate authentic saved models and check-grid/run pairing. Additional #324 work remains stacked on #326. No merge to main or release.
+
+## #324 follow-up: ordered assignment and footprint evidence
+
+The earlier #327 child is retained in #326. A new stacked child adds ordered, pre-resolved active-cell membership grouping, winning command provenance, optional aligned rainfall-footprint masking and more conservative soil signatures. It intentionally leaves actual cell-centre/conditional assignment resolution and native run identity open. Synthetic regressions cover overlap precedence, footprint selection, incomplete assignments and loss signatures. Native TUFLOW 2026 qualification remains separate under #319. No model run or pruning is authorised by this work.

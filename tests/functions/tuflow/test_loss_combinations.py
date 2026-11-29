@@ -10,10 +10,13 @@ from rasterio.transform import from_origin
 from shapely.geometry import box, mapping
 
 from ryan_library.functions.tuflow.loss_combinations import (
+    AssignmentPairEvidence,
+    CellAssignment,
     ObservedPair,
     UnresolvedLossCombinationError,
     effective_loss_signature,
     group_observed_pairs,
+    observed_pairs_from_assignments,
     observed_pairs_from_check_grids,
     observed_pairs_from_grd_check,
 )
@@ -110,6 +113,15 @@ def test_raster_pairs_only_observed(tmp_path: Path) -> None:
         ObservedPair(2, 3, 1),
         ObservedPair(2, 4, 2),
     )
+    footprint = write("footprint.tif", [[1, 0, 0], [1, 0, -9999]])
+    assert observed_pairs_from_check_grids(
+        materials, soils, active_mask_grid=active, rainfall_footprint_grid=footprint
+    ) == (ObservedPair(1, 3, 1), ObservedPair(2, 4, 1))
+    with pytest.raises(UnresolvedLossCombinationError, match="explicit active-cell mask"):
+        observed_pairs_from_check_grids(materials, soils, rainfall_footprint_grid=footprint)
+    bad = write("bad_footprint.tif", [[-9999, 0, 0], [1, 0, 0]])
+    with pytest.raises(UnresolvedLossCombinationError, match="rainfall footprint"):
+        observed_pairs_from_check_grids(materials, soils, active_mask_grid=active, rainfall_footprint_grid=bad)
 
 
 def test_explicitly_active_cell_missing_soil_fails_closed(tmp_path: Path) -> None:
@@ -157,3 +169,48 @@ def test_native_grd_check_without_soil_field_is_neutral(tmp_path: Path) -> None:
     with fiona.open(source, "w", driver="GPKG", layer="model_grd_check", crs="EPSG:28350", schema=schema) as dst:
         dst.write({"geometry": mapping(box(0, 0, 1, 1)), "properties": {"Code": 1, "Material": 8}})
     assert observed_pairs_from_grd_check(source) == (ObservedPair(8, -1, 1),)
+
+
+def test_ordered_membership_and_footprint() -> None:
+    inventory = observed_pairs_from_assignments(
+        [1, 2, 3, 4],
+        [
+            CellAssignment(1, "root.tgc:1"),
+            CellAssignment(2, "nested.tgc:2", (2, 4)),
+            CellAssignment(3, "nested.tgc:3", (4,)),
+        ],
+        [CellAssignment(10, "root.tgc:2"), CellAssignment(20, "soil.tgc:1", (2, 4))],
+        rainfall_cells={1, 2, 99},
+    )
+    assert inventory.observed_pairs == (ObservedPair(1, 10, 1), ObservedPair(2, 20, 1))
+    assert inventory.assignment_evidence == (
+        AssignmentPairEvidence(1, 10, "root.tgc:1", "root.tgc:2", 1),
+        AssignmentPairEvidence(2, 20, "nested.tgc:2", "soil.tgc:1", 1),
+    )
+    assert (inventory.active_cell_count, inventory.selected_cell_count) == (4, 2)
+
+
+def test_missing_assignment_outside_rainfall_footprint_stays_unresolved() -> None:
+    with pytest.raises(UnresolvedLossCombinationError, match="Missing soil assignment"):
+        observed_pairs_from_assignments(
+            [1, 2],
+            [CellAssignment(1, "root.tgc:1")],
+            [CellAssignment(2, "soil.tgc:1", (1,))],
+            rainfall_cells={1},
+        )
+
+
+def test_none_cannot_hide_unexpected_parameters() -> None:
+    with pytest.raises(UnresolvedLossCombinationError):
+        effective_loss_signature(mat(1), Soil(1, "NONE", (("IL", "5"),), "defined"))
+
+
+def test_zero_ilcl_with_additional_soil_state_is_not_proven_neutral() -> None:
+    configured = Soil(1, "ILCL", (("IL", "0"), ("CL", "0"), ("Porosity", "0.4")), "defined")
+    assert effective_loss_signature(mat(1, imp=0.5), configured)[0] == "coupled"
+
+
+def test_parameter_normalization_does_not_round_distinct_values() -> None:
+    first = Soil(1, "ILCL", (("IL", "1.00000000000000000000000000001"), ("CL", "1")), "defined")
+    second = Soil(2, "ILCL", (("IL", "1.00000000000000000000000000002"), ("CL", "1")), "defined")
+    assert effective_loss_signature(mat(1), first) != effective_loss_signature(mat(1), second)

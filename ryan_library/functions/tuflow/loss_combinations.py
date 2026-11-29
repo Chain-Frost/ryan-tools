@@ -9,7 +9,7 @@ prediction of actual infiltration or material loss depth.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -94,21 +94,19 @@ def _number(value: str | float | int | None) -> str:
         _fail(f"Nonfinite loss parameter {value!r}")
     if number.is_zero():
         return "0"
-    return format(number.normalize(), "f")
+    exact = format(number, "f")
+    return exact.rstrip("0").rstrip(".") if "." in exact else exact
 
 
 def _soil_signature(soil: SoilWithLoss) -> tuple[str, ...]:
     method = soil.method.strip().upper()
     if soil.status != "defined":
         _fail(f"Soil {soil.soil_id} is not resolved")
-    if method == "NONE":
-        return ()
     try:
         values = validated_soil_parameters(method, dict(soil.parameters))
     except ValueError as exc:
         _fail(f"Unresolved soil {soil.soil_id}: {exc}")
-    by_name = dict(values)
-    if method == "ILCL" and by_name.get("il") == by_name.get("cl") == "0":
+    if method == "NONE" or (method == "ILCL" and dict(values) == {"il": "0", "cl": "0"}):
         return ()
     return (f"method={method}", *(f"{key}={value}" for key, value in values))
 
@@ -188,8 +186,95 @@ def group_observed_pairs(
     return tuple(groups)
 
 
+@dataclass(frozen=True, slots=True)
+class CellAssignment:
+    """One ordered, already-resolved command and its cell-centre membership.
+
+    None denotes a verified Set assignment to all supplied active cells.
+    Empty membership denotes no intersection, never a Set assignment.
+    """
+
+    value: int
+    source: str
+    cell_ids: tuple[int, ...] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AssignmentPairEvidence:
+    material_id: int
+    soil_id: int
+    material_source: str
+    soil_source: str
+    cell_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedPairInventory:
+    observed_pairs: tuple[ObservedPair, ...]
+    assignment_evidence: tuple[AssignmentPairEvidence, ...]
+    active_cell_count: int
+    selected_cell_count: int
+
+
+def _apply_assignments(
+    cells: set[int], assignments: Sequence[CellAssignment], label: str
+) -> dict[int, tuple[int, str]]:
+    resolved: dict[int, tuple[int, str]] = {}
+    for assignment in assignments:
+        if assignment.value < 0 or not assignment.source.strip():
+            _fail(f"Invalid {label} assignment or missing source")
+        if assignment.cell_ids is not None and any(cell < 0 for cell in assignment.cell_ids):
+            _fail(f"Invalid {label} cell identifier")
+        selected = cells if assignment.cell_ids is None else cells.intersection(assignment.cell_ids)
+        resolved.update(dict.fromkeys(selected, (assignment.value, assignment.source)))
+    if len(resolved) != len(cells):
+        _fail(f"Missing {label} assignment for {len(cells) - len(resolved)} active cells")
+    return resolved
+
+
+def observed_pairs_from_assignments(
+    active_cells: Sequence[int],
+    material_assignments: Sequence[CellAssignment],
+    soil_assignments: Sequence[CellAssignment],
+    *,
+    rainfall_cells: Collection[int] | None = None,
+) -> ResolvedPairInventory:
+    """Apply already-resolved assignments in source order, with last assignment winning.
+
+    The caller establishes domain, run context, command ordering and geometric
+    cell-centre membership. This helper does not interpret control files or
+    infer TUFLOW geometry, conditional selection, or rainfall-factor semantics.
+    Counts apply only to the supplied cell inventory.
+    """
+    cells = set(active_cells)
+    if len(cells) != len(active_cells) or any(cell < 0 for cell in cells):
+        _fail("Active cell identifiers must be unique and nonnegative")
+    if rainfall_cells is not None and any(cell < 0 for cell in rainfall_cells):
+        _fail("Invalid rainfall cell identifier")
+    materials = _apply_assignments(cells, material_assignments, "material")
+    soils = _apply_assignments(cells, soil_assignments, "soil")
+    selected = cells if rainfall_cells is None else cells.intersection(rainfall_cells)
+    counts: Counter[tuple[int, int]] = Counter()
+    provenance: Counter[tuple[int, int, str, str]] = Counter()
+    for cell in selected:
+        material, mat_source = materials[cell]
+        soil, soil_source = soils[cell]
+        counts[material, soil] += 1
+        provenance[material, soil, mat_source, soil_source] += 1
+    return ResolvedPairInventory(
+        tuple(ObservedPair(mat, soil, count) for (mat, soil), count in sorted(counts.items())),
+        tuple(AssignmentPairEvidence(*key, count) for key, count in sorted(provenance.items())),
+        len(cells),
+        len(selected),
+    )
+
+
 def observed_pairs_from_check_grids(
-    material_grid: Path, soil_grid: Path, *, active_mask_grid: Path | None = None
+    material_grid: Path,
+    soil_grid: Path,
+    *,
+    active_mask_grid: Path | None = None,
+    rainfall_footprint_grid: Path | None = None,
 ) -> tuple[ObservedPair, ...]:
     """Stream aligned check-grid cell pairs, not GIS polygon combinations.
 
@@ -201,12 +286,21 @@ def observed_pairs_from_check_grids(
     import numpy as np
     import rasterio
 
+    if rainfall_footprint_grid is not None and active_mask_grid is None:
+        _fail("Rainfall footprint requires an explicit active-cell mask")
     with rasterio.open(material_grid) as mat, rasterio.open(soil_grid) as soil:
         with ExitStack() as stack:
             active = stack.enter_context(rasterio.open(active_mask_grid)) if active_mask_grid is not None else None
+            footprint = (
+                stack.enter_context(rasterio.open(rainfall_footprint_grid))
+                if rainfall_footprint_grid is not None
+                else None
+            )
             datasets = [mat, soil]
             if active is not None:
                 datasets.append(active)
+            if footprint is not None:
+                datasets.append(footprint)
             _check_raster_alignment(datasets)
             counts: Counter[tuple[int, int]] = Counter()
             for _, window in mat.block_windows(1):
@@ -215,12 +309,22 @@ def observed_pairs_from_check_grids(
                 missing = np.ma.getmaskarray(m) | np.ma.getmaskarray(s)
                 if active is not None:
                     a = active.read(1, window=window, masked=True)
-                    selected = ~np.ma.getmaskarray(a) & (np.asarray(a.data) != 0)
+                    active_values = np.asarray(a.data)
+                    present = ~np.ma.getmaskarray(a)
+                    if bool(np.any(present & ~np.isfinite(active_values))):
+                        _fail("Nonfinite active-cell mask values")
+                    selected = present & (active_values != 0)
                     if bool(np.any(selected & missing)):
                         _fail("Explicitly active cells have missing material/soil assignments")
                     valid = selected & ~missing
                 else:
                     valid = ~missing
+                if footprint is not None:
+                    f = footprint.read(1, window=window, masked=True)
+                    values = np.asarray(f.data)
+                    if bool(np.any(valid & (np.ma.getmaskarray(f) | ~np.isin(values, [0, 1])))):
+                        _fail("Missing or nonbinary rainfall footprint inside active cells")
+                    valid &= values == 1
                 _add_raster_pairs(counts, np.asarray(m.data)[valid], np.asarray(s.data)[valid])
     return tuple(ObservedPair(a, b, count) for (a, b), count in sorted(counts.items()))
 
