@@ -2,10 +2,10 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Phase B complete; owner-requested dependency-policy follow-up in PR #145 |
+| Status | Reader adoption merged; clean namespace cutover prepared, publication-gated |
 | Owner | ChatGPT / maintainer |
 | Created | 2026-11-05 |
-| Updated | 2026-11-28 |
+| Updated | 2026-11-30 |
 | Next review | 2026-12-05 |
 | Baseline | Local main at `10b71898220d11feaff8256618ffb8eeec35f4ef` |
 | Delivery | [PR #344](https://github.com/Chain-Frost/ryan-tools/pull/344) merged; [v26.11.27.1](https://github.com/Chain-Frost/ryan-tools/releases/tag/v26.11.27.1) published; follow-up in [PR #145](https://github.com/Chain-Frost/ryan-tools/pull/145) |
@@ -481,3 +481,35 @@ The original 420-run receipt remains unrepeatable and is not relabelled
 physical output site identity, representative selection or critical duration.
 No native RORB execution, parent submodule gitlink edit, release or merge
 is part of this work. Review actual final-head CI before claiming success.
+
+## 2026-11-30 clean import namespace cutover (release-gated)
+
+The [owner decision in PyRORB #266](https://github.com/Chain-Frost/pyrorb/issues/266) requires
+the sole import namespace `pyrorb` and explicitly rejects legacy `runoff_routing` aliases,
+fallback imports, and old module entry points. [Draft #270](https://github.com/Chain-Frost/pyrorb/pull/270)
+at `bda967a30f9427846cf0abf4aa3e27d9fb6640f6` contains the canonical paths; its
+qualified public release is not yet available. Published 26.11.29.2 uses the old
+namespace. Retain the bare `pyrorb` dependency; frozen prior wheel environments remain unchanged.
+
+This preparation branch from main `500feb7eca4389b3a32cbfda1cf90a1029b70a5c` migrates existing maintained imports,
+dynamic BoM IFD lookups, canonical reader identity/path assertions, maintained guide links
+and installed-wheel checks. The wheel guard rejects both the canonical upstream package
+and the retired namespace as bundled foreign packages. No reader grammar, scores,
+rainfall algorithms or historical receipts are changed. The canonical wheel distribution
+inventory must not contain the retired package.
+The current published dependency cannot run the new imports. Source/installed checks and
+independent review against the qualified published replacement are pending.
+
+Coordinator #240 must reconcile this cutover onto the actual combined delivery tree:
+#352 and #353 are qualified on the pre-rename public wheel; keep their reviewed heads,
+retain the accepted serializer and exporter, and migrate their new imports, test imports,
+module CLI references and current guides in the final cutover. In particular
+`storm_files.py`, `test_storm_files.py`, `extract_rainfall-to-TUFLOW.py` and the
+RORB scripts README need the canonical paths when those PRs are incorporated.
+Preserve distinct status-row and work-record additions. Coordinate the timing of upstream
+publication with downstream integration: the new bare dependency resolution must not
+leave an old-namespace source or release falsely qualified. Do not merge this preparation
+branch or publish against an unreleased API. The calibration branch remains separately
+gated by PyRORB #251 and RT custody #348; migrate that adapter after the compatible release.
+See [#346](https://github.com/Chain-Frost/ryan-tools/issues/346). No native process or
+new archive evidence is claimed.

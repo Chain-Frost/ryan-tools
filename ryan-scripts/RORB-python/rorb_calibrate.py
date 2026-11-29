@@ -200,8 +200,8 @@ def score(observed: list[float], simulated: list[float], time: list[float]) -> d
 
 def render_par(catg: Path, stm: Path, case: Combination, m: Decimal, loss_model: int) -> str:
     """Serialize the supported one-ISA, one-burst trial with PyRORB's CMD writer."""
-    from runoff_routing.rorb_codec import serialize_cmd_par
-    from runoff_routing.rorb_model import LossMode, LossValue, ParameterSet, RoutingValue
+    from pyrorb.rorb_codec import serialize_cmd_par
+    from pyrorb.rorb_model import LossMode, LossValue, ParameterSet, RoutingValue
 
     parameters = ParameterSet(
         catchment_reference=str(catg),

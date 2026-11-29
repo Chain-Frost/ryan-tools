@@ -1,11 +1,11 @@
 """Compatibility exports for the canonical PyRORB output_reader module."""
 
-from runoff_routing.rorb_readers.output_reader import (
+from pyrorb.rorb_readers.output_reader import (
     HydrographSiteColumn,
     bind_output_site_columns,
     read_output,
 )
-from runoff_routing.rorb_readers.reader_types import (
+from pyrorb.rorb_readers.reader_types import (
     Record,
     RorbDocument,
     Section,
@@ -14,7 +14,7 @@ from runoff_routing.rorb_readers.reader_types import (
     number,
     validate_series,
 )
-from runoff_routing.rorb_readers.result_readers import (
+from pyrorb.rorb_readers.result_readers import (
     read_sites,
     report_metadata,
 )
