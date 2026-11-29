@@ -23,8 +23,7 @@ def test_read_file_precedence_and_frequency_override(tmp_path: Path) -> None:
     included = tmp_path / "settings.trd"
     included.write_text("SGS == OFF\nSGS Sample Target Distance == 2\n", encoding="utf-8")
     tcf.write_text(
-        "Read File == settings.trd\nSGS == ON\nSGS Sample Frequency == 11\n"
-        "Quadtree Control File == Single Level\n",
+        "Read File == settings.trd\nSGS == ON\nSGS Sample Frequency == 11\nQuadtree Control File == Single Level\n",
         encoding="utf-8",
     )
     features = inspect_model_features(tcf)

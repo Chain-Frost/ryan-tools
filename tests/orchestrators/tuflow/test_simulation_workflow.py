@@ -125,6 +125,11 @@ def test_library_session_resumes_outside_main_thread_and_releases_history(
             observations.append(observed)
         return BatchOutcome(plan.runs, tuple(observations))
 
+    def fail_inspection(_path: Path) -> ModelFeatures:
+        message = "Synthetic advisory failure during execution"
+        raise RuntimeError(message)
+
+    monkeypatch.setattr(workflow, "inspect_model_features", fail_inspection)
     monkeypatch.setattr(workflow, "launch_plan", launch)
     with ThreadPoolExecutor(max_workers=1) as worker:
         result = worker.submit(workflow.run_simulation_workflow, settings, controls).result(timeout=10)
@@ -153,8 +158,7 @@ def test_model_advisory_inspects_each_imported_tcf_without_blocking_export(
     second = settings.working_directory / "second.tcf"
     source = settings.working_directory / "additional.bat"
     source.write_text(
-        f'START /WAIT "" "TUFLOW.exe" -b -e1 B "{first}"\n'
-        f'START /WAIT "" "TUFLOW.exe" -b -e1 C "{second}"\n',
+        f'START /WAIT "" "TUFLOW.exe" -b -e1 B "{first}"\nSTART /WAIT "" "TUFLOW.exe" -b -e1 C "{second}"\n',
         encoding="utf-8",
     )
     settings = replace(settings, input_files=(*settings.input_files, source))
