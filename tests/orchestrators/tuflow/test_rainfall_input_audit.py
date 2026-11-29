@@ -112,6 +112,8 @@ def test_selected_run_inventory_and_factor_groups(monkeypatch: pytest.MonkeyPatc
     assert audit.runs[0].rainfall[0].bc_adjusted_sum_mm == 30.0
     assert audit.runs[0].rainfall[0].bc_adjusted_series == ((0.0, 10.0), (1.0, 20.0))
     assert audit.runs[0].rainfall[0].gis_sources == ("gis.gpkg >> rf_R",)
+    assert audit.runs[0].selected_inputs[0].command == "Read GIS RF"
+    assert audit.runs[0].working_directory == str(Path.cwd())
     assert audit.runs[0].rainfall[0].spatially_adjusted_sum_mm is None
     assert audit.runs[0].materials[0].initial_loss_mm == 30.0
     assert audit.runs[0].soils[0].parameters[0] == ("CL", "3.0")
@@ -327,3 +329,22 @@ def test_installed_reader_distinguishes_blank_and_nan_material_fields(tmp_path: 
     assert rows[3].continuing_loss_mm_h == 5
     assert rows[3].fraction_impervious == 0.5
     assert any(finding.code == "MATERIAL_LOSS_UNRESOLVED" for finding in findings)
+
+
+def test_installed_context_preserves_nested_conditional_assignment_order(tmp_path: Path) -> None:
+    from pytuflow import TCF
+
+    control = tmp_path / "model.tcf"
+    control.write_text("Geometry Control File == model.tgc\nRainfall Boundary Factor == 1.2\n", encoding="utf-8")
+    (tmp_path / "model.tgc").write_text("Set Mat == 1\nRead File == nested.trd\nSet Soil == 10\n", encoding="utf-8")
+    (tmp_path / "nested.trd").write_text(
+        "If Scenario == DEV\nSet Mat == 2\nElse\nSet Mat == 3\nEnd If\n",
+        encoding="utf-8",
+    )
+    model = TCF(control)
+    for scenario, value in (("DEV", "2"), ("BASE", "3")):
+        selected = audit_module.selected_input_inventory(model.context({"s1": scenario}))
+        assignments = [item for item in selected if item.command.casefold() in {"set mat", "set soil"}]
+        assert [item.value for item in assignments] == ["1", value, "10"]
+        assert all(item.control_file and item.line_number for item in assignments)
+        assert any(item.command.casefold() == "rainfall boundary factor" and item.value == "1.2" for item in selected)

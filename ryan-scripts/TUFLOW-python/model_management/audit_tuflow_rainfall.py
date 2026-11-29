@@ -27,6 +27,7 @@ MATERIAL_CHECK_GRID: Path | None = None
 SOIL_CHECK_GRID: Path | None = None
 ACTIVE_CELL_MASK_GRID: Path | None = None
 RAINFALL_FOOTPRINT_GRID: Path | None = None
+RECONSTRUCT_ASSIGNMENTS = False
 GRID_RUN_INDEX: int | None = None
 PAUSE_ON_FINISH = True
 
@@ -63,6 +64,7 @@ def _arguments() -> argparse.Namespace:
     p.add_argument("--soil-check-grid", type=Path, help="Aligned check-grid raster of soil IDs.")
     p.add_argument("--active-cell-mask-grid", type=Path, help="Optional aligned 1=active/0=inactive raster.")
     p.add_argument("--rainfall-footprint-grid", type=Path, help="Aligned 1/0 rainfall footprint; requires active mask.")
+    p.add_argument("--reconstruct-assignments", action=argparse.BooleanOptionalAction, default=None)
     p.add_argument("--grid-run-index", type=int, help="Run index these check grids were obtained from.")
     p.add_argument("--no-pause", action="store_true", help="Suitable for automation.")
     return p.parse_args()
@@ -87,7 +89,7 @@ def _print_report(report: object) -> None:
         )
     c.print(summary)
     for run in report.runs:
-        c.print(f"Run {run.run_index}: {run.source}")
+        c.print(f"Run {run.run_index}: {run.source}; working directory={run.working_directory}")
         for rain in run.rainfall:
             c.print(
                 f"  RF {rain.name}: {rain.source} [{rain.column}], "
@@ -161,6 +163,9 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
         grid_footprint = (
             options.rainfall_footprint_grid if options.rainfall_footprint_grid is not None else RAINFALL_FOOTPRINT_GRID
         )
+        reconstruct = (
+            options.reconstruct_assignments if options.reconstruct_assignments is not None else RECONSTRUCT_ASSIGNMENTS
+        )
         grid_index = options.grid_run_index if options.grid_run_index is not None else GRID_RUN_INDEX
         paired: dict[str, object] | None = None
         if (
@@ -171,6 +176,7 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
             or grid_mask is not None
             or grid_footprint is not None
             or grid_index is not None
+            or reconstruct
         ):
             if grd_source is not None and any(
                 item is not None for item in (grid_material, grid_soil, grid_mask, grid_footprint)
@@ -180,7 +186,10 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
             if grd_source is None and grd_layer is not None:
                 message = "--grd-check-layer requires --grd-check"
                 raise ValueError(message)
-            if grd_source is None and (grid_material is None or grid_soil is None):
+            if reconstruct and (grid_mask is None or any(p is not None for p in (grd_source, grid_material, grid_soil))):
+                message = "Reconstruction requires only an active mask and optional rainfall footprint, not check IDs"
+                raise ValueError(message)
+            if not reconstruct and grd_source is None and (grid_material is None or grid_soil is None):
                 message = "Supply --grd-check or both material and soil check grids"
                 raise ValueError(message)
             if grid_index is None:
@@ -201,7 +210,22 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
             def anchored(path: Path) -> Path:
                 return path if path.is_absolute() else (base / path).absolute()
 
-            if grd_source is not None:
+            reconstruction: dict[str, object] | None = None
+            if reconstruct:
+                from ryan_library.orchestrators.tuflow.spatial_loss_reconstruction import reconstruct_loss_pairs
+
+                if grid_mask is None:
+                    message = "Active grid required for reconstruction"
+                    raise ValueError(message)
+                inventory = reconstruct_loss_pairs(
+                    run,
+                    anchored(grid_mask),
+                    rainfall_footprint=anchored(grid_footprint) if grid_footprint is not None else None,
+                )
+                observed = inventory.observed_pairs
+                reconstruction = asdict(inventory)
+                check_source = "reconstructed-selected-assignments"
+            elif grd_source is not None:
                 observed = observed_pairs_from_grd_check(anchored(grd_source), layer=grd_layer)
                 check_source = "native-grd-check-GIS"
             else:
@@ -250,7 +274,9 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
                 "active_mask_grid": str(anchored(grid_mask)) if grid_mask is not None else None,
                 "rainfall_footprint_grid": str(anchored(grid_footprint)) if grid_footprint is not None else None,
                 "spatial_pairing": (
-                    "native Code=1 feature co-location"
+                    "selected command cell-centre reconstruction (active grid supplied)"
+                    if reconstruct
+                    else "native Code=1 feature co-location"
                     if grd_source is not None
                     else "aligned raster cell co-location (active mask supplied)"
                     if grid_mask is not None
@@ -259,6 +285,7 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
                 "rainfall_footprint_verified": False,
                 "active_cell_counts_verified": False,
                 "run_provenance": "externally supplied / not independently established",
+                "reconstructed_assignment_evidence": reconstruction,
                 "observed_pairs": [asdict(pair) for pair in observed],
                 "effective_loss_groups": [asdict(group) for group in groups],
             }
