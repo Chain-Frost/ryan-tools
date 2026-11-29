@@ -39,7 +39,12 @@ from rich.table import Table
 
 from ryan_library.functions.tuflow.command_plan import read_command_plans
 from ryan_library.functions.wrapper_utils import pause_console, print_wrapper_banner
-from ryan_library.orchestrators.tuflow.rainfall_input_audit import audit_command_plan, factor_groups, forcing_groups
+from ryan_library.orchestrators.tuflow.rainfall_input_audit import (
+    RainfallAudit,
+    audit_command_plan,
+    factor_groups,
+    forcing_groups,
+)
 
 
 def _arguments() -> argparse.Namespace:
@@ -62,8 +67,6 @@ def _arguments() -> argparse.Namespace:
 
 
 def _print_report(report: object) -> None:
-    from ryan_library.orchestrators.tuflow.rainfall_input_audit import RainfallAudit
-
     if not isinstance(report, RainfallAudit):
         message = "Expected a RainfallAudit report"
         raise TypeError(message)
@@ -102,6 +105,10 @@ def _print_report(report: object) -> None:
             c.print(f"  Soil {soil.soil_id} (defined only): {soil.method} {dict(soil.parameters)}, {soil.status}")
         for finding in run.findings:
             c.print(f"  {finding.code}: {finding.detail}")
+    _print_groups(c, report)
+
+
+def _print_groups(c: Console, report: RainfallAudit) -> None:
     factors = factor_groups(report)
     c.print(f"Factor-only groups (source event depths deliberately ignored): {len(factors)}")
     for number, (signature, runs) in enumerate(factors.items(), 1):
