@@ -179,7 +179,7 @@ def test_direct_codec_preserves_legacy_ordinary_bytes() -> None:
 def test_direct_codec_preserves_rounded_interval_values_and_clock() -> None:
     series = RainfallSeries("TP01", 1 / 12, (0.0, 1e-6, 1.234567890123, 1e10, -0.0))
     model = rorb_codec.parse_direct_design_stm(build_stm("MLGD", series, 200).encode("utf-8")).model
-    expected = (Decimal("0"), Decimal("0.000001"), Decimal("1.234567890"), Decimal("1e10"), Decimal("0"))
+    expected = (Decimal(0), Decimal("0.000001"), Decimal("1.234567890"), Decimal("1e10"), Decimal(0))
     assert model.interval_depths_mm == expected
     assert sum(model.interval_depths_mm) == Decimal("10000000001.234568890")
     assert model.timestep_hours == Decimal("0.08333333333")
