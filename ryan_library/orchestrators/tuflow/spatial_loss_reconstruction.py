@@ -5,6 +5,7 @@ No TUFLOW control grammar or native hydraulic behaviour is inferred here.
 """
 
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -20,11 +21,14 @@ from shapely.geometry.base import BaseGeometry
 from ...functions.geometry.raster_coordinates import pixel_centre
 from ...functions.tuflow.loss_combinations import (
     CellAssignment,
+    EffectiveLossGroup,
+    ObservedPair,
     ResolvedPairInventory,
     UnresolvedLossCombinationError,
+    group_observed_pairs,
     observed_pairs_from_assignments,
 )
-from .rainfall_input_audit import RunAudit, SelectedInput
+from .rainfall_input_audit import RunAudit, SelectedInput, SoilDefinition
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,7 +129,7 @@ def _polygon_assignments(
             raise UnresolvedLossCombinationError(message)
         assignments: list[CellAssignment] = []
         seen: dict[int, int] = {}
-        for feature in src:
+        for ordinal, feature in enumerate(src, 1):
             if feature.geometry is None:
                 message = f"Missing assignment geometry: {path}"
                 raise UnresolvedLossCombinationError(message)
@@ -135,7 +139,8 @@ def _polygon_assignments(
                 raise UnresolvedLossCombinationError(message)
             value = _identifier(feature.properties[fields[0]])
             members = _polygon_members(geometry, centres, seen, value, path)
-            assignments.append(CellAssignment(value, f"{_source(item)} {path} feature {feature.id}", members))
+            identity = f"{path} layer {layer or src.name} feature ordinal {ordinal}"
+            assignments.append(CellAssignment(value, f"{_source(item)} {identity}", members))
     return assignments
 
 
@@ -222,3 +227,45 @@ def reconstruct_loss_pairs(
     materials, soils = _assignment_commands(run, grid, centres)
     footprint = _footprint_cells(rainfall_footprint, grid) if rainfall_footprint is not None else None
     return observed_pairs_from_assignments(grid.cells, materials, soils, rainfall_cells=footprint)
+
+
+def _unsupported_loss_control(item: SelectedInput) -> bool:
+    command = item.command.casefold()
+    return command.startswith(
+        (
+            "global rainfall initial loss",
+            "global rainfall continuing loss",
+            "global rainfall use material loss",
+            "soil initial loss",
+            "soil negative rainfall",
+            "set soil thickness",
+            "read gis soil thickness",
+            "read grid soil thickness",
+            "set soil base elevation",
+            "read gis soil base elevation",
+            "read grid soil base elevation",
+        )
+    )
+
+
+def group_run_loss_pairs(run: RunAudit, observed: Sequence[ObservedPair]) -> tuple[EffectiveLossGroup, ...]:
+    """Group observed pairs only where run-level loss controls are understood."""
+    if any(finding.code == "MODEL_CONTEXT_UNRESOLVED" for finding in run.findings):
+        message = "Cannot group losses in an unresolved model context"
+        raise UnresolvedLossCombinationError(message)
+    unsupported = [item.command for item in run.selected_inputs if _unsupported_loss_control(item)]
+    if unsupported:
+        message = f"Run-level loss overrides require separate qualification: {unsupported}"
+        raise UnresolvedLossCombinationError(message)
+    soil_definitions = {soil.soil_id: soil for soil in run.soils}
+    if any(pair.soil_id == -1 for pair in observed):
+        unresolved_soils = any(finding.code == "SOIL_UNRESOLVED" for finding in run.findings)
+        assigned_soils = any(
+            item.command.casefold().startswith(("set soil", "read gis soil", "read grid soil"))
+            for item in run.selected_inputs
+        )
+        if run.soils or unresolved_soils or assigned_soils:
+            message = "Missing Soil_ID assignment while soil data may be active or unresolved"
+            raise UnresolvedLossCombinationError(message)
+        soil_definitions[-1] = SoilDefinition(-1, "NONE", (), "defined")
+    return group_observed_pairs(observed, {material.material_id: material for material in run.materials}, soil_definitions)

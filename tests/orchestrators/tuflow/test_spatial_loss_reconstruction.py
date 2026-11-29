@@ -10,8 +10,13 @@ from rasterio.transform import from_origin
 from shapely.geometry import box, mapping
 
 from ryan_library.functions.tuflow.loss_combinations import ObservedPair, UnresolvedLossCombinationError
-from ryan_library.orchestrators.tuflow.rainfall_input_audit import RunAudit, SelectedInput, selected_input_inventory
-from ryan_library.orchestrators.tuflow.spatial_loss_reconstruction import reconstruct_loss_pairs
+from ryan_library.orchestrators.tuflow.rainfall_input_audit import (
+    MaterialDefinition,
+    RunAudit,
+    SelectedInput,
+    selected_input_inventory,
+)
+from ryan_library.orchestrators.tuflow.spatial_loss_reconstruction import group_run_loss_pairs, reconstruct_loss_pairs
 
 
 def _raster(path: Path, data: list[list[int]]) -> Path:
@@ -78,3 +83,19 @@ def test_reconstruction_refuses_multilayer_soil(tmp_path: Path) -> None:
     run = RunAudit(1, "model.tcf", (), "runs.txt:1", (), (), (), (), selected_inputs=commands)
     with pytest.raises(UnresolvedLossCombinationError, match="soil layer"):
         reconstruct_loss_pairs(run, active)
+
+
+def test_global_loss_override_cannot_be_grouped_as_no_loss() -> None:
+    material = MaterialDefinition(1, 0.0, 0.0, 0.0, "defined")
+    selected = (SelectedInput("Global Rainfall Initial Loss", "30", "model.tbc", 1, ()),)
+    run = RunAudit(1, "model.tcf", (), "runs.txt:1", (), (material,), (), (), selected_inputs=selected)
+    with pytest.raises(UnresolvedLossCombinationError, match="loss overrides"):
+        group_run_loss_pairs(run, (ObservedPair(1, -1, 1),))
+
+
+def test_unresolved_soil_assignment_cannot_be_neutralized() -> None:
+    material = MaterialDefinition(1, 0.0, 0.0, 0.0, "defined")
+    selected = (SelectedInput("Set Soil", "2", "model.tgc", 1, ()),)
+    run = RunAudit(1, "model.tcf", (), "runs.txt:1", (), (material,), (), (), selected_inputs=selected)
+    with pytest.raises(UnresolvedLossCombinationError, match="Missing Soil_ID"):
+        group_run_loss_pairs(run, (ObservedPair(1, -1, 1),))

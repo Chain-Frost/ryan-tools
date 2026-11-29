@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-29.1"
+WRAPPER_VERSION = "2026-11-30.3"
 RUN_FILES: list[Path] = []  # e.g. [Path('run_tuflow_simulations.txt')]
 WORKING_DIR: Path | None = None
 TCF: Path | None = None  # Optional fallback TCF for bare command rows.
@@ -92,12 +92,14 @@ def _print_report(report: object) -> None:
         c.print(f"Run {run.run_index}: {run.source}; working directory={run.working_directory}")
         for rain in run.rainfall:
             c.print(
-                f"  RF {rain.name}: {rain.source} [{rain.column}], "
+                f"  RF {rain.name} ({rain.boundary_kind}): {rain.source} [{rain.column}], "
                 f"BC database={rain.bc_database}, GIS={rain.gis_sources}, "
                 f"BC multiplier={rain.database_multiplier}, add={rain.database_addition}, "
                 f"time add={rain.database_time_addition}, time column={rain.time_column}, "
                 f"GIS f1={rain.gis_f1}, f2={rain.gis_f2}, "
                 f"BC-adjusted sum={rain.bc_adjusted_sum_mm!r} mm; "
+                f"rainfall boundary factor={rain.global_boundary_factor}; "
+                f"pre-spatial/loss factored sum={rain.boundary_factored_sum_mm!r} mm; "
                 "effective spatial rainfall=UNVERIFIED"
             )
         for material in run.materials:
@@ -204,7 +206,7 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
                 message = f"Check-grid run index {grid_index} was not in the actual plan"
                 raise ValueError(message)
             from ryan_library.functions.tuflow.loss_combinations import (
-                group_observed_pairs,
+                UnresolvedLossCombinationError,
                 observed_pairs_from_check_grids,
                 observed_pairs_from_grd_check,
             )
@@ -241,22 +243,15 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
                     rainfall_footprint_grid=anchored(grid_footprint) if grid_footprint is not None else None,
                 )
                 check_source = "paired-raster-check-grids"
-            soil_definitions = {soil.soil_id: soil for soil in run.soils}
-            if any(pair.soil_id == -1 for pair in observed):
-                unresolved_soil_inputs = any(
-                    issue.code in {"SOIL_UNRESOLVED", "MODEL_CONTEXT_UNRESOLVED"} for issue in run.findings
-                )
-                if run.soils or unresolved_soil_inputs:
-                    message = "_grd_check has no Soil_ID assignment while soil data may be active or unresolved"
-                    raise ValueError(message)
-                from ryan_library.orchestrators.tuflow.rainfall_input_audit import SoilDefinition
+            from ryan_library.orchestrators.tuflow.spatial_loss_reconstruction import group_run_loss_pairs
 
-                soil_definitions[-1] = SoilDefinition(-1, "NONE", (), "defined")
-            groups = group_observed_pairs(
-                observed,
-                {m.material_id: m for m in run.materials},
-                soil_definitions,
-            )
+            grouping_error: str | None = None
+            try:
+                groups = group_run_loss_pairs(run, observed)
+            except UnresolvedLossCombinationError as exc:
+                groups = ()
+                grouping_error = str(exc)
+                Console().print(f"  Effective loss grouping UNRESOLVED: {grouping_error}")
             Console().print(
                 f"Observed check-grid pairs: {len(observed)}, effective loss groups: {len(groups)} "
                 f"(run {grid_index}; check-grid source/run provenance NOT independently established)"
@@ -290,6 +285,7 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
                 "reconstructed_assignment_evidence": reconstruction,
                 "observed_pairs": [asdict(pair) for pair in observed],
                 "effective_loss_groups": [asdict(group) for group in groups],
+                "grouping_unresolved": grouping_error,
             }
         path = (
             None
