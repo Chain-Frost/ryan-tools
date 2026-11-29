@@ -152,13 +152,19 @@ def validate_xmdf_surface(
     reference: XmdfVertexSurface | None,
 ) -> XmdfVertexSurface:
     """Validate vertex alignment and active flags for a PyTUFLOW surface."""
-    required = {"x", "y", "value", "active"}
+    vector_velocity = parameter == "velocity" and "value" not in frame.columns
+    required = {"x", "y", "active"} | ({"value-x", "value-y"} if vector_velocity else {"value"})
     if not required.issubset(frame.columns):
         message = f"XMDF {parameter} surface is missing {sorted(required - set(frame.columns))}"
         raise ValueError(message)
     x = np.asarray(pd.to_numeric(frame["x"], errors="coerce"), dtype=np.float64)
     y = np.asarray(pd.to_numeric(frame["y"], errors="coerce"), dtype=np.float64)
-    raw = np.asarray(pd.to_numeric(frame["value"], errors="coerce"), dtype=np.float64)
+    if vector_velocity:
+        vx = np.asarray(pd.to_numeric(frame["value-x"], errors="coerce"), dtype=np.float64)
+        vy = np.asarray(pd.to_numeric(frame["value-y"], errors="coerce"), dtype=np.float64)
+        raw = np.hypot(vx, vy)
+    else:
+        raw = np.asarray(pd.to_numeric(frame["value"], errors="coerce"), dtype=np.float64)
     active = frame["active"]
     if active.isna().any() or not active.isin([True, False]).all():
         message = f"XMDF {parameter} active flags are not valid booleans"

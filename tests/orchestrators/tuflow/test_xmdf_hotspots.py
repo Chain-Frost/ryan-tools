@@ -313,3 +313,43 @@ def test_node_identity_must_remain_stable_across_output_times(tmp_path: Path, mo
     with pytest.raises(ValueError, match="changed between output timestamps"):
         run_xmdf_hotspot_workflow(XmdfHotspotConfig((source,), output, "EPSG:7851", overwrite=True))
     assert output.read_bytes() == b"previous analysis"
+
+
+def test_vector_velocity_is_paired_as_magnitude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from ryan_library.orchestrators.tuflow import xmdf_hotspots as workflow
+
+    class VectorVelocityReader(FakeXMDF):
+        def data_types(self, filter_by: str | None = None) -> list[str]:
+            return [*super().data_types(filter_by), "Velocity"]
+
+        def surface(self, data_type: str, time: float) -> pd.DataFrame:
+            if data_type != "Velocity":
+                return super().surface(data_type, time)
+            depth = super().surface("Depth", time)
+            return (
+                depth.drop(columns="value")
+                .assign(value_x=[3.0, 5.0, 8.0], value_y=[4.0, 12.0, 15.0])
+                .rename(columns={"value_x": "value-x", "value_y": "value-y"})
+            )
+
+    def reader(_path: Path, _mesh: Path | None) -> VectorVelocityReader:
+        return VectorVelocityReader()
+
+    monkeypatch.setattr(workflow, "_reader", reader)
+    source = make_file(tmp_path)
+    output = tmp_path / "velocity.gpkg"
+    run_xmdf_hotspot_workflow(XmdfHotspotConfig((source,), output, "EPSG:7851", end_time_hr=0))
+    values = {row["parameter"]: row["velocity_at_node"] for row in properties(output, "xmdf_control_hotspots")}
+    assert values == {"Nu": 5.0, "Nc": 13.0, "Nd": 13.0}
+
+
+def test_duplicate_xmdf_names_are_rejected_before_publication(tmp_path: Path) -> None:
+    sources = (tmp_path / "scenario_a" / "Run.xmdf", tmp_path / "scenario_b" / "run.xmdf")
+    for source in sources:
+        source.parent.mkdir()
+        source.touch()
+    output = tmp_path / "existing.gpkg"
+    output.write_bytes(b"existing")
+    with pytest.raises(ValueError, match="distinct filenames"):
+        run_xmdf_hotspot_workflow(XmdfHotspotConfig(sources, output, "EPSG:7851", overwrite=True))
+    assert output.read_bytes() == b"existing"

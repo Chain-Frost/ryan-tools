@@ -14,7 +14,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-10-28.2"
+WRAPPER_VERSION = "2026-11-30.1"
+WRAPPER_SOURCE = "TUFLOW-python/raster_processing/create_hourly_dt_hotspots.py"
 
 # Editable project settings. CLI values take precedence over these defaults.
 DEFAULT_SOURCE = "tif"
@@ -43,6 +44,9 @@ DEFAULT_NC_LIMIT = 1.0
 DEFAULT_ND_LIMIT = 0.3
 DEFAULT_CONNECTIVITY = 8
 DEFAULT_MIN_COMPONENT_CELLS = 1
+DEFAULT_OVERWRITE = False
+DEFAULT_DRY_RUN = False
+DEFAULT_PAUSE = True
 DEFAULT_CONSOLE_LOG_LEVEL = "INFO"
 
 import argparse
@@ -50,7 +54,7 @@ import argparse
 from loguru import logger
 
 from ryan_library.functions.loguru_helpers import setup_logger
-from ryan_library.functions.wrapper_utils import add_no_pause_cli_argument, pause_console, print_wrapper_banner
+from ryan_library.functions.wrapper_utils import pause_console, print_wrapper_banner
 from ryan_library.orchestrators.tuflow.hourly_dt_hotspots import HourlyHotspotConfig, run_hourly_dt_hotspot_workflow
 from ryan_library.orchestrators.tuflow.xmdf_hotspots import XmdfHotspotConfig, run_xmdf_hotspot_workflow
 
@@ -82,10 +86,20 @@ def _parse_arguments() -> argparse.Namespace:
     parser.add_argument("--nd-limit", type=float, help="Nd nominal limit (default 0.3)")
     parser.add_argument("--connectivity", type=int, choices=(4, 8), help="TIF connected-cell adjacency")
     parser.add_argument("--min-component-cells", type=int, help="TIF minimum connected-component size")
-    parser.add_argument("--overwrite", action="store_true", help="Explicitly replace a pre-existing output on success")
-    parser.add_argument("--dry-run", action="store_true", help="Validate inputs/metadata without writing GeoPackage")
+    parser.add_argument(
+        "--overwrite",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_OVERWRITE,
+        help="Explicitly replace a pre-existing output on success",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_DRY_RUN,
+        help="Validate inputs/metadata without writing GeoPackage",
+    )
     parser.add_argument("--console-log-level", choices=("DEBUG", "INFO", "SUCCESS", "WARNING"), help="Console detail")
-    add_no_pause_cli_argument(parser=parser)
+    parser.add_argument("--pause", action=argparse.BooleanOptionalAction, default=DEFAULT_PAUSE)
     return parser.parse_args()
 
 
@@ -201,7 +215,7 @@ def _run_xmdf(args: argparse.Namespace) -> tuple[Path, XmdfHotspotConfig]:
 
 
 def main(args: argparse.Namespace) -> int:
-    print_wrapper_banner(wrapper_file=Path(__file__), wrapper_version=WRAPPER_VERSION)
+    print_wrapper_banner(wrapper_file=Path(__file__), wrapper_version=WRAPPER_VERSION, wrapper_source=WRAPPER_SOURCE)
     try:
         source = args.source if args.source is not None else DEFAULT_SOURCE
         if source == "xmdf":
@@ -233,7 +247,12 @@ def main(args: argparse.Namespace) -> int:
 if __name__ == "__main__":
     parsed = _parse_arguments()
     code = main(parsed)
-    print_wrapper_banner(wrapper_file=Path(__file__), wrapper_version=WRAPPER_VERSION, leading_blank_line=True)
-    if not parsed.no_pause:
+    print_wrapper_banner(
+        wrapper_file=Path(__file__),
+        wrapper_version=WRAPPER_VERSION,
+        wrapper_source=WRAPPER_SOURCE,
+        leading_blank_line=True,
+    )
+    if parsed.pause:
         pause_console()
     raise SystemExit(code)

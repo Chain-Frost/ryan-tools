@@ -29,7 +29,10 @@ py -3.14 .\create_hourly_dt_hotspots.py --grid-dir "Q:\job\results\HourlyDt\grid
 ```
 
 An optional --output is relative to the input grid folder. Existing GeoPackages
-are protected unless --overwrite is specified. When replacing an existing
+are protected unless overwrite is explicitly enabled. `DEFAULT_OVERWRITE`, `DEFAULT_DRY_RUN` and
+`DEFAULT_PAUSE` configure a copied wrapper. The CLI flags `--overwrite`,
+`--dry-run`, `--pause` and their `--no-*` forms override those settings.
+When replacing an existing
 GeoPackage, the workflow builds and closes a temporary GeoPackage before the
 final rename. The original is preserved if analysis or writing fails.
 
@@ -104,7 +107,9 @@ py -3.14 .\create_hourly_dt_hotspots.py --source xmdf `
 
 Nu, Nc and Nd datasets are **required**, using names reported by the XMDF
 reader; optional depth, velocity, water level and dt datasets are used when
-present at the selected output times. Dataset aliases are auto-detected when
+present at the selected output times. A selected vector velocity surface is reported
+as its magnitude. When submitting multiple XMDF files, use distinct filenames so
+every published record identifies its source. Dataset aliases are auto-detected when
 unambiguous. Use `--nu-dataset`, `--nc-dataset`, `--nd-dataset`,
 or `--dt-dataset` to supply explicit names. The tool selects **all** actual
 stored mesh times by default, including non-hourly times; `--start-time`,

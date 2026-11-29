@@ -201,6 +201,9 @@ def _validate_inputs(config: XmdfHotspotConfig) -> None:
     if not config.xmdf_files or len(set(config.xmdf_files)) != len(config.xmdf_files):
         message = "Select at least one distinct XMDF file"
         raise ValueError(message)
+    if len({source.name.casefold() for source in config.xmdf_files}) != len(config.xmdf_files):
+        message = "XMDF inputs must have distinct filenames to preserve source provenance"
+        raise ValueError(message)
     for source in config.xmdf_files:
         if source.suffix.casefold() != ".xmdf" or not source.is_file():
             message = f"XMDF input does not exist or has the wrong extension: {source}"

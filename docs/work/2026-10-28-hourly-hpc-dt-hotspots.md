@@ -11,7 +11,9 @@ test and did not auto-detect the real HPC labels. The correction fixes both
 and refuses group substitution by the pinned PyTUFLOW driver. The candidate
 wheel uses PyTUFLOW 1.3.1 from upstream `0121101650fd8e931af8d09cadb23bd43f6fefbd`.
 The exact-head receipt, hashes, comparisons and delivery state are on [#167]
-and [#240].
+and [#240]. The review follow-up adds editable wrapper modes, rejects source
+filename collisions and handles vector velocity magnitudes. The installed
+checks were rerun on Python 3.11 and 3.14.
 
 Native TUFLOW 2026.3 HPC licence-free EG10 outputs had five stored snapshots,
 21,019 nodes and 20,611 elements per 2DM. Independent HDF5 and mesh comparison
