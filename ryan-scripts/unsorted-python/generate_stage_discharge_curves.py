@@ -598,16 +598,18 @@ def plot_curve(
     ax.minorticks_on()
     depth_axis.grid(False)  # pyright: ignore[reportUnknownMemberType]
     all_x = np.concatenate((flow, np.array([peak.value for peak in peak_flows])))
-    x_max = float(np.max(all_x))
-    ax.set_xlim(0.0, x_max * 1.05)
+    x_min = min(0.0, float(np.min(all_x)))
+    x_max = max(0.0, float(np.max(all_x)))
+    x_pad = 0.05 * max(x_max - x_min, 1.0)
+    ax.set_xlim(x_min - x_pad if x_min < 0.0 else 0.0, x_max + x_pad)
 
+    primary_min = min(point_datum, float(np.min(water_level)), track_level, formation_level)
     wl_max = max(float(np.max(water_level)), track_level, formation_level)
-    wl_span = max(wl_max - point_datum, 0.1)
-    primary_min = point_datum
+    wl_span = max(wl_max - primary_min, 0.1)
     primary_max = wl_max + 0.10 * wl_span
     ax.set_ylim(primary_min, primary_max)
 
-    depth_axis.set_ylim(0.0, primary_max - point_datum)
+    depth_axis.set_ylim(primary_min - point_datum, primary_max - point_datum)
 
     fig.savefig(output_path, dpi=200, facecolor="white")  # pyright: ignore[reportUnknownMemberType]
     plt.close(fig)
@@ -786,6 +788,7 @@ def _build_report(
                     "Water Level Point": reference.water_level_point,
                     "Case": case,
                     "Envelope Points": comparison["envelope_points"],
+                    "Common Flow Points": comparison["overlap_points"],
                     "Falling Limb Selected Points": comparison["falling_points"],
                     "Rising Limb Selected Points": comparison["rising_points"],
                     "Maximum Falling-Limb Excess (m)": f"{comparison['maximum_falling_excess']:.4f}",
