@@ -130,7 +130,7 @@ def test_row_direction_rejects_incompatible_grids(tmp_path: Path, mismatch: str)
         values, mask = values[:-1], mask[:-1]
     _write(second, values, mask, transform, crs="EPSG:28351" if mismatch == "crs" else "EPSG:28350", reverse=True)
     output = tmp_path / "output.tif"
-    with pytest.raises(ValueError, match="transform|dimensions|CRS|axis-aligned"):
+    with pytest.raises(ValueError, match=r"transform|dimensions|CRS|axis-aligned"):
         compute_stat(
             "max",
             [str(first), str(second)],
@@ -167,23 +167,26 @@ def test_normalized_ensemble_stages(tmp_path: Path, statistic: FirstStageStatist
         paths.append(path)
     before = {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
 
-    assert run_stat_then_max_workflow(
-        first_stage_statistic=statistic,
-        search_root=tmp_path / "results",
-        output_root=output_root,
-        input_glob="*.tif",
-        expected_tps=frozenset({1, 2}),
-        scenarios=("EXG",),
-        result_types=("V_Max",),
-        normalize_raster_row_direction=True,
-        write_source=True,
-        workers=2,
-        cache_mb=8,
-        chunk_mb=1,
-        memory_budget_mb=512,
-        gdal_threads=1,
-        use_live_dashboard=False,
-    ) == 0
+    assert (
+        run_stat_then_max_workflow(
+            first_stage_statistic=statistic,
+            search_root=tmp_path / "results",
+            output_root=output_root,
+            input_glob="*.tif",
+            expected_tps=frozenset({1, 2}),
+            scenarios=("EXG",),
+            result_types=("V_Max",),
+            normalize_raster_row_direction=True,
+            write_source=True,
+            workers=2,
+            cache_mb=8,
+            chunk_mb=1,
+            memory_budget_mb=512,
+            gdal_threads=1,
+            use_live_dashboard=False,
+        )
+        == 0
+    )
 
     stage_values: list[npt.NDArray[np.float64]] = []
     stage_ids: list[npt.NDArray[np.int64]] = []
@@ -201,7 +204,8 @@ def test_normalized_ensemble_stages(tmp_path: Path, statistic: FirstStageStatist
         stage_valid.append(valid)
         duration = 60 if start == 0 else 120
         intermediate = next(
-            path for path in (output_root / f"{statistic}s").rglob(f"*_{duration:05d}m_*.tif")
+            path
+            for path in (output_root / f"{statistic}s").rglob(f"*_{duration:05d}m_*.tif")
             if not path.stem.endswith("_src")
         )
         with rasterio.open(intermediate) as dataset:

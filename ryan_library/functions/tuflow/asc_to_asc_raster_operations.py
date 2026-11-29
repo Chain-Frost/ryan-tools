@@ -94,7 +94,7 @@ class _RowReversedRaster:
         return ((index, self._source_window(window)) for index, window in self._source.block_windows(band_index))
 
     def write(self, data: npt.NDArray[np.generic], band_index: int, *, window: object | None = None) -> None:
-        msg = "A row-normalized input view is read-only"
+        msg = f"Cannot write band {band_index}, window {window}, shape {data.shape}: row-normalized input is read-only"
         raise ValueError(msg)
 
     def close(self) -> None:

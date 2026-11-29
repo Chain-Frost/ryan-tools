@@ -89,6 +89,106 @@ def _is_original_run(path: Path, result_type: str) -> bool:
     )
 
 
+def _planned_outputs(
+    searches: Sequence[MaxSearch], destination: Path, destination_directory: Path
+) -> tuple[list[Path], set[Path]]:
+    """Validate all destinations before any search is admitted."""
+    output_files: list[Path] = []
+    seen_outputs: set[Path] = set()
+    for search in searches:
+        glob_path = Path(search.input_glob)
+        if glob_path.is_absolute() or ".." in glob_path.parts:
+            msg = f"Input glob must stay within the search root: {search.input_glob!r}"
+            raise ValueError(msg)
+        output_file = destination / validate_output_filename(search.output_filename)
+        normalized_output = output_file.resolve()
+        if output_file.is_symlink() or (output_file.exists() and not output_file.is_file()):
+            msg = f"Output must be a regular file destination: {output_file}"
+            raise ValueError(msg)
+        if normalized_output in seen_outputs:
+            msg = f"Multiple searches produce the same output: {output_file}"
+            raise ValueError(msg)
+        if normalized_output.parent != destination_directory:
+            msg = f"Output must stay within the output root: {output_file}"
+            raise ValueError(msg)
+        seen_outputs.add(normalized_output)
+        output_files.append(output_file)
+    return output_files, seen_outputs
+
+
+def _original_run_paths(paths: list[Path], result_type: str) -> list[Path]:
+    selected: list[Path] = []
+    for path in paths:
+        if not _is_original_run(path, result_type):
+            continue
+        if path.stat().st_size == 0:
+            msg = f"Original run raster is empty: {path}"
+            raise ValueError(msg)
+        selected.append(path)
+    return selected
+
+
+def _matched_paths(
+    search: MaxSearch,
+    search_root: Path,
+    source_directory: Path,
+    excluded_outputs: set[Path],
+    excluded_subtree: Path | None,
+) -> list[Path]:
+    paths: list[Path] = []
+    for path in sorted(search_root.glob(search.input_glob)):
+        if not path.is_file():
+            continue
+        resolved = path.resolve()
+        if resolved in excluded_outputs or (excluded_subtree is not None and resolved.is_relative_to(excluded_subtree)):
+            continue
+        if not resolved.is_relative_to(source_directory):
+            msg = f"Input resolves outside the search root: {path}"
+            raise ValueError(msg)
+        paths.append(path)
+    if search.original_result_type is not None:
+        return _original_run_paths(paths, search.original_result_type)
+    return paths
+
+
+def _discover_jobs(
+    searches: Sequence[MaxSearch],
+    output_files: Sequence[Path],
+    search_root: Path,
+    source_directory: Path,
+    excluded_outputs: set[Path],
+    excluded_subtree: Path | None,
+    nodata_policy: NodataPolicy,
+    normalize_raster_row_direction: bool,
+) -> list[RasterOperationJob]:
+    jobs: list[RasterOperationJob] = []
+    original_inputs: set[Path] = set()
+    for search, output_file in zip(searches, output_files, strict=True):
+        input_files = _matched_paths(search, search_root, source_directory, excluded_outputs, excluded_subtree)
+        if not input_files:
+            msg = f"No rasters matched {search_root / search.input_glob}"
+            raise FileNotFoundError(msg)
+        if search.original_result_type is not None:
+            for path in input_files:
+                resolved = path.resolve()
+                if resolved in original_inputs:
+                    msg = f"Overlapping original-run searches: {path}"
+                    raise ValueError(msg)
+                original_inputs.add(resolved)
+        jobs.append(
+            RasterOperationJob(
+                label=search.label,
+                operation="-statMax",
+                input_files=tuple(input_files),
+                output_file=output_file,
+                nodata_policy=nodata_policy,
+                normalize_raster_row_direction=normalize_raster_row_direction,
+                output_nodata_nan=nodata_policy == "zero",
+            )
+        )
+    return jobs
+
+
 def discover_max_jobs(
     *,
     search_root: Path,
@@ -111,77 +211,29 @@ def discover_max_jobs(
         raise ValueError(msg)
     source_directory = search_root.resolve()
     destination_directory = destination.resolve()
-    if any(search.original_result_type is not None for search in searches) and destination_directory == source_directory:
+    direct = any(search.original_result_type is not None for search in searches)
+    if direct and destination_directory == source_directory:
         msg = "Original-run maximums require a separate output root"
         raise ValueError(msg)
     if destination.exists() and not destination.is_dir():
         msg = f"Output root is not a directory: {destination}"
         raise ValueError(msg)
-    exclude_subtree = (
-        destination_directory != source_directory and destination_directory.is_relative_to(source_directory)
+    output_files, excluded_outputs = _planned_outputs(searches, destination, destination_directory)
+    excluded_subtree = (
+        destination_directory
+        if destination_directory != source_directory and destination_directory.is_relative_to(source_directory)
+        else None
     )
-    output_files: list[Path] = []
-    seen_outputs: set[Path] = set()
-    for search in searches:
-        glob_path = Path(search.input_glob)
-        if glob_path.is_absolute() or ".." in glob_path.parts:
-            msg = f"Input glob must stay within the search root: {search.input_glob!r}"
-            raise ValueError(msg)
-        output_file = destination / validate_output_filename(search.output_filename)
-        normalized_output = output_file.resolve()
-        if output_file.is_symlink() or (output_file.exists() and not output_file.is_file()):
-            msg = f"Output must be a regular file destination: {output_file}"
-            raise ValueError(msg)
-        if normalized_output in seen_outputs:
-            msg = f"Multiple searches produce the same output: {output_file}"
-            raise ValueError(msg)
-        if normalized_output.parent != destination_directory:
-            msg = f"Output must stay within the output root: {output_file}"
-            raise ValueError(msg)
-        seen_outputs.add(normalized_output)
-        output_files.append(output_file)
-
-    jobs: list[RasterOperationJob] = []
-    original_inputs: set[Path] = set()
-    for search, output_file in zip(searches, output_files, strict=True):
-        input_files: list[Path] = []
-        for path in sorted(search_root.glob(search.input_glob)):
-            if not path.is_file():
-                continue
-            resolved = path.resolve()
-            if resolved in seen_outputs or (exclude_subtree and resolved.is_relative_to(destination_directory)):
-                continue
-            if path.stat().st_size == 0 and search.original_result_type is not None:
-                if _is_original_run(path, search.original_result_type):
-                    msg = f"Original run raster is empty: {path}"
-                    raise ValueError(msg)
-                continue
-            if not resolved.is_relative_to(source_directory):
-                msg = f"Input resolves outside the search root: {path}"
-                raise ValueError(msg)
-            if search.original_result_type is not None:
-                if not _is_original_run(path, search.original_result_type):
-                    continue
-                if resolved in original_inputs:
-                    msg = f"Overlapping original-run searches: {path}"
-                    raise ValueError(msg)
-                original_inputs.add(resolved)
-            input_files.append(path)
-        if not input_files:
-            msg = f"No rasters matched {search_root / search.input_glob}"
-            raise FileNotFoundError(msg)
-        jobs.append(
-            RasterOperationJob(
-                label=search.label,
-                operation="-statMax",
-                input_files=tuple(input_files),
-                output_file=output_file,
-                nodata_policy=nodata_policy,
-                normalize_raster_row_direction=normalize_raster_row_direction,
-                output_nodata_nan=nodata_policy == "zero",
-            )
-        )
-    return jobs
+    return _discover_jobs(
+        searches,
+        output_files,
+        search_root,
+        source_directory,
+        excluded_outputs,
+        excluded_subtree,
+        nodata_policy,
+        normalize_raster_row_direction,
+    )
 
 
 def run_max_workflow(

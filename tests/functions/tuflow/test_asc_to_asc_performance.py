@@ -4,7 +4,7 @@ import csv
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, TypeAlias
 
 import numpy as np
 import numpy.typing as npt
@@ -21,8 +21,8 @@ from ryan_library.functions.tuflow.raster_performance import RasterExecutionOpti
 
 NODATA = -9999.0
 TRANSFORM = from_origin(300000.0, 6500000.0, 2.0, 2.0)
-type RasterDtype = Literal["float32", "float64"]
-type Candidate = tuple[float, int, bool]
+RasterDtype: TypeAlias = Literal["float32", "float64"]
+Candidate: TypeAlias = tuple[float, int, bool]
 
 
 def _write_raster(

@@ -87,35 +87,41 @@ def test_direct_maximum_all_types_and_read_only_manifest(tmp_path: Path, capsys:
     assert len(jobs) == 5
     assert all(len(job.input_files) == 3 and job.nodata_policy == "zero" for job in jobs)
     assert {path for job in jobs for path in job.input_files} == set(original)
-    assert run_max_workflow(
-        search_root=root,
-        searches=searches,
-        output_root=output,
-        nodata_policy="zero",
-        dry_run=True,
-        workers=2,
-        cache_mb=8,
-        chunk_mb=1,
-        memory_budget_mb=512,
-        gdal_threads=1,
-        use_live_dashboard=False,
-    ) == 0
+    assert (
+        run_max_workflow(
+            search_root=root,
+            searches=searches,
+            output_root=output,
+            nodata_policy="zero",
+            dry_run=True,
+            workers=2,
+            cache_mb=8,
+            chunk_mb=1,
+            memory_budget_mb=512,
+            gdal_threads=1,
+            use_live_dashboard=False,
+        )
+        == 0
+    )
     console = capsys.readouterr().out
     assert all(str(path) in console.replace("\\\\", "\\") for path in original)
     assert {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in root.rglob("*") if path.is_file()} == before
 
-    assert run_max_workflow(
-        search_root=root,
-        searches=searches,
-        output_root=output,
-        nodata_policy="zero",
-        workers=2,
-        cache_mb=8,
-        chunk_mb=1,
-        memory_budget_mb=512,
-        gdal_threads=1,
-        use_live_dashboard=False,
-    ) == 0
+    assert (
+        run_max_workflow(
+            search_root=root,
+            searches=searches,
+            output_root=output,
+            nodata_policy="zero",
+            workers=2,
+            cache_mb=8,
+            chunk_mb=1,
+            memory_budget_mb=512,
+            gdal_threads=1,
+            use_live_dashboard=False,
+        )
+        == 0
+    )
     expected = np.array([[np.nan, 2, 0, 0], [0, 6, np.nan, 0]], dtype=np.float32)
     # All-valid negative case is tested separately because the third run is invalid at those cells.
     for job in jobs:
@@ -139,18 +145,21 @@ def test_direct_maximum_negative_and_zero_with_colliding_nodata(tmp_path: Path) 
     _write(root / "Model_EXG_01.0p_00060m_TP01_h_Max.tif", first, 0, mask)
     _write(root / "Model_EXG_01.0p_00120m_TP02_h_Max.tif", second, -9999, mask)
     search = MaxSearch("elevation", "*h_Max.tif", "output.tif", "h_Max")
-    assert run_max_workflow(
-        search_root=root,
-        searches=[search],
-        output_root=output,
-        nodata_policy="zero",
-        workers=1,
-        cache_mb=8,
-        chunk_mb=1,
-        memory_budget_mb=512,
-        gdal_threads=1,
-        use_live_dashboard=False,
-    ) == 0
+    assert (
+        run_max_workflow(
+            search_root=root,
+            searches=[search],
+            output_root=output,
+            nodata_policy="zero",
+            workers=1,
+            cache_mb=8,
+            chunk_mb=1,
+            memory_budget_mb=512,
+            gdal_threads=1,
+            use_live_dashboard=False,
+        )
+        == 0
+    )
     with rasterio.open(output / "output.tif") as result:
         np.testing.assert_array_equal(result.read(1), [[-2, 0, 0, 2]])
         np.testing.assert_array_equal(result.read_masks(1), [[255, 255, 255, 255]])
@@ -169,10 +178,13 @@ def test_direct_discovery_refuses_conflicts_and_missing_root(tmp_path: Path) -> 
             search_root=root,
             searches=[MaxSearch("outside", "../*.tif", "maximum.tif")],
         )
-    assert run_max_workflow(
-        search_root=root,
-        searches=[search],
-        output_root=tmp_path / "absent",
-        dry_run=True,
-    ) == 1
+    assert (
+        run_max_workflow(
+            search_root=root,
+            searches=[search],
+            output_root=tmp_path / "absent",
+            dry_run=True,
+        )
+        == 1
+    )
     assert not (tmp_path / "absent").exists()
