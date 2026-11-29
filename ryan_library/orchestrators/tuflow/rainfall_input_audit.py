@@ -7,6 +7,7 @@ active cell assignments; no routing, loss simulation, or TUFLOW launch occurs.
 
 from __future__ import annotations
 
+import csv
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
@@ -119,6 +120,11 @@ def _row_value(row: Mapping[str, object], name: str) -> object:
     return next((value for key, value in row.items() if key.casefold() == name.casefold()), None)
 
 
+def _material_token(value: object) -> str:
+    """Preserve explicit nonfinite tokens; only proven empty fields may default."""
+    return "" if value is None else str(value).strip()
+
+
 def _material_definition(material_id: int, data: Mapping[str, object]) -> MaterialDefinition:
     """Read material IL/CL, applying only documented TUFLOW optional defaults.
 
@@ -132,18 +138,18 @@ def _material_definition(material_id: int, data: Mapping[str, object]) -> Materi
     # An unrecognized column set must still fail closed, not imply no losses.
     if not any(key.casefold() in {"manning's n", "rainfall losses", "il", "cl"} for key in data):
         return MaterialDefinition(material_id, None, None, None, "unresolved")
-    pair = _text(_row_value(data, "Rainfall Losses"))
+    pair = _material_token(_row_value(data, "Rainfall Losses"))
     if pair:
         values = pair.strip('"').split(",")
         il, cl = (_float(value) for value in values) if len(values) == 2 else (None, None)
     else:
-        raw_il = _text(_row_value(data, "IL"))
-        raw_cl = _text(_row_value(data, "CL"))
+        raw_il = _material_token(_row_value(data, "IL"))
+        raw_cl = _material_token(_row_value(data, "CL"))
         if raw_il or raw_cl:
             il, cl = _float(raw_il), _float(raw_cl)
         else:
             il, cl = 0.0, 0.0  # Omitted material rainfall-loss fields default to no loss.
-    raw_impervious = _text(_row_value(data, "Fraction Impervious"))
+    raw_impervious = _material_token(_row_value(data, "Fraction Impervious"))
     impervious = _float(raw_impervious) if raw_impervious else 0.0
     valid = il is not None and cl is not None and il >= 0 and cl >= 0
     if impervious is None or not 0 <= impervious <= 1:
@@ -182,6 +188,51 @@ def _db_rows(db: Any) -> list[tuple[object, dict[str, object]]]:
     return [(index, dict(zip(columns, row.tolist(), strict=True))) for index, row in frame.iterrows()]
 
 
+_MATERIAL_OPTIONAL_FIELDS = frozenset({"rainfall losses", "il", "cl", "fraction impervious"})
+
+
+def _material_blank_evidence(path: Path) -> dict[int, frozenset[str]]:
+    """Prove blank source tokens only; PyTUFLOW remains the value/schema reader.
+
+    Pandas may collapse explicit NaN and blank fields to the same value.
+    Match an explicit Material ID header and unique IDs before restoring
+    genuine blanks. Unknown formats/ambiguous rows do not prove omission.
+    """
+    header: tuple[str, ...] = ()
+    blanks: dict[int, frozenset[str]] = {}
+    try:
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            for fields in csv.reader(stream, skipinitialspace=True):
+                if not fields:
+                    continue
+                first = fields[0].strip()
+                if first.lstrip("!# ").casefold() == "material id":
+                    if header:
+                        return {}
+                    header = tuple(value.strip().casefold() for value in fields[1:])
+                    if len(set(header)) != len(header):
+                        return {}
+                    continue
+                if not first or first.startswith(("!", "#")):
+                    continue
+                if not header:
+                    return {}
+                try:
+                    material_id = int(first)
+                except ValueError:
+                    return {}
+                if material_id in blanks:
+                    return {}
+                blanks[material_id] = frozenset(
+                    field
+                    for index, field in enumerate(header, 1)
+                    if field in _MATERIAL_OPTIONAL_FIELDS and (index >= len(fields) or not fields[index].strip())
+                )
+    except (OSError, UnicodeError, csv.Error):
+        return {}
+    return blanks
+
+
 def _material_rows(context: Any, findings: list[Finding], index: int) -> tuple[MaterialDefinition, ...]:
     try:
         mat = context.mat_file()
@@ -191,9 +242,18 @@ def _material_rows(context: Any, findings: list[Finding], index: int) -> tuple[M
         )
         return ()
     result: list[MaterialDefinition] = []
+    source = getattr(mat, "fpath", None)
+    blanks = _material_blank_evidence(Path(str(source))) if source is not None else {}
     for raw_id, row in _db_rows(mat):
         try:
-            result.append(_material_definition(int(str(raw_id)), row))
+            material_id = int(str(raw_id))
+            for field in row:
+                if field.casefold() in blanks.get(material_id, ()) and _material_token(row[field]).casefold() in {
+                    "nan",
+                    "<na>",
+                }:
+                    row[field] = None
+            result.append(_material_definition(material_id, row))
         except (TypeError, ValueError) as exc:
             findings.append(Finding(index, "MATERIAL_UNRESOLVED", f"Material ID {raw_id}: {exc}"))
     if any(m.status == "unresolved" for m in result):

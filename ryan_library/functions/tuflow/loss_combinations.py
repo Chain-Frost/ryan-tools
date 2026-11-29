@@ -304,13 +304,12 @@ def observed_pairs_from_check_grids(
             _check_raster_alignment(datasets)
             counts: Counter[tuple[int, int]] = Counter()
             for _, window in mat.block_windows(1):
-                m = mat.read(1, window=window, masked=True)
-                s = soil.read(1, window=window, masked=True)
-                missing = np.ma.getmaskarray(m) | np.ma.getmaskarray(s)
+                m = mat.read(1, window=window)
+                s = soil.read(1, window=window)
+                missing = (mat.read_masks(1, window=window) == 0) | (soil.read_masks(1, window=window) == 0)
                 if active is not None:
-                    a = active.read(1, window=window, masked=True)
-                    active_values = np.asarray(a.data)
-                    present = ~np.ma.getmaskarray(a)
+                    active_values = active.read(1, window=window)
+                    present = active.read_masks(1, window=window) != 0
                     if bool(np.any(present & ~np.isfinite(active_values))):
                         _fail("Nonfinite active-cell mask values")
                     selected = present & (active_values != 0)
@@ -320,12 +319,12 @@ def observed_pairs_from_check_grids(
                 else:
                     valid = ~missing
                 if footprint is not None:
-                    f = footprint.read(1, window=window, masked=True)
-                    values = np.asarray(f.data)
-                    if bool(np.any(valid & (np.ma.getmaskarray(f) | ~np.isin(values, [0, 1])))):
+                    values = footprint.read(1, window=window)
+                    footprint_missing = footprint.read_masks(1, window=window) == 0
+                    if bool(np.any(valid & (footprint_missing | ~np.isin(values, [0, 1])))):
                         _fail("Missing or nonbinary rainfall footprint inside active cells")
                     valid &= values == 1
-                _add_raster_pairs(counts, np.asarray(m.data)[valid], np.asarray(s.data)[valid])
+                _add_raster_pairs(counts, m[valid], s[valid])
     return tuple(ObservedPair(a, b, count) for (a, b), count in sorted(counts.items()))
 
 
