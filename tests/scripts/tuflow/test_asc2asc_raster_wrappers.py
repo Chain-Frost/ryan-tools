@@ -281,6 +281,7 @@ def test_row_direction_cli_precedence(
     monkeypatch.chdir(tmp_path)
     options = module._parse_cli_arguments()
     assert (
-        module.main(working_directory=tmp_path, normalize_raster_row_direction=options.normalize_raster_row_direction) == 0
+        module.main(working_directory=tmp_path, normalize_raster_row_direction=options.normalize_raster_row_direction)
+        == 0
     )
     assert received["normalize_raster_row_direction"] is expected

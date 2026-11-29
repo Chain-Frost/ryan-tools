@@ -460,7 +460,9 @@ def flatten_nested_source_provenance(
     try:
         with _raster_stack(options, measured) as stack:
             _, datasets = _open_inputs(
-                stack, [str(source_path), *nested_source_files], normalize_raster_row_direction=normalize_raster_row_direction
+                stack,
+                [str(source_path), *nested_source_files],
+                normalize_raster_row_direction=normalize_raster_row_direction,
             )
             _record_inputs(datasets, options, measured)
             selector, *nested_sources = datasets

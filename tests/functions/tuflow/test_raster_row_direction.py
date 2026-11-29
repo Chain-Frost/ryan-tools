@@ -66,9 +66,7 @@ def test_mixed_rows_match_independent_arrays(tmp_path: Path, directions: tuple[b
     first_mask[HEIGHT - 1, WIDTH - 1] = 0
     second_mask[HEIGHT - 1, WIDTH - 1] = 0
     paths = [tmp_path / "first.tif", tmp_path / "second.tif"]
-    for path, values, mask, reverse in zip(
-        paths, [first, second], [first_mask, second_mask], directions, strict=True
-    ):
+    for path, values, mask, reverse in zip(paths, [first, second], [first_mask, second_mask], directions, strict=True):
         _write(path, values, mask, SOUTH if reverse else NORTH, reverse=reverse)
 
     # Qualify the south-up reader against an existing COG layout, including its mask.
@@ -138,7 +136,6 @@ def test_row_direction_rejects_incompatible_grids(tmp_path: Path, mismatch: str)
             normalize_raster_row_direction=mismatch != "strict",
         )
     assert not output.exists()
-
 
 
 @pytest.mark.parametrize("statistic", ["mean", "median"])

@@ -78,7 +78,8 @@ def test_manifest_catalogue_and_tracked_sources_remain_accounted_for() -> None:
     assert culvert["in_wheel"] is True
     assert "culvert_analysis_design" in culvert["mcp_workflow_ids"]
     direct = next(
-        entry for entry in records
+        entry
+        for entry in records
         if entry["path"] == "TUFLOW-python/raster_processing/run_asc_to_asc_maximum_searches.py"
     )
     assert direct["in_wheel"] is True
