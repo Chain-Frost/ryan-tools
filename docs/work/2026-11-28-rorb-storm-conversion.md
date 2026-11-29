@@ -2,9 +2,9 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Public producer CSV and installed candidate codec checked on Windows. Paired native reference and released codec pending. |
+| Status | Published codec adoption implemented; exact-head consumer checks and matched project reference pending. |
 | Owner | #118 maintainer |
-| Updated | 2026-11-28 |
+| Updated | 2026-11-29 |
 | Next review | 2026-12-05 |
 | Delivery | [PR #118](https://github.com/Chain-Frost/ryan-tools/pull/118), branch `fix/rorb-stm-rainfall-and-library-integration`. Merged into main as `5a237cb94841dfff250b30a376451c26680440c8`. Public conversion evidence uses reconciled implementation `97122284`. |
 
@@ -45,3 +45,22 @@ The installed RORBwin 6.52 executable is available. A matched native reference f
 unavailable, so peak flow, peak time, recession and adequacy of the 200-increment horizon await a paired native run.
 Retain the existing writer until a qualified released wheel contains the direct-depth API, then repeat producer and
 installed-wrapper checks under #346. [Consumer tracking #346](https://github.com/Chain-Frost/ryan-tools/issues/346)
+
+## Released-codec adoption — 2026-11-29
+
+The bounded [paired public RORBwin comparison](https://github.com/Chain-Frost/ryan-tools/issues/349#issuecomment-7239183411)
+matched 201 printed discharges, but flow was still receding at 200 increments.
+The archived project comparison and adequate recession horizon remain open in #349; do not repeat the public run.
+
+[PyRORB 26.11.29.2](https://pypi.org/project/pyrorb/26.11.29.2/) publishes
+`runoff_routing.rorb_model.DirectDepthStorm` and `runoff_routing.rorb_codec.serialize_direct_design_stm`.
+The [release receipt](https://github.com/Chain-Frost/pyrorb/issues/213#issuecomment-7253378168)
+records public wheel SHA-256 `9b0c993fb1515ac4bcd6ac0639ff92fae8901dd6adda531e10dd485537a0eedf`
+and 93 installed-wheel tests. The consumer switches only the serialization boundary, keeping the ten-significant-digit
+depth/timestep policy before Decimal construction. Scientific-notation spelling can differ without changing values.
+A missing writer API produces an actionable upgrade error; no fallback serializer or version pin is introduced.
+Existing CSV preparation, naming, zero handling, preflight and publication are unchanged.
+
+Candidate regression checks cover ordinary full text, rounded/exponent tokens, exact interval totals and clocks,
+typed validation and old-wheel API absence. Consumer CI, independent review, installed-wheel and public producer
+replay remain to be recorded against this candidate. No new native launch or release is claimed.
