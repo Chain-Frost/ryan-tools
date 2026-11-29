@@ -16,9 +16,9 @@ from typing import TYPE_CHECKING, Protocol, cast
 import fiona
 import numpy as np
 import pandas as pd
-import rasterio
 from loguru import logger
 from numpy.typing import NDArray
+from rasterio.crs import CRS
 from rasterio.errors import CRSError
 
 from ...functions.tuflow.hourly_dt_hotspots import DEFAULT_CONTROL_LIMITS, near_limit_threshold
@@ -171,7 +171,11 @@ class _PyTuflowXmdfAdapter:
         return [float(value) for value in self._native.times(data_type)]
 
     def surface(self, data_type: str, time: float) -> pd.DataFrame:
-        return self._reader.surface(data_type, time)
+        surface = self._reader.surface(data_type, time)
+        if not isinstance(surface, pd.DataFrame):
+            message = "PyTUFLOW XMDF surface did not return a pandas DataFrame"
+            raise TypeError(message)
+        return surface
 
     def clear_cache(self) -> None:
         # Unbounded PyMesh surface caches otherwise grow with every timestamp.
@@ -225,7 +229,7 @@ def _validate_destination(config: XmdfHotspotConfig) -> None:
 
 def _validate_crs(value: str) -> str:
     try:
-        crs = rasterio.crs.CRS.from_user_input(value)
+        crs = CRS.from_user_input(value)
     except (ValueError, CRSError) as error:
         message = f"Invalid XMDF CRS {value!r}"
         raise ValueError(message) from error

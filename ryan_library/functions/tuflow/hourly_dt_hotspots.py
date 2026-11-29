@@ -10,6 +10,7 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol, cast
 
 import numpy as np
 import rasterio
@@ -197,6 +198,14 @@ def cell_coordinates(transform: Affine, row: int, col: int) -> tuple[float, floa
     return float(x), float(y)
 
 
+class _ComponentLabeler(Protocol):
+    """Narrow SciPy boundary for array return types not exposed by its stubs."""
+
+    def generate_binary_structure(self, rank: int, connectivity: int) -> np.ndarray: ...
+    def label(self, mask: np.ndarray, *, structure: np.ndarray) -> tuple[np.ndarray, int]: ...
+    def find_objects(self, labels: np.ndarray) -> list[tuple[slice, ...] | None]: ...
+
+
 def component_cells(
     mask: np.ndarray, *, connectivity: int, min_cells: int
 ) -> Iterator[tuple[int, np.ndarray, np.ndarray]]:
@@ -207,9 +216,10 @@ def component_cells(
     if min_cells < 1:
         message = "min_cells must be at least 1"
         raise ValueError(message)
-    structure = ndimage.generate_binary_structure(2, 2 if connectivity == 8 else 1)
-    labels, _ = ndimage.label(mask, structure=structure)
-    for component_id, region in enumerate(ndimage.find_objects(labels), start=1):
+    labeler = cast("_ComponentLabeler", ndimage)
+    structure = labeler.generate_binary_structure(2, 2 if connectivity == 8 else 1)
+    labels, _ = labeler.label(mask, structure=structure)
+    for component_id, region in enumerate(labeler.find_objects(labels), start=1):
         if region is None:
             continue
         local_rows, local_cols = np.nonzero(labels[region] == component_id)
