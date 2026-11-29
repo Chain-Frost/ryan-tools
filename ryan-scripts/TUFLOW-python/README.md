@@ -178,7 +178,10 @@ ordinary direct Read File inclusions in order. Conditional declarations,
 unresolved variables and unreadable or recursive inclusions are reported as
 UNKNOWN where they can affect the result. It does not verify the declared QCF
 contents or calculate an automatic SGS sampling distance; the solver TLF is
-authoritative. Advisory inspection errors do not prevent execution.
+authoritative. Advisory inspection errors do not prevent execution. The advisory
+limits total include visits and bytes read per TCF. If a limit is reached,
+affected declarations are reported as unknown unless a later declaration
+establishes their value.
 This preview is before Resume filtering and does not assign GPU slots; the subsequent
 Resume summary identifies how many runs are pending or already successful. The
 current wrapper also prints its effective operation, continuation, export, input-check,

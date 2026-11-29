@@ -2,6 +2,9 @@
 
 from pathlib import Path
 
+import pytest
+
+from ryan_library.functions.tuflow import model_features
 from ryan_library.functions.tuflow.model_features import inspect_model_features
 
 
@@ -99,3 +102,42 @@ def test_unresolved_variables_and_invalid_encoding(tmp_path: Path) -> None:
     assert inspect_model_features(tcf).sgs.startswith("UNKNOWN")
     tcf.write_bytes(b"SGS == ON\n\xff")
     assert inspect_model_features(tcf).sgs.startswith("UNKNOWN")
+
+
+def test_hash_comments_preserve_commands_and_include_paths(tmp_path: Path) -> None:
+    tcf = tmp_path / "model.tcf"
+    tcf.write_text(
+        '# SGS == OFF\nRead File == "opts.trd" # shared settings\nSGS == ON # final selection\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "opts.trd").write_text(
+        "SGS Sample Target Distance == 1.5 # metres ! ignored\nQuadtree Control File == Single Level ! note # extra\n",
+        encoding="utf-8",
+    )
+
+    features = inspect_model_features(tcf)
+    assert features.sgs == "ON"
+    assert features.target_distance == "1.5 (model distance units; explicit)"
+    assert features.quadtree == "ON (Single Level)"
+
+
+@pytest.mark.parametrize("limit", ["visits", "bytes"])
+def test_repeated_includes_share_a_budget_and_allow_later_overrides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: str
+) -> None:
+    tcf = tmp_path / "model.tcf"
+    content = "Read File == branch.trd\n" * 3 + "SGS == ON\n"
+    branch = "Read File == leaf.trd\n" * 3
+    leaf = "SGS == OFF\nQuadtree Control File == Single Level\n"
+    tcf.write_bytes(content.encode())
+    (tmp_path / "branch.trd").write_bytes(branch.encode())
+    (tmp_path / "leaf.trd").write_bytes(leaf.encode())
+    if limit == "visits":
+        monkeypatch.setattr(model_features, "_MAX_FILE_VISITS", 4)
+    else:
+        monkeypatch.setattr(model_features, "_MAX_TOTAL_BYTES", len(content) + len(branch) + 2 * len(leaf))
+
+    features = inspect_model_features(tcf)
+    assert features.sgs == "ON"
+    assert features.target_distance == "UNKNOWN (conditional or unavailable)"
+    assert features.quadtree == "UNKNOWN (conditional or unavailable)"

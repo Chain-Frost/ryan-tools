@@ -11,6 +11,8 @@ from pathlib import Path
 _UNKNOWN = "UNKNOWN"
 _MAX_INCLUDE_DEPTH = 16
 _MAX_FILE_BYTES = 4_000_000
+_MAX_FILE_VISITS = 128
+_MAX_TOTAL_BYTES = 16_000_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +26,8 @@ class ModelFeatures:
 
 @dataclass(slots=True)
 class _Values:
+    remaining_visits: int
+    remaining_bytes: int
     sgs: str | None = None
     distance: str | None = None
     frequency: str | None = None
@@ -72,7 +76,7 @@ def _scan(path: Path, content: str, values: _Values, *, stack: frozenset[Path], 
     """Scan only the four advisory declarations and direct Read File commands."""
     depth = 0
     for raw in content.splitlines():
-        statement = raw.partition("!")[0].strip()
+        statement = raw.partition("!")[0].partition("#")[0].strip()
         lhs, separator, rhs = statement.partition("==")
         key = " ".join(lhs.casefold().split())
         value = _unquote(rhs)
@@ -97,16 +101,22 @@ def _scan(path: Path, content: str, values: _Values, *, stack: frozenset[Path], 
 
 
 def _visit(path: Path, values: _Values, *, stack: frozenset[Path], conditional: bool) -> None:
-    """Bound reads and detect include cycles by physical file identity."""
+    """Bound total inspection work and detect include cycles by physical file identity."""
+    if values.remaining_visits <= 0 or values.remaining_bytes <= 0:
+        values.unreadable()
+        return
+    values.remaining_visits -= 1
     try:
         # Follow aliases only for cycle detection; retain the including path for relative reads.
         identity = path.resolve(strict=True)
         if identity in stack or len(stack) >= _MAX_INCLUDE_DEPTH or not path.is_file():
             values.unreadable()
             return
+        read_limit = min(_MAX_FILE_BYTES + 1, values.remaining_bytes)
         with path.open("rb") as source:
-            raw = source.read(_MAX_FILE_BYTES + 1)
-        if len(raw) > _MAX_FILE_BYTES:
+            raw = source.read(read_limit)
+        values.remaining_bytes -= len(raw)
+        if len(raw) == read_limit:
             values.unreadable()
             return
         content = raw.decode("utf-8-sig")
@@ -147,7 +157,7 @@ def inspect_model_features(tcf: Path) -> ModelFeatures:
     raster sampling, TUFLOW launch or filesystem mutation occurs. QCF contents
     and existence are not checked: the advisory reports the declaration only.
     """
-    values = _Values()
+    values = _Values(_MAX_FILE_VISITS, _MAX_TOTAL_BYTES)
     _visit(tcf.absolute(), values, stack=frozenset(), conditional=False)
     sgs = "UNKNOWN (conditional, unavailable or not declared)"
     if values.sgs == "ON" or values.sgs == "OFF":
