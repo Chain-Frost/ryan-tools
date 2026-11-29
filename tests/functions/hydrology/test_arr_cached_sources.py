@@ -6,6 +6,7 @@ NSW climate response lacks TP/preburst layers and is not treated as the same sit
 Only the retained source data are used, not live downloads.
 """
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,7 +26,7 @@ def test_genuine_cached_response_and_point_areal_patterns(
     api = pytest.importorskip("pytuflow.arr.api_client")
     config_module = pytest.importorskip("pytuflow.arr.config")
     engine_module = pytest.importorskip("pytuflow.arr.engine")
-    response = api.ArrApiResponse.from_json_file(str(FIXTURES / "baseline.json"))
+    response = api.ArrApiResponse(json.loads((FIXTURES / "baseline.json").read_text(encoding="utf-8")))
     config = config_module.ArrConfig.from_dict(
         {
             "site": {
@@ -79,7 +80,7 @@ def test_genuine_cached_response_and_point_areal_patterns(
 @pytest.mark.parametrize(("year", "il_factor", "cl_factor"), [(1990, 1.03, 1.06), (2030, 1.03 / 1.02, 1.06 / 1.05)])
 def test_genuine_cached_climate_loss_table(year: int, il_factor: float, cl_factor: float) -> None:
     api = pytest.importorskip("pytuflow.arr.api_client")
-    response = api.ArrApiResponse.from_json_file(str(FIXTURES / "climate.json"))
+    response = api.ArrApiResponse(json.loads((FIXTURES / "climate.json").read_text(encoding="utf-8")))
     baseline = SimpleNamespace(aep_name="1%", duration=60, cc_scenario=None, preburst=None)
     scenario = SimpleNamespace(aep_name="1%", duration=60, cc_scenario="2050_SSP2", preburst=None)
     base = LossSpec(30.0, continuing_loss_mm_per_hour=5.0)
