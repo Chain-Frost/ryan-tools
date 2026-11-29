@@ -156,6 +156,7 @@ but they are not current architectural policy when they conflict with the canoni
 | [TUFLOW scope 04: CSV continuation](work/2026-10-31-tuflow-integration-scopes/04_csv_resume.md) | Integrated one-CSV Resume/Run all component without recovery scans |
 | [TUFLOW scope 05: upstream raster headers](work/2026-10-31-tuflow-integration-scopes/05_pytuflow_raster_headers.md) | Prepared independent PyTUFLOW issue/implementation handoff; public opt-in metadata validation |
 | [TUFLOW scope 06: acceptance](work/2026-10-31-tuflow-integration-scopes/06_integration_acceptance.md) | Cross-package contracts, installed-wrapper validation and separate parent/child acceptance |
+| [Logical TUFLOW check GeoPackage comparison #309](work/2026-11-29-logical-tuflow-check-geopackage-309.md) | Report-only logical equivalence checks, strict run-prefix mapping and deletion/recovery boundary |
 | [Vendor simil and PyHMA integration](work/2026-10-19-vendor-integration.md) | PR #139 packaging, licence notices, independent imports, similarity API and validation |
 | [Installed scripts and distribution rename](work/2026-10-18-installed-scripts.md) | PR #120 wheel scripts, automatic MCP resolution, removed import shim and PyPI name migration |
 | [Installed scripts and MCP requirements](work/2026-10-17-installed-scripts-mcp-pip-distribution.md) | PR #130/#137: corrected wrapper copying, provisional packaging and outstanding engineering acceptance |

@@ -1136,6 +1136,15 @@ or change `ROOT_DIR` in the script.
   **Do not enable both apply and restore mode at once.** The script refuses to run when both
   switches are `True`, before reading manifests or changing files. Reset both switches to
   `False` before a fresh scan.
+- Fresh scans also compare eligible `.gpkg` pairs whose filenames share the same stem after replacing one unambiguous
+  `TPnn` token and removing a trailing `_Check` filename suffix. Layer names must carry those exact filename-derived
+  prefixes; all remaining layer names must map one-to-one. The read-only comparison checks SQLite schema and CRS
+  metadata, non-layer metadata, typed row multisets (including `NULL`s and repeated rows), and geometry values after
+  validating GeoPackage geometry headers and normalizing WKB byte order. Valid `gpkg_contents.last_change` timestamps
+  and RTree internal node storage are the only exclusions. Unsupported content, ambiguous names, SQLite sidecars or
+  comparison errors are reported as unproven. These matches appear in a separate report section and never enter
+  deletion proposals, placeholders, apply or restore workflows. Rows stream in batches to a temporary disk-backed
+  index to bound memory; large files and network paths may take substantial time.
 - **Default `COMPARE_ACROSS_CHECK_FOLDERS = True`:** keep one copy of each content group across all scanned
   folders. With `False`, keep one representative in each check folder instead.
 - **Default `INCLUDE_RASTER_FILES = True`:** GeoTIFFs and auxiliary files are included. Set `False` to
