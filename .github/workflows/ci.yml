@@ -30,10 +30,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Python 3.14 for inexpensive checks
+      - name: Set up selected Python for inexpensive checks
         uses: actions/setup-python@v6
         with:
-          python-version: "3.14"
+          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.14' }}
           cache: pip
           cache-dependency-path: pyproject.toml
 
@@ -125,10 +125,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Set up Python 3.14
+      - name: Set up selected Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.14"
+          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.14' }}
 
       - name: Install focused test dependency
         run: python -m pip install pytest
@@ -179,15 +179,18 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Python 3.14
+      - name: Set up selected Python
         if: needs.fast-checks.outputs.has_types == 'true'
         uses: actions/setup-python@v6
         with:
-          python-version: "3.14"
+          # Static tooling needs Python >=3.12 for Rasterio stubs; Pyright still targets 3.11.
+          # The separate hosted-test lane executes the minimum Python 3.11 runtime.
+          python-version: '3.14'
           cache: pip
           cache-dependency-path: |
             pyproject.toml
             repo-scripts/ci-policy-requirements.txt
+            repo-scripts/ci-typing-constraints.txt
             repo-scripts/install_latest_wheel.py
             repo-scripts/ci_gis_bootstrap.py
             repo-scripts/pytuflow-requirement.txt
@@ -256,11 +259,11 @@ jobs:
           test "$HOSTED_RESULT" = success
           test "$MCP_CONTRACTS" = true
 
-  hosted-tests:
+  hosted-test-versions:
     needs: [fast-checks]
     # Unknown scope requests full validation; a failed required preflight blocks merging.
     if: ${{ !cancelled() && needs.fast-checks.result == 'success' && needs.fast-checks.outputs.full != 'false' }}
-    name: Hosted tests
+    name: Hosted tests (${{ matrix.python-version }})
     outputs:
       mcp_contracts: ${{ steps.mcp-contracts.outputs.passed }}
     runs-on: windows-latest
@@ -270,14 +273,20 @@ jobs:
       # A rerun of the same PR revision keeps complete diagnostics without a new push.
       PYTEST_ADDOPTS: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 && '--maxfail=1' || '' }}
 
+    strategy:
+      fail-fast: false
+      matrix:
+        # Minimum on PRs; minimum and latest on main/manual qualification.
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11"]' || '["3.11","3.14"]') }}
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Set up Python 3.14
+      - name: Set up selected Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: |
             pyproject.toml
@@ -411,10 +420,27 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: hosted-test-report
+          name: hosted-test-report-${{ matrix.python-version }}
           retention-days: 7
           path: test-results/*.xml
           if-no-files-found: warn
+
+  hosted-tests:
+    needs: [fast-checks, hosted-test-versions]
+    if: ${{ !cancelled() && needs.fast-checks.result == 'success' && needs.fast-checks.outputs.full != 'false' }}
+    name: Hosted tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mcp_contracts: ${{ needs.hosted-test-versions.outputs.mcp_contracts }}
+    steps:
+      - name: Require every selected Python version and its MCP contracts
+        env:
+          MATRIX_RESULT: ${{ needs.hosted-test-versions.result }}
+          MCP_CONTRACTS: ${{ needs.hosted-test-versions.outputs.mcp_contracts }}
+        run: |
+          test "$MATRIX_RESULT" = success
+          test "$MCP_CONTRACTS" = true
 
   package:
     needs: [fast-checks]
@@ -436,10 +462,10 @@ jobs:
           git submodule update --init qgis-resources
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Set up Python 3.14
+      - name: Set up selected Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.14"
+          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.14' }}
           cache: pip
           cache-dependency-path: |
             pyproject.toml
@@ -483,7 +509,9 @@ jobs:
           python -m pip install --no-deps --target $target $wheel[0].FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # The ryan-tools wheel no longer contains these separately published packages.
-          python -m pip install --no-deps --target $target "run-hy8>=2026.10.16.1" "ryan-culverts>=26.10.16.1"
+          python -m pip install --no-deps --target $target "run-hy8>=2026.11.24.1" "ryan-culverts>=26.11.24.1"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --target $target pyrorb
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           $env:PYTHONPATH = $target

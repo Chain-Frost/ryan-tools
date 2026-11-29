@@ -141,3 +141,12 @@ The material database parser uses the documented TUFLOW defaults for
 fraction impervious=0. Explicitly malformed values stay unresolved rather
 than silently becoming zero. See [TUFLOW 2026.3 materials](https://docs.tuflow.com/classic-hpc/manual/2026.3/06-2D-Domains.html)
 and the [native `_grd_check` field descriptions](https://wiki.tuflow.com/Check_Files_2d_grd).
+
+### Selected rainfall provenance
+
+JSON includes GIS source identities, the selected BC database, time-column
+metadata, the time adjustment and the ordered BC-adjusted (time, increment)
+series. Time coordinates are retained in the source units. Negative or
+nonfinite increments and non-increasing time coordinates are unresolved.
+This does not establish the effective global or spatial rainfall. Other
+rainfall commands, including grid and SA rainfall, remain unsupported.

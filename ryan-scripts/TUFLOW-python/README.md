@@ -627,13 +627,35 @@ interpretation are in the [processor contract](../../ryan_library/processors/tuf
 [check_timeseries_stability.py](po_and_timeseries/check_timeseries_stability.py)
 support the shared Rich dashboard for interactive CSV batches, with editable
 `USE_LIVE_DASHBOARD`, `LIVE_REFRESH_PER_SECOND` and `LIVE_MAX_ROWS`
-and CLI overrides. `--no-live-dashboard` retains ordinary logging without
-changing file selection, result calculations or export formats.
+and CLI overrides. The dashboard shows short, single-line CSV filenames with
+ellipsis for long names, plus asynchronous input file sizes; the complete
+source paths remain in diagnostics and reports. Child-process logs use the
+configured console level (e.g. INFO does not show DEBUG). Malformed CSV inputs
+are reported individually with their full path and recorded diagnostic reason,
+and the partial report retains those diagnostic rows. `--no-live-dashboard`
+retains ordinary logging without changing file selection, result calculations
+or export formats.
 An empty selection or no matching data is a successful skip without output.
 Worker or exporter failures are logged, marked FAILED, and give nonzero exit
 without claiming a completed report. Existing output collisions remain protected
 by the shared exporter. Headless use adds `--no-pause`; do not confuse console
 pausing with live-render enablement.
+
+## PO/POMM failed-input reporting and cache safety
+
+PO and POMM combinations refuse export when any discovered input fails or its
+processing outcome is missing. The shared worker pipeline logs every failed CSV
+with its full source path and available input-health/rejection reason; one-task
+closure-duration and POMM mean/median reports print a full-path failure
+summary before returning failure. Successfully filtered-out files remain skips.
+The combination dashboard keeps names and details to a single ellipsized line
+with source sizes (including serial fallback), without hiding the complete
+diagnostics in the console.
+
+The project-specific [plot_po_scenario_timeseries.py](po_and_timeseries/plot_po_scenario_timeseries.py) uses the editable
+`CONSOLE_LOG_LEVEL` (default `INFO`) and refuses to publish a partial
+Parquet cache after any CSV processing error. It prints the failed paths.
+Its cache manifest continues to cover the complete source inventory.
 
 ## POMM peak and closure-duration dashboards
 

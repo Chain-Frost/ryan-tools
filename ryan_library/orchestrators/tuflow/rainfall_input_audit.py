@@ -11,7 +11,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from importlib import import_module
-from math import isfinite
+from math import fsum, isfinite
 from numbers import Integral
 from pathlib import Path
 from typing import Any, Protocol, cast
@@ -39,6 +39,11 @@ class RainfallBoundary:
     bc_adjusted_sum_mm: float | None
     spatially_adjusted_sum_mm: float | None
     status: str
+    gis_sources: tuple[str, ...] = ()
+    bc_database: str | None = None
+    time_column: str = ""
+    database_time_addition: str = "0"
+    bc_adjusted_series: tuple[tuple[float, float], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +108,7 @@ def _float(value: object) -> float | None:
         return None
     try:
         number = float(str(value))
-    except ValueError, TypeError:
+    except (ValueError, TypeError):
         return None
     return number if isfinite(number) else None
 
@@ -250,12 +255,15 @@ def _add_rainfall_location(
     source: object,
     index: int,
     findings: list[Finding],
+    sources: dict[str, set[str]] | None = None,
 ) -> None:
     item = {str(key).casefold(): val for key, val in record.items()}
     name = _text(item.get("name"))
     if not name:
         findings.append(Finding(index, "BLANK_RF_NAME", f"Blank polygon rainfall name in {source}"))
         return
+    if sources is not None:
+        sources.setdefault(name, set()).add(str(source))
     factors = (_text(item.get("f1")) or None, _text(item.get("f2")) or None)
     if name in locations and locations[name] != factors:
         findings.append(Finding(index, "RF_FACTOR_CONFLICT", f"Different GIS factors for RF name {name}"))
@@ -267,7 +275,7 @@ def _add_rainfall_location(
 
 
 def _active_rainfall_names(
-    context: Any, index: int, findings: list[Finding]
+    context: Any, index: int, findings: list[Finding], sources: dict[str, set[str]] | None = None
 ) -> dict[str, tuple[str | None, str | None]]:
     """Get names from active GIS RF polygon features, not all BC database rows."""
     locations: dict[str, tuple[str | None, str | None]] = {}
@@ -276,7 +284,11 @@ def _active_rainfall_names(
     unsupported = [
         _text(getattr(inp, "lhs", ""))
         for inp in inputs
-        if any(word in _text(getattr(inp, "lhs", "")).casefold() for word in ("rainfall", "read gis rf"))
+        if (
+            "rainfall" in _text(getattr(inp, "lhs", "")).casefold()
+            or "rf" in _text(getattr(inp, "lhs", "")).casefold().split()
+            or "sa_rf" in _text(getattr(inp, "lhs", "")).casefold().split()
+        )
         and inp not in rf_inputs
     ]
     if unsupported:
@@ -287,8 +299,8 @@ def _active_rainfall_names(
         try:
             for path in inp.files:
                 for record in _gis_records(path):
-                    _add_rainfall_location(locations, record, path, index, findings)
-        except (OSError, ValueError, AttributeError, ImportError) as exc:
+                    _add_rainfall_location(locations, record, path, index, findings, sources)
+        except (OSError, ValueError, AttributeError, ImportError, RuntimeError) as exc:
             findings.append(Finding(index, "RF_GIS_UNRESOLVED", f"Cannot inspect {inp}: {exc}"))
     if not rf_inputs:
         findings.append(
@@ -297,7 +309,9 @@ def _active_rainfall_names(
     return locations
 
 
-def _bc_series_total(database: Any, name: str, row: Mapping[str, object], column: str) -> float:
+def _bc_series(
+    database: Any, name: str, row: Mapping[str, object], column: str
+) -> tuple[tuple[float, float], ...]:
     """Delegate adjusted series to PyTUFLOW, rejecting its silent invalid-field fallbacks."""
     for field in ("Mult Col 2", "Add Col 1", "Add Col 2"):
         raw = _row_value(row, field)
@@ -312,15 +326,20 @@ def _bc_series_total(database: Any, name: str, row: Mapping[str, object], column
     if len(candidates) != 1:
         message = f"Expected exactly one rainfall column {column!r}"
         raise ValueError(message)
-    values = [float(val) for val in resolved[candidates[0]]]
-    if not values or not all(isfinite(val) for val in values):
-        message = "Nonfinite or empty rainfall values"
+    values = tuple(float(val) for val in resolved[candidates[0]])
+    times = tuple(float(val) for val in resolved.index)
+    if not values or not all(isfinite(val) and val >= 0 for val in values):
+        message = "Nonfinite, negative or empty rainfall increments"
         raise ValueError(message)
-    return sum(values)
+    if not all(isfinite(val) for val in times) or any(a >= b for a, b in zip(times, times[1:])):
+        message = "BC-adjusted time coordinates must be finite and strictly increasing"
+        raise ValueError(message)
+    return tuple(zip(times, values, strict=True))
 
 
 def _rainfall_rows(context: Any, findings: list[Finding], index: int) -> tuple[RainfallBoundary, ...]:
-    selected = _active_rainfall_names(context, index, findings)
+    sources: dict[str, set[str]] = {}
+    selected = _active_rainfall_names(context, index, findings, sources)
     if not selected:
         return ()
     try:
@@ -339,10 +358,14 @@ def _rainfall_rows(context: Any, findings: list[Finding], index: int) -> tuple[R
             findings.append(Finding(index, "RF_BC_MISSING", f"No active BC database row for RF name {name}"))
             continue
         data_sum: float | None = None
+        series: tuple[tuple[float, float], ...] = ()
         column = _text(_row_value(row, "Column 2")) or selector.strip()
         try:
-            data_sum = _bc_series_total(database, name, row, column)
-        except (ValueError, TypeError, KeyError, OSError, AttributeError) as exc:
+            series = _bc_series(database, name, row, column)
+            data_sum = fsum(value for _, value in series)
+        except (ValueError, TypeError, KeyError, OSError, AttributeError, NotImplementedError, OverflowError) as exc:
+            data_sum = None
+            series = ()
             findings.append(Finding(index, "RF_SERIES_UNRESOLVED", f"{name}: {exc}"))
         rainfall.append(
             RainfallBoundary(
@@ -356,6 +379,11 @@ def _rainfall_rows(context: Any, findings: list[Finding], index: int) -> tuple[R
                 bc_adjusted_sum_mm=data_sum,
                 spatially_adjusted_sum_mm=None,
                 status="bc-adjusted-only" if data_sum is not None else "unresolved",
+                gis_sources=tuple(sorted(sources.get(name, ()))),
+                bc_database=_text(getattr(database, "fpath", None)) or None,
+                time_column=_text(_row_value(row, "Column 1")),
+                database_time_addition=_text(_row_value(row, "Add Col 1")) or "0",
+                bc_adjusted_series=series,
             )
         )
     if rainfall:

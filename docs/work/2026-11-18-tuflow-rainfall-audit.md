@@ -45,3 +45,11 @@
   or soil IDs now raise rather than disappearing from group counts.
 - Keep source-only engineering qualifications separate from the required
   exact-head Python 3.14 CI, installed-PyTUFLOW/API and native TUFLOW evidence.
+
+## 29 November 2026: main reconciliation
+
+- #327 was merged into parent #326 at `3b7e3d92c265e0a6cd87c03da90e48e0ca37fa8e`; its check-grid grouping is retained.
+- Reconcile main `500feb7eca4389b3a32cbfda1cf90a1029b70a5c`, retain the 1.3.1 wheel at upstream 0121101 and Python 3.11 compatibility. Shared inventory: 167 files / 85 selected / 82 excluded.
+- Historical exact-head Python CI run 44239500524 succeeded; review threads resolved. Fresh CI, strict Pyright, package/copied wrapper and native evidence are pending.
+- Add BC/GIS provenance, ordered adjusted rainfall series and validated time coordinates. Effective spatial and global rainfall remain unresolved.
+- Next review: 2026-12-06. Validate authentic saved models and check-grid/run pairing. Additional #324 work remains stacked on #326. No merge to main or release.

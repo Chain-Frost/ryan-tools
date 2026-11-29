@@ -23,6 +23,9 @@ from ryan_library.orchestrators.tuflow.rainfall_input_audit import (
 
 
 class GisPath:
+    def __str__(self) -> str:
+        return "gis.gpkg >> rf_R"
+
     def gis_attributes(self) -> list[dict[str, object]]:
         return [{"Name": "RF1", "f1": 1.5, "f2": 0.0}]
 
@@ -105,6 +108,8 @@ def test_selected_run_inventory_and_factor_groups(monkeypatch: pytest.MonkeyPatc
     audit = audit_command_plan(plan, model_factory=Model)
     assert len(audit.runs) == 2
     assert audit.runs[0].rainfall[0].bc_adjusted_sum_mm == 30.0
+    assert audit.runs[0].rainfall[0].bc_adjusted_series == ((0.0, 10.0), (1.0, 20.0))
+    assert audit.runs[0].rainfall[0].gis_sources == ("gis.gpkg >> rf_R",)
     assert audit.runs[0].rainfall[0].spatially_adjusted_sum_mm is None
     assert audit.runs[0].materials[0].initial_loss_mm == 30.0
     assert audit.runs[0].soils[0].parameters[0] == ("CL", "3.0")
@@ -273,3 +278,14 @@ def test_conflicting_gis_rainfall_factors_do_not_enter_equivalence_group(monkeyp
     audit = audit_command_plan(plan, model_factory=Model)
     assert any(item.code == "RF_FACTOR_CONFLICT" for item in audit.runs[0].findings)
     assert not factor_groups(audit)
+
+
+@pytest.mark.parametrize("times", [(0.0, 0.0), (1.0, 0.0), (0.0, float("inf"))])
+def test_unresolved_bc_time_coordinates(times: tuple[float, float]) -> None:
+    class InvalidTimeBC:
+        def value(self, name: str) -> pd.DataFrame:
+            assert name == "RF1"
+            return pd.DataFrame({"TP01": [10.0, 20.0]}, index=list(times))
+
+    with pytest.raises(ValueError, match="strictly increasing"):
+        audit_module._bc_series(InvalidTimeBC(), "RF1", {}, "TP01")
