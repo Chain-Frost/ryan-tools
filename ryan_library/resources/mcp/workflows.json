@@ -1,0 +1,499 @@
+{
+  "schema_version": "1.0",
+  "catalogue_updated": "2026-10-07",
+  "workflows": [
+    {
+      "id": "check_tuflow_inputs",
+      "title": "Check proposed TUFLOW simulation inputs",
+      "domain": "tuflow",
+      "purpose": "Check scenario-resolved control files and BC Source CSVs for exact proposed runs without launching TUFLOW; write issues CSV.",
+      "script": "ryan-scripts/TUFLOW-python/model_management/check_tuflow_inputs.py",
+      "profile": "analysis",
+      "mutation": "creates_outputs",
+      "lifecycle": "experimental",
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "audit_qgis_projects",
+      "title": "Audit QGIS project sources",
+      "domain": "qgis",
+      "purpose": "Read-only QGS/QGZ file-source audit and optional QGD report. Automation pins existence-only metadata checks; cold-storage pings are manually opt-in. Path repair is a separate script not exposed as an MCP workflow.",
+      "script": "ryan-scripts/other/audit_qgis_projects.py",
+      "profile": "analysis",
+      "mutation": "read_only",
+      "lifecycle": "experimental",
+      "headless_arguments": [
+        "--mode",
+        "existence",
+        "--no-auxiliary-report",
+        "--sample-rows",
+        "0",
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "culvert_analysis_design",
+      "title": "Analyse and design culvert crossings",
+      "domain": "hydraulics",
+      "purpose": "Solve, compare, rate, design and evaluate bounded or seeded uncertainty studies through ryan-culverts; retain all outcomes in CSV/JSON/Markdown.",
+      "script": "ryan-scripts/culvert.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-pause"
+      ],
+      "scenarios": [
+        {
+          "name": "analyse_project",
+          "arguments": [
+            "analyse",
+            "--project",
+            "{project_json}",
+            "--no-pause"
+          ]
+        },
+        {
+          "name": "compare_project",
+          "arguments": [
+            "compare",
+            "--project",
+            "{project_file}",
+            "--no-pause"
+          ]
+        },
+        {
+          "name": "solve_scenario",
+          "arguments": [
+            "solve",
+            "--project",
+            "{project_json}",
+            "--no-pause"
+          ]
+        },
+        {
+          "name": "design_crossing",
+          "arguments": [
+            "design",
+            "--project",
+            "{project_json}",
+            "--max-headwater-elevation",
+            "{maximum_headwater_elevation_m}",
+            "--no-pause"
+          ]
+        },
+        {
+          "name": "rating_curve",
+          "arguments": [
+            "rating",
+            "--project",
+            "{project_json}",
+            "--no-pause"
+          ]
+        },
+        {
+          "name": "render_saved_report",
+          "arguments": [
+            "report",
+            "--directory",
+            "{project_directory}",
+            "--no-pause"
+          ]
+        },
+        {
+          "name": "uncertainty_study",
+          "arguments": [
+            "uncertainty",
+            "--project",
+            "{project_file}",
+            "--study",
+            "{study_name}",
+            "--console-log-level",
+            "SUCCESS",
+            "--no-pause"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "floodway_design_assessment",
+      "title": "Assess floodway overtopping design",
+      "domain": "hydraulics",
+      "purpose": "Assess overtopping floodway formation response and protection using authoritative ryan-culverts crossing hydraulics.",
+      "script": "ryan-scripts/floodway.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-pause"
+      ],
+      "scenarios": [
+        {
+          "name": "assess_floodway",
+          "arguments": [
+            "--project",
+            "{project_file}",
+            "--formation",
+            "{formation_file}",
+            "--no-pause"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tuflow_log_summary",
+      "title": "TUFLOW log summary",
+      "domain": "tuflow",
+      "purpose": "Recursively parse TUFLOW log files and create a simulation summary workbook. Existing report destinations are refused.",
+      "script": "ryan-scripts/TUFLOW-python/log_processing/create_log_summary_report.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-live-dashboard",
+        "--no-pause"
+      ],
+      "keywords": [
+        "logs"
+      ]
+    },
+    {
+      "id": "tuflow_pomm_combine",
+      "title": "Combine TUFLOW POMM results",
+      "domain": "tuflow",
+      "purpose": "Combine TUFLOW POMM result files into report outputs. Existing report destinations are refused.",
+      "script": "ryan-scripts/TUFLOW-python/po_and_timeseries/combine_pomm_results.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "tuflow_po_combine",
+      "title": "Combine TUFLOW PO results",
+      "domain": "tuflow",
+      "purpose": "Combine TUFLOW PO result files into report outputs. Existing report destinations are refused.",
+      "script": "ryan-scripts/TUFLOW-python/po_and_timeseries/combine_po_results.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "tuflow_pomm_mean_peaks",
+      "title": "TUFLOW POMM mean peak report",
+      "domain": "tuflow",
+      "purpose": "Create mean POMM peak reports by AEP and duration. Existing report destinations are refused.",
+      "script": "ryan-scripts/TUFLOW-python/po_and_timeseries/create_pomm_mean_peak_report.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "tuflow_pomm_median_peaks",
+      "title": "TUFLOW POMM median peak report",
+      "domain": "tuflow",
+      "purpose": "Create median POMM peak reports by AEP and duration. Existing report destinations are refused.",
+      "script": "ryan-scripts/TUFLOW-python/po_and_timeseries/create_pomm_median_peak_report.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "tuflow_closure_durations",
+      "title": "TUFLOW closure durations",
+      "domain": "tuflow",
+      "purpose": "Calculate closure durations from TUFLOW time-series results. Always writes raw CSV and gzip-Parquet tables; export mode selects formatted reports. Existing raw and report destinations are refused.",
+      "script": "ryan-scripts/TUFLOW-python/po_and_timeseries/calculate_po_closure_durations.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "tuflow_culvert_mean_peaks",
+      "title": "TUFLOW culvert mean peak report",
+      "domain": "tuflow",
+      "purpose": "Create mean culvert peak reports by AEP and duration. Existing report destinations are refused.",
+      "script": "ryan-scripts/TUFLOW-python/culvert_results/create_mean_culvert_peak_report.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "tuflow_culvert_median_peaks",
+      "title": "TUFLOW culvert median peak report",
+      "domain": "tuflow",
+      "purpose": "Create median culvert peak reports by AEP and duration. Existing report destinations are refused.",
+      "script": "ryan-scripts/TUFLOW-python/culvert_results/create_median_culvert_peak_report.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "tuflow_culvert_maximums",
+      "title": "TUFLOW culvert maximums",
+      "domain": "tuflow",
+      "purpose": "Merge TUFLOW culvert maximum results into report outputs. Existing report destinations are refused.",
+      "script": "ryan-scripts/TUFLOW-python/culvert_results/combine_culvert_maximums.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "tuflow_culvert_timeseries",
+      "title": "TUFLOW culvert time series",
+      "domain": "tuflow",
+      "purpose": "Combine TUFLOW culvert time-series results. Existing report destinations are refused.",
+      "script": "ryan-scripts/TUFLOW-python/culvert_results/combine_culvert_timeseries.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "tuflow_culvert_evaluate_maximums",
+      "title": "Evaluate TUFLOW culvert maximums",
+      "domain": "tuflow",
+      "purpose": "Evaluate circular TUFLOW Maximums culverts with native ryan-culverts hydraulics and create a long-form CSV result.",
+      "script": "ryan-scripts/TUFLOW-python/culvert_results/tuflow_culvert_from_maximums.py",
+      "profile": "create",
+      "mutation": "creates_or_replaces",
+      "scenarios": [
+        {
+          "name": "ryan_culverts",
+          "arguments": [
+            "{input_workbook}",
+            "--engine",
+            "ryan-culverts",
+            "--output-csv",
+            "{output_csv}"
+          ],
+          "note": "Native SI hydraulics; does not require the HY-8 executable."
+        }
+      ],
+      "overwrite_flag": "--overwrite",
+      "overwrite_default": false,
+      "engine_modes": [
+        "ryan-culverts"
+      ]
+    },
+    {
+      "id": "tuflow_culvert_evaluate_maximums_hy8",
+      "title": "Evaluate TUFLOW culvert maximums with HY-8",
+      "domain": "tuflow",
+      "purpose": "Evaluate circular TUFLOW Maximums culverts through the external HY-8 executable and create a long-form CSV result.",
+      "script": "ryan-scripts/TUFLOW-python/culvert_results/tuflow_culvert_from_maximums.py",
+      "profile": "privileged",
+      "mutation": "executes_external",
+      "requires_explicit_approval": true,
+      "scenarios": [
+        {
+          "name": "hy8",
+          "arguments": [
+            "{input_workbook}",
+            "--engine",
+            "hy8",
+            "--hy8-exe",
+            "{hy8_executable}",
+            "--output-csv",
+            "{output_csv}"
+          ],
+          "note": "External HY-8 calculation. Add --keep-workspace and --workspace only when retained run artifacts are required."
+        }
+      ],
+      "overwrite_flag": "--overwrite",
+      "overwrite_default": false,
+      "engine_modes": [
+        "hy8"
+      ],
+      "output_mutation": "creates_or_replaces",
+      "external_program": "HY-8"
+    },
+    {
+      "id": "tuflow_culvert_evaluate_1d_nwk",
+      "title": "Evaluate TUFLOW 1d_nwk culverts",
+      "domain": "tuflow",
+      "purpose": "Evaluate circular TUFLOW 1d_nwk culverts with native ryan-culverts hydraulics and create a long-form CSV result.",
+      "script": "ryan-scripts/TUFLOW-python/culvert_results/tuflow_culvert_from_1d_nwk.py",
+      "profile": "create",
+      "mutation": "creates_or_replaces",
+      "scenarios": [
+        {
+          "name": "ryan_culverts",
+          "arguments": [
+            "{input_gis}",
+            "--engine",
+            "ryan-culverts",
+            "--output-csv",
+            "{output_csv}"
+          ],
+          "note": "Native SI hydraulics; does not require the HY-8 executable."
+        }
+      ],
+      "overwrite_flag": "--overwrite",
+      "overwrite_default": false,
+      "engine_modes": [
+        "ryan-culverts"
+      ]
+    },
+    {
+      "id": "tuflow_culvert_evaluate_1d_nwk_hy8",
+      "title": "Evaluate TUFLOW 1d_nwk culverts with HY-8",
+      "domain": "tuflow",
+      "purpose": "Evaluate circular TUFLOW 1d_nwk culverts through the external HY-8 executable and create a long-form CSV result.",
+      "script": "ryan-scripts/TUFLOW-python/culvert_results/tuflow_culvert_from_1d_nwk.py",
+      "profile": "privileged",
+      "mutation": "executes_external",
+      "requires_explicit_approval": true,
+      "scenarios": [
+        {
+          "name": "hy8",
+          "arguments": [
+            "{input_gis}",
+            "--engine",
+            "hy8",
+            "--hy8-exe",
+            "{hy8_executable}",
+            "--output-csv",
+            "{output_csv}"
+          ],
+          "note": "External HY-8 calculation."
+        }
+      ],
+      "overwrite_flag": "--overwrite",
+      "overwrite_default": false,
+      "engine_modes": [
+        "hy8"
+      ],
+      "output_mutation": "creates_or_replaces",
+      "external_program": "HY-8"
+    },
+    {
+      "id": "tuflow_timeseries_peak_check",
+      "title": "TUFLOW time-series peak check",
+      "domain": "tuflow",
+      "purpose": "Check TUFLOW time-series peak results and create review outputs. Existing report destinations are refused.",
+      "script": "ryan-scripts/TUFLOW-python/po_and_timeseries/check_po_timeseries_peaks.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "tuflow_timeseries_stability",
+      "title": "TUFLOW time-series stability",
+      "domain": "tuflow",
+      "purpose": "Analyse TUFLOW time-series stability and create review outputs. Existing report destinations are refused.",
+      "script": "ryan-scripts/TUFLOW-python/po_and_timeseries/check_timeseries_stability.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "tuflow_water_level_profiles",
+      "title": "Plot TUFLOW water-level profiles",
+      "domain": "tuflow",
+      "purpose": "Create terrain and water-level profile plots along configured lines.",
+      "script": "ryan-scripts/TUFLOW-python/po_and_timeseries/plot_water_level_profiles.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "rorb_closure_durations",
+      "title": "RORB closure durations",
+      "domain": "rorb",
+      "purpose": "Calculate closure durations from RORB results.",
+      "script": "ryan-scripts/RORB-python/RORB-find-closure-durations.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "rorb_ensemble_plots",
+      "title": "Plot RORB ensemble results",
+      "domain": "rorb",
+      "purpose": "Create plots from RORB ensemble results.",
+      "script": "ryan-scripts/RORB-python/plot_ensemble_results.py",
+      "profile": "create",
+      "mutation": "creates_outputs",
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "tuflow_log_summary_append_master",
+      "title": "Append TUFLOW log summary to master",
+      "domain": "tuflow",
+      "purpose": "Append generated TUFLOW log summary data to an existing master workbook.",
+      "script": "ryan-scripts/TUFLOW-python/log_processing/append_log_summary_to_master_workbook.py",
+      "profile": "privileged",
+      "mutation": "in_place",
+      "requires_explicit_approval": true,
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    },
+    {
+      "id": "run_tuflow_batch",
+      "title": "Run TUFLOW batch",
+      "domain": "tuflow",
+      "purpose": "Run or resume TUFLOW simulations; refresh adjacent TXT commands and maintain CSV completion history.",
+      "script": "ryan-scripts/TUFLOW-python/model_management/run_tuflow_simulations.py",
+      "profile": "privileged",
+      "mutation": "executes_external",
+      "external_program": "TUFLOW executable configured by wrapper",
+      "requires_explicit_approval": true,
+      "headless_arguments": [
+        "--run-simulations",
+        "--no-pause"
+      ],
+      "help_safe": false
+    },
+    {
+      "id": "delete_duplicate_tuflow_files",
+      "title": "Delete duplicate TUFLOW check files",
+      "domain": "tuflow",
+      "purpose": "Delete duplicate files identified in TUFLOW check folders.",
+      "script": "ryan-scripts/TUFLOW-python/model_management/delete_duplicate_check_files.py",
+      "profile": "privileged",
+      "mutation": "deletes",
+      "requires_explicit_approval": true,
+      "help_safe": false
+    },
+    {
+      "id": "remove_excel_protection",
+      "title": "Remove Excel workbook protection",
+      "domain": "documents",
+      "purpose": "Remove workbook or worksheet protection from Excel files.",
+      "script": "ryan-scripts/misc-python/remove_excel_protection.py",
+      "profile": "privileged",
+      "mutation": "creates_or_replaces",
+      "requires_explicit_approval": true,
+      "headless_arguments": [
+        "--no-pause"
+      ]
+    }
+  ]
+}

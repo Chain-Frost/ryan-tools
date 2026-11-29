@@ -1,0 +1,14 @@
+{
+    "recommendations": [
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "lmillard79.tuflow-helper",
+        "charliermarsh.ruff",
+        "usernamehw.errorlens",
+        "nilssoderman.batch-runner",
+        "fr43nk.seito-openfile",
+        "mechatroner.rainbow-csv",
+        "Chain-Frost.tuflow-path-validator",
+        "earshinov.permute-lines"
+    ]
+}

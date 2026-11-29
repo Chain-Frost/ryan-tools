@@ -1,0 +1,63 @@
+# =============================================================================
+# Python
+# =============================================================================
+
+__pycache__/
+*.py[cod]
+*.pyc.*
+*.egg-info/
+
+# Virtual environments
+.venv/
+
+# Type checking / tooling caches
+.mypy_cache/
+.pytest_cache/
+pytest-cache-files-*
+
+# =============================================================================
+# Build / packaging
+# =============================================================================
+
+build/
+
+# Generated wheel and source distribution artifacts (built by CI and locally)
+dist/
+
+# =============================================================================
+# Test-generated files
+# =============================================================================
+
+# Generated Excel files in test data
+tests/test_data/**/*.xlsx
+
+# Python files generated/copied into test data
+tests/test_data/**/*.py
+
+test_output.txt
+
+# =============================================================================
+# Coverage
+# =============================================================================
+
+# Coverage output is generated locally and must not be committed.
+.coverage
+coverage.xml
+coverage_report.txt
+htmlcov/
+
+# =============================================================================
+# Microsoft Office / Windows
+# =============================================================================
+
+Thumbs.db
+~$*.xlsx
+
+# =============================================================================
+# Project-specific generated files
+# =============================================================================
+
+ryan-scripts/misc-python/style_audit_report/styles_applied_summary.json
+ryan-scripts/misc-python/style_audit_report/styles_applied.csv
+ryan-scripts/misc-python/style_audit_report/styles_defined.json
+.pytest_tmp/
