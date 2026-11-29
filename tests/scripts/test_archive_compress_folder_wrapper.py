@@ -258,6 +258,7 @@ def test_active_log_is_excluded_for_its_source_folder(
 
 def test_dashboard_renders_activity_without_completion_percentage(wrapper: ModuleType) -> None:
     from io import StringIO
+
     from rich.console import Console
 
     output = StringIO()

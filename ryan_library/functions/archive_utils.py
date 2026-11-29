@@ -7,8 +7,8 @@ import shutil
 import subprocess
 import tempfile
 import uuid
-from contextlib import contextmanager
 from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -33,7 +33,8 @@ def _archive_staging_directory(output_archive: Path) -> Iterator[str]:
             continue
         break
     else:
-        raise FileExistsError(f"Could not create a unique archive staging directory in {output_archive.parent}")
+        msg = f"Could not create a unique archive staging directory in {output_archive.parent}"
+        raise FileExistsError(msg)
     try:
         yield str(directory)
     finally:

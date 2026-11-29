@@ -1,3 +1,0 @@
-!ID, Method, IL             , CL          , Comment
- 99, NONE  , 0.0            , 0.0         , ! No infiltration
-100, ILCL  , <<InitialLoss>>, <<ContLoss>>, ! Set in TCF
