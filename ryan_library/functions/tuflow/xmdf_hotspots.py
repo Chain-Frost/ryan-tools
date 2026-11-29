@@ -20,10 +20,10 @@ from .hourly_dt_hotspots import near_limit_threshold
 REQUIRED_DATASETS: tuple[str, ...] = ("Nu", "Nc", "Nd")
 _OPTIONAL_DATASETS: tuple[str, ...] = ("dt", "depth", "velocity", "water_level")
 _DATASET_ALIASES: Mapping[str, tuple[str, ...]] = {
-    "Nu": ("nu", "courant", "courant number", "velocity number"),
-    "Nc": ("nc", "celerity", "celerity number", "shallow wave celerity number"),
-    "Nd": ("nd", "diffusion", "diffusion number"),
-    "dt": ("dt", "timestep", "time step", "minimum timestep"),
+    "Nu": ("nu", "courant", "courant number", "velocity number", "courant no hpc"),
+    "Nc": ("nc", "celerity", "celerity number", "shallow wave celerity number", "wave celerity no hpc"),
+    "Nd": ("nd", "diffusion", "diffusion number", "diffusion no hpc"),
+    "dt": ("dt", "timestep", "time step", "minimum timestep", "minimum dt"),
     "depth": ("depth", "d"),
     "velocity": ("velocity", "v", "scalar velocity"),
     "water_level": ("water level", "water surface elevation", "h"),

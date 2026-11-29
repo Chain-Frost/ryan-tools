@@ -149,11 +149,14 @@ memory. That narrow driver bridge is version-sensitive and must be covered
 by native acceptance. The XMDF `NumTimes` attribute alone is not an
 authoritative length.
 
-This new input mode has synthetic adapter tests but **still requires native
-Windows/real XMDF acceptance**, including node-vs-element activity checks,
-multi-zone output behaviour, performance and CRS verification before claiming
-production support. Do not run against an XMDF that another process is
-actively writing.
+Windows tests using native TUFLOW HPC example outputs confirmed the control
+and hydraulic values, vertex activity, stored times, and GeoPackage layers
+when temporal dt is absent. When PyTUFLOW 1.3.1 maps a temporal dataset to a
+different group, the workflow stops before publishing. This protects files
+containing both Temporal/Minimum dt and Final/Minimum dt, where the pinned
+reader can select the Final group for either request. Temporal dt output,
+a native irregular final interval, and large multi-zone files remain open
+acceptance cases. Use closed XMDF files.
 
 ## TUFLOW references
 

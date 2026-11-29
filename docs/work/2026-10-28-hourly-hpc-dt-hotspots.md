@@ -1,7 +1,38 @@
 # TUFLOW HPC hourly dt and XMDF control-number hotspots
 
-**Status:** In validation — PR [#167](https://github.com/Chain-Frost/ryan-tools/pull/167). **Updated:** 2026-11-29.
-**Next review:** exact-head CI and independent native XMDF/mesh acceptance.
+**Status:** Native control checks pass at tutorial scale; temporal dt blocked — PR [#167](https://github.com/Chain-Frost/ryan-tools/pull/167). **Updated:** 2026-11-30.
+**Next review:** 2026-12-06. Confirm exact-head CI and review, then coordinate a qualified temporal dt reader fix.
+
+## WP-E checkpoint — 2026-11-30
+
+Recorded main was `500feb7eca4389b3a32cbfda1cf90a1029b70a5c`. The initial
+`9e4df3d6f14287d3d9ff5632ebed65c51aedfdea` failed the hosted inventory
+test and did not auto-detect the real HPC labels. The correction fixes both
+and refuses group substitution by the pinned PyTUFLOW driver. The candidate
+wheel uses PyTUFLOW 1.3.1 from upstream `0121101650fd8e931af8d09cadb23bd43f6fefbd`.
+The exact-head receipt, hashes, comparisons and delivery state are on [#167]
+and [#240].
+
+Native TUFLOW 2026.3 HPC licence-free EG10 outputs had five stored snapshots,
+21,019 nodes and 20,611 elements per 2DM. Independent HDF5 and mesh comparison
+and QGIS readback confirmed control and co-timestamp hydraulic values,
+recurrence, coordinates, CRS and output cap on the no-dt file. The solver
+closed both outputs and the wrapper preserved their hashes. Cache entries
+were evicted per snapshot. The regular 120-second map schedule ended one
+minute before the simulation ended. Neither file had an irregular final
+stored interval. Previous raster acceptance remains attached to `d4876399`.
+
+The dt file contains both Temporal/Minimum dt and Final/Minimum dt. The
+pinned PyTUFLOW translates both names to the Final group. The corrected
+wrapper refuses the substitution and preserves any existing destination.
+Native dt export remains blocked pending maintainer coordination and a
+qualified reader correction. Recover the previously reported closed project
+outputs for large and multi-zone checks. See the [coordination comment]
+for the concrete dependency reproduction.
+
+[#167]: https://github.com/Chain-Frost/ryan-tools/pull/167
+[#240]: https://github.com/Chain-Frost/ryan-tools/issues/240
+[coordination comment]: https://github.com/Chain-Frost/ryan-tools/pull/167#issuecomment-7259383897
 
 ## Scope
 

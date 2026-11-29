@@ -119,6 +119,55 @@ def test_dataset_names_are_explicit_and_unambiguous() -> None:
         resolve_xmdf_types(["Nu", "Courant Number", "Nc", "Nd"])
 
 
+def test_native_hpc_dataset_names_are_detected() -> None:
+    names = ["courant no.(hpc)", "wave celerity no.(hpc)", "diffusion no.(hpc)", "minimum dt", "depth", "velocity"]
+    assert resolve_xmdf_types(names) == dict(zip(("Nu", "Nc", "Nd", "dt", "depth", "velocity"), names, strict=True))
+
+
+@pytest.mark.parametrize(
+    ("raw_types", "temporal"), [(["Minimum dt/Final"], False), (["Minimum dt/Final", "Minimum dt"], True)]
+)
+def test_native_final_dt_cannot_be_used_as_temporal_dt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, raw_types: list[str], temporal: bool
+) -> None:
+    class Driver:
+        def data_types(self) -> list[str]:
+            return ["Nu", "Nc", "Nd", *raw_types]
+
+        def translate_data_type(self, label: str) -> tuple[str, ...]:
+            return ("Minimum dt/Final",) if label == "minimum dt" else (label,)
+
+        def times(self, label: str) -> list[float]:
+            assert label != "minimum dt"
+            return [0.0, 1.0]
+
+        def clear_cache(self) -> None:
+            pass
+
+    class Reader:
+        def __init__(self, _path: Path, *, driver: str) -> None:
+            assert driver == "h5py"
+            self._driver = Driver()
+
+        def data_types(self) -> list[str]:
+            return ["Nu", "Nc", "Nd", "minimum dt"]
+
+    import pytuflow
+
+    monkeypatch.setattr(pytuflow, "XMDF", Reader)
+    source = make_file(tmp_path)
+    output = tmp_path / "hotspots.gpkg"
+    config = XmdfHotspotConfig((source,), output, "EPSG:7851", end_time_hr=0.0, dry_run=True)
+    if temporal:
+        with pytest.raises(ValueError, match=r"maps temporal XMDF dataset.*Minimum dt/Final"):
+            run_xmdf_hotspot_workflow(config)
+    else:
+        result = run_xmdf_hotspot_workflow(config)
+        assert result.snapshots == 1
+        assert result.dt_sources == 0
+    assert not output.exists()
+
+
 def test_selected_times_preserve_subhourly_outputs() -> None:
     reader = FakeXMDF()
     names = resolve_xmdf_types(reader.data_types())

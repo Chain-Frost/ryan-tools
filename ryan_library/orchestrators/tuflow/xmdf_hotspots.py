@@ -145,6 +145,8 @@ class _Peak:
 class _RawPyTuflowMesh(Protocol):
     """The small PyMesh driver surface needed to avoid synthesized times and cache growth."""
 
+    def data_types(self) -> list[str]: ...
+    def translate_data_type(self, data_type: str) -> tuple[str, ...]: ...
     def times(self, data_type: str) -> NDArray[np.float64]: ...
     def clear_cache(self) -> None: ...
 
@@ -157,17 +159,25 @@ class _PyTuflowXmdfAdapter:
 
         self._reader = XMDF(path, driver="h5py") if twodm is None else XMDF(path, twodm=twodm, driver="h5py")
         native = getattr(self._reader, "_driver", None)
-        if not callable(getattr(native, "times", None)) or not callable(getattr(native, "clear_cache", None)):
-            message = "PyTUFLOW XMDF driver does not expose stored times and cache eviction"
+        driver_methods = ("data_types", "translate_data_type", "times", "clear_cache")
+        if not all(callable(getattr(native, name, None)) for name in driver_methods):
+            message = "PyTUFLOW XMDF driver does not expose temporal datasets, stored times and cache eviction"
             raise RuntimeError(message)
         self._native = cast("_RawPyTuflowMesh", native)
 
     def data_types(self, filter_by: str | None = None) -> list[str]:
-        return self._reader.data_types() if filter_by is None else self._reader.data_types(filter_by)
+        # The native list keeps non-temporal group qualifiers that the public names can conflate.
+        temporal = {name.lower() for name in self._native.data_types() if "/" not in name}
+        available = self._reader.data_types() if filter_by is None else self._reader.data_types(filter_by)
+        return [name for name in available if name.lower() in temporal]
 
     def stored_times(self, data_type: str) -> list[float]:
         # XMDF.times() reconstructs regular output intervals in some PyTUFLOW versions.
         # The underlying PyMesh.times() returns its extractor's stored Times array.
+        translated = self._native.translate_data_type(data_type)
+        if any("/" in name for name in translated):
+            message = f"PyTUFLOW maps temporal XMDF dataset {data_type!r} to a different group: {translated}"
+            raise ValueError(message)
         return [float(value) for value in self._native.times(data_type)]
 
     def surface(self, data_type: str, time: float) -> pd.DataFrame:
