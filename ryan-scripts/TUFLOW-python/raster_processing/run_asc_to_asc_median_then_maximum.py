@@ -19,11 +19,17 @@ For ``d_HR_Max`` and ``V_Max``, NoData contributes zero where some
 other input has a valid cell; all-NoData locations remain NoData in both
 stages. For elevation results ``h_Max`` and ``h_HR_Max``, NoData is
 excluded from the statistic.
+
+Incomplete TP bins normally withhold their affected final maximum. Set
+``ALLOW_INCOMPLETE_TP_BINS = True`` or use ``--allow-incomplete-tp-bins`` to
+proceed using available non-empty rasters, with missing-TP warnings. Missing
+files are not zero-valued contributors. This override cannot be combined with
+``STRICT_INCOMPLETE_GROUPS`` / ``--strict``.
 """
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-18.1"
+WRAPPER_VERSION = "2026-11-29.1"
 
 WORKING_DIR: Path = Path(__file__).absolute().parent
 OUTPUT_DIRECTORY_NAME = "ensemble_statistics"
@@ -40,6 +46,8 @@ GDAL_THREADS: int | None = None
 VSI_CACHE_MB = 0
 REPORT_PHASE_TIMINGS = True
 STRICT_INCOMPLETE_GROUPS = False
+# Opt in to statistics from fewer TPs; outputs will not represent the full ensemble.
+ALLOW_INCOMPLETE_TP_BINS = False
 WRITE_SOURCE_RASTERS = True
 USE_LIVE_DASHBOARD = True
 LIVE_REFRESH_PER_SECOND = 2.0
@@ -66,6 +74,7 @@ class CliOptions:
     workers: int | None
     dry_run: bool
     strict: bool | None
+    allow_incomplete_tp_bins: bool | None
     write_source: bool | None
     cache_mb: int | None
     chunk_mb: int | None
@@ -81,6 +90,7 @@ def main(
     workers: int | None = None,
     dry_run: bool = False,
     strict: bool | None = None,
+    allow_incomplete_tp_bins: bool | None = None,
     write_source: bool | None = None,
     cache_mb: int | None = None,
     chunk_mb: int | None = None,
@@ -114,6 +124,9 @@ def main(
         workers=workers if workers is not None else WORKERS,
         dry_run=dry_run,
         strict=STRICT_INCOMPLETE_GROUPS if strict is None else strict,
+        allow_incomplete_tp_bins=(
+            ALLOW_INCOMPLETE_TP_BINS if allow_incomplete_tp_bins is None else allow_incomplete_tp_bins
+        ),
         write_source=WRITE_SOURCE_RASTERS if write_source is None else write_source,
         cache_mb=GDAL_CACHE_MB if cache_mb is None else cache_mb,
         chunk_mb=CHUNK_MEMORY_MB if chunk_mb is None else chunk_mb,
@@ -165,6 +178,15 @@ def _parse_cli_arguments() -> CliOptions:
     strict_group = parser.add_mutually_exclusive_group()
     strict_group.add_argument("--strict", dest="strict", action="store_true", default=None)
     strict_group.add_argument("--no-strict", dest="strict", action="store_false")
+    parser.add_argument(
+        "--allow-incomplete-tp-bins",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "Use available non-empty TPs in incomplete bins and create duration maxima with warnings "
+            "(default off; incompatible with --strict)."
+        ),
+    )
     source_group = parser.add_mutually_exclusive_group()
     source_group.add_argument(
         "--source",
@@ -186,6 +208,7 @@ def _parse_cli_arguments() -> CliOptions:
         workers=args.workers,
         dry_run=args.dry_run,
         strict=args.strict,
+        allow_incomplete_tp_bins=args.allow_incomplete_tp_bins,
         write_source=args.write_source,
         cache_mb=args.cache_mb,
         chunk_mb=args.chunk_mb,
@@ -203,6 +226,7 @@ if __name__ == "__main__":
         workers=cli_options.workers,
         dry_run=cli_options.dry_run,
         strict=cli_options.strict,
+        allow_incomplete_tp_bins=cli_options.allow_incomplete_tp_bins,
         write_source=cli_options.write_source,
         cache_mb=cli_options.cache_mb,
         chunk_mb=cli_options.chunk_mb,

@@ -596,6 +596,17 @@ previous second source-raster pass. See
 [performance controls and diagnosis](../../docs/ASC_TO_ASC_NATIVE_OPERATIONS.md#performance-controls-and-diagnosis)
 for defaults, units and timing interpretation.
 
+Both wrappers ship `ALLOW_INCOMPLETE_TP_BINS = False`. Incomplete TP bins,
+including zero-byte inputs, withhold their affected final maximum and cause
+exit code 1; complete statistics and unaffected maxima can still finish.
+Set the constant to `True` or pass `--allow-incomplete-tp-bins` to process
+available non-empty TPs with explicit warnings. Missing files are not filled
+with zeroes. `--no-allow-incomplete-tp-bins` restores the complete-bin requirement
+when the constant was edited. Strict mode and this override are incompatible;
+duplicate/unexpected TP IDs and raster-processing errors remain errors.
+See [incomplete TP bin behaviour](../../docs/ASC_TO_ASC_NATIVE_OPERATIONS.md#incomplete-temporal-pattern-bins)
+for empty-bin handling, dry runs and examples.
+
 [`plot_water_level_profiles.py`](po_and_timeseries/plot_water_level_profiles.py) creates terrain
 and TUFLOW water-level profile PNGs along GeoPackage lines.  CLI arguments can override paths and profile settings. The workflow validates CRS metadata and
 requires exactly one result raster for every requested AEP. Missing CRS metadata
