@@ -495,7 +495,8 @@ def _relevant_command(command: str) -> bool:
     tokens = set(command.casefold().split())
     return bool(
         tokens.intersection({"rainfall", "rf", "sa_rf", "mat", "material", "materials", "soil", "soils"})
-        or command.casefold() in {
+        or command.casefold()
+        in {
             "bc database",
             "cell size",
             "grid size (x,y)",
