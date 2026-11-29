@@ -88,15 +88,18 @@ def test_spawn_pool_retains_complete_failure_record_and_report_rows(tmp_path: Pa
         patch("ryan_library.functions.live_dashboard._DashboardConsole", return_value=console),
         patch.object(peak, "ExcelExporter") as exporter,
     ):
-        assert peak.main_processing(
-            paths_to_process=[source],
-            datatype_include=("Q",),
-            max_workers=2,
-            chunksize=2,
-            output_dir=output_dir,
-            use_live_dashboard=enabled,
-            live_max_rows=3,
-        ) is False
+        assert (
+            peak.main_processing(
+                paths_to_process=[source],
+                datatype_include=("Q",),
+                max_workers=2,
+                chunksize=2,
+                output_dir=output_dir,
+                use_live_dashboard=enabled,
+                live_max_rows=3,
+            )
+            is False
+        )
         exporter.return_value.save_to_excel.assert_called_once()
         report = exporter.return_value.save_to_excel.call_args.kwargs["data_frame"]
         assert len(report) == 14

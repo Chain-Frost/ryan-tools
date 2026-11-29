@@ -212,9 +212,10 @@ def test_qa_malformed_input_never_claims_full_success(tmp_path: Path, workflow: 
             patch.object(LiveWorkflowDashboard, "finish", autospec=True) as finish,
         ):
             pool.return_value.__enter__.return_value.map.return_value = diagnostic_rows
-            assert peak.main_processing(
-                paths_to_process=[tmp_path], output_dir=tmp_path, use_live_dashboard=False
-            ) is False
+            assert (
+                peak.main_processing(paths_to_process=[tmp_path], output_dir=tmp_path, use_live_dashboard=False)
+                is False
+            )
             exporter.return_value.save_to_excel.assert_called_once()
             assert finish.call_args is not None
             assert finish.call_args.kwargs["outcome"] == "FAILED"
