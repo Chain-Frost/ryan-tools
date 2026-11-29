@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,7 +15,7 @@ from typing import Literal
 
 
 @contextmanager
-def _archive_staging_directory(output_archive: Path) -> Iterator[str]:
+def _archive_staging_directory(output_archive: Path) -> Generator[str, None, None]:
     """Stage beside the destination, inheriting Windows share permissions."""
     prefix = f".{output_archive.name}.staging-"
     if os.name != "nt":
