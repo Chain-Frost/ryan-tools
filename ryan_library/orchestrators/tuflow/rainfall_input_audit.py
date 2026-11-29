@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import csv
 from collections import defaultdict
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from importlib import import_module
 from itertools import pairwise
@@ -225,34 +225,34 @@ def _material_blank_evidence(path: Path) -> dict[int, frozenset[str]]:
     Match an explicit Material ID header and unique IDs before restoring
     genuine blanks. Unknown formats/ambiguous rows do not prove omission.
     """
-    header: tuple[str, ...] = ()
-    blanks: dict[int, frozenset[str]] = {}
     try:
         with path.open(encoding="utf-8-sig", newline="") as stream:
-            for fields in csv.reader(stream, skipinitialspace=True):
-                if not fields:
-                    continue
-                first = fields[0].strip()
-                if first.lstrip("!# ").casefold() == "material id":
-                    if header:
-                        return {}
-                    header = tuple(value.strip().casefold() for value in fields[1:])
-                    if len(set(header)) != len(header):
-                        return {}
-                    continue
-                if not first or first.startswith(("!", "#")):
-                    continue
-                if not header:
-                    return {}
-                try:
-                    material_id = int(first)
-                except ValueError:
-                    return {}
-                if material_id in blanks:
-                    return {}
-                blanks[material_id] = _blank_material_columns(header, fields)
-    except (OSError, UnicodeError, csv.Error):
+            return _material_blank_rows(csv.reader(stream, skipinitialspace=True))
+    except (OSError, UnicodeError, csv.Error, ValueError):
         return {}
+
+
+def _material_blank_rows(rows: Iterable[list[str]]) -> dict[int, frozenset[str]]:
+    header: tuple[str, ...] = ()
+    blanks: dict[int, frozenset[str]] = {}
+    for fields in rows:
+        if not fields:
+            continue
+        first = fields[0].strip()
+        if first.lstrip("!# ").casefold() == "material id":
+            names = tuple(value.strip().casefold() for value in fields[1:])
+            if header or not names or len(set(names)) != len(names):
+                return {}
+            header = names
+            continue
+        if not first or first.startswith(("!", "#")):
+            continue
+        if not header:
+            return {}
+        material_id = int(first)
+        if material_id in blanks:
+            return {}
+        blanks[material_id] = _blank_material_columns(header, fields)
     return blanks
 
 
