@@ -400,9 +400,7 @@ def test_bc_aliases_and_proven_blank_adjustments(tmp_path: Path) -> None:
     control.write_text("BC Control File == model.tbc\nBC Database == bc.csv\n", encoding="utf-8")
     (tmp_path / "model.tbc").write_text("Global Rainfall BC == RF1\nGlobal Rainfall BC == RF2\n", encoding="utf-8")
     (tmp_path / "bc.csv").write_text(
-        "Name,Source,Time,Value,TimeAdd,ValueMult,ValueAdd\n"
-        "RF1,rain.csv,Time,Depth,,,\n"
-        "RF2,rain.csv,Time,Depth,,nan,\n",
+        "Name,Source,Time,Value,TimeAdd,ValueMult,ValueAdd\nRF1,rain.csv,Time,Depth,,,\nRF2,rain.csv,Time,Depth,,nan,\n",
         encoding="utf-8",
     )
     (tmp_path / "rain.csv").write_text("Time,Depth\n0,0\n1,2\n2,3\n", encoding="utf-8")

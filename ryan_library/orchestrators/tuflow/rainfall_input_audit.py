@@ -507,8 +507,9 @@ def _normalized_bc_row(
             message = f"Ambiguous BC database column {field!r}"
             raise ValueError(message)
         if key in blanks and _material_token(value).casefold() in {"nan", "<na>"}:
-            value = None
-        normalized[key] = value
+            normalized[key] = None
+        else:
+            normalized[key] = value
     expected = ("source", "column 1", "column 2", "add col 1", "mult col 2", "add col 2")
     if verify_order and tuple(normalized)[: min(len(normalized), len(expected))] != expected[: len(normalized)]:
         message = "BC database columns do not match the pinned reader's supported positional schema"
@@ -578,7 +579,9 @@ def _rainfall_rows(context: Any, findings: list[Finding], index: int) -> tuple[R
         resolved_sources: tuple[str, ...] = ()
         try:
             row = _normalized_bc_row(
-                row, blank_adjustments.get(group.strip().casefold(), frozenset()), verify_order=hasattr(database, "entries")
+                row,
+                blank_adjustments.get(group.strip().casefold(), frozenset()),
+                verify_order=hasattr(database, "entries"),
             )
             column = _text(_row_value(row, "Column 2")) or selector.strip()
             series = _bc_series(database, name, row, column)
@@ -637,7 +640,20 @@ def _relevant_command(command: str) -> bool:
     tokens = set(command.casefold().split())
     return bool(
         tokens.intersection(
-            {"rainfall", "rf", "sa_rf", "mat", "material", "materials", "soil", "soils", "groundwater", "gwd", "gwl", "interflow"}
+            {
+                "rainfall",
+                "rf",
+                "sa_rf",
+                "mat",
+                "material",
+                "materials",
+                "soil",
+                "soils",
+                "groundwater",
+                "gwd",
+                "gwl",
+                "interflow",
+            }
         )
         or command.casefold()
         in {
