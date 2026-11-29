@@ -54,6 +54,8 @@ REPORT_PHASE_TIMINGS = True
 STRICT_INCOMPLETE_GROUPS = False
 # Opt in to statistics from fewer TPs; outputs will not represent the full ensemble.
 ALLOW_INCOMPLETE_TP_BINS = False
+# Opt in to lossless north-up output for matching grids with differing row directions.
+NORMALIZE_RASTER_ROW_DIRECTION = False
 WRITE_SOURCE_RASTERS = True
 USE_LIVE_DASHBOARD = True
 LIVE_REFRESH_PER_SECOND = 2.0
@@ -83,6 +85,7 @@ class CliOptions:
     dry_run: bool
     strict: bool | None
     allow_incomplete_tp_bins: bool | None
+    normalize_raster_row_direction: bool | None
     write_source: bool | None
     cache_mb: int | None
     chunk_mb: int | None
@@ -100,6 +103,7 @@ def main(
     dry_run: bool = False,
     strict: bool | None = None,
     allow_incomplete_tp_bins: bool | None = None,
+    normalize_raster_row_direction: bool | None = None,
     write_source: bool | None = None,
     cache_mb: int | None = None,
     chunk_mb: int | None = None,
@@ -136,6 +140,9 @@ def main(
         strict=STRICT_INCOMPLETE_GROUPS if strict is None else strict,
         allow_incomplete_tp_bins=(
             ALLOW_INCOMPLETE_TP_BINS if allow_incomplete_tp_bins is None else allow_incomplete_tp_bins
+        ),
+        normalize_raster_row_direction=(
+            NORMALIZE_RASTER_ROW_DIRECTION if normalize_raster_row_direction is None else normalize_raster_row_direction
         ),
         write_source=WRITE_SOURCE_RASTERS if write_source is None else write_source,
         cache_mb=GDAL_CACHE_MB if cache_mb is None else cache_mb,
@@ -206,6 +213,12 @@ def _parse_cli_arguments() -> CliOptions:
             "(default off; incompatible with --strict)."
         ),
     )
+    parser.add_argument(
+        "--normalize-raster-row-direction",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Read compatible south-up rasters as north-up, reversing data and masks without resampling (default off).",
+    )
     source_group = parser.add_mutually_exclusive_group()
     source_group.add_argument(
         "--source",
@@ -229,6 +242,7 @@ def _parse_cli_arguments() -> CliOptions:
         dry_run=args.dry_run,
         strict=args.strict,
         allow_incomplete_tp_bins=args.allow_incomplete_tp_bins,
+        normalize_raster_row_direction=args.normalize_raster_row_direction,
         write_source=args.write_source,
         cache_mb=args.cache_mb,
         chunk_mb=args.chunk_mb,
@@ -248,6 +262,7 @@ if __name__ == "__main__":
         dry_run=cli_options.dry_run,
         strict=cli_options.strict,
         allow_incomplete_tp_bins=cli_options.allow_incomplete_tp_bins,
+        normalize_raster_row_direction=cli_options.normalize_raster_row_direction,
         write_source=cli_options.write_source,
         cache_mb=cli_options.cache_mb,
         chunk_mb=cli_options.chunk_mb,

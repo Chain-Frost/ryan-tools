@@ -253,3 +253,34 @@ def test_performance_cli_preserves_zero_and_false_overrides(
     assert received["chunk_mb"] == 128
     assert received["memory_budget_mb"] == 2048
     assert received["gdal_threads"] == 2
+
+
+@pytest.mark.parametrize("statistic", ["mean", "median"])
+@pytest.mark.parametrize(
+    ("edited", "flag", "expected"),
+    [
+        (False, None, False),
+        (False, "--normalize-raster-row-direction", True),
+        (True, "--no-normalize-raster-row-direction", False),
+    ],
+)
+def test_row_direction_cli_precedence(
+    statistic: str, edited: bool, flag: str | None, expected: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _load_script(f"run_asc_to_asc_{statistic}_then_maximum.py")
+    received: dict[str, object] = {}
+
+    def workflow(**kwargs: object) -> int:
+        received.update(kwargs)
+        return 0
+
+    assert module.NORMALIZE_RASTER_ROW_DIRECTION is False
+    monkeypatch.setattr(module, "NORMALIZE_RASTER_ROW_DIRECTION", edited)
+    monkeypatch.setattr(module, "run_stat_then_max_workflow", workflow)
+    monkeypatch.setattr(sys, "argv", ["wrapper", *([flag] if flag else [])])
+    monkeypatch.chdir(tmp_path)
+    options = module._parse_cli_arguments()
+    assert (
+        module.main(working_directory=tmp_path, normalize_raster_row_direction=options.normalize_raster_row_direction) == 0
+    )
+    assert received["normalize_raster_row_direction"] is expected

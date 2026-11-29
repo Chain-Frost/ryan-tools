@@ -37,6 +37,7 @@ class RasterOperationJob:
     mean_value_method: MeanValueMethod = "closest_source"
     write_source: bool = False
     original_input_groups: tuple[tuple[Path, ...], ...] | None = None
+    normalize_raster_row_direction: bool = False
 
 
 @dataclass(slots=True, frozen=True)
@@ -96,6 +97,7 @@ def run_python_raster_job(
                 output_file=str(job.output_file),
                 execution_options=options,
                 timings=timings,
+                normalize_raster_row_direction=job.normalize_raster_row_direction,
             )
         elif operation in {"-statmean", "-statmedian", "-statmin", "-statmax"}:
             compute_stat(
@@ -109,6 +111,7 @@ def run_python_raster_job(
                 timings=timings,
                 nested_source_files=nested_source_files if fused_provenance else None,
                 original_input_groups=original_input_groups if fused_provenance else None,
+                normalize_raster_row_direction=job.normalize_raster_row_direction,
             )
             if not fused_provenance and nested_source_files is not None and original_input_groups is not None:
                 provenance_started = perf_counter()
@@ -117,6 +120,7 @@ def run_python_raster_job(
                     nested_source_files=nested_source_files,
                     original_input_groups=original_input_groups,
                     execution_options=options,
+                    normalize_raster_row_direction=job.normalize_raster_row_direction,
                 )
                 if timings is not None:
                     timings.provenance_seconds += perf_counter() - provenance_started
@@ -138,6 +142,9 @@ def run_asc_to_asc_job(*, executable: Path, job: RasterOperationJob, output_file
     acceptance has varied between ASC_to_ASC builds; callers comparing those
     builds should account for any source rasters and legends they create.
     """
+    if job.normalize_raster_row_direction:
+        msg = "Row-direction normalization is supported only by native raster operations"
+        raise ValueError(msg)
     if not executable.is_file():
         msg = f"ASC_to_ASC executable does not exist: {executable}"
         raise FileNotFoundError(msg)

@@ -28,6 +28,7 @@ from uuid import uuid4
 import numpy as np
 import numpy.typing as npt
 import rasterio
+from affine import Affine
 from rasterio.enums import MaskFlags
 from rasterio.windows import Window
 
@@ -58,6 +59,65 @@ class _RasterDataset(Protocol):
     def write(self, data: npt.NDArray[np.generic], band_index: int, *, window: object | None = None) -> None: ...
 
     def close(self) -> None: ...
+
+
+class _RowReversedRaster:
+    """Read-only north-up view of an axis-aligned south-up raster."""
+
+    def __init__(self, source: _RasterDataset, transform: Affine) -> None:
+        self._source = source
+        self.width = source.width
+        self.height = source.height
+        self.count = source.count
+        self.transform: object = transform
+        self.crs = source.crs
+        self.nodata = source.nodata
+        self.dtypes = source.dtypes
+        self.meta = source.meta.copy()
+        self.meta["transform"] = transform
+        self.block_shapes = cast("list[tuple[int, int]] | None", getattr(source, "block_shapes", None))
+        self.mask_flag_enums = cast("tuple[list[MaskFlags], ...] | None", getattr(source, "mask_flag_enums", None))
+
+    def _source_window(self, window: object | None) -> Window:
+        if not isinstance(window, Window):
+            msg = "Row-direction normalization requires an explicit Rasterio window"
+            raise ValueError(msg)
+        return Window(window.col_off, self.height - window.row_off - window.height, window.width, window.height)
+
+    def read(self, band_index: int, *, window: object | None = None) -> npt.NDArray[np.generic]:
+        return self._source.read(band_index, window=self._source_window(window))[::-1, :]
+
+    def read_masks(self, band_index: int, *, window: object | None = None) -> npt.NDArray[np.uint8]:
+        return self._source.read_masks(band_index, window=self._source_window(window))[::-1, :]
+
+    def block_windows(self, band_index: int) -> Iterable[tuple[tuple[int, int], object]]:
+        return ((index, self._source_window(window)) for index, window in self._source.block_windows(band_index))
+
+    def write(self, data: npt.NDArray[np.generic], band_index: int, *, window: object | None = None) -> None:
+        msg = "A row-normalized input view is read-only"
+        raise ValueError(msg)
+
+    def close(self) -> None:
+        self._source.close()
+
+
+def _normalize_row_direction(dataset: _RasterDataset, path: Path) -> _RasterDataset:
+    """Return a canonical north-up view, without changing the source grid."""
+    transform = dataset.transform
+    if (
+        not isinstance(transform, Affine)
+        or not all(np.isfinite(coefficient) for coefficient in transform[:6])
+        or transform.b != 0
+        or transform.d != 0
+        or transform.a <= 0
+        or transform.e == 0
+    ):
+        msg = f"Row-direction normalization requires an axis-aligned grid with positive x resolution: {path}"
+        raise ValueError(msg)
+    if transform.e < 0:
+        return dataset
+    north_up = transform * Affine.translation(0, dataset.height) * Affine.scale(1, -1)
+    return _RowReversedRaster(dataset, north_up)
 
 
 def _open_raster(path: Path, mode: str = "r", profile: dict[str, object] | None = None) -> _RasterDataset:
@@ -171,7 +231,9 @@ def _output_profile(
     return profile, output_nodata
 
 
-def _open_inputs(stack: ExitStack, input_files: list[str]) -> tuple[list[Path], list[_RasterDataset]]:
+def _open_inputs(
+    stack: ExitStack, input_files: list[str], *, normalize_raster_row_direction: bool = False
+) -> tuple[list[Path], list[_RasterDataset]]:
     paths: list[Path] = [Path(value).absolute() for value in input_files]
     if not paths:
         msg = "At least one input raster is required"
@@ -181,6 +243,8 @@ def _open_inputs(stack: ExitStack, input_files: list[str]) -> tuple[list[Path], 
         msg = f"Input raster does not exist: {missing[0]}"
         raise FileNotFoundError(msg)
     datasets = [stack.enter_context(closing(_open_raster(path))) for path in paths]
+    if normalize_raster_row_direction:
+        datasets = [_normalize_row_direction(dataset, path) for dataset, path in zip(datasets, paths, strict=True)]
     _validate_inputs(datasets, paths)
     return paths, datasets
 
@@ -253,7 +317,7 @@ def _write_source_legend(legend_path: Path, input_paths: list[Path], source_coun
 
 
 @contextmanager
-def _raster_stack(options: RasterExecutionOptions, timings: RasterOperationTimings) -> Generator[ExitStack]:
+def _raster_stack(options: RasterExecutionOptions, timings: RasterOperationTimings) -> Generator[ExitStack, None, None]:
     """Keep final TIFF compression/flush time separate from individual writes."""
     stack = ExitStack()
     try:
@@ -376,6 +440,7 @@ def flatten_nested_source_provenance(
     source_legend_file: str | None = None,
     execution_options: RasterExecutionOptions | None = None,
     timings: RasterOperationTimings | None = None,
+    normalize_raster_row_direction: bool = False,
 ) -> None:
     """Replace an intermediate source mapping with original-input source IDs.
 
@@ -394,7 +459,9 @@ def flatten_nested_source_provenance(
     source_counts = np.zeros(len(original_paths) + 1, dtype=np.int64)
     try:
         with _raster_stack(options, measured) as stack:
-            _, datasets = _open_inputs(stack, [str(source_path), *nested_source_files])
+            _, datasets = _open_inputs(
+                stack, [str(source_path), *nested_source_files], normalize_raster_row_direction=normalize_raster_row_direction
+            )
             _record_inputs(datasets, options, measured)
             selector, *nested_sources = datasets
             # Flattening creates a fresh TIFF: selector.meta does not retain
@@ -470,6 +537,7 @@ def compute_max(
     *,
     execution_options: RasterExecutionOptions | None = None,
     timings: RasterOperationTimings | None = None,
+    normalize_raster_row_direction: bool = False,
 ) -> None:
     """Write the cell-wise maximum of one or more aligned rasters."""
     output_path: Path = Path(output_file).absolute()
@@ -479,7 +547,9 @@ def compute_max(
     operation_started = time.perf_counter()
     try:
         with _raster_stack(options, measured) as stack:
-            _, datasets = _open_inputs(stack, input_files)
+            _, datasets = _open_inputs(
+                stack, input_files, normalize_raster_row_direction=normalize_raster_row_direction
+            )
             _record_inputs(datasets, options, measured)
             profile, output_nodata = _output_profile(datasets[0], extra_args, threads=options.threads_text)
             destination: _RasterDataset = stack.enter_context(closing(_open_raster(temporary_path, "w", profile)))
@@ -806,6 +876,7 @@ def compute_stat(
     timings: RasterOperationTimings | None = None,
     nested_source_files: list[str] | None = None,
     original_input_groups: list[list[str]] | None = None,
+    normalize_raster_row_direction: bool = False,
 ) -> None:
     """Write a supported cell-wise ASC_to_ASC-style statistic.
 
@@ -834,7 +905,10 @@ def compute_stat(
     (the source raster's NoData) wherever the value output is NoData. Source
     output is disabled by default.
 
-    Only mean, median, minimum and maximum statistics are supported.
+    Only mean, median, minimum and maximum statistics are supported. With
+    normalize_raster_row_direction=True, compatible south-up inputs are read
+    in north-up window order; masks and source IDs follow the same rows.
+    The default requires identical input transforms.
 
     For a maximum over duration statistics, ``nested_source_files`` and
     ``original_input_groups`` compose the original TP IDs while writing the
@@ -874,7 +948,9 @@ def compute_stat(
     input_paths: list[Path] = []
     try:
         with _raster_stack(options, measured) as stack:
-            input_paths, datasets = _open_inputs(stack, input_files)
+            input_paths, datasets = _open_inputs(
+                stack, input_files, normalize_raster_row_direction=normalize_raster_row_direction
+            )
             if len(datasets) > np.iinfo(np.int32).max:
                 msg = "Too many input rasters for a 32-bit source-ID raster"
                 raise ValueError(msg)
@@ -883,7 +959,9 @@ def compute_stat(
             legend_inputs = input_paths
             if nested_source_files is not None and original_input_groups is not None:
                 legend_inputs, group_offsets = _nested_originals(nested_source_files, original_input_groups)
-                nested_paths, nested_sources = _open_inputs(stack, nested_source_files)
+                nested_paths, nested_sources = _open_inputs(
+                    stack, nested_source_files, normalize_raster_row_direction=normalize_raster_row_direction
+                )
                 _validate_inputs([datasets[0], *nested_sources], [input_paths[0], *nested_paths])
             _record_inputs([*datasets, *nested_sources], options, measured)
             profile, output_nodata = _output_profile(datasets[0], extra_args, threads=options.threads_text)

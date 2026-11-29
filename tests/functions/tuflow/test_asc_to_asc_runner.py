@@ -145,6 +145,7 @@ def test_run_python_raster_job_does_not_require_executable(mock_compute: MagicMo
         timings=None,
         nested_source_files=None,
         original_input_groups=None,
+        normalize_raster_row_direction=False,
     )
 
 

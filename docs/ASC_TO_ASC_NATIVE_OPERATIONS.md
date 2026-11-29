@@ -102,6 +102,25 @@ duration schedule. The override does not change output filenames or rebuild
 behaviour, so use a separate `OUTPUT_DIRECTORY_NAME` to retain earlier outputs.
 Withheld maxima from a previous run are not deleted or treated as new results.
 
+## Lossless row-direction normalization
+
+Strict transform matching remains the default. The mean/median wrappers expose
+`NORMALIZE_RASTER_ROW_DIRECTION = False` and
+`--normalize-raster-row-direction` / `--no-normalize-raster-row-direction`.
+Opting in presents compatible axis-aligned north-up and south-up inputs in a
+canonical north-up orientation, including value and source output rasters.
+The native library accepts `normalize_raster_row_direction=True` in
+`compute_stat()`, `compute_max()` and `RasterOperationJob`.
+
+The transform, data rows and independent mask rows are reversed together.
+Each processing window maps to its corresponding original source window, so
+no whole-raster read, resampling, or input modification is required. The
+canonical transforms must match exactly, and incompatible dimensions, CRS,
+rotation, shifted grids or resolutions remain errors. Original TP source IDs,
+legend paths and cell counts are unchanged. Both TP statistics and duration
+maxima receive the same setting through their job records, including spawned
+workers and COG inputs.
+
 ## Source rasters and legends
 
 Every supported `compute_stat()` operation can write a source raster by passing

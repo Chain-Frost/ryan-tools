@@ -206,6 +206,7 @@ def discover_stat_jobs(
     mean_value_method: MeanValueMethod = "asc_to_asc",
     write_source: bool = False,
     allow_incomplete_tp_bins: bool = False,
+    normalize_raster_row_direction: bool = False,
 ) -> tuple[list[FirstStageJobDetails], list[str]]:
     """Prepare TP statistics, optionally admitting nonempty incomplete bins.
 
@@ -293,6 +294,7 @@ def discover_stat_jobs(
                     nodata_policy=_nodata_policy_for_result_type(representative.result_type),
                     mean_value_method=mean_value_method,
                     write_source=write_source,
+                    normalize_raster_row_direction=normalize_raster_row_direction,
                 ),
                 grid_directory=representative.grid_directory,
                 scenario=representative.scenario,
@@ -320,7 +322,11 @@ def _maximum_group_key(details: ParsedRaster | FirstStageJobDetails) -> tuple[Pa
 
 
 def discover_max_jobs(
-    *, stat_jobs: Sequence[FirstStageJobDetails], output_root: Path, write_source: bool = False
+    *,
+    stat_jobs: Sequence[FirstStageJobDetails],
+    output_root: Path,
+    write_source: bool = False,
+    normalize_raster_row_direction: bool = False,
 ) -> list[tuple[RasterOperationJob, list[str]]]:
     """Group duration statistics by model, scenario, AEP, and result type."""
     groups: dict[tuple[Path, str, str, str], list[FirstStageJobDetails]] = defaultdict(list)
@@ -362,6 +368,7 @@ def discover_max_jobs(
                     original_input_groups=(
                         tuple(details.job.input_files for details in group) if write_source else None
                     ),
+                    normalize_raster_row_direction=normalize_raster_row_direction,
                 ),
                 durations,
             )
@@ -383,6 +390,7 @@ def run_stat_then_max_workflow(
     dry_run: bool = False,
     strict: bool = False,
     allow_incomplete_tp_bins: bool = False,
+    normalize_raster_row_direction: bool = False,
     write_source: bool = False,
     cache_mb: int = 128,
     chunk_mb: int = 256,
@@ -446,6 +454,7 @@ def run_stat_then_max_workflow(
             mean_value_method=mean_value_method,
             write_source=write_source,
             allow_incomplete_tp_bins=allow_incomplete_tp_bins,
+            normalize_raster_row_direction=normalize_raster_row_direction,
         )
         blocked_maximum_groups: set[tuple[Path, str, str, str]] = set()
         if incomplete_groups and not allow_incomplete_tp_bins:
@@ -460,6 +469,7 @@ def run_stat_then_max_workflow(
             stat_jobs=maximum_stat_jobs,
             output_root=output_root,
             write_source=write_source,
+            normalize_raster_row_direction=normalize_raster_row_direction,
         )
         for stage_jobs in ([details.job for details in stat_jobs], [job for job, _ in max_job_data]):
             if stage_jobs:
@@ -488,6 +498,7 @@ def run_stat_then_max_workflow(
     if first_stage_statistic == "mean":
         print(f"Mean value method: {mean_value_method}.")
     print(f"Source rasters and original-input legends: {'enabled' if write_source else 'disabled'}.")
+    print(f"Row-direction normalization: {'enabled' if normalize_raster_row_direction else 'disabled'}.")
     print(f"Incomplete TP bin override: {'enabled' if allow_incomplete_tp_bins else 'disabled'}.")
     for job, durations in max_job_data:
         print(f"  {job.label}: {len(job.input_files)} duration {first_stage_statistic}s ({', '.join(durations)})")
