@@ -497,9 +497,7 @@ def _bc_blank_rows(rows: Iterable[list[str]]) -> dict[str, frozenset[str]]:
     return blanks
 
 
-def _normalized_bc_row(
-    row: Mapping[str, object], blanks: frozenset[str], *, verify_order: bool
-) -> dict[str, object]:
+def _normalized_bc_row(row: Mapping[str, object], blanks: frozenset[str], *, verify_order: bool) -> dict[str, object]:
     normalized: dict[str, object] = {}
     for field, value in row.items():
         key = _bc_field_name(field)
