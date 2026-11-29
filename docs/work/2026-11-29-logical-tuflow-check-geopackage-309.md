@@ -7,7 +7,7 @@
 | Created | 2026-11-29 |
 | Updated | 2026-11-29 |
 | Next review | 2026-12-06 |
-| Baseline | `codex/issue-309-gpkg-logical-equivalence` from `500feb7eca4389b3a32cbfda1cf90a1029b70a5c`; implementation commit `c91e2e1` |
+| Baseline | `codex/issue-309-gpkg-logical-equivalence` from `500feb7eca4389b3a32cbfda1cf90a1029b70a5c`; draft PR #358 |
 
 ## Outcome and scope
 
@@ -23,19 +23,19 @@ No trigger-file contents were available or compared; the issue explicitly record
 
 ## Next action
 
-Push the validated commit and open a draft PR linked to #309. Obtain independent review before any consideration of a logical recovery design.
+Obtain hosted checks and independent review on [draft PR #358](https://github.com/Chain-Frost/ryan-tools/pull/358). Windows/UNC acceptance and any future recovery design remain separate follow-up gates.
 
 ## Completion criteria
 
-- [ ] Focused anonymised tests cover equivalent content with differing TP names/timestamps and physical sizes, geometry/attribute/schema/CRS differences, NULLs, duplicate rows, missing/extra or ambiguous names, unsupported metadata, Unicode/space paths and batches beyond one read chunk.
-- [ ] Comparator failures cannot be reported as equivalent; files are opened read-only and mutation remains byte-duplicate-only.
-- [ ] Focused pytest, Ruff, strict Pyright on modified Python files and documentation checks pass.
-- [ ] Changes are committed and pushed on the feature branch; a draft PR is open and accurately states limitations.
+- [x] Focused anonymised tests cover equivalent content with differing TP names/timestamps and physical sizes, geometry/attribute/schema/CRS differences, NULLs, duplicate rows, missing/extra or ambiguous names, unsupported metadata, Unicode/space paths and batches beyond one read chunk.
+- [x] Comparator failures cannot be reported as equivalent; files are opened read-only and mutation remains byte-duplicate-only.
+- [x] Focused pytest, Ruff, strict Pyright on the modified script and documentation checks pass in the available Python 3.12 environment.
+- [x] Changes are published in draft [PR #358](https://github.com/Chain-Frost/ryan-tools/pull/358); the PR states validation and platform limitations.
 - [ ] No logical-match deletion/restoration is enabled.
 
 ## Validation and delivery
 
-Validation on the available Python 3.12 runtime: 55 focused script tests passed (one unrelated pytest deprecation warning); Ruff format/check passed; strict Pyright on the modified script passed with zero errors; Python compilation and the documentation checker passed. Synthetic fixtures were used. Python 3.14, Windows, actual UNC/SMB GeoPackages and the issue's project files have not been exercised. Implementation commit `c91e2e1` is local and not yet pushed.
+Validation on the available Python 3.12 runtime: 55 focused script tests passed (one unrelated pytest deprecation warning); Ruff format/check passed; strict Pyright on the modified script passed with zero errors; Python compilation and the documentation checker passed. Synthetic fixtures were used. Python 3.14, Windows, actual UNC/SMB GeoPackages and the issue's project files have not been exercised. Draft PR #358 is published at head `29af43b9346f3edd5e1998602b8670304eb87379`; hosted checks and review remain pending.
 
 ## Progress
 
@@ -44,3 +44,5 @@ Validation on the available Python 3.12 runtime: 55 focused script tests passed 
 Rebuilt from the current `main` because the previous local branch/commit no longer existed and GitHub had no matching branch. Added the comparator, report-only integration, anonymised fixtures and user documentation. The previous issue-specific sample files remain unavailable; no equivalence claim is made about them.
 
 Committed validated changes as `c91e2e1`; push and draft PR are next.
+
+Published the feature through the authenticated GitHub connection after `git push` failed because this checkout has no credential provider. Draft PR #358 is open; no merge was performed.
