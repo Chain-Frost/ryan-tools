@@ -39,7 +39,7 @@ from rich.table import Table
 
 from ryan_library.functions.tuflow.command_plan import read_command_plans
 from ryan_library.functions.wrapper_utils import pause_console, print_wrapper_banner
-from ryan_library.orchestrators.tuflow.rainfall_input_audit import audit_command_plan, factor_groups
+from ryan_library.orchestrators.tuflow.rainfall_input_audit import audit_command_plan, factor_groups, forcing_groups
 
 
 def _arguments() -> argparse.Namespace:
@@ -106,6 +106,10 @@ def _print_report(report: object) -> None:
     c.print(f"Factor-only groups (source event depths deliberately ignored): {len(factors)}")
     for number, (signature, runs) in enumerate(factors.items(), 1):
         c.print(f"  {number}: runs {runs}, selected RF factor definitions={signature}")
+    forcings = forcing_groups(report)
+    c.print(f"Selected BC forcing-definition groups: {len(forcings)} (not spatial equivalence)")
+    for number, runs in enumerate(forcings.values(), 1):
+        c.print(f"  {number}: runs {runs}")
     c.print("No native TUFLOW simulation, spatial material/soil co-location, or effective rainfall was certified.")
 
 
@@ -241,6 +245,7 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
         if path is not None:
             output = path if path.is_absolute() else (base / path).absolute()
             document = report.to_dict()
+            document["forcing_definition_groups"] = list(forcing_groups(report).values())
             if paired is not None:
                 document["paired_check_grids"] = paired
             with output.open("x", encoding="utf-8") as file:

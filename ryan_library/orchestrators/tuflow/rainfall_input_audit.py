@@ -11,6 +11,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from importlib import import_module
+from itertools import pairwise
 from math import fsum, isfinite
 from numbers import Integral
 from pathlib import Path
@@ -44,6 +45,7 @@ class RainfallBoundary:
     time_column: str = ""
     database_time_addition: str = "0"
     bc_adjusted_series: tuple[tuple[float, float], ...] = ()
+    resolved_sources: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -309,9 +311,7 @@ def _active_rainfall_names(
     return locations
 
 
-def _bc_series(
-    database: Any, name: str, row: Mapping[str, object], column: str
-) -> tuple[tuple[float, float], ...]:
+def _bc_series(database: Any, name: str, row: Mapping[str, object], column: str) -> tuple[tuple[float, float], ...]:
     """Delegate adjusted series to PyTUFLOW, rejecting its silent invalid-field fallbacks."""
     for field in ("Mult Col 2", "Add Col 1", "Add Col 2"):
         raw = _row_value(row, field)
@@ -331,7 +331,7 @@ def _bc_series(
     if not values or not all(isfinite(val) and val >= 0 for val in values):
         message = "Nonfinite, negative or empty rainfall increments"
         raise ValueError(message)
-    if not all(isfinite(val) for val in times) or any(a >= b for a, b in zip(times, times[1:])):
+    if not all(isfinite(val) for val in times) or any(a >= b for a, b in pairwise(times)):
         message = "BC-adjusted time coordinates must be finite and strictly increasing"
         raise ValueError(message)
     return tuple(zip(times, values, strict=True))
@@ -360,9 +360,12 @@ def _rainfall_rows(context: Any, findings: list[Finding], index: int) -> tuple[R
         data_sum: float | None = None
         series: tuple[tuple[float, float], ...] = ()
         column = _text(_row_value(row, "Column 2")) or selector.strip()
+        resolved_sources: tuple[str, ...] = ()
         try:
             series = _bc_series(database, name, row, column)
             data_sum = fsum(value for _, value in series)
+            if hasattr(database, "entries"):
+                resolved_sources = tuple(str(path) for path in database[group.strip()].files)
         except (ValueError, TypeError, KeyError, OSError, AttributeError, NotImplementedError, OverflowError) as exc:
             data_sum = None
             series = ()
@@ -384,6 +387,7 @@ def _rainfall_rows(context: Any, findings: list[Finding], index: int) -> tuple[R
                 time_column=_text(_row_value(row, "Column 1")),
                 database_time_addition=_text(_row_value(row, "Add Col 1")) or "0",
                 bc_adjusted_series=series,
+                resolved_sources=resolved_sources,
             )
         )
     if rainfall:
@@ -450,28 +454,32 @@ def audit_command_plan(
     return RainfallAudit(tuple(audited))
 
 
+def _rainfall_inventory_complete(run: RunAudit) -> bool:
+    """Exclude incomplete selections, not just their unresolved subset."""
+    invalid_codes = {
+        "BLANK_RF_NAME",
+        "RF_FACTOR_CONFLICT",
+        "RF_FACTOR_UNRESOLVED",
+        "RF_GIS_UNRESOLVED",
+        "RF_BC_MISSING",
+        "RF_SERIES_UNRESOLVED",
+        "NO_BC_DATABASE",
+        "NO_SUPPORTED_RF_GIS",
+        "OTHER_RAINFALL_INPUT",
+        "MODEL_CONTEXT_UNRESOLVED",
+    }
+    return (
+        bool(run.rainfall)
+        and not any(finding.code in invalid_codes for finding in run.findings)
+        and all(item.status == "bc-adjusted-only" for item in run.rainfall)
+    )
+
+
 def factor_groups(audit: RainfallAudit) -> dict[tuple[tuple[str, str, str, str, str], ...], tuple[int, ...]]:
     """Group same selected factors, deliberately ignoring event-specific depths."""
     groups: dict[tuple[tuple[str, str, str, str, str], ...], list[int]] = defaultdict(list)
     for run in audit.runs:
-        # Incomplete spatial/BC inventories must never be treated as
-        # factor-equivalent to complete runs that happen to share the
-        # successfully resolved subset.
-        invalid_codes = {
-            "BLANK_RF_NAME",
-            "RF_FACTOR_CONFLICT",
-            "RF_FACTOR_UNRESOLVED",
-            "RF_GIS_UNRESOLVED",
-            "RF_BC_MISSING",
-            "RF_SERIES_UNRESOLVED",
-            "NO_BC_DATABASE",
-            "NO_SUPPORTED_RF_GIS",
-            "OTHER_RAINFALL_INPUT",
-            "MODEL_CONTEXT_UNRESOLVED",
-        }
-        if any(finding.code in invalid_codes for finding in run.findings):
-            continue
-        if not run.rainfall or any(item.status != "bc-adjusted-only" for item in run.rainfall):
+        if not _rainfall_inventory_complete(run):
             continue
         signature = tuple(
             sorted(
@@ -480,4 +488,13 @@ def factor_groups(audit: RainfallAudit) -> dict[tuple[tuple[str, str, str, str, 
             )
         )
         groups[signature].append(run.run_index)
+    return {key: tuple(values) for key, values in groups.items()}
+
+
+def forcing_groups(audit: RainfallAudit) -> dict[tuple[RainfallBoundary, ...], tuple[int, ...]]:
+    """Group identical selected BC forcing definitions, not effective spatial rainfall."""
+    groups: dict[tuple[RainfallBoundary, ...], list[int]] = defaultdict(list)
+    for run in audit.runs:
+        if _rainfall_inventory_complete(run) and all(b.bc_adjusted_series for b in run.rainfall):
+            groups[run.rainfall].append(run.run_index)
     return {key: tuple(values) for key, values in groups.items()}

@@ -5,6 +5,7 @@
 
 import sys
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from typing import ClassVar, Self
@@ -19,6 +20,7 @@ from ryan_library.orchestrators.tuflow.rainfall_input_audit import (
     _soil_definition,
     audit_command_plan,
     factor_groups,
+    forcing_groups,
 )
 
 
@@ -116,6 +118,12 @@ def test_selected_run_inventory_and_factor_groups(monkeypatch: pytest.MonkeyPatc
     assert audit.runs[0].spatial_combinations_verified is False
     assert len(factor_groups(audit)) == 1
     assert list(factor_groups(audit).values()) == [(1, 2)]
+    assert list(forcing_groups(audit).values()) == [(1, 2)]
+    first, second = audit.runs
+    changed = replace(second.rainfall[0], bc_adjusted_series=((0.0, 15.0), (1.0, 15.0)))
+    different = audit_module.RainfallAudit((first, replace(second, rainfall=(changed,))))
+    assert list(factor_groups(different).values()) == [(1, 2)]
+    assert list(forcing_groups(different).values()) == [(1,), (2,)]
     assert any(finding.code == "SPATIAL_COMBINATION_UNRESOLVED" for finding in audit.runs[0].findings)
 
 
