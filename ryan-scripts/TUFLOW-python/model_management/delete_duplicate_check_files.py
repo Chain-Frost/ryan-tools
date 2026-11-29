@@ -1491,6 +1491,48 @@ def restore_files_from_manifest(path: Path) -> tuple[int, int]:
 # ---------------------------------------------------------------------------
 
 
+def logical_comparison_report_lines(
+    matches: list[LogicalGeoPackageMatch], failures: list[LogicalGeoPackageFailure]
+) -> list[str]:
+    """Render scan-only logical GeoPackage results and their comparison contract."""
+    lines = [
+        "=" * 80,
+        "Logical GeoPackage comparisons (report only)",
+        "=" * 80,
+        f"Equivalent pairs: {len(matches)}",
+        f"Pairs not proven equivalent: {len(failures)}",
+        "Method: read-only SQLite snapshots; verified filename-derived TP prefix mapping; exact normalized schema, CRS and metadata checks;",
+        "        streamed typed row-multiset comparison, with GeoPackage geometry headers removed and WKB normalized.",
+        "Exclusions: gpkg_contents.last_change after ISO-8601/timezone validation; GeoPackage RTree internal node storage.",
+        "Logical matches are not included in deletion proposals and cannot be restored by the byte-identical recovery workflow.",
+        "",
+    ]
+    for index, match in enumerate(matches, start=1):
+        lines.extend(
+            [
+                "-" * 80,
+                f"Logical match {index}",
+                f"FIRST:  {match.first_file}",
+                f"SECOND: {match.second_file}",
+                "Mapped layers:",
+                *(f"  {left} -> {right}" for left, right in match.layer_mapping),
+                "",
+            ]
+        )
+    for index, failure in enumerate(failures, start=1):
+        lines.extend(
+            [
+                "-" * 80,
+                f"Unproven comparison {index}",
+                f"FIRST:  {failure.first_file}",
+                f"SECOND: {failure.second_file}",
+                f"Reason: {failure.reason}",
+                "",
+            ]
+        )
+    return lines
+
+
 def write_report(
     duplicate_groups: list[DuplicateGroup],
     actions: list[DeleteAction],
@@ -1541,45 +1583,8 @@ def write_report(
 
         lines.append("")
 
-    logical_matches = logical_matches or []
-    logical_failures = logical_failures or []
-    lines.extend(
-        [
-            "=" * 80,
-            "Logical GeoPackage comparisons (report only)",
-            "=" * 80,
-            f"Equivalent pairs: {len(logical_matches)}",
-            f"Pairs not proven equivalent: {len(logical_failures)}",
-            "Method: read-only SQLite snapshots; verified filename-derived TP prefix mapping; exact normalized schema, CRS and metadata checks;",
-            "        streamed typed row-multiset comparison, with GeoPackage geometry headers removed and WKB normalized.",
-            "Exclusions: gpkg_contents.last_change after ISO-8601/timezone validation; GeoPackage RTree internal node storage.",
-            "Logical matches are not included in deletion proposals and cannot be restored by the byte-identical recovery workflow.",
-            "",
-        ]
-    )
-    for index, match in enumerate(logical_matches, start=1):
-        lines.extend(
-            [
-                "-" * 80,
-                f"Logical match {index}",
-                f"FIRST:  {match.first_file}",
-                f"SECOND: {match.second_file}",
-                "Mapped layers:",
-                *(f"  {left} -> {right}" for left, right in match.layer_mapping),
-                "",
-            ]
-        )
-    for index, failure in enumerate(logical_failures, start=1):
-        lines.extend(
-            [
-                "-" * 80,
-                f"Unproven comparison {index}",
-                f"FIRST:  {failure.first_file}",
-                f"SECOND: {failure.second_file}",
-                f"Reason: {failure.reason}",
-                "",
-            ]
-        )
+    if logical_matches is not None or logical_failures is not None:
+        lines.extend(logical_comparison_report_lines(logical_matches or [], logical_failures or []))
 
     if placeholder_actions:
         lines.extend(

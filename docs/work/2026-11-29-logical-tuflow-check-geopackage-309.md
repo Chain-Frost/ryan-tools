@@ -35,7 +35,7 @@ Obtain hosted checks and independent review on [draft PR #358](https://github.co
 
 ## Validation and delivery
 
-Validation on the available Python 3.12 runtime: 55 focused script tests passed (one unrelated pytest deprecation warning); Ruff format/check passed; strict Pyright on the modified script passed with zero errors; Python compilation and the documentation checker passed. Synthetic fixtures were used. Python 3.14, Windows, actual UNC/SMB GeoPackages and the issue's project files have not been exercised. Draft PR #358 is published at head `29af43b9346f3edd5e1998602b8670304eb87379`; hosted checks and review remain pending.
+Validation on the available Python 3.12 runtime: 56 focused script tests passed (one unrelated pytest deprecation warning); Ruff format/check passed; strict Pyright on the modified script passed with zero errors; Python compilation and the documentation checker passed. Synthetic fixtures were used. Python 3.14, Windows, actual UNC/SMB GeoPackages and the issue's project files have not been exercised. Draft PR #358 is published at head `29af43b9346f3edd5e1998602b8670304eb87379`; hosted checks and review remain pending.
 
 ## Progress
 
@@ -46,3 +46,5 @@ Rebuilt from the current `main` because the previous local branch/commit no long
 Committed validated changes as `c91e2e1`; push and draft PR are next.
 
 Published the feature through the authenticated GitHub connection after `git push` failed because this checkout has no credential provider. Draft PR #358 is open; no merge was performed.
+
+A final report-only correction omits the logical-comparison section in saved-proposal apply reports, where no logical scan runs. Added a regression; the focused suite now passes 56 tests.

@@ -317,6 +317,18 @@ def test_geopackage_sqlite_uri_escapes_network_share_path_components(utility: Mo
     assert uri.endswith("/Model%20Results/Run%20%231.gpkg?mode=ro")
 
 
+def test_non_scan_report_does_not_claim_a_logical_comparison(utility: ModuleType, tmp_path: Path) -> None:
+    report = utility.write_report(
+        duplicate_groups=[],
+        actions=[],
+        placeholder_actions=[],
+        report_file=tmp_path / "apply-report.txt",
+        proposal_file=tmp_path / "proposal.csv",
+        totals=utility.ScanTotals(file_count=0, total_bytes=0),
+    )
+    assert "Logical GeoPackage comparisons" not in report.read_text(encoding="utf-8")
+
+
 def test_find_check_folders_walks_nested_directories_only(utility: ModuleType, tmp_path: Path) -> None:
     root = tmp_path / "results"
     first = root / "GD2" / "01.0p" / "ChEcK"
