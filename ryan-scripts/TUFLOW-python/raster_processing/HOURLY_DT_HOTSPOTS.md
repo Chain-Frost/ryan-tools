@@ -83,7 +83,7 @@ area, not a geometric polygon footprint.
 ## XMDF alternative — mesh-vertex diagnostics
 
 Use `--source xmdf` to analyse temporal **mesh-vertex** outputs through
-PyTUFLOW 1.2 rather than reading hourly TIFs. PyTUFLOW is used **only for XMDF
+PyTUFLOW rather than reading hourly TIFs (current repository-pinned version 1.3.1). PyTUFLOW is used **only for XMDF
 decoding**, not for the GeoTIFF or HPC-history workflows; no TPC integration is
 required. An associated `.2dm` geometry
 file is required by PyTUFLOW; it normally finds the matching file automatically.

@@ -11,7 +11,7 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 import fiona
 import numpy as np
@@ -33,6 +33,10 @@ from ...functions.tuflow.xmdf_hotspots import (
     selected_xmdf_times,
     validate_xmdf_surface,
 )
+
+if TYPE_CHECKING:
+    from fiona.model import FeatureRecord
+
 
 _CONTROL_SCHEMA: dict[str, str] = {
     "mesh_file": "str",
@@ -151,7 +155,7 @@ class _PyTuflowXmdfAdapter:
     def __init__(self, path: Path, twodm: Path | None) -> None:
         from pytuflow import XMDF
 
-        self._reader = XMDF(path, twodm=twodm, driver="h5py")
+        self._reader = XMDF(path, driver="h5py") if twodm is None else XMDF(path, twodm=twodm, driver="h5py")
         native = getattr(self._reader, "_driver", None)
         if not callable(getattr(native, "times", None)) or not callable(getattr(native, "clear_cache", None)):
             message = "PyTUFLOW XMDF driver does not expose stored times and cache eviction"
@@ -159,7 +163,7 @@ class _PyTuflowXmdfAdapter:
         self._native = cast("_RawPyTuflowMesh", native)
 
     def data_types(self, filter_by: str | None = None) -> list[str]:
-        return self._reader.data_types(filter_by)
+        return self._reader.data_types() if filter_by is None else self._reader.data_types(filter_by)
 
     def stored_times(self, data_type: str) -> list[float]:
         # XMDF.times() reconstructs regular output intervals in some PyTUFLOW versions.
@@ -254,7 +258,7 @@ def _write_points(path: Path, layer: str, records: Sequence[dict[str, object]], 
         return 0
     with fiona.open(path, "a", layer=layer) as output:
         output.writerecords(
-            {"geometry": record["geometry"], "properties": {key: record.get(key) for key in fields}}
+            cast("FeatureRecord", {"geometry": record["geometry"], "properties": {key: record.get(key) for key in fields}})
             for record in records
         )
     return len(records)
@@ -263,7 +267,8 @@ def _write_points(path: Path, layer: str, records: Sequence[dict[str, object]], 
 def _write_metadata(path: Path, records: Sequence[dict[str, object]]) -> None:
     with fiona.open(path, "a", layer="xmdf_metadata") as output:
         output.writerecords(
-            {"geometry": None, "properties": {key: record.get(key) for key in _METADATA_SCHEMA}} for record in records
+            cast("FeatureRecord", {"geometry": None, "properties": {key: record.get(key) for key in _METADATA_SCHEMA}})
+            for record in records
         )
 
 

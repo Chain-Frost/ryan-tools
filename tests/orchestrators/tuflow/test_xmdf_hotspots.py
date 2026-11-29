@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from pathlib import Path
-from typing import cast
 
 import fiona
 import numpy as np
@@ -200,7 +198,7 @@ def test_no_fake_area_or_raster_connectivity(tmp_path: Path, monkeypatch: pytest
     output = tmp_path / "nodal.gpkg"
     run_xmdf_hotspot_workflow(XmdfHotspotConfig((source,), output, "EPSG:7851"))
     with fiona.open(output, layer="xmdf_control_hotspots") as result:
-        properties = cast("Mapping[str, str]", result.schema["properties"])
+        properties = result.schema["properties"]
         columns = set(properties)
     assert "area_ha" not in columns
     assert "component" not in columns

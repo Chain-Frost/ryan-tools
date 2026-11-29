@@ -8,7 +8,7 @@ from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import fiona
 import numpy as np
@@ -29,6 +29,9 @@ from ...functions.tuflow.hourly_dt_hotspots import (
     read_hour,
     validate_raster_grids,
 )
+
+if TYPE_CHECKING:
+    from fiona.model import FeatureRecord
 
 _DT_SCHEMA: dict[str, str] = {
     "hour": "int",
@@ -167,13 +170,16 @@ def _create_empty_layer(path: Path, layer: str, properties: Mapping[str, str], g
 def _write_records(path: Path, layer: str, records: Iterator[dict[str, object]], schema: Mapping[str, str]) -> int:
     written = 0
     with fiona.open(path, "a", layer=layer) as target:
-        batch: list[dict[str, object]] = []
+        batch: list[FeatureRecord] = []
         for record in records:
             batch.append(
-                {
-                    "geometry": record["geometry"],
-                    "properties": {field_name: record.get(field_name) for field_name in schema},
-                }
+                cast(
+                    "FeatureRecord",
+                    {
+                        "geometry": record["geometry"],
+                        "properties": {field_name: record.get(field_name) for field_name in schema},
+                    },
+                )
             )
             if len(batch) == 1000:
                 target.writerecords(batch)
