@@ -13,6 +13,9 @@ final component before ``_PO.csv`` or ``_POMM.csv`` in each result filename.
 
 Use --no-align-flow and --moving-average-minutes 0 for unshifted measured pairs.
 Report publication uses a dedicated staged directory; existing reports require --overwrite.
+A sibling .writing directory coordinates cooperating publishers. If a failure leaves a previous report
+inside that directory, inspect and recover it before removing the claim. Directory publication requires
+an atomic no-replace rename (Windows or Linux); other platforms refuse safely.
 
 Dependencies: numpy, pandas, matplotlib
 """
@@ -21,14 +24,18 @@ from __future__ import annotations
 
 import argparse
 import csv
+import ctypes
+import errno
 import math
+import os
 import shutil
+import stat
 import sys
 import tempfile
-import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import matplotlib as mpl
 
@@ -37,24 +44,20 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-SCRIPT_VERSION = "2026-11-29.1"
+SCRIPT_VERSION = "2026-11-30.1"
 DEFAULT_CASES = ("Base", "Sensitivity")
 DEFAULT_MOVING_AVERAGE_MINUTES = 10.0
 DEFAULT_TRACK_LEVEL = 347.75
 DEFAULT_FORMATION_LEVEL = 346.65
 
-DEFAULT_RESULTS_ROOT = Path(
-    r"Q:\BGER\PER\RP20181.498 GD AND FORTESCUE RIVER GAP RAIL HYDROLOGY MDL - RTIO"
-    # r"\TUFLOW_MLGD\results\v06\FG01"
-    r"\TUFLOW_MLGD\results\v12\FG02"
-)
-DEFAULT_OUTPUT_DIR = Path(
-    r"P:\BGER\PER\RP20181.498 GD AND FORTESCUE RIVER GAP RAIL HYDROLOGY MDL - RTIO"
-    r"\4 ENGINEERING\11 HYDROLOGY\Stage Discharge Curve"
-)
-DEFAULT_REFERENCE = DEFAULT_OUTPUT_DIR / "Fortescue river reference.csv"
-# Publish only into a dedicated report subdirectory, never over the reference CSV.
-DEFAULT_OUTPUT_DIR = DEFAULT_OUTPUT_DIR / "Generated curves"
+# Example paths only; edit these settings for your project.
+DEFAULT_RESULTS_ROOT = Path(r"C:\Data\TUFLOW\results")
+DEFAULT_REFERENCE = Path(r"C:\Data\References\PO_reference.csv")
+DEFAULT_OUTPUT_DIR = Path(r"C:\Data\Reports\Stage_Discharge")
+DEFAULT_CURVE_AEP = "01.0p"
+DEFAULT_DRY_RUN = False
+DEFAULT_OVERWRITE = False
+DEFAULT_ALIGN_FLOW = True
 _REPORT_MARKER = ".stage_discharge_report"
 _SUMMARY_FILES = (
     "Stage_Discharge_Curve_Selection_Summary.csv",
@@ -108,7 +111,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--curve-aep",
-        default="01.0p",
+        default=DEFAULT_CURVE_AEP,
         help="AEP folder whose _PO.csv files define the stage-discharge curve (default: 01.0p).",
     )
     parser.add_argument(
@@ -147,9 +150,24 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=DEFAULT_FORMATION_LEVEL,
         help="Formation level to plot in mAHD (default: 346.65).",
     )
-    parser.add_argument("--dry-run", action="store_true", help="Validate calculations without writing files.")
-    parser.add_argument("--overwrite", action="store_true", help="Replace only a script-owned report directory.")
-    parser.add_argument("--no-align-flow", action="store_true", help="Keep flow on the original measured time axis.")
+    parser.add_argument(
+        "--dry-run",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_DRY_RUN,
+        help="Validate calculations without writing files.",
+    )
+    parser.add_argument(
+        "--overwrite",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_OVERWRITE,
+        help="Replace only a script-owned report directory.",
+    )
+    parser.add_argument(
+        "--align-flow",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_ALIGN_FLOW,
+        help="Align flow and water-level peaks; use --no-align-flow for the original time axis.",
+    )
     return parser.parse_args(argv)
 
 
@@ -645,49 +663,133 @@ def validate_plot_settings(
         raise RuntimeError(msg)
 
 
-def _validate_output_directory(output_dir: Path, *, overwrite: bool) -> None:
-    """Never replace a foreign folder, symlink, or unknown files."""
-    if output_dir.is_symlink():
-        message = f"Output directory is a symbolic link: {output_dir}"
+@dataclass(frozen=True, slots=True)
+class _ReportSnapshot:
+    directory: tuple[int, int]
+    members: dict[str, tuple[int, int, int, int]]
+
+
+def _linked(info: os.stat_result) -> bool:
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _member_stamp(info: os.stat_result) -> tuple[int, int, int, int]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def _validate_output_directory(output_dir: Path, *, overwrite: bool) -> _ReportSnapshot | None:
+    """Capture the identity and inventory of an authorized report, without following links."""
+    try:
+        info = output_dir.lstat()
+    except FileNotFoundError:
+        return None
+    if _linked(info):
+        message = f"Output directory is a symbolic link or reparse point: {output_dir}"
         raise ValueError(message)
-    if not output_dir.exists():
-        return
     if not overwrite:
         message = f"Output report directory already exists (use --overwrite): {output_dir}"
         raise FileExistsError(message)
-    if not output_dir.is_dir() or not (output_dir / _REPORT_MARKER).is_file():
+    if not stat.S_ISDIR(info.st_mode) or not info.st_ino:
+        message = f"Refusing to replace a folder not created by this script or without a stable identity: {output_dir}"
+        raise ValueError(message)
+    if not (output_dir / _REPORT_MARKER).is_file():
         message = f"Refusing to replace a folder not created by this script: {output_dir}"
         raise ValueError(message)
     expected = set(_SUMMARY_FILES) | {_REPORT_MARKER}
+    members: dict[str, tuple[int, int, int, int]] = {}
     for item in output_dir.iterdir():
+        member = item.lstat()
         if (
-            item.is_symlink()
-            or not item.is_file()
+            _linked(member)
+            or not stat.S_ISREG(member.st_mode)
+            or not member.st_ino
             or not (item.name in expected or item.name.endswith("_Stage_Discharge_Curve.png"))
         ):
             message = f"Refusing to replace unexpected content in {output_dir}: {item.name}"
             raise ValueError(message)
+        members[item.name] = _member_stamp(member)
+    if not expected.issubset(members):
+        message = f"Refusing to replace a folder not created by this script: {output_dir}"
+        raise ValueError(message)
+    with (output_dir / _REPORT_MARKER).open(encoding="utf-8") as marker:
+        if not marker.read(256).startswith("Created by generate_stage_discharge_curves.py "):
+            message = f"Refusing to replace a folder not created by this script: {output_dir}"
+            raise ValueError(message)
+    return _ReportSnapshot((info.st_dev, info.st_ino), members)
+
+
+def _rename_noreplace(source: Path, destination: Path) -> None:
+    """Use the same atomic directory publication primitives as Parquet bundles."""
+    if os.name == "nt":
+        source.rename(destination)
+        return
+    if sys.platform == "linux":
+        renameat2: Any = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+        if renameat2 is None:
+            raise OSError(errno.ENOTSUP, "Atomic no-clobber directory rename is unavailable")
+        renameat2.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        renameat2.restype = ctypes.c_int
+        if renameat2(-100, os.fsencode(source), -100, os.fsencode(destination), 1) != 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error), str(destination))
+        return
+    raise OSError(errno.ENOTSUP, "Atomic no-clobber directory rename is unavailable on this OS")
+
+
+def _require_captured_report(backup: Path, expected: _ReportSnapshot) -> None:
+    if _validate_output_directory(backup, overwrite=True) != expected:
+        message = f"Report changed during publication; refusing to remove captured directory: {backup}"
+        raise RuntimeError(message)
+
+
+def _remove_captured_report(backup: Path, expected: _ReportSnapshot) -> None:
+    """Remove only individually checked members, never recursively delete a backup."""
+    _require_captured_report(backup, expected)
+    for name, stamp in expected.members.items():
+        item = backup / name
+        info = item.lstat()
+        if _linked(info) or _member_stamp(info) != stamp:
+            message = f"Captured report member changed: {item}"
+            raise RuntimeError(message)
+        item.unlink()
+    backup.rmdir()
+
+
+def _restore_captured_report(backup: Path, output: Path) -> None:
+    if not backup.exists() and not backup.is_symlink():
+        return
+    try:
+        _rename_noreplace(backup, output)
+    except OSError as error:
+        print(f"WARNING: Previous report retained at {backup}; rollback could not publish it: {error}", file=sys.stderr)
 
 
 def _publish_report_directory(stage: Path, output: Path, *, overwrite: bool) -> None:
-    """Publish a complete report folder, rolling back if replacement fails."""
-    if not output.exists() and not output.is_symlink():
-        stage.rename(output)
-        return
-    if not overwrite:
-        message = f"Output report directory already exists: {output}"
-        raise FileExistsError(message)
-    _validate_output_directory(output, overwrite=True)
-    backup = output.with_name(f".{output.name}.{uuid.uuid4().hex}.backup")
-    output.rename(backup)
+    """Serialize cooperating publishers, check captured ownership, and roll back failed renames."""
+    claim = output.with_name(f".{output.name}.writing")
+    claim.mkdir(mode=0o700)
+    backup = claim / "previous"
     try:
-        stage.rename(output)
-    except BaseException:
-        # Preserve the old report, including on an interrupted second rename.
-        if not output.exists() and not output.is_symlink():
-            backup.rename(output)
-        raise
-    shutil.rmtree(backup)
+        expected = _validate_output_directory(output, overwrite=overwrite)
+        if expected is None:
+            _rename_noreplace(stage, output)
+            return
+        try:
+            # The first rename must be inside rollback protection too.
+            _rename_noreplace(output, backup)
+            _require_captured_report(backup, expected)
+            _rename_noreplace(stage, output)
+        except BaseException:
+            _restore_captured_report(backup, output)
+            raise
+        try:
+            _remove_captured_report(backup, expected)
+        except (OSError, RuntimeError, ValueError) as error:
+            print(f"WARNING: Report published; previous report retained at {backup}: {error}", file=sys.stderr)
+    finally:
+        # Leave any retained backup/claim in place for manual recovery.
+        if not backup.exists() and not backup.is_symlink():
+            claim.rmdir()
 
 
 def _validate_source_paths(results_root: Path, curve_folder: Path, reference_path: Path, output_dir: Path) -> None:
@@ -835,7 +937,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             moving_average_minutes,
             track_level,
             formation_level,
-            align_flow=not args.no_align_flow,
+            align_flow=args.align_flow,
             output_dir=None,
         )
         return 0
@@ -852,7 +954,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             moving_average_minutes,
             track_level,
             formation_level,
-            align_flow=not args.no_align_flow,
+            align_flow=args.align_flow,
             output_dir=stage,
         )
         (stage / _REPORT_MARKER).write_text(

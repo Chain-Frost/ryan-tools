@@ -45,6 +45,7 @@ class StageModule(Protocol):
     ) -> tuple[np.ndarray, np.ndarray, float, dict[str, float | int]]: ...
     def main(self, argv: Sequence[str] | None = None) -> int: ...
     def _publish_report_directory(self, stage: Path, output: Path, *, overwrite: bool) -> None: ...
+    def _rename_noreplace(self, source: Path, destination: Path) -> None: ...
 
 
 @pytest.fixture
@@ -266,16 +267,16 @@ def test_failed_final_rename_restores_previous_complete_report(
     staged = tmp_path / ".Report.staging-manual"
     staged.mkdir()
     (staged / ".stage_discharge_report").write_text("new report", encoding="utf-8")
-    original_rename = Path.rename
+    original_rename = module._rename_noreplace  # pyright: ignore[reportPrivateUsage]
 
-    def fail_stage_rename(self: Path, target: Path) -> Path:
-        if self == staged and target == output:
+    def fail_stage_rename(source: Path, target: Path) -> None:
+        if source == staged and target == output:
             message = "simulated final publication failure"
             raise OSError(message)
-        return original_rename(self, target)
+        original_rename(source, target)
 
     with monkeypatch.context() as patch:
-        patch.setattr(Path, "rename", fail_stage_rename)
+        patch.setattr(sys.modules["stage_discharge_tested"], "_rename_noreplace", fail_stage_rename)
         with pytest.raises(OSError, match="simulated final publication failure"):
             module._publish_report_directory(staged, output, overwrite=True)  # pyright: ignore[reportPrivateUsage]
     assert {entry.name: entry.read_bytes() for entry in output.iterdir()} == previous
@@ -310,3 +311,88 @@ def test_signed_measured_domain_retained(module: StageModule, tmp_path: Path) ->
     ref_path = make_reference(tmp_path / "refs.csv", [("FG01", "FL_A", "WL_A")])
     flow, _, _, _ = module.load_curve_data(po, module.read_reference(ref_path)[0], 0.0, 0.0)
     assert flow.tolist() == [-3, -2, 0, 5]
+
+
+def test_foreign_swap_is_restored_not_deleted(
+    module: StageModule, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, reference = fixture_inputs(tmp_path)
+    output = tmp_path / "Report"
+    assert module.main(cli(root, reference, output)) == 0
+    saved = tmp_path / "saved"
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    original = module._rename_noreplace  # pyright: ignore[reportPrivateUsage]
+
+    def swap_before_capture(source: Path, target: Path) -> None:
+        if source == output:
+            output.rename(saved)
+            output.mkdir()
+            (output / "private.txt").write_text("preserve", encoding="utf-8")
+        original(source, target)
+
+    monkeypatch.setattr(sys.modules["stage_discharge_tested"], "_rename_noreplace", swap_before_capture)
+    with pytest.raises((RuntimeError, ValueError)):
+        module._publish_report_directory(staged, output, overwrite=True)  # pyright: ignore[reportPrivateUsage]
+    assert (output / "private.txt").read_text(encoding="utf-8") == "preserve"
+    assert (saved / ".stage_discharge_report").is_file()
+    assert staged.is_dir()
+    assert not (tmp_path / ".Report.writing").exists()
+
+
+def test_interrupt_after_first_rename_restores_original(
+    module: StageModule, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, reference = fixture_inputs(tmp_path)
+    output = tmp_path / "Report"
+    assert module.main(cli(root, reference, output)) == 0
+    previous = {entry.name: entry.read_bytes() for entry in output.iterdir()}
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    original = module._rename_noreplace  # pyright: ignore[reportPrivateUsage]
+
+    def interrupt_after_capture(source: Path, target: Path) -> None:
+        original(source, target)
+        if source == output:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(sys.modules["stage_discharge_tested"], "_rename_noreplace", interrupt_after_capture)
+    with pytest.raises(KeyboardInterrupt):
+        module._publish_report_directory(staged, output, overwrite=True)  # pyright: ignore[reportPrivateUsage]
+    assert {entry.name: entry.read_bytes() for entry in output.iterdir()} == previous
+    assert not (tmp_path / ".Report.writing").exists()
+
+
+def test_late_empty_directory_is_not_replaced(
+    module: StageModule, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "Report"
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    (staged / "new.txt").write_text("staged", encoding="utf-8")
+    original = module._rename_noreplace  # pyright: ignore[reportPrivateUsage]
+
+    def create_competitor(source: Path, target: Path) -> None:
+        if source == staged:
+            output.mkdir()
+        original(source, target)
+
+    monkeypatch.setattr(sys.modules["stage_discharge_tested"], "_rename_noreplace", create_competitor)
+    with pytest.raises(FileExistsError):
+        module._publish_report_directory(staged, output, overwrite=False)  # pyright: ignore[reportPrivateUsage]
+    assert not list(output.iterdir())
+    assert (staged / "new.txt").is_file()
+    assert not (tmp_path / ".Report.writing").exists()
+
+
+def test_existing_publication_claim_is_not_removed(module: StageModule, tmp_path: Path) -> None:
+    output = tmp_path / "Report"
+    claim = tmp_path / ".Report.writing"
+    claim.mkdir()
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    with pytest.raises(FileExistsError):
+        module._publish_report_directory(staged, output, overwrite=False)  # pyright: ignore[reportPrivateUsage]
+    assert claim.is_dir()
+    assert not output.exists()
+    assert staged.is_dir()
