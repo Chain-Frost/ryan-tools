@@ -85,7 +85,7 @@ def _print_report(report: object) -> None:
         )
     c.print(summary)
     for run in report.runs:
-        c.print(f"Run {run.run_index}: {run.source}")
+        c.print(f"Run {run.run_index}: {run.source}; working directory={run.working_directory}")
         for rain in run.rainfall:
             c.print(
                 f"  RF {rain.name}: {rain.source} [{rain.column}], "

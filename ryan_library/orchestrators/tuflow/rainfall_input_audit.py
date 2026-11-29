@@ -67,6 +67,23 @@ class SoilDefinition:
 
 
 @dataclass(frozen=True, slots=True)
+class SelectedFile:
+    path: str
+    layer: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SelectedInput:
+    """Ordered run-context input evidence, not proof of spatial application."""
+
+    command: str
+    value: str
+    control_file: str | None
+    line_number: int | None
+    files: tuple[SelectedFile, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class RunAudit:
     run_index: int
     tcf: str
@@ -78,6 +95,8 @@ class RunAudit:
     findings: tuple[Finding, ...]
     # These are configured DB records, NOT a Cartesian product of active cells.
     spatial_combinations_verified: bool = False
+    selected_inputs: tuple[SelectedInput, ...] = ()
+    working_directory: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,6 +210,14 @@ def _db_rows(db: Any) -> list[tuple[object, dict[str, object]]]:
 _MATERIAL_OPTIONAL_FIELDS = frozenset({"rainfall losses", "il", "cl", "fraction impervious"})
 
 
+def _blank_material_columns(header: tuple[str, ...], fields: list[str]) -> frozenset[str]:
+    return frozenset(
+        field
+        for index, field in enumerate(header, 1)
+        if field in _MATERIAL_OPTIONAL_FIELDS and (index >= len(fields) or not fields[index].strip())
+    )
+
+
 def _material_blank_evidence(path: Path) -> dict[int, frozenset[str]]:
     """Prove blank source tokens only; PyTUFLOW remains the value/schema reader.
 
@@ -223,11 +250,7 @@ def _material_blank_evidence(path: Path) -> dict[int, frozenset[str]]:
                     return {}
                 if material_id in blanks:
                     return {}
-                blanks[material_id] = frozenset(
-                    field
-                    for index, field in enumerate(header, 1)
-                    if field in _MATERIAL_OPTIONAL_FIELDS and (index >= len(fields) or not fields[index].strip())
-                )
+                blanks[material_id] = _blank_material_columns(header, fields)
     except (OSError, UnicodeError, csv.Error):
         return {}
     return blanks
@@ -461,6 +484,56 @@ def _rainfall_rows(context: Any, findings: list[Finding], index: int) -> tuple[R
     return tuple(rainfall)
 
 
+def _selected_file(value: object) -> SelectedFile:
+    """Use the public resolved path/layer identity when PyTUFLOW exposes it."""
+    path = str(getattr(value, "dbpath", value))
+    layer = _text(getattr(value, "lyrname", None)) or None
+    return SelectedFile(path, layer)
+
+
+def _relevant_command(command: str) -> bool:
+    tokens = set(command.casefold().split())
+    return bool(
+        tokens.intersection({"rainfall", "rf", "sa_rf", "mat", "material", "materials", "soil", "soils"})
+        or command.casefold() in {
+            "bc database",
+            "cell size",
+            "grid size (x,y)",
+            "grid origin",
+            "grid orientation",
+            "set code",
+            "read gis code",
+            "read grid code",
+            "sgs",
+            "quadtree control file",
+            "start 2d domain",
+            "end 2d domain",
+        }
+    )
+
+
+def selected_input_inventory(context: Any) -> tuple[SelectedInput, ...]:
+    """Retain PyTUFLOW's recursively selected command order and source identities."""
+    selected: list[SelectedInput] = []
+    for item in context.find_input(recursive=True):
+        command = _text(getattr(item, "lhs", None))
+        if not _relevant_command(command):
+            continue
+        parent = getattr(item, "parent", None)
+        source = getattr(item, "trd", None) or getattr(parent, "fpath", None)
+        line = getattr(item, "line_number", None)
+        selected.append(
+            SelectedInput(
+                command=command,
+                value=_text(getattr(item, "value", getattr(item, "rhs", None))),
+                control_file=_text(source) or None,
+                line_number=line if isinstance(line, int) and line > 0 else None,
+                files=tuple(_selected_file(path) for path in getattr(item, "files", ())),
+            )
+        )
+    return tuple(selected)
+
+
 def audit_command_plan(
     plan: CommandPlan,
     *,
@@ -482,11 +555,13 @@ def audit_command_plan(
         rainfall: tuple[RainfallBoundary, ...] = ()
         materials: tuple[MaterialDefinition, ...] = ()
         soils: tuple[SoilDefinition, ...] = ()
+        selected_inputs: tuple[SelectedInput, ...] = ()
         try:
             key = str(run.tcf)
             if key not in cached:
                 cached[key] = model_factory(Path(key))
             context = cached[key].context(run.flags)
+            selected_inputs = selected_input_inventory(context)
             rainfall = _rainfall_rows(context, findings, run.index)
             materials = _material_rows(context, findings, run.index)
             soils = _soil_rows(context, findings, run.index)
@@ -509,6 +584,8 @@ def audit_command_plan(
                 materials=materials,
                 soils=soils,
                 findings=tuple(findings),
+                selected_inputs=selected_inputs,
+                working_directory=str(run.working_directory),
             )
         )
     return RainfallAudit(tuple(audited))
