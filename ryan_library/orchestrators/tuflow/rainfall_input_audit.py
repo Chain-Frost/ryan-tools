@@ -1,7 +1,8 @@
 """Read-only inventory of selected TUFLOW rainfall and material/soil inputs.
 
-TUFLOW control parsing, event resolution, BC arithmetic, and GIS feature reading
-are delegated to PyTUFLOW. Defined database rows are never presented as verified
+TUFLOW control parsing, event resolution, and GIS/source reading use PyTUFLOW.
+BC arithmetic normally uses its run-state reader, with a narrowly scoped floating-
+point fallback for the pinned reader. Defined database rows are never presented as verified
 active cell assignments; no routing, loss simulation, or TUFLOW launch occurs.
 """
 
@@ -193,7 +194,7 @@ def _material_definition(material_id: int, data: Mapping[str, object]) -> Materi
 
 
 def _soil_definition(soil_id: int, data: Mapping[str, object]) -> SoilDefinition:
-    method = _text(data.get("method")).upper()
+    method = _material_token(_row_value(data, "method")).upper()
     fields = tuple(sorted((str(key), _text(value)) for key, value in data.items() if str(key).casefold() != "method"))
     try:
         validated_soil_parameters(method, data)
@@ -479,7 +480,10 @@ def _bc_blank_evidence(database: Any) -> dict[str, frozenset[str]]:
 
 def _bc_blank_rows(rows: Iterable[list[str]]) -> dict[str, frozenset[str]]:
     iterator = iter(rows)
-    header = tuple(_bc_field_name(field) for field in next(iterator, []))
+    first = next(iterator, None)
+    if first is None:
+        return {}
+    header = tuple(_bc_field_name(field) for field in first)
     if not header or header[0] != "name" or len(header) != len(set(header)):
         return {}
     blanks: dict[str, frozenset[str]] = {}
@@ -515,14 +519,20 @@ def _normalized_bc_row(row: Mapping[str, object], blanks: frozenset[str], *, ver
     return normalized
 
 
-def _bc_series(database: Any, name: str, row: Mapping[str, object], column: str) -> tuple[tuple[float, float], ...]:
-    """Delegate adjusted series to PyTUFLOW, rejecting its silent invalid-field fallbacks."""
-    for field in ("Mult Col 2", "Add Col 1", "Add Col 2"):
+def _bc_adjustments(row: Mapping[str, object]) -> tuple[float, float, float]:
+    """Return validated (time addition, value multiplier, value addition)."""
+    values: list[float] = []
+    for field, default in (("Add Col 1", 0.0), ("Mult Col 2", 1.0), ("Add Col 2", 0.0)):
         raw = _row_value(row, field)
-        if _material_token(raw) and _float(raw) is None:
+        number = _float(raw) if _material_token(raw) else default
+        if number is None:
             message = f"Nonfinite/invalid explicit BC adjustment {field}={raw!r}"
             raise ValueError(message)
-    resolved = database.value(name)
+        values.append(number)
+    return values[0], values[1], values[2]
+
+
+def _series_columns(resolved: Any, column: str) -> tuple[tuple[float, ...], tuple[float, ...]]:
     if not column or not hasattr(resolved, "columns"):
         message = "Rainfall series or value column not resolved"
         raise ValueError(message)
@@ -530,8 +540,41 @@ def _bc_series(database: Any, name: str, row: Mapping[str, object], column: str)
     if len(candidates) != 1:
         message = f"Expected exactly one rainfall column {column!r}"
         raise ValueError(message)
-    values = tuple(float(val) for val in resolved[candidates[0]])
-    times = tuple(float(val) for val in resolved.index)
+    return tuple(float(val) for val in resolved.index), tuple(float(val) for val in resolved[candidates[0]])
+
+
+def _floating_bc_series(
+    database: Any, name: str, column: str, adjustments: tuple[float, float, float]
+) -> tuple[tuple[float, ...], tuple[float, ...]]:
+    """Read the same resolved source via the public PyTUFLOW base run state.
+
+    PyTUFLOW 1.3.1 assigns adjusted values into the original pandas columns;
+    pandas 3 refuses fractional results in integer columns. The base method
+    retains the dependency's source, event, column and time-index resolution,
+    but returns the unadjusted series. Apply the validated factors once, in the
+    same order, using floats instead of mutating the input frame.
+    """
+    from pytuflow import BCDatabaseRunState, DatabaseRunState
+
+    if not isinstance(database, BCDatabaseRunState) or "|" in name:
+        message = "Floating-point BC fallback requires a standard resolved non-group database series"
+        raise ValueError(message)
+    raw = DatabaseRunState.value(database, name)
+    times, values = _series_columns(raw, column)
+    time_add, multiplier, value_add = adjustments
+    return tuple(time + time_add for time in times), tuple(value * multiplier + value_add for value in values)
+
+
+def _bc_series(database: Any, name: str, row: Mapping[str, object], column: str) -> tuple[tuple[float, float], ...]:
+    """Delegate adjusted series, with a bounded compatibility path for integer dtypes."""
+    adjustments = _bc_adjustments(row)
+    try:
+        times, values = _series_columns(database.value(name), column)
+    except (TypeError, ValueError) as exc:
+        detail = str(exc).casefold()
+        if "invalid value" not in detail or "dtype" not in detail:
+            raise
+        times, values = _floating_bc_series(database, name, column, adjustments)
     if not values or not all(isfinite(val) and val >= 0 for val in values):
         message = "Nonfinite, negative or empty rainfall increments"
         raise ValueError(message)

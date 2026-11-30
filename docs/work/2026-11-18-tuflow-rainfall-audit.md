@@ -53,3 +53,11 @@
 - Historical exact-head Python CI run 44239500524 succeeded; review threads resolved. Fresh CI, strict Pyright, package/copied wrapper and native evidence are pending.
 - Add BC/GIS provenance, ordered adjusted rainfall series and validated time coordinates. Effective spatial and global rainfall remain unresolved.
 - Next review: 2026-12-06. Validate authentic saved models and check-grid/run pairing. Additional #324 work remains stacked on #326. No merge to main or release.
+
+## 30 November 2026: owner acceptance and follow-up
+
+- [#323 receipt](https://github.com/Chain-Frost/ryan-tools/issues/323#issuecomment-7265840776): three owner SMB contexts matched retained TLF series (46, 20, 26 ordinates, maximum 0.00004991 mm); four audit runs took 9.97–14.74 s with uncontrolled caches. Controlled native BC totals and global/polygon factors matched to 0.000040 mm. Second owner context failure remains unresolved without a minimal reproducer.
+- [#324 receipt](https://github.com/Chain-Frost/ryan-tools/issues/324#issuecomment-7265840773): native controlled regular-grid reconstruction matched five observed pairs, 64 active cells / 56 RF footprint cells, on installed #355 21b6deb8 under Python 3.11 and 3.14. Owner SGS spatial acceptance remains open.
+- [#322 receipt](https://github.com/Chain-Frost/ryan-tools/issues/322#issuecomment-7265840774): #332 ff2bb34c passed 44 matched-source ARR comparisons on both Python endpoints. Alternate BoM export 522 cells passed; the exact original #317 file is unavailable.
+- [#319 receipt](https://github.com/Chain-Frost/ryan-tools/issues/319#issuecomment-7265840791): 42/42 stepped materials fractional-depth cases matched within 0.01 mm; two exceeded frozen 0.065 m³ volume limit. Smoothing and ponded-soil behaviour differ. Do not claim general hydraulic equivalence or design-run pruning acceptance. Retain the raw owner evidence locally.
+- Follow-up software: handle pinned-reader fractional integer BC results without changing input data; retain explicit NONE method; support native single-layer Soil_ID_L1 and _grd_check_R names without guessing multilayer behaviour. Current exact-head CI/review and targeted native recheck remain required. No main merge or release authorized.

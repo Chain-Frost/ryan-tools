@@ -117,7 +117,7 @@ PyTUFLOW compatibility and representative model numerical acceptance.
 ### Direct native TUFLOW GIS check-file input
 
 TUFLOW's own `_grd_check` GIS layer contains a cell record with `Code`,
-`Material` and, when soil infiltration is activated, `Soil_ID`. This is the
+`Material` and, when soil infiltration is activated, `Soil_ID` or the single-layer 2026.3 `Soil_ID_L1`. This is the
 preferred input because the co-location is already resolved by TUFLOW:
 
 ```powershell
@@ -127,10 +127,10 @@ py -3.14 ryan-scripts/TUFLOW-python/model_management/audit_tuflow_rainfall.py `
   --json-report audit_from_grd_check.json --no-pause
 ```
 
-For a GeoPackage containing several candidate layers, pass
+Native polygon layer names ending in `_grd_check_R` are recognized alongside `_grd_check`. For a GeoPackage containing several candidate layers, pass
 `--grd-check-layer <layer-name>`. The parser streams `Code=1` active cell
 records, skips `Code=-1` null cells and rejects unknown code values.
-If `Soil_ID` is absent, sentinel -1 is permitted only where the selected
+If both soil field forms are absent, sentinel -1 is permitted only where the selected
 model context has **no active soils database**. When a soils database is
 selected, missing check-grid soil assignments are unresolved, not neutral.
 The operator must verify that the supplied check file corresponds exactly
@@ -160,3 +160,5 @@ Run JSON also retains the recursively selected PyTUFLOW command order, resolved 
 Simple `Global Rainfall BC` names are resolved through the same selected BC database reader. The single finite nonnegative `Rainfall Boundary Factor` (default 1) is reported with a separate pre-spatial, pre-loss sum; it is never applied to an unknown spatial footprint. Multiple or invalid factors, global loss/area-factor options and mixed unsupported rainfall commands remain unresolved for effective rainfall. See TUFLOW 2026.3 manual sections 8.4.3.1.2 and 8.4.3.1.7. Recognized material-table loss headers include the legacy Infiltration Parameters and Rainfall Loss Parameters spellings; values are not inferred from unrelated columns.
 
 Explicit nonfinite GIS/BC adjustment tokens do not mean omission. Where the pinned reader normalises BC blanks and NaN to the same value, a standard unambiguous source CSV is used solely to prove blank adjustment fields. Supported BC header aliases are Time, Value/ID, TimeAdd, ValueMult and ValueAdd in the reader's standard column order. Unsupported/reordered schemas remain unresolved rather than silently assuming defaults.
+
+The pinned PyTUFLOW 1.3.1 reader may refuse fractional adjustments on integer source columns under pandas 3. The bounded fallback reuses the exported base database run-state reader for the same resolved non-group series, applies validated time addition, value multiplier and value addition once using floating-point arithmetic, and keeps ordinary reader and failure behavior otherwise. TS1 group dtype failures remain unresolved. Explicit NONE soils are valid neutral methods, not blank methods. Multiple competing or layered soil-ID attributes remain unsupported.
