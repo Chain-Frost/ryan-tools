@@ -99,7 +99,8 @@ py -3.14 .\ryan-scripts\RORB-python\rorb_calibrate.py --catg "Q:\model\catchment
 Ranges are inclusive `start:end:step` or comma-separated values; use decimal numbers freely. The example explicitly authorises 12 combinations. The default maximum is 1,000 combinations. Multi-process RORB operation is **opt-in** via `--workers`; use one process until concurrency, licensing and file isolation are proven. When using external observed CSV, `--obs-time` and `--obs-flow` select the exact named columns and times must match RORB's numeric time values without interpolation. No automatic conversion of units or time references is performed.
 
 Live trials generate their CMD parameter files with PyRORB's published serializer. Install `pyrorb` if running
-a copied script outside a ryan-tools installation. Archived inspection and scoring use the local report adapter.
+a copied script outside a ryan-tools installation. Archived inspection and scoring adapt the canonical
+`pyrorb.rorb_readers` records without reparsing numeric rows. The dependency remains the bare `pyrorb` requirement.
 Set `--loss-model 2` for IL/RoC and supply a dimensionless runoff coefficient between 0 and 1 with `--continuing`.
 For loss model 1, `--continuing` is a continuing loss in mm/h. Optional `--hma` invokes the installed `vendor.PyHMA` from ryan-tools; `--hma-window` (time increments) and `--hma-weight` control scoring. PyHMA is not required for the default RMSE/NSE workflow.
 
@@ -111,12 +112,19 @@ For loss model 1, `--continuing` is a continuing loss in mm/h. Optional `--hma` 
   reproduction, not a claim that the parameter combination is a satisfactory observed-flood calibration.
 - A labelled RORB column cannot on its own establish provenance. The Pilgangoora source was independently established;
   do not transfer its `Hyd001`/`Hyd002` mapping to another model without equivalent source evidence.
-- The parser rejects absent or multiple hydrograph tables, incomplete or nonnumeric hydrograph records, non-finite values and non-increasing times. Only textual report footers terminate a table; malformed numeric rows fail rather than silently returning partial calibration scores. If the installed RORB version produces an alternative layout, the local agent should supply a de-identified sample and update the parser with tests.
+- The canonical reader rejects absent or multiple hydrograph tables, malformed numeric rows, non-finite values,
+  unrecognised boundaries and invalid full documents, including malformed interstation loss records. Its explicit
+  bare-table API retains the supported lowercase `end` fragment terminator. Printed Inc/Time labels remain unchanged;
+  the adapter also rejects distinct exact clocks that collapse to the same float at the scoring boundary. Unsupported
+  layouts require a synthetic upstream regression case based on authenticated grammar, rather than fallback parsing.
 - A separate observed CSV is supported only when its series and numerical time steps exactly align with the model. No interpolation, lag correction or unit conversion occurs.
 - PyHMA scoring is optional and may need numerical and version validation for the local Python/RORB versions.
 - Success in synthetic tests does **not** establish hydraulic validity or agreement with the historic calibrated outputs.
 
-Tests: `py -3.14 -m pytest tests/test_rorb_calibrate.py -q` (from the repository root). The calibration script remains repository-only; PR #145 also contains the separate unconstrained PyRORB dependency follow-up. Keep the PR unmerged until the local single-run comparison and final review are accepted.
+Tests: `py -3.14 -m pytest tests/test_rorb_calibrate.py -q` (from the repository root). The calibration script remains
+repository-only. Published-wheel calibration adoption and its zero-launch archive acceptance are recorded under
+[reader adoption #346](https://github.com/Chain-Frost/ryan-tools/issues/346) and
+[custody replay #348](https://github.com/Chain-Frost/ryan-tools/issues/348); retain their exact artifact gates.
 
 ## TUFLOW rainfall CSV to RORB STM
 

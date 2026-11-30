@@ -124,6 +124,32 @@ def test_reject_exact_clock_collapsing_at_float_precision(tmp_path: Path) -> Non
         calibration.parse_hydrographs(output)
 
 
+@pytest.mark.parametrize("continuing", ["1.50", "invalid"])
+def test_area_loss_report_requires_valid_whole_document(tmp_path: Path, continuing: str) -> None:
+    """Valid hydrograph rows cannot admit a report with malformed loss metadata."""
+    output = tmp_path / "interstation.out"
+    output.write_text(
+        "RORBWin Output File\nProgram version 6.44\n"
+        "Time increment (hours)= 0.5\nDuration of calculations: 1\n"
+        " Loss parameters     Initial loss (mm)   Cont. loss (mm/h)\n"
+        "   Interstation area above:\n"
+        f"   Synthetic Ridge          17.25              {continuing}\n"
+        "   Catchment outlet          6.50              0.75\n\n"
+        "Inc Time Hyd001 Hyd002\n1 0.5 12 11\n2 1.0 15 14\nEnd\n",
+        encoding="utf-8",
+    )
+    if continuing == "invalid":
+        with pytest.raises(ValueError, match="Invalid hydrograph table.*interstation_losses"):
+            calibration.parse_hydrographs(output)
+    else:
+        assert calibration.parse_hydrographs(output) == {
+            "Inc": [1, 2],
+            "Time": [0.5, 1.0],
+            "Hyd001": [12, 15],
+            "Hyd002": [11, 14],
+        }
+
+
 def test_accept_distinct_float_clock_at_scoring_boundary(tmp_path: Path) -> None:
     output = tmp_path / "distinct.out"
     output.write_text(

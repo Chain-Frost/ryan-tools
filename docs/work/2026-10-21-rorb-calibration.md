@@ -2,12 +2,43 @@
 
 | Field | Value |
 | --- | --- |
-| Status | #145/#347 merged; reader candidate prepared; blocked on #348 and published #251 compatibility |
+| Status | #145/#347 merged; canonical reader adapter reconciled; corrected published-wheel acceptance pending |
 | Owner | ChatGPT / local maintainer agent |
 | Created | 2026-10-21 |
-| Updated | 2026-11-29 |
+| Updated | 2026-11-30 |
 | Next review | 2026-12-05 |
-| Baseline | main `500feb7eca4389b3a32cbfda1cf90a1029b70a5c`; branch `feat/pyrorb-calibration-reader-adoption-346` |
+| Baseline | main `4ae2b9d94d8d7089b40ff2e832f8ed06f3096333`; existing branch `feat/pyrorb-calibration-reader-adoption-346` |
+
+## 2026-11-30 canonical consumer continuation
+
+Owner instructed proceeding through review, integration/publication and downstream qualification. The upstream
+coordinator owns the single #251 review/merge/normal-release sequence; RT-D retains this downstream branch.
+The accepted upstream correction is `88cfe7b4a990a1c9bbfc6a967fcae1166e377fb4`; its candidate archive acceptance
+and hosted quality passed, independently of the future published-wheel replay. Historical three-lane diagnostics
+are retained without repetition. The GitHub review service initially returned an unknown error; independent
+review subsequently completed with no major findings on both `88cfe7b` and reconciled `d70091e`; final
+publication remains separate from those review receipts.
+
+Reconciled existing calibration branch `786fdaccc1b02a2e5a9c14bd3a81eff7f520639e` with current main, preserving
+all main changes. The maintained standalone script now imports canonical `pyrorb` exclusively, retaining the
+bare dependency, selected columns, clocks, float-precision safeguard, scoring/plots, no-write defaults and
+invalid-document rejection. It reuses canonical rows; no local numeric fallback or legacy import shim.
+Focused consumer tests additionally admit the synthetic area-loss report and reject malformed loss metadata
+even when its hydrograph rows are valid. Existing producer integration `7fc2050e` and #352/#353/#360 ownership
+are preserved. This calibration branch will be stacked on that existing integration for combined qualification;
+no broader downstream main merge or replacement producer PR is inferred.
+
+Preparation checks on Windows 11 / Python 3.14.5 against the isolated corrected candidate wheel:
+**36 calibration tests passed**, strict Pyright on the script/tests passed with zero diagnostics, and
+installed-script inventory documentation matched 167 tracked / 84 selected paths. Candidate wheel SHA-256:
+`8cc9bb0e561a355e0ef0558be7afedf40ac4a495a417223591b90dab688bcb67`. This is not index-artifact acceptance.
+Local Ruff execution remains blocked by Windows policy; hosted final-head checks remain required.
+
+The corrected candidate wheel can qualify preparation only. Final published-wheel receipt must record actual
+index artifact/version/hash and installed origin, compare all 2,023 Q ordinates / 289 clocks, score/peak/plot
+outputs and unchanged originals on RT345-CUSTODY-PC with zero native launches. #349 matched STM acceptance
+remains separate. Final checks and exact revisions are recorded in #346/#348; publication is not inferred
+from candidate-wheel tests.
 
 ## 2026-11-29 #347 reconciliation
 

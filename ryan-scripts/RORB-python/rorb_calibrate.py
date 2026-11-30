@@ -26,7 +26,7 @@ from pathlib import Path
 from statistics import mean
 from typing import Any, cast
 
-SCRIPT_VERSION = "2026-11-29.2"
+SCRIPT_VERSION = "2026-11-30.1"
 
 # Editable settings. Paths are relative to the invocation directory unless absolute.
 # Leave both report paths unset for calibration; choose only one observation source.
@@ -101,7 +101,7 @@ def values(text: str) -> list[Decimal]:
 
 def parse_hydrographs(path: Path) -> dict[str, list[float]]:
     """Adapt one valid canonical hydrograph table without inferring site mappings."""
-    from runoff_routing.rorb_readers.readers import read_rorb_table_file
+    from pyrorb.rorb_readers.readers import read_rorb_table_file
 
     document = read_rorb_table_file(path)
     tables = [section for section in document.sections if section.name.startswith("hydrographs_")]
@@ -174,8 +174,8 @@ def score(observed: list[float], simulated: list[float], time: list[float]) -> d
 
 def render_par(catg: Path, stm: Path, case: Combination, m: Decimal, loss_model: int) -> str:
     """Serialize the supported one-ISA, one-burst trial with PyRORB's CMD writer."""
-    from runoff_routing.rorb_codec import serialize_cmd_par
-    from runoff_routing.rorb_model import LossMode, LossValue, ParameterSet, RoutingValue
+    from pyrorb.rorb_codec import serialize_cmd_par
+    from pyrorb.rorb_model import LossMode, LossValue, ParameterSet, RoutingValue
 
     parameters = ParameterSet(
         catchment_reference=str(catg),
