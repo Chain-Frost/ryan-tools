@@ -58,7 +58,9 @@ def _arguments() -> argparse.Namespace:
     p.add_argument("--syntax", choices=("auto", "batch", "commands"))
     p.add_argument("--json-report", type=Path, help="Create new, never-overwritten full audit JSON.")
     p.add_argument("--no-json-report", action="store_true", help="Disable the editable JSON_REPORT.")
-    p.add_argument("--grd-check", type=Path, help="Native TUFLOW _grd_check GPKG/SHP with Material/Soil_ID (or Soil_ID_L1)/Code.")
+    p.add_argument(
+        "--grd-check", type=Path, help="Native TUFLOW _grd_check GPKG/SHP with Material/Soil_ID (or Soil_ID_L1)/Code."
+    )
     p.add_argument("--grd-check-layer", help="Named GPKG _grd_check layer, if ambiguous.")
     p.add_argument("--material-check-grid", type=Path, help="Native check-grid raster of material IDs.")
     p.add_argument("--soil-check-grid", type=Path, help="Aligned check-grid raster of soil IDs.")
