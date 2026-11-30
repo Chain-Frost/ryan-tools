@@ -139,7 +139,7 @@ def test_area_loss_report_requires_valid_whole_document(tmp_path: Path, continui
         encoding="utf-8",
     )
     if continuing == "invalid":
-        with pytest.raises(ValueError, match="Invalid hydrograph table.*interstation_losses"):
+        with pytest.raises(ValueError, match=r"Invalid hydrograph table.*interstation_losses"):
             calibration.parse_hydrographs(output)
     else:
         assert calibration.parse_hydrographs(output) == {
