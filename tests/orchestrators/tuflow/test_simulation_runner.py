@@ -14,6 +14,7 @@ from io import StringIO
 from itertools import pairwise
 from pathlib import Path
 from threading import Event, Timer
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -936,11 +937,20 @@ def test_external_inspection_only_considers_never_claimed_gpu_slots(
         run_variables={"e1": ("A", "B", "C", "D")},
         gpu_devices=(("-pu0",), ("-pu1",)),
         wait_for_available_gpu=True,
-        gpu_check_interval_seconds=0.001,
+        gpu_check_interval_seconds=60.0,
     )
     plan = runner.prepare_plan(config)
     scanned: list[set[int]] = []
     launched: list[list[str]] = []
+    # Isolate completion-triggered probes from real-time periodic probes.
+    # A slow logger or Windows timer resolution must not change this scenario.
+    monkeypatch.setattr(runner, "time", SimpleNamespace(monotonic=lambda: 100.0, time=lambda: 1000.0, sleep=_no_op))
+    stop = Event()
+
+    def unexpected_wait(timeout: float | None = None) -> bool:
+        pytest.fail(f"Unexpected idle wait in completion-driven scheduling test: {timeout}")
+
+    monkeypatch.setattr(stop, "wait", unexpected_wait)
 
     def inspect(*, exclude_pids: set[int]) -> GpuOccupancySnapshot:
         scanned.append(set(exclude_pids))
@@ -964,7 +974,7 @@ def test_external_inspection_only_considers_never_claimed_gpu_slots(
     monkeypatch.setattr(gpu_occupancy, "local_gpu_occupancy", inspect)
     monkeypatch.setattr(runner, "local_cuda_device_names", dict)
     monkeypatch.setattr(runner, "_apply_priority", _no_op)
-    assert runner.launch_plan(plan, config, popen=popen).successful
+    assert runner.launch_plan(plan, config, interrupted=stop, popen=popen).successful
     assert len(scanned) == 3
     assert len(launched) == 4
     assert "-pu0" in launched[0]
@@ -1174,6 +1184,8 @@ def test_one_minute_gpu_poll_wait_does_not_busy_wait_or_rescan(tmp_path: Path, m
 
     config = settings(tmp_path, gpu_devices=(("-pu0",),), wait_for_available_gpu=True)
     plan = runner.prepare_plan(config)
+    # Use an exactly representable clock origin for the 60-second deadline.
+    monkeypatch.setattr(runner, "time", SimpleNamespace(monotonic=lambda: 100.0, time=lambda: 1000.0, sleep=_no_op))
     scans = 0
 
     def inspect(*, exclude_pids: object = ()) -> GpuOccupancySnapshot:
@@ -1207,7 +1219,7 @@ def test_one_minute_gpu_poll_wait_does_not_busy_wait_or_rescan(tmp_path: Path, m
     assert not outcome.outcomes
     assert scans == 1
     assert len(stop.timeouts) == 1
-    assert 59.0 <= stop.timeouts[0] <= 60.0
+    assert stop.timeouts[0] == 60.0
 
 
 def test_explicitly_disabled_gpu_wait_preserves_warning_only_launch(
