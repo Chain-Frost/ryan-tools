@@ -112,6 +112,7 @@ but they are not current architectural policy when they conflict with the canoni
 | --- | --- |
 | [Integration #365: PR #355 provenance](audits/integration-365/pr-355.md) | Qualified spatial loss audit contribution; retained acceptance and source commit lineage |
 | [Integration #365: PR #326 provenance](audits/integration-365/pr-326.md) | Qualified rainfall input audit contribution; retained acceptance and source commit lineage |
+| [Integration #365: PR #310 provenance](audits/integration-365/pr-310.md) | Qualified archive staging and dashboard contribution; retained acceptance and source commit lineage |
 | [Nested frequency storms](work/2026-11-28-nested-frequency-storms.md) | Depth-curve API, ARF/preburst/climate-loss design and experimental TUFLOW CSV workflow |
 | [Rainfall-loss screening development](work/2026-11-16-rainfall-loss-screening.md) | Draft #317/#318 wrapper, BoM/ARR 2026 adapters, outstanding genuine-data and engine-acceptance gates |
 | [TUFLOW rainfall and loss audit development](work/2026-11-18-tuflow-rainfall-audit.md) | #323/#324 read-only BC/rainfall, material/soil loss and spatial grouping implementation; review and native qualification gates |
