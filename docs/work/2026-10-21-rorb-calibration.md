@@ -2,10 +2,10 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Corrected published-wheel archive/consumer acceptance passed; stacked candidate CI/review pending |
+| Status | #364 source, installed and archive acceptance complete; final integration pending |
 | Owner | ChatGPT / local maintainer agent |
 | Created | 2026-10-21 |
-| Updated | 2026-11-30 |
+| Updated | 2026-12-01 |
 | Next review | 2026-12-05 |
 | Baseline | main `4ae2b9d94d8d7089b40ff2e832f8ed06f3096333`; existing branch `feat/pyrorb-calibration-reader-adoption-346` |
 
@@ -371,3 +371,7 @@ clock controls to the committed calibration tests. Full candidate suite and publ
 compatibility wheel qualification remain pending; no upstream changes, native launches,
 or private archive acceptance. Coordinate the eventual import namespace with PY-F
 against its actual published artifact, not an unpublished import path.
+
+## 1 December 2026: final consumer integration handoff
+
+[#364 `524f68a6`](https://github.com/Chain-Frost/ryan-tools/pull/364) passed all seven hosted checks (3,658 passed, 17 skipped, eight deselected) and clean independent review. [Actual published-wheel archive acceptance](https://github.com/Chain-Frost/ryan-tools/issues/348#issuecomment-7281531603) closed #348: PyRORB 26.11.30.2, all 2,023 Q ordinates and 289 clocks, scores, tokens, plots and original identities retained, zero native launches. [Current-release compatibility](https://github.com/Chain-Frost/ryan-tools/pull/364#issuecomment-7294789480) verified exact published 26.12.1.1 bytes and unchanged canonical reader and producer probes. No repeat archive or native execution. Bare dependency and sole pyrorb namespace retained; #349 remains separate. Final combined qualification and owner approval required.
