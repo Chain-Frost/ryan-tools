@@ -3,12 +3,13 @@
 Read this at the start of repository work. Follow [work tracking](../WORK_TRACKING.md) for status meanings, review rules
 and the handoff template. The linked record owns detailed progress; this table is the compact discovery summary.
 
-Current script inventory scope with #118, #145, #350 and #326: 167-file lifecycle audit (85 selected, 82 excluded). The two RORB scripts, their shared guide and the nested storm generator are repository-only. Wheel and MCP script selection stays at the existing scope.
+Current script inventory scope with #118, #145, #350, the DXF cleanup and #326: 168-file lifecycle audit (85 selected, 83 excluded). The two RORB scripts, their shared guide, the nested storm generator and the DXF TIN cleanup tool are repository-only. The experimental rainfall/loss audit wrapper is selected for the wheel but not exposed as an MCP tool.
 
 ## Open work
 
 | Work front / status record | Status | Owner | Updated | Next review | Next action / dependency |
 | --- | --- | --- | --- | --- | --- |
+| [DXF overlapping TIN cleanup](2026-11-30-dxf-overlap-cleanup.md) | Needs review; inherited CI failures remediated, final hosted/native/CAD acceptance pending | Unassigned | 2026-11-30 | 2026-12-07 | Confirm final CI on #362 (exact shared fixes from #360), then run Windows and representative ASCII terrain DXF preview/write/reopen; retain wheel/MCP scope. #361 tracks separate GeoPackage converter risk. |
 | [TUFLOW rainfall and loss input audit](2026-11-18-tuflow-rainfall-audit.md) | Parent reconciliation; native and spatial acceptance open | Hydrology / TUFLOW | 2026-11-29 | 2026-12-06 | #326 includes merged #327; review refreshed CI, installed API and additional stacked spatial checks. |
 | [TUFLOW rainfall to RORB STM](2026-11-28-rorb-storm-conversion.md) | Public rainfall conversion verified; native and upstream release pending | #118 maintainer | 2026-11-28 | 2026-12-05 | Compare a matching RORBwin 6.52 reference, then qualify adoption of the released #252 codec under #346. |
 | [RORB readers and MCP cross-repo adoption](2026-11-05-rorb-readers-mcp.md) | Phase B complete; dependency-policy follow-up in #145 | PR #145 / maintainer | 2026-11-28 | 2026-12-05 | #344 merged and v26.11.27.1 published; #145 removes the exact version constraint and validates the resolved PyRORB wheel. Keep original reader gates and calibration acceptance separate. |
