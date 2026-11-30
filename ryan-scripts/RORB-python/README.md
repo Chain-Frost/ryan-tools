@@ -212,3 +212,38 @@ lengths shorter than the rainfall burst.
   Nathan, 2010), §3.2 p.28 and Table 5-2 pp.56–57; *RORBwin v6.52 release
   notes* §1.8 pp.29–30; *RORB_CMD documentation* (based on 6.31);
   [TUFLOW Classic/HPC 2026.0 §8.4.3.1.1](https://docs.tuflow.com/classic-hpc/manual/2026.0/TwoDBoundaries-2.html).
+
+
+## RORB OUT to TUFLOW rainfall CSV
+
+The historical [extract_rainfall-to-TUFLOW.py](extract_rainfall-to-TUFLOW.py) copied-script path
+still supports the original no-argument editable row-range batch and `*_Rainfall.csv`
+presentation output with source/row metadata. Its legacy initial-bin combination and
+coercion of malformed numbers to zero are retained for compatibility only. **Do not use
+those presentation CSVs as qualified TUFLOW STEPPED boundaries.**
+
+For a new metric boundary, use the published PyRORB exporter explicitly with a release that provides
+the canonical `pyrorb` import namespace and this API:
+
+```powershell
+python extract_rainfall-to-TUFLOW.py --boundary event.out event_boundary.csv --kind gross --column Catchment_mm
+python -m pyrorb.tuflow_rainfall event.out event_boundary.csv --kind gross --column Catchment_mm
+```
+
+The copied script passes arguments to PyRORB unchanged. Repeat `--column Subarea_A_mm`
+and other explicitly selected source columns for spatial rainfall; `--kind excess`
+selects printed rainfall excess, not gross rainfall. Use `--section` for an explicitly
+identified ambiguous kind and `--exact-step-hours` only with a caller-established source
+clock that agrees with the complete printed OUT clock. See `--boundary --help`.
+
+The boundary CSV has a single header `Time_hours` plus canonical depth columns, preserves
+every printed interval on its right edge, adds the boundary zero anchor and a dry tail
+where needed, and refuses overwrites. Printed report totals remain separate from the
+sum of rounded interval depths. No native solver is launched; correct TUFLOW polygon/site
+mapping and model/loss settings are still the caller's responsibility. The legacy
+presentation workflow is intentionally not reimplemented using the stricter API because
+its row selection, adjustment and output contract are different.
+
+Python callers can use `pyrorb.tuflow_rainfall.export_tuflow_rainfall` directly.
+The bounded native RORBwin/TUFLOW qualification is documented in
+[PyRORB #249](https://github.com/Chain-Frost/pyrorb/issues/249#issuecomment-7241265594).

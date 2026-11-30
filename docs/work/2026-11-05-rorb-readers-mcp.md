@@ -482,6 +482,21 @@ physical output site identity, representative selection or critical duration.
 No native RORB execution, parent submodule gitlink edit, release or merge
 is part of this work. Review actual final-head CI before claiming success.
 
+## 2026-11-29 published rainfall exporter handoff
+
+PyRORB #249/#253 is integrated and the [26.11.29.2 release](https://pypi.org/project/pyrorb/26.11.29.2/)
+contains `runoff_routing.tuflow_rainfall.export_tuflow_rainfall` and the module CLI.
+The [release receipt](https://github.com/Chain-Frost/pyrorb/issues/213#issuecomment-7253378168)
+records public wheel SHA-256 `9b0c993fb1515ac4bcd6ac0639ff92fae8901dd6adda531e10dd485537a0eedf`
+and 93 installed-wheel tests. The existing rainfall presentation extractor has different
+row selection, bin-combination, metadata and output contracts; it is not a native-qualified
+boundary generator. Preserve that copied-script workflow and provide an explicit
+`--boundary` delegation to the released CLI rather than duplicating its numeric producer.
+The synthetic delayed-start two-column fixture, no-clobber and copied legacy entry point
+are consumer regression controls. Their execution and independent review remain pending.
+See [#346](https://github.com/Chain-Frost/ryan-tools/issues/346) for acceptance, with private
+calibration custody (#348) and matched project STM (#349) tracked independently.
+
 ## 2026-11-30 clean import namespace cutover (release-gated)
 
 The [owner decision in PyRORB #266](https://github.com/Chain-Frost/pyrorb/issues/266) requires
@@ -513,3 +528,7 @@ branch or publish against an unreleased API. The calibration branch remains sepa
 gated by PyRORB #251 and RT custody #348; migrate that adapter after the compatible release.
 See [#346](https://github.com/Chain-Frost/ryan-tools/issues/346). No native process or
 new archive evidence is claimed.
+
+### Combined producer preparation — 2026-11-30
+
+The exact old-namespace producer heads [#352](https://github.com/Chain-Frost/ryan-tools/pull/352) and [#353](https://github.com/Chain-Frost/ryan-tools/pull/353) passed all seven hosted jobs, independent review and installed consumer replay on 26.11.29.2 ([WP-D receipt](https://github.com/Chain-Frost/ryan-tools/issues/240#issuecomment-7258166694)). These are historical acceptance results. The combined candidate preserves both producer implementations and changes only their live import/CLI paths to `pyrorb.rorb_codec`, `pyrorb.rorb_model` and `pyrorb.tuflow_rainfall`, plus the maintained guide and work status. The new release must contain these canonical APIs. No compatibility aliases, version pin, repeated native runs or new qualification claimed. Reconcile against then-current main and test the qualified public wheel before downstream main merge; #251/#348 and #349 remain separate.
