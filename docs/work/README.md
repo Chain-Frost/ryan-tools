@@ -9,6 +9,7 @@ Current script inventory scope with #118, #145 and #350: 166-file lifecycle audi
 
 | Work front / status record | Status | Owner | Updated | Next review | Next action / dependency |
 | --- | --- | --- | --- | --- | --- |
+| [Core utilities, archive and dashboard reliability](2026-11-29-core-dashboard-reliability.md) | Active; candidate validation pending | WP-B / integration coordinator | 2026-11-29 | 2026-12-06 | #308 native terminal acceptance, #310 corrected CI, #341 persistent diagnostics candidate; verify final heads, review and integrate without main merge. |
 | [TUFLOW rainfall to RORB STM](2026-11-28-rorb-storm-conversion.md) | Public rainfall conversion verified; native and upstream release pending | #118 maintainer | 2026-11-28 | 2026-12-05 | Compare a matching RORBwin 6.52 reference, then qualify adoption of the released #252 codec under #346. |
 | [RORB readers and MCP cross-repo adoption](2026-11-05-rorb-readers-mcp.md) | Phase B complete; dependency-policy follow-up in #145 | PR #145 / maintainer | 2026-11-28 | 2026-12-05 | #344 merged and v26.11.27.1 published; #145 removes the exact version constraint and validates the resolved PyRORB wheel. Keep original reader gates and calibration acceptance separate. |
 | [Nested frequency storms](2026-11-28-nested-frequency-storms.md) | Active; original BoM, Windows, live ARR and scoped native acceptance complete | PR #350 maintainer | 2026-11-29 | 2026-12-12 | Confirm refreshed integrated-head CI and obtain owner review. Retain experimental status and documented native loss-timing qualification. |

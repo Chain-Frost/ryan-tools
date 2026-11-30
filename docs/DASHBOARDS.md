@@ -33,6 +33,25 @@ Start notifications are best-effort, nonblocking and bounded: a busy parent can 
 transient RUNNING event without losing a terminal result. Worker queue feeders do
 not block on stale start notifications at pool shutdown.
 
+## Persistent processing failures
+
+A workflow can opt in to persistent failed task rows by calling
+`set_failure_record_path(path)` after writing its complete failure record. This
+reserves at most half the available rows (at least one) for failed tasks, without
+expanding the recent-completion deque. The display reports omitted failures and
+the record's absolute path, budgeting for wrapped paths at narrow terminal widths.
+Other dashboards retain the default active/recent selection policy.
+
+PO peak checking creates a unique `po_peak_failures_<id>.jsonl` in the report
+output directory (or the current working directory when no output directory is
+specified), only when an input actually fails. Each closed, flushed line records
+the one-based task index, absolute file path and reason. The record persists in
+live and disabled modes and is identified in the error/final summary. Valid
+hydraulic QA warnings are not processing failures. Malformed rows still appear in
+the partial engineering report; fatal worker errors still abort processing.
+A record-write error is reported as a workflow failure rather than advertising
+a nonexistent durable record.
+
 ## Configuration, phases and metrics
 
 The constructor takes `title: str`, optional `subtitle: str = ""`, `enabled: bool = True`,
@@ -157,8 +176,16 @@ The default `worker_log_level=None` captures the lowest sink level (including
 DEBUG when a DEBUG file sink is configured). An explicit worker override which
 would drop a configured sink's records is rejected. Workers keep severity,
 location and exception tracebacks; warning/error records remain visible
-through the listener, during or after a live display. Do not replay all
-completed-file INFO records after the dashboard closes.
+through the listener, during or after a live display. With an explicitly
+selected INFO console level, the TUFLOW log summary keeps printing each
+completed-file line above the dashboard. Its console format drops source
+locations without affecting source-rich file logs. For an interactive
+dashboard, the listener routes console messages back to the parent through
+`console_in_parent=True`, so Rich clears/redraws around them instead of
+receiving competing writes from a separate process. Logs are drained before
+Rich exits. `clear_before_exit=True` blanks the final transient frame;
+other workflows retain their existing logging and display defaults. Do not
+replay completed-file INFO records after the dashboard closes.
 
 The parent is responsible for closing the dashboard and logging context, and
 for displaying one truthful final status. Run ordinary reporting through all
