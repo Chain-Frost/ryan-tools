@@ -1,8 +1,10 @@
 """Regression checks for interval rainfall conversion to RORB STM."""
 
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from pyrorb import rorb_codec
 
 from ryan_library.functions.RORB.storm_files import (
     ConversionError,
@@ -161,3 +163,37 @@ def test_writer_rechecks_target_after_directory_creation(tmp_path: Path) -> None
     with pytest.raises(ConversionError, match="symbolic link"):
         write_stm(destination, "new contents\n", overwrite=True, output_root=output_root)
     assert original.read_text(encoding="utf-8") == "protected"
+
+
+def test_direct_codec_preserves_legacy_ordinary_bytes() -> None:
+    series = RainfallSeries("TP01", 1.0, (5.0, 0.0, 10.0))
+    assert build_stm("MLGD", series, 200) == (
+        "MLGD\nDESIGN\n"
+        "C time increment (hours), run increments, bursts, pluviographs, uniform flag\n"
+        "1.0,200,1,1,0,-99\n"
+        "C start and finish increment of the single rainfall burst\n"
+        "0,3\nPluviograph 1\n5\n0\n10\n-99\n"
+    )
+
+
+def test_direct_codec_preserves_rounded_interval_values_and_clock() -> None:
+    series = RainfallSeries("TP01", 1 / 12, (0.0, 1e-6, 1.234567890123, 1e10, -0.0))
+    model = rorb_codec.parse_direct_design_stm(build_stm("MLGD", series, 200).encode("utf-8")).model
+    expected = (Decimal(0), Decimal("0.000001"), Decimal("1.234567890"), Decimal("1e10"), Decimal(0))
+    assert model.interval_depths_mm == expected
+    assert sum(model.interval_depths_mm) == Decimal("10000000001.234568890")
+    assert model.timestep_hours == Decimal("0.08333333333")
+    assert model.start_increment == 0
+    assert model.finish_increment == 5
+    assert model.calculation_increments == 200
+
+
+def test_direct_codec_missing_api_reports_upgrade(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delattr(rorb_codec, "serialize_direct_design_stm")
+    with pytest.raises(ConversionError, match="Upgrade PyRORB"):
+        build_stm("MLGD", RainfallSeries("TP01", 1.0, (5.0,)))
+
+
+def test_direct_codec_title_validation_uses_conversion_error() -> None:
+    with pytest.raises(ConversionError, match="title"):
+        build_stm("invalid\ttitle", RainfallSeries("TP01", 1.0, (5.0,)))

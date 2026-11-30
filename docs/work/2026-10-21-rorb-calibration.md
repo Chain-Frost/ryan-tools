@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | #145/#347 merged; canonical reader adapter reconciled; corrected published-wheel acceptance pending |
+| Status | Corrected published-wheel archive/consumer acceptance passed; stacked candidate CI/review pending |
 | Owner | ChatGPT / local maintainer agent |
 | Created | 2026-10-21 |
 | Updated | 2026-11-30 |
@@ -25,7 +25,7 @@ bare dependency, selected columns, clocks, float-precision safeguard, scoring/pl
 invalid-document rejection. It reuses canonical rows; no local numeric fallback or legacy import shim.
 Focused consumer tests additionally admit the synthetic area-loss report and reject malformed loss metadata
 even when its hydrograph rows are valid. Existing producer integration `7fc2050e` and #352/#353/#360 ownership
-are preserved. This calibration branch will be stacked on that existing integration for combined qualification;
+are preserved. This calibration branch is stacked on that existing integration for combined qualification;
 no broader downstream main merge or replacement producer PR is inferred.
 
 Preparation checks on Windows 11 / Python 3.14.5 against the isolated corrected candidate wheel:
@@ -34,11 +34,41 @@ installed-script inventory documentation matched 167 tracked / 84 selected paths
 `8cc9bb0e561a355e0ef0558be7afedf40ac4a495a417223591b90dab688bcb67`. This is not index-artifact acceptance.
 Local Ruff execution remains blocked by Windows policy; hosted final-head checks remain required.
 
-The corrected candidate wheel can qualify preparation only. Final published-wheel receipt must record actual
-index artifact/version/hash and installed origin, compare all 2,023 Q ordinates / 289 clocks, score/peak/plot
-outputs and unchanged originals on RT345-CUSTODY-PC with zero native launches. #349 matched STM acceptance
-remains separate. Final checks and exact revisions are recorded in #346/#348; publication is not inferred
-from candidate-wheel tests.
+### Actual published-wheel and installed-consumer acceptance
+
+Upstream #251 merged at `b9c9b57dfe15d756b5411f03d6a698157601136b`; independently reviewed reconciled head
+`d70091e` passed final PR quality, followed by successful main quality and normal publication of
+[PyRORB v26.11.30.2](https://github.com/Chain-Frost/pyrorb/releases/tag/v26.11.30.2).
+Actual index downloads, sizes and metadata were authenticated:
+
+- PyRORB wheel, 367,101 bytes: `3cf5de8d432f737d2033199c6058f3b7d696bf49283a13dd8c417aceaea097da`.
+- PyRORB sdist, 562,979 bytes: `923c31b76a1e8d842632bb159cadf30e194e264048757a1745e3726542418cd9`.
+
+All 86 installed PyRORB product files match the wheel and exact merged source; wheel/sdist name, version,
+Python requirement and canonical namespace were checked. Sorted filename/SHA-256 product-manifest fingerprint:
+`e7ff5c56c180a1a1bc4b191ef8fefa160ffe7e9dbf507e099c5c52f55304d445`.
+
+The actual published wheel and copied standalone calibration script passed the original authenticated report
+on RT345-CUSTODY-PC: full report `partial`, not invalid; correct distinct area losses; all **2,023 Q ordinates /
+289 increments/times**, source/summary tokens, scores, peaks and current plots unchanged. RMSE
+**95.1206399347255**, MSE **9047.936141591696**, NSE **-20.074156571084288**; calculated **467.856 at
+5.75 h**, observed **101.09 at 11.5 h**. Original file pairs rehashed unchanged; **zero native launches**,
+enforced by process audit hook. Explicit archive `--dry-run` writes nothing; selected archive scoring retains
+its existing CSV/PNG exports. Calibration preflight/native opt-in defaults are unchanged.
+
+Combined calibration, facade, direct-depth STM, storm conversion and rainfall exporter checks passed against
+source and installed product targets: **80 passed / six Windows symlink-privilege skips** in each layout.
+Installed module origins were checked to prevent source substitutions. Verification-only ryan-tools wheel
+`26.11.30.1`, 1,320,250 bytes: `02ec78b03ee9146e737c45d8d62a25375ef5b9b03c98c63ab01c7fd565d0f3e3`;
+all 437 installed product files match it. Product-manifest fingerprint:
+`6049a1dff28d55bcbad0ccae42639a51ea2ff00773b1a33899eec63905b006cc`.
+Bare `pyrorb` dependency verified in source and wheel metadata; neither PyRORB namespace is bundled.
+The no-bump build and wheel verifier pass. This ryan-tools wheel is a local verification artifact, not a release.
+
+Final branch revision, hosted quality and independent review are recorded in #346/#348 and the stacked PR.
+The coordinator retains the existing producer integration and #352/#353/#360 histories; no downstream main
+merge or publication is included in this qualification. #349 matched STM pairing/recession and scientific
+acceptance remain separate. No repeated historical diagnostic lanes or native run.
 
 ## 2026-11-29 #347 reconciliation
 

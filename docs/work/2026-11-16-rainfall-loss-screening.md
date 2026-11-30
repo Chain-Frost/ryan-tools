@@ -88,3 +88,10 @@
 5. Keep the PR in draft and do not merge or trigger a release until explicit acceptance.
 
 `docs/RAIN_LOSS_SCREENING.md` owns user-facing options and limitations; do not copy its full manual here.
+
+## 29 November 2026: climate-loss integration checkpoint
+
+- #318 is merged; #322 / PR #332 retains the separate loss-reference year, same-SSP relative factors, unchanged baseline and omitted-preburst correction (0.1 mm positive excess counterexample).
+- Historical PR head `224417c2d197`: hosted Python CI succeeded; independent review thread for the false-DROP counterexample is resolved. Exact integrated-head validation and genuine saved ARR 2026 responses remain outstanding.
+- Reconcile with main `500feb7eca4389b3a32cbfda1cf90a1029b70a5c`, preserving the shared per-increment loss kernel and Python 3.11 compatibility; no regional factor tables or changes to native loss timing.
+- Next review: 2026-12-06. Require Python 3.11 CI, installed corrected PyTUFLOW 1.3.1 wheel, representative saved Data Hub/TP acceptance and separate native #319 materials/soils evidence. No merge, release or pruning authorisation.

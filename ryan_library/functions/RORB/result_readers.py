@@ -1,6 +1,6 @@
 """Compatibility exports for the canonical PyRORB result_readers module."""
 
-from runoff_routing.rorb_readers.reader_types import (
+from pyrorb.rorb_readers.reader_types import (
     Record,
     RorbDocument,
     Section,
@@ -8,7 +8,7 @@ from runoff_routing.rorb_readers.reader_types import (
     number,
     validate_series,
 )
-from runoff_routing.rorb_readers.result_readers import (
+from pyrorb.rorb_readers.result_readers import (
     read_batch,
     read_csv,
     read_sites,

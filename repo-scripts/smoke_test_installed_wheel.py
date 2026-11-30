@@ -52,7 +52,7 @@ def _check_installed_rorb_readers(expected_root: Path) -> None:
         "result_readers",
     ):
         legacy = importlib.import_module(f"ryan_library.functions.RORB.{module_name}")
-        canonical = importlib.import_module(f"runoff_routing.rorb_readers.{module_name}")
+        canonical = importlib.import_module(f"pyrorb.rorb_readers.{module_name}")
         _require_installed_below(legacy.__file__, expected_root, legacy.__name__)
         _require_installed_below(canonical.__file__, expected_root, canonical.__name__)
         names = [name for name in vars(legacy) if not name.startswith("_")]

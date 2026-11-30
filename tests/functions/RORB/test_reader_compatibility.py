@@ -91,11 +91,11 @@ def test_legacy_reader_exports_are_canonical() -> None:
     package = distribution("pyrorb")
     for module_name, names in _EXPORTS.items():
         legacy = importlib.import_module(f"ryan_library.functions.RORB.{module_name}")
-        canonical = importlib.import_module(f"runoff_routing.rorb_readers.{module_name}")
+        canonical = importlib.import_module(f"pyrorb.rorb_readers.{module_name}")
         assert set(names) == {name for name in vars(legacy) if not name.startswith("_")}
         assert canonical.__file__ is not None
         # Physical identity: the canonical source must come from the installed distribution.
-        expected = Path(str(package.locate_file(f"runoff_routing/rorb_readers/{module_name}.py")))
+        expected = Path(str(package.locate_file(f"pyrorb/rorb_readers/{module_name}.py")))
         assert Path(canonical.__file__).resolve(strict=True) == expected.resolve(strict=True)
         for name in names:
             assert getattr(legacy, name) is getattr(canonical, name), f"{module_name}.{name}"
@@ -106,6 +106,9 @@ def test_published_pyrorb_dependency_metadata() -> None:
     package = distribution("pyrorb")
     assert canonicalize_name(package.metadata["Name"]) == "pyrorb"
     assert package.version
+    files = package.files
+    assert files is not None
+    assert not any(file.parts[0] == "runoff_routing" for file in files if file.parts)
     requires_python = package.metadata["Requires-Python"]
     if requires_python:
         assert SpecifierSet(requires_python).contains(platform.python_version(), prereleases=True)
