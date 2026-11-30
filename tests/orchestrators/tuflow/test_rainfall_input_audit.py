@@ -412,3 +412,47 @@ def test_bc_aliases_and_proven_blank_adjustments(tmp_path: Path) -> None:
     assert rows[1].bc_adjusted_sum_mm is None
     assert rows[1].database_multiplier.casefold() == "nan"
     assert any(item.code == "RF_SERIES_UNRESOLVED" and "RF2" in item.detail for item in findings)
+
+
+@pytest.mark.parametrize("decimal_source", [False, True])
+def test_fractional_bc_multiplier_matches_native_integer_source(tmp_path: Path, decimal_source: bool) -> None:
+    from pytuflow import TCF
+
+    control = tmp_path / "model.tcf"
+    control.write_text("BC Control File == model.tbc\nBC Database == bc.csv\n", encoding="utf-8")
+    (tmp_path / "model.tbc").write_text("Global Rainfall BC == RF1\n", encoding="utf-8")
+    (tmp_path / "bc.csv").write_text(
+        "Name,Source,Column 1,Column 2,Add Col 1,Mult Col 2,Add Col 2\nRF1,rain.csv,Time,Depth,,1.2,\n",
+        encoding="utf-8",
+    )
+    source = tmp_path / "rain.csv"
+    values = (0, 3, 0, 2, 0)
+    text = "Time,Depth\n" + "".join(
+        f"{i},{float(value) if decimal_source else value}\n" for i, value in enumerate(values)
+    )
+    source.write_text(text, encoding="utf-8")
+    original = source.read_bytes()
+    findings: list[audit_module.Finding] = []
+    result = audit_module._rainfall_rows(TCF(control).context(), findings, 1)[0]
+    assert result.status == "bc-adjusted-only"
+    assert [time for time, _ in result.bc_adjusted_series] == list(range(5))
+    assert [depth for _, depth in result.bc_adjusted_series] == pytest.approx([0, 3.6, 0, 2.4, 0])
+    assert result.bc_adjusted_sum_mm == pytest.approx(6.0)
+    assert source.read_bytes() == original
+    assert {finding.code for finding in findings} == {"SPATIAL_RF_UNVERIFIED"}
+
+
+def test_installed_none_soil_method_is_not_missing(tmp_path: Path) -> None:
+    from pytuflow import TCF
+
+    control = tmp_path / "model.tcf"
+    control.write_text("Read Soils File == soils.tsoilf\n", encoding="utf-8")
+    (tmp_path / "soils.tsoilf").write_text(
+        "! Soil ID,Method,IL,CL\n1,ILCL,20,3\n2,ILCL,30,4\n3,NONE\n", encoding="utf-8"
+    )
+    findings: list[audit_module.Finding] = []
+    rows = audit_module._soil_rows(TCF(control).context(), findings, 1)
+    assert {row.soil_id: row.status for row in rows} == {1: "defined", 2: "defined", 3: "defined"}
+    none = next(row for row in rows if row.soil_id == 3)
+    assert none == audit_module.SoilDefinition(3, "NONE", (), "defined")
+    assert not findings

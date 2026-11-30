@@ -365,9 +365,10 @@ def observed_pairs_from_grd_check(path: Path, *, layer: str | None = None) -> tu
     """Read the actual TUFLOW ``_grd_check`` cell attributes, without GIS intersection.
 
     The TUFLOW check file contains one feature per grid cell, ``Material``,
-    ``Code`` and (if soil infiltration was selected) ``Soil_ID``. Only cells
-    with Code=1 are counted; Code=-1 is an inactive mesh cell. Without a
-    Soil_ID column, a synthetic soil ID -1 denotes no *active* soil method.
+    ``Code`` and (if soil infiltration was selected) ``Soil_ID`` or the single-
+    layer TUFLOW 2026.3 ``Soil_ID_L1``. Only Code=1 is counted. Without a soil
+    field, -1 denotes an absent assignment, not verified neutral infiltration.
+    Multilayer or competing soil fields are not interpreted.
 
     The caller is responsible for matching the check file to the run and
     verifying whether its domain/SGS/Quadtree representation is complete.
@@ -385,7 +386,7 @@ def observed_pairs_from_grd_check(path: Path, *, layer: str | None = None) -> tu
         if "material" not in fields or "code" not in fields:
             message = f"TUFLOW grd_check requires Material and Code attributes; found {sorted(fields.values())}"
             _fail(message)
-        soil_column = fields.get("soil_id")
+        soil_column = _grd_check_soil_column(fields, path)
         counts: Counter[tuple[int, int]] = Counter()
         for feature in source:
             properties = feature["properties"]
@@ -395,7 +396,7 @@ def observed_pairs_from_grd_check(path: Path, *, layer: str | None = None) -> tu
             if code != 1:
                 _fail(f"Unsupported _grd_check cell Code {code} in {path}")
             material = _integer_id(properties[fields["material"]], "Material", path)
-            soil = _integer_id(properties[soil_column], "Soil_ID", path) if soil_column is not None else -1
+            soil = _integer_id(properties[soil_column], soil_column, path) if soil_column is not None else -1
             counts[material, soil] += 1
     return tuple(ObservedPair(material, soil, count) for (material, soil), count in sorted(counts.items()))
 
@@ -405,12 +406,21 @@ def _grd_check_layer(path: Path, layer: str | None, names: Sequence[str]) -> str
         if layer not in names:
             _fail(f"Layer {layer!r} absent from {path}; available: {list(names)}")
         return layer
-    candidates = [name for name in names if name.casefold().endswith("_grd_check")]
+    candidates = [name for name in names if name.casefold().endswith(("_grd_check", "_grd_check_r"))]
     if len(candidates) == 1:
         return candidates[0]
     if len(names) == 1:
         return names[0]
     _fail(f"Expected unique _grd_check layer in {path}; available: {list(names)}. Supply --grd-check-layer")
+
+
+def _grd_check_soil_column(fields: Mapping[str, str], path: Path) -> str | None:
+    soil_fields = [name for name in fields if name == "soil_id" or name.startswith("soil_id_l")]
+    if not soil_fields:
+        return None
+    if len(soil_fields) != 1 or soil_fields[0] not in {"soil_id", "soil_id_l1"}:
+        _fail(f"Unsupported multilayer or competing soil fields in {path}: {soil_fields}")
+    return fields[soil_fields[0]]
 
 
 def _integer_id(raw: object, name: str, path: Path, *, nonnegative: bool = True) -> int:

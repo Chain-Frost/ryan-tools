@@ -117,7 +117,7 @@ PyTUFLOW compatibility and representative model numerical acceptance.
 ### Direct native TUFLOW GIS check-file input
 
 TUFLOW's own `_grd_check` GIS layer contains a cell record with `Code`,
-`Material` and, when soil infiltration is activated, `Soil_ID`. This is the
+`Material` and, when soil infiltration is activated, `Soil_ID` or the single-layer 2026.3 `Soil_ID_L1`. This is the
 preferred input because the co-location is already resolved by TUFLOW:
 
 ```powershell
@@ -127,10 +127,10 @@ py -3.14 ryan-scripts/TUFLOW-python/model_management/audit_tuflow_rainfall.py `
   --json-report audit_from_grd_check.json --no-pause
 ```
 
-For a GeoPackage containing several candidate layers, pass
+Native polygon layer names ending in `_grd_check_R` are recognized alongside `_grd_check`. For a GeoPackage containing several candidate layers, pass
 `--grd-check-layer <layer-name>`. The parser streams `Code=1` active cell
 records, skips `Code=-1` null cells and rejects unknown code values.
-If `Soil_ID` is absent, sentinel -1 is permitted only where the selected
+If both soil field forms are absent, sentinel -1 is permitted only where the selected
 model context has **no active soils database**. When a soils database is
 selected, missing check-grid soil assignments are unresolved, not neutral.
 The operator must verify that the supplied check file corresponds exactly
@@ -168,3 +168,5 @@ Use `--reconstruct-assignments --active-cell-mask-grid active.tif` (and optional
 Simple `Global Rainfall BC` and single `Rainfall Boundary Factor` are inventoried as in #323. Global loss overrides and unqualified soil-state controls prevent effective-loss grouping; raw observed pairs remain available with an explicit unresolved grouping message. No neutral soil is inferred where an actual soil assignment command is present. Material-column aliases include Rainfall Loss Parameters and Infiltration Parameters. Polygon provenance includes the layer and source feature iteration ordinal.
 
 Explicit nonfinite GIS and BC adjustment tokens are not omitted. Standard BC alias and blank-field handling is inherited from #323. Groundwater and interflow controls remain outside the qualified grouping boundary.
+
+The pinned PyTUFLOW 1.3.1 reader may refuse fractional adjustments on integer source columns under pandas 3. The bounded fallback reuses the exported base database run-state reader for the same resolved non-group series, applies validated time addition, value multiplier and value addition once using floating-point arithmetic, and keeps ordinary reader and failure behavior otherwise. TS1 group dtype failures remain unresolved. Explicit NONE soils are valid neutral methods, not blank methods. Multiple competing or layered soil-ID attributes remain unsupported.
