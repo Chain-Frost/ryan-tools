@@ -118,9 +118,7 @@ def parse_hydrographs(path: Path) -> dict[str, list[float]]:
         or not table.valid
         or not table.rows
     ):
-        details = "; ".join(
-            f"{item.code}: {item.message}" for item in document.diagnostics if item.severity == "error"
-        )
+        details = "; ".join(f"{item.code}: {item.message}" for item in document.diagnostics if item.severity == "error")
         message = f"Invalid hydrograph table in {path}: {details}"
         raise ValueError(message)
 

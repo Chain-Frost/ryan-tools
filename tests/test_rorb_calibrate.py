@@ -163,6 +163,7 @@ def test_accept_distinct_float_clock_at_scoring_boundary(tmp_path: Path) -> None
         "Hyd002": [3, 5],
     }
 
+
 def test_signed_report_preserves_printed_clock_and_footer_scope(tmp_path: Path) -> None:
     output = tmp_path / "signed.out"
     report = (
