@@ -61,6 +61,7 @@ These documents stay near the code they describe so that browsing a target direc
 | TUFLOW runner progress handoff | [Local progress-validation prompt](TUFLOW_RUNNER_PROGRESS_HANDOFF.md) | Grouped TCF display, live model-time observations and Windows/SMB acceptance |
 | TUFLOW project setup | [Project setup guide](../ryan-scripts/TUFLOW-python/model_management/PROJECT_SETUP.md) | Compact project initialization, canonical empty-file generation and validation evidence |
 | Native ASC_to_ASC operations | [Native ASC_to_ASC-style raster operations](ASC_TO_ASC_NATIVE_OPERATIONS.md) | Supported commands, module responsibilities, NoData policies and executable comparison |
+| QGIS selected raster conversion | [QGIS selected FLT-to-COG](../ryan-scripts/gdal-python/README.md#convert-selected-qgis-flt-layers-to-cog-tiff) | QGIS editor selection, verified self-contained COG publication and live/serialized source relinking |
 | GDAL wrappers | [GDAL Python wrappers](../ryan-scripts/gdal-python/README.md) | Maintained GDAL workflows, recipes, mutation risks and automation catalogue |
 | Legacy GDAL | [Legacy GDAL batch files](../ryan-scripts/gdal-bat/README.md) | Mapping retained BAT entry points to maintained Python replacements |
 | Examples | [Examples index](../examples/README.md) | Choosing direct library examples instead of wrappers |
@@ -171,7 +172,8 @@ but they are not current architectural policy when they conflict with the canoni
 | [Installed scripts and distribution rename](work/2026-10-18-installed-scripts.md) | PR #120 wheel scripts, automatic MCP resolution, removed import shim and PyPI name migration |
 | [Installed scripts and MCP requirements](work/2026-10-17-installed-scripts-mcp-pip-distribution.md) | PR #130/#137: corrected wrapper copying, provisional packaging and outstanding engineering acceptance |
 | [Original script distribution requirements](audits/2026-10-17-installed-scripts-original-requirements.md) | Preserved original A–F requirements |
-| [Installed script inventory](audits/2026-10-19-installed-scripts-inventory.md) | All 168 source paths; 85 selected and 83 excluded; lifecycle sign-off outstanding |
+| [QGIS selected FLT-to-COG](work/2026-12-01-qgis-flt-to-cog.md) | Native QGIS/GDAL acceptance, Windows follow-up and delivery state |
+| [Installed script inventory](audits/2026-10-19-installed-scripts-inventory.md) | All 169 source paths; 85 selected and 84 excluded; lifecycle sign-off outstanding |
 | [Script remediation backlog](audits/2026-10-22-script-remediation-backlog.md) | 47 AB items: open/deferred work plus accepted-closed HY-8 evidence (AB-023); triaged safety, engineering and lifecycle tasks |
 | [CI resource efficiency and Windows acceptance](work/2026-11-08-ci-resource-efficiency.md) | Merged #272 implementation, post-merge validation and coordinated adoption by active stacks |
 | [CI dependency and PyTuflow wheel implementation](work/2026-11-08-ci-dependency-groups.md) | Completed #274/#272 wheel delivery and accepted Windows coverage; deferred, bounded dependency follow-up |

@@ -181,6 +181,15 @@ python .\ryan-scripts\cad-python\clean_dxf_overlapping_tin.py --input "D:\CAD\bu
 The workflow loads the DXF and geometry into memory. It is repository-only and
 not an MCP execution target until native Windows/CAD acceptance is established.
 
+## QGIS selected FLT-to-COG conversion
+
+The [interactive selected-layer converter](gdal-python/README.md#convert-selected-qgis-flt-layers-to-cog-tiff)
+runs in QGIS Desktop's Python editor. It previews by default, then creates
+or validates same-stem COG TIFFs and relinks the selected raster layers without
+overwriting a source or existing TIFF. It does not save the QGIS project.
+The QGIS/GDAL application runtime is required; no installed ryan-tools package
+or MCP registration is needed.
+
 ## QGIS project structural comparison (read-only)
 
 [other/compare_qgis_projects.py](other/compare_qgis_projects.py) compares two QGS/QGZ
