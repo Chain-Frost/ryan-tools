@@ -243,6 +243,7 @@ def test_genuine_point_cache_and_native_cell_diagnostic(tmp_path: Path) -> None:
     assert reopened.get(POINT, SOURCE) == raw
     assert (FIXTURE / "results(2).json").read_bytes() == raw
 
+
 NATIVE_CAPTURES = FIXTURE / "arr-native-centres"
 NATIVE_SOURCE = IFDSource(SOURCE.table_path, "nsw-native-centres-2026v1", GDA94)
 
