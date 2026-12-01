@@ -1,5 +1,61 @@
 # GDAL Python wrappers
 
+## Convert selected QGIS FLT layers to COG TIFF
+
+[`qgis_convert_selected_flt_to_tif.py`](qgis_convert_selected_flt_to_tif.py) is a
+standalone, application-specific script, not a command-line GDAL wrapper.
+Use QGIS Desktop 3.34 or later with its GDAL 3.8+ Python bindings and COG driver.
+It does not require the ryan-tools wheel. Only selected local single-band
+Esri FLT rasters using the GDAL provider are supported.
+
+1. Open the QGIS Python Console and its script editor. Open the script and
+   select one or more FLT raster layers in the Layers panel.
+2. Run with the shipped `DRY_RUN = True` to preview the selected operations.
+   Set `DRY_RUN = False` and run again to create or reuse a TIFF and relink the
+   same layer in the current project. Non-FLT layers are skipped.
+3. Confirm the displayed results and save the QGIS project yourself; the tool
+   never saves the project or removes the FLT. Failed layers remain unchanged
+   where rollback succeeds, and processing continues for the remaining selection.
+
+Each new file is a same-stem `.tif` beside the FLT, created with the GDAL COG
+driver, LZW compression, internal CRS and internal overviews for images larger
+than 512 pixels in either dimension. `FALLBACK_CRS = None` refuses untagged FLTs;
+set an appropriate CRS explicitly (for example `"EPSG:28350"`) only after
+verifying the coordinates. This is metadata assignment, not reprojection.
+Existing FLT CRS and valid QGIS per-layer CRS overrides are preserved.
+
+Before publication or reuse, the script compares dimensions, affine grid, band
+type, NoData, scale/offset, native base-resolution pixels and validity masks
+in bounded windows. It checks COG layout, compression, CRS and overview
+presence (not the individual overview pixels). External raster or georeferencing
+sidecars are refused. QGIS can generate a statistics-only `.tif.aux.xml` while
+opening a TIFF; a narrowly validated statistics cache is permitted because the
+raster and georeferencing are self-contained. No such cache is removed.
+Existing TIFFs are never overwritten. Missing FLTs normally fail; deliberately
+set `ALLOW_UNVERIFIED_EXISTING_TIFF = True` to relink to a structurally valid
+same-stem COG when the FLT is unavailable. Its grid and pixel equality cannot
+be established; inspect it before saving the project.
+
+New TIFFs are rendered in an owned directory beside the destination and
+published with no-replace semantics. Linked raster paths, Windows reparse
+points, same-file aliases, case conflicts and unexpected existing sidecars are
+refused. On non-Windows systems the destination filesystem must support hard
+links for atomic no-clobber publication. Avoid running while another process
+is updating the rasters. A successfully published TIFF remains available if
+relinking fails; QGIS live and serialized datasource paths are checked, and
+the original source, renderer and CRS are restored on a verified rollback.
+The script reports a rollback failure explicitly; do not save in that case.
+
+`SHOW_PROGRESS = True` displays a progress dialog and console progress while
+GDAL converts. This interactive tool is repository-only, not an installed or
+MCP workflow. Native Linux QGIS/GDAL acceptance is covered by focused tests;
+Windows mapped-drive/UNC and full desktop GUI acceptance remain separate.
+
+See the [implementation and acceptance record](../../docs/work/2026-12-01-qgis-flt-to-cog.md).
+For folder-wide batch conversions without QGIS selection, use the CLI recipe
+below; the separate FLT/TIFF presence and recency audit follow-up is
+[issue #367](https://github.com/Chain-Frost/ryan-tools/issues/367).
+
 ## Safe GeoTIFF recompression
 
 `recompress_geotiffs.py` audits `.tif` and `.tiff` files recursively without
@@ -44,7 +100,7 @@ Use `--strategy translate` to force the conservative generic path, or
 `--strategy stream` to require the narrow Float32 contract and fail every file
 outside it. Existing compressed files are skipped.
 
-These scripts are editable user-facing wrappers around reusable functionality
+The command-line wrappers are editable user-facing scripts around reusable functionality
 installed with `ryan-tools`. They do not modify `sys.path` and therefore expect
 the current `ryan-tools` wheel (or editable package) to be installed.
 
