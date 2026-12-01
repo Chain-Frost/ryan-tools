@@ -117,6 +117,7 @@ but they are not current architectural policy when they conflict with the canoni
 | [Integration #365: PR #332 provenance](audits/integration-365/pr-332.md) | Qualified ARR climate-loss contribution; retained acceptance and source commit lineage |
 | [Integration #365: PR #352 provenance](audits/integration-365/pr-352.md) | Qualified RORB direct STM producer contribution; retained acceptance and source commit lineage |
 | [Integration #365: PR #353 provenance](audits/integration-365/pr-353.md) | Qualified rainfall exporter contribution; retained acceptance and source commit lineage |
+| [Integration #365: PR #364 provenance](audits/integration-365/pr-364.md) | Qualified canonical PyRORB producer, calibration and core integration; retained acceptance and source commit lineage |
 | [Nested frequency storms](work/2026-11-28-nested-frequency-storms.md) | Depth-curve API, ARF/preburst/climate-loss design and experimental TUFLOW CSV workflow |
 | [Rainfall-loss screening development](work/2026-11-16-rainfall-loss-screening.md) | Draft #317/#318 wrapper, BoM/ARR 2026 adapters, outstanding genuine-data and engine-acceptance gates |
 | [TUFLOW rainfall and loss audit development](work/2026-11-18-tuflow-rainfall-audit.md) | #323/#324 read-only BC/rainfall, material/soil loss and spatial grouping implementation; review and native qualification gates |
