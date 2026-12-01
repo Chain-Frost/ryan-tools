@@ -1,6 +1,6 @@
 """Conservative, rainfall-excess-only screening of design storm temporal patterns.
 
-The input adapters intentionally reuse the BoM reader in 'runoff_routing.bom_ifd'
+The input adapters intentionally reuse the BoM reader in 'pyrorb.bom_ifd'
 (if installed) and the ARR 2026 assembly in 'pytuflow.arr'. Neither is copied here.
 A zero verdict applies only to the selected patterns and stated loss convention;
 it is not a statement about routed model discharge or unexamined patterns.
@@ -419,6 +419,7 @@ def screen_arr_events(
     runoff_coefficients_by_aep: Mapping[str, float] | None = None,
     losses_by_aep: Mapping[str, LossSpec | Mapping[int, LossSpec]] | None = None,
     default_losses: LossSpec | None = None,
+    losses_by_event: Mapping[tuple[str, int, str | None], LossSpec] | None = None,
     continuing_loss_timing: Literal["fractional", "full_increment"] = "fractional",
     complete_storm: bool = False,
     source_preburst_ratios: Mapping[tuple[str, int, str | None], float | None] | None = None,
@@ -436,8 +437,15 @@ def screen_arr_events(
         coeff = runoff_coefficients_by_aep.get(name) if runoff_coefficients_by_aep is not None else None
         selection = losses_by_aep.get(name) if losses_by_aep is not None else None
         selected_losses = selection.get(int(item.duration)) if isinstance(selection, Mapping) else selection
-        override = selected_losses if selected_losses is not None else default_losses
         scenario = str(item.cc_scenario) if item.cc_scenario is not None else None
+        event_key = (name, int(item.duration), scenario)
+        override = (
+            losses_by_event[event_key]
+            if losses_by_event is not None and event_key in losses_by_event
+            else selected_losses
+            if selected_losses is not None
+            else default_losses
+        )
         if override is not None and complete_storm and item.preburst is None:
             ratio = (
                 source_preburst_ratios.get((name, int(item.duration), scenario))
@@ -523,7 +531,7 @@ def screen_bom_ifd(
     arf_by_event: Mapping[tuple[str, int], float] | None = None,
     rainfall_multiplier: float = 1.0,
 ) -> tuple[PatternScreen, ...]:
-    """Screen existing 'runoff_routing.bom_ifd.BoMIFD' using PyTUFLOW TPs.
+    """Screen existing 'pyrorb.bom_ifd.BoMIFD' using PyTUFLOW TPs.
 
     AEP strings remain exact (EY, percentage and '1 in N' are not interchangeable).
     Losses may be a fixed AEP entry or a duration-keyed AEP entry. Burst IL
@@ -610,7 +618,7 @@ def screen_bom_ifd_csv(
         reader_name: str = "read_bom_ifd_csv"
         reader = cast(
             "Callable[[Path], _BoMSource]",
-            getattr(import_module("runoff_routing.bom_ifd"), reader_name),
+            getattr(import_module("pyrorb.bom_ifd"), reader_name),
         )
     except ImportError as exc:
         msg = (
