@@ -2,11 +2,11 @@
 
 | Field | Value |
 | --- | --- |
-| Status | All 36 ARR centres, 11,700 comparisons and authentic catchment replay complete on Windows 3.11/3.14; provider datum and raw precision confirmation pending |
+| Status | Owner-accepted bounded delivery; native-grid and catchment qualification complete; final integration checks pending; provider follow-up #369 is non-blocking |
 | Owner | Unassigned |
 | Created | 2026-11-28 |
 | Updated | 2026-12-01 |
-| Next review | 2026-12-12 or receipt of provider conventions |
+| Next review | Final integration; provider follow-up #369 reviews 2026-12-12 or on provider response |
 | Baseline | main 03b50c6fc332af93abdd5119159a5a593e9a3c86; branch feat/spatial-ifd-grid-cache; test-data b7fca6986abb870564452c6ed8f886461e2e8a10 |
 
 ## Outcome and scope
@@ -57,15 +57,15 @@ The reference depth of 100 mm above is illustrative, not a catchment mean. For a
 
 1. Use the verified BoM 2016 table for point acquisition. For larger jobs, use the documented BoM extent download where suitable, or obtain a permitted bulk delivery or request rate from the provider. Any new missing/NoData policy needs genuine-response evidence.
 2. Native BoM grids, the off-centre response, all 36 genuine native-centre responses and authentic Geofabric catchment are retained as original individual files in the approved [test-data fixture](https://github.com/Chain-Frost/ryan-tools-test-data/tree/b7fca6986abb870564452c6ed8f886461e2e8a10/hydrology/spatial-ifd-nsw-2026-12-01). All source hashes and 11,700 cell-event pairs independently verified. No new acquisition required.
-3. The full-grid and cross-source catchment diagnostics are complete. Obtain ARR scalar datum and raw rounding/sampling confirmation, then adjudicate the archived 92 five-minute differences under the original precision protocol. Do not declare provider-certified parity from the retrospective rounding diagnostic.
-4. Authentic catchment weighting and normalization have passed independent numerical verification for both sources on Windows 3.11/3.14. Keep the wrapper repository-only pending scientific disposition; reconcile the stable API with #350 without modifying its branch.
-5. Keep PR #351 in draft pending provider convention/precision disposition and final integrated-head qualification. Prior Windows 3.11/3.14 and hosted checks are retained. Do not merge or release without owner/coordinator approval.
+3. The full-grid and cross-source catchment diagnostics are complete and the owner accepts the implementation within this tested scope. Track independent ARR scalar datum, sampling and raw rounding confirmation in [#369](https://github.com/Chain-Frost/ryan-tools/issues/369), without blocking the bounded software delivery. Do not declare provider-certified parity from the retrospective rounding diagnostic.
+4. Authentic catchment weighting and normalization have passed independent numerical verification for both sources on Windows 3.11/3.14. Retain the experimental repository-only lifecycle and offline-first defaults; wider source/datum and live-transport qualification remain in #369. Reconcile the API with #350 without modifying its branch.
+5. Owner authorized final review and integration of #351 on 2026-12-01, with #369 non-blocking. Obtain final-head required checks and review before merging. Main-push Python 3.11/3.14 and the existing protected release workflow remain required.
 
 ## Validation and delivery
 
 - Synthetic regression tests included for restart, overlapping extent/event reuse, budget, snapshot separation, malformed/incorrect data, immutable cache, exact event lookup, raster orientation via rasterio and no overwrite.
 - The initial container had no local checkout. The Windows validation below supersedes that environment limitation.
-- Draft PR is the implementation checkpoint. Update this record with exact-head evidence before marking ready. No merge or release.
+- The owner has authorized final review and integration; exact-head evidence below distinguishes completed checks and pending checks. Keep the existing protected main-push release gates.
 
 ## Validation and wrapper usage update (2026-11-28)
 
@@ -683,3 +683,40 @@ provider scalar datum, sampling and raw precision confirmation.
 [Initial integrated run 46592315783](https://github.com/Chain-Frost/ryan-tools/actions/runs/46592315783) passed inventory and patch whitespace but stopped at Ruff FURB157 on the new test's integer Decimal constructor. Corrected that constructor and formatted the function signature; no numerical acceptance change. Requalification pending.
 
 Run 46592485791 passed Ruff lint, inventory and whitespace; the formatter requested one additional blank line before the native-capture constants. Applied the exact requested formatting without changing test behavior. Requalification pending.
+
+## Owner acceptance and integration disposition (2026-12-01)
+
+The owner accepted the previous engineering assessment and authorized final review and integration of
+[#351](https://github.com/Chain-Frost/ryan-tools/pull/351). The assessed implementation preserves
+all original rainfall values. Of 11,700 raw-token pairs, 11,608 agree exactly; the remaining 92
+differences occur only at five minutes for 63.2%, 50% and 39.35% AEP. Maximum absolute and relative
+cell differences are 0.05 mm and 0.621118%; RMSE is 0.002988582 mm. The largest catchment mean
+difference is 0.03894031 mm (0.391186%); all events of 10 minutes or longer match at original
+source precision. Independent area and factor checks and both Windows offline replays passed.
+The maximum contributing-cell normalized factor difference is 0.00969212 dimensionless. No
+simulated flood-peak impact was evaluated.
+
+Accept the bounded implementation for practical engineering use within the tested population.
+The observed differences are consistent with source rounding. Preserve the exact residual
+diagnostic; the retrospective nearest-tenth ties-to-even match is not a provider-certified
+rounding rule. Do not add corrective rounding or an arbitrary tolerance. Datum and sampling
+near native cell boundaries, broader population coverage, raw precision and live-request
+reliability remain separate follow-up [#369](https://github.com/Chain-Frost/ryan-tools/issues/369).
+The recorded Windows live acquisition required an injected fetcher following a standard-library
+HTTP 403, and later encountered HTTP 429. Offline replay is qualified; do not claim universal
+live transport qualification or a standing approved batch quota. The experimental wrapper
+remains repository-only, not selected for installed-script/MCP promotion. No ARF, climate,
+loss, RORB or hydraulic acceptance added.
+
+**Final implementation qualification:** exact head `20a0a18c9203cee809e19082966e2a34a289b08d`
+passed all seven [Python CI jobs](https://github.com/Chain-Frost/ryan-tools/actions/runs/46592609431)
+and all three [TUFLOW input validation jobs](https://github.com/Chain-Frost/ryan-tools/actions/runs/46592609412).
+Hosted Windows Python 3.11 reported 3,740 passed, 17 skipped and eight deselected, including the
+new full native-population/catchment offline regression. Strict policy, package, Ruff/format,
+POSIX security and MCP smoke passed. The four runtime/wrapper blobs and three original
+test modules are byte-identical to the independently clean-reviewed `b6fa351a` candidate;
+new native fixture regressions and receipts were qualified on the integrated head.
+The merged fixture pin remains `b7fca6986abb870564452c6ed8f886461e2e8a10`.
+Only documentation disposition changes in this final batch. Final integrated-head review,
+required checks and authorized main merge remain to be verified. Main-push/release gates
+are not waived. No additional point acquisition or native numerical replay is required.
