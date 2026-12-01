@@ -325,9 +325,7 @@ def _check_catchment_event(
     assert float(np.average(factors, weights=weights.areas_m2)) == pytest.approx(1.0, rel=0, abs=1e-12)
 
 
-def _native_event_residuals(
-    grid: SpatialIFDGrid, expected: list[list[Decimal]], aep: Decimal
-) -> list[Decimal]:
+def _native_event_residuals(grid: SpatialIFDGrid, expected: list[list[Decimal]], aep: Decimal) -> list[Decimal]:
     code = AEP_ALIASES.get(aep, int(aep * 1000))
     path = _bom_path(grid.duration_min, code)
     raw_reference = _raw_depths(path)
@@ -384,7 +382,7 @@ def test_full_native_population_and_authentic_catchment_offline(tmp_path: Path) 
     assert sum(value == 0 for value in residuals) == 11608
     assert {event: count for event, count in nonexact.items() if count} == {
         (5, Decimal("63.2")): 34,
-        (5, Decimal("50")): 32,
+        (5, Decimal(50)): 32,
         (5, Decimal("39.35")): 26,
     }
     assert min(residuals) == Decimal("-0.05")

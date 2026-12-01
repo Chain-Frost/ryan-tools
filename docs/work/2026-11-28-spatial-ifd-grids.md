@@ -679,3 +679,5 @@ source residuals and the authentic catchment on both depth arrays. The new
 regression requires integrated CI; no new test pass or formal provider
 equivalence is asserted by this commit. Scientific gate remains limited to
 provider scalar datum, sampling and raw precision confirmation.
+
+[Initial integrated run 46592315783](https://github.com/Chain-Frost/ryan-tools/actions/runs/46592315783) passed inventory and patch whitespace but stopped at Ruff FURB157 on the new test's integer Decimal constructor. Corrected that constructor and formatted the function signature; no numerical acceptance change. Requalification pending.
