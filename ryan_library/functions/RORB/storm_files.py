@@ -14,6 +14,7 @@ import csv
 import math
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 from itertools import pairwise
 from pathlib import Path
 from typing import Literal
@@ -268,18 +269,24 @@ def build_stm(model_name: str, series: RainfallSeries, run_increments: int = DEF
     dt = _format_number(series.timestep_hours)
     if series.timestep_hours.is_integer():
         dt = f"{series.timestep_hours:.1f}"
-    lines = [
-        model_name,
-        "DESIGN",
-        "C time increment (hours), run increments, bursts, pluviographs, uniform flag",
-        f"{dt},{run_increments},1,1,0,-99",
-        "C start and finish increment of the single rainfall burst",
-        f"0,{len(series.values)}",
-        "Pluviograph 1",
-        *(_format_number(value) for value in series.values),
-        "-99",
-    ]
-    return "\n".join(lines) + "\n"
+    try:
+        from pyrorb.rorb_codec import serialize_direct_design_stm
+        from pyrorb.rorb_model import DirectDepthStorm
+    except ImportError as exc:
+        message = "Upgrade PyRORB (pip install --upgrade pyrorb) to a release supporting direct-depth DESIGN STM files."
+        raise ConversionError(message) from exc
+
+    try:
+        # Preserve the legacy ten-significant-digit tokens, not the binary float expansion.
+        storm = DirectDepthStorm(
+            title=model_name,
+            timestep_hours=Decimal(dt),
+            calculation_increments=run_increments,
+            interval_depths_mm=tuple(Decimal(_format_number(value)) for value in series.values),
+        )
+        return serialize_direct_design_stm(storm).decode("utf-8")
+    except ValueError as exc:
+        raise ConversionError(str(exc)) from exc
 
 
 def output_filename(csv_path: Path, column_name: str, *, override: str | None = None) -> str:

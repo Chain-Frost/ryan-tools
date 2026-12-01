@@ -2,12 +2,12 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Active; authentic BoM reference intake and isolated offline regression passed; full-grid ARR datum/precision and authentic catchment acceptance outstanding |
+| Status | Blocked; native-centre ARR access and authentic catchment unavailable; native fixture and independent synthetic-geometry numerical checks passed |
 | Owner | Unassigned |
 | Created | 2026-11-28 |
 | Updated | 2026-12-01 |
 | Next review | 2026-12-12 or receipt of native-centre/catchment evidence |
-| Baseline | main 4ae2b9d94d8d7089b40ff2e832f8ed06f3096333; branch feat/spatial-ifd-grid-cache; test-data 5c97b1b7bd898422b88a29d6109e2859084c1cf7 |
+| Baseline | main 03b50c6fc332af93abdd5119159a5a593e9a3c86; branch feat/spatial-ifd-grid-cache; test-data 5c97b1b7bd898422b88a29d6109e2859084c1cf7 |
 
 ## Outcome and scope
 
@@ -364,3 +364,108 @@ Split the assertion without changing its meaning. Repeated the same isolated exa
 fixture run: **2 passed in 0.72 s**, corrected test Git blob
 `e88f86960e8d40a56164101a698db0d499b49ba5`. Fresh integrated-head hosted results are required;
 this is not a Windows or complete-repository test pass.
+
+### Independent native-depth weighting and remaining acquisition gates (2026-12-01)
+
+The original merged test-data revision remains unchanged. Added
+`tests/functions/hydrology/test_spatial_ifd_native_weights.py` (Git blob
+`fe617b78aaa919a7e7f840c9b0983ab945d3a9ed`). This is a synthetic rectilinear
+multipart polygon with a hole, on the authentic GDA94 BoM grid. It is not an
+actual delineated catchment, and no ARR responses have been fabricated.
+The independent reference uses interval intersections of the known rectangle
+bounds and the closed-form GRS80 surface integral: with eccentricity e,
+u = sin(latitude), the primitive is
+u / (2 * (1 - e² * u²)) + atanh(e * u) / (2 * e).
+Multiply the primitive difference by a² * (1 - e²) and longitude span in radians.
+Subtract the hole and add the disconnected part. This comparator does not use
+production polygon clipping or geodesic area calls. Use the predeclared area
+and mean tolerances (1e-6 relative) and normalization closure (1e-12 absolute).
+The test also rejects incomplete extent and a nonpositive depth in a positively
+weighted cell. The independent reference geometry is synthetic throughout.
+
+| Quantity | Observed on Linux |
+| --- | ---: |
+| Independent total area (m²) | 108154696.99931443 |
+| Production total area (m²) | 108154697.00004834 |
+| Production covered area (m²) | 108154697.00001103 |
+| Nonzero intersection cells | 28 |
+| Independent area closure relative error | 1.38e-16 |
+| Production area closure relative error | 3.45e-13 |
+| Sum absolute cell-area differences / independent total | 3.63e-11 |
+| Maximum cell-area difference (m²) | 0.001221 |
+| Maximum relative mean-depth difference, 10 events | 2.23e-13 |
+| Maximum weighted multiplier mean error | 2.23e-16 |
+
+Events are 10, 60, 120, 360 and 1440 minutes at 1% and 10% AEP.
+For the 120-minute 1% event the independent catchment mean was
+94.18951191972681 mm and production 94.18951191972745 mm.
+These results verify the numerical algorithm on the constructed geometry with
+real rainfall gradients; they do not qualify authentic geometry, full-grid
+ARR equivalence, or any hydrological model.
+
+**Validation:** exact Git blob identities of all three production modules were
+verified locally (spatial_ifd `d7f28685a1a70fc0ecbcc4b8e9dfbc4c31988276`,
+spatial_ifd_rasters `f0e974a986cdc53b8df10a9b14173f0bdd5ff148`,
+spatial_ifd_catchments `e37a9b566eb49be587e5d313b2802dce5a1070bb`).
+Isolated Linux CPython 3.13.5 / NumPy 2.3.5 / Rasterio 1.5.0 / Shapely 2.1.2 /
+PyProj 3.7.2 / Fiona 1.10.1:
+`python -m pytest -q --noconftest tests/functions/hydrology/test_spatial_ifd_native_fixtures.py tests/functions/hydrology/test_spatial_ifd_native_weights.py`
+**3 passed in 0.79 s**. This is exact-source portable verification, not
+full-repository or Windows/installed-wheel qualification.
+
+The [previous Python CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/46543911377)
+on `5ee56fc09b58074126449b752157b80af81af709` passed Ruff/whitespace and POSIX wrapper security, but failed in
+three distinct root causes: strict Pyright rejected the NumPy float32 scalar
+as assert_allclose rtol; Windows GIS setup downloaded an invalid 431-byte
+Fiona wheel; installed package smoke failed because main still imported
+runoff_routing after PyRORB 26.12.1.1 removed that namespace. The aggregate
+hosted and MCP checks consequently failed. The rtol correction converts the
+same machine epsilon to Python float (test blob
+`ccf9e48272acada993426077c04e8649e505ecda`); it does not alter the tolerance.
+[TUFLOW input validation](https://github.com/Chain-Frost/ryan-tools/actions/runs/46543911497)
+passed all three jobs. Canonical namespace repair has now been integrated in
+[PR #365](https://github.com/Chain-Frost/ryan-tools/pull/365), main
+`03b50c6fc332af93abdd5119159a5a593e9a3c86`. Preserve that fix, bare pyrorb dependency,
+and current package metadata. Reconcile the script inventory to 169 tracked,
+85 selected, 84 excluded; the experimental spatial wrapper remains excluded.
+No change to GIS bootstrap policy; reassess the wheel download on the new head.
+The new full CI result is pending; do not count historical passes as current.
+
+**Provider evidence and acquisition:** the [ARR API documentation](https://data.arr-software.org/about)
+permits point GET requests but does not specify the scalar datum or an
+automated batch rate. The [2026v1 changelog](https://data.arr-software.org/changelog)
+describes three significant figures for IFD output; the retained JSON/BoM
+five-minute differences prevent treating that general statement as a proven
+raw JSON quantization rule. Keep precision-derived acceptance criteria
+independent; no 0.05 mm blanket tolerance. The first native-centre URL
+(https://data.arr-software.org/?lat_coord=-29.4875&lon_coord=152.5875&type=json&AllIFDDatasets=1)
+was inaccessible through the web retrieval surface and direct container curl
+failed DNS resolution (exit 6). No new response admitted. Do not retry
+the other 35 points from the disconnected environment.
+
+The full native-centre coordinates are the Cartesian product of the six
+latitudes -29.4875, -29.5125, -29.5375, -29.5625, -29.5875, -29.6125 and
+six longitudes 152.5875, 152.6125, 152.6375, 152.6625, 152.6875, 152.7125.
+Use the exact source path, one immutable snapshot, and 36 new-point maximum
+for this one provisional untransformed GDA94 hypothesis only after the
+operator confirms acceptable acquisition. The existing wrapper can capture
+all events in the raw payload while selecting only 120 min / 1% for the
+initial CLI check. Start with --inspect-cache and a zero budget, then an
+explicit approved budget; preserve the raw responses and SHA-256/retrieval
+records. Compare all 25 by 13 common events from the cached captures
+with the correct AEP aliases, exact source version and original decimal
+tokens; do not round the results to force agreement. Centre matches alone
+do not resolve the datum. No live HTTP in the regression suite.
+
+For an authentic geometry, the Bureau's
+[Geofabric Surface Catchments](https://www.bom.gov.au/water/geofabric/about.shtml)
+is a suitable public source (V3.3, CC BY 4.0). The catalogue identifies the
+AHGFCatchment layer at
+https://hosting.wsapi.cloud.bom.gov.au/arcgis/rest/services/ahgf/Geofabric_V3x_All_Products/MapServer/34.
+Direct DNS resolution failed and web metadata/query retrieval failed.
+Obtain an intact polygon fully covered by the native grid rather than
+clipping a larger basin into a false catchment. Retain provider identifier,
+source CRS and provenance, transform a copy explicitly if required, and
+run the independent equal-area convergence protocol. Authentic geometry,
+operator confirmation and 36 centre responses remain external dependencies.
+No scientific acceptance or merge/release of #351 is claimed.

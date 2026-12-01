@@ -48,6 +48,7 @@ These documents stay near the code they describe so that browsing a target direc
 | --- | --- | --- |
 | Missing TUFLOW runs | [Filename ensemble inference](../ryan-scripts/TUFLOW-python/model_management/MISSING_RUNS.md) | Folder scanning, inferred scenario/event permutations and reporting limits |
 | Rainfall design-storm screening | [Rainfall-loss screening](RAIN_LOSS_SCREENING.md) | BoM/ARR 2026 reader reuse, temporal-pattern and preburst loss conventions, zero-excess screening and acceptance limits |
+| TUFLOW rainfall/loss audit | [Experimental input audit](TUFLOW_RAINFALL_INPUT_AUDIT.md) | Read-only scenario/event input audit for BC-adjusted rainfall, selected material/soil definitions and uncertainty |
 | Culvert analysis/design | [Culvert analysis and design workflow](CULVERT_WORKFLOW.md) | Project/scenario models, solver boundary, design search, rating curves, CLI and output contracts |
 | TUFLOW culvert engines | [Selectable TUFLOW culvert engines](TUFLOW_CULVERT_ENGINES.md) | TUFLOW Maximums/1d_nwk ingestion, HY-8 vs ryan-culverts dispatch, output and ownership boundaries |
 | TUFLOW initialiser | [Initialiser implementation](../ryan_library/orchestrators/tuflow/initialiser/README.md) | Maintained CLI, shared hydrology/project boundaries and #312 engineering framework |
@@ -109,9 +110,19 @@ but they are not current architectural policy when they conflict with the canoni
 
 | Document | Scope and status |
 | --- | --- |
+| [Integration #365: PR #355 provenance](audits/integration-365/pr-355.md) | Qualified spatial loss audit contribution; retained acceptance and source commit lineage |
+| [Integration #365: PR #326 provenance](audits/integration-365/pr-326.md) | Qualified rainfall input audit contribution; retained acceptance and source commit lineage |
+| [Integration #365: PR #310 provenance](audits/integration-365/pr-310.md) | Qualified archive staging and dashboard contribution; retained acceptance and source commit lineage |
+| [Integration #365: PR #311 provenance](audits/integration-365/pr-311.md) | Qualified runner advisory contribution; retained acceptance and source commit lineage |
+| [Integration #365: PR #332 provenance](audits/integration-365/pr-332.md) | Qualified ARR climate-loss contribution; retained acceptance and source commit lineage |
+| [Integration #365: PR #352 provenance](audits/integration-365/pr-352.md) | Qualified RORB direct STM producer contribution; retained acceptance and source commit lineage |
+| [Integration #365: PR #353 provenance](audits/integration-365/pr-353.md) | Qualified rainfall exporter contribution; retained acceptance and source commit lineage |
+| [Integration #365: PR #364 provenance](audits/integration-365/pr-364.md) | Qualified canonical PyRORB producer, calibration and core integration; retained acceptance and source commit lineage |
+| [Integration #365: PR #360 provenance](audits/integration-365/pr-360.md) | Qualified core integration of archive, runner and climate-loss changes; retained acceptance and source commit lineage |
 | [Nested frequency storms](work/2026-11-28-nested-frequency-storms.md) | Depth-curve API, ARF/preburst/climate-loss design and experimental TUFLOW CSV workflow |
-| [Spatial IFD rainfall grids](work/2026-11-28-spatial-ifd-grids.md) | Native BoM fixture intake and offline point replay; spatial-grid and catchment acceptance outstanding |
+| [Spatial IFD rainfall grids](work/2026-11-28-spatial-ifd-grids.md) | Native BoM fixtures, offline ARR replay and independent synthetic-geometry area verification; full-grid and authentic catchment gates open |
 | [Rainfall-loss screening development](work/2026-11-16-rainfall-loss-screening.md) | Draft #317/#318 wrapper, BoM/ARR 2026 adapters, outstanding genuine-data and engine-acceptance gates |
+| [TUFLOW rainfall and loss audit development](work/2026-11-18-tuflow-rainfall-audit.md) | #323/#324 read-only BC/rainfall, material/soil loss and spatial grouping implementation; review and native qualification gates |
 | [WP13 QGIS project structural comparison](work/2026-11-08-wp13-qgis-project-comparison.md) | Selected read-only #169 structural layer comparison, focused tests, review and Windows acceptance gates for draft #283 |
 | [WP06 owned-output publication](work/2026-11-08-wp06-publication.md) | Profile PNG staging, archive and GDAL output safety, validation and stacked PR delivery |
 | [WP01 TLF parser metadata reliability](work/2026-11-08-tlf-parser-wp01.md) | Staged #239/#224/#231 implementation, linked PRs and acceptance record |
@@ -130,7 +141,7 @@ but they are not current architectural policy when they conflict with the canoni
 | [TUFLOW rainfall to RORB validation](work/2026-11-28-rorb-storm-conversion.md) | Public 60-minute export, timing, per-bin depth, native and release status for #118 |
 | [RORB reader audit and MCP scope](work/2026-11-05-rorb-readers-mcp.md) | Canonical source-aware RORB report/CSV readers, preservation, linked consumer and pending original 420-pair acceptance |
 | [RORB reader API and format limits](../ryan_library/functions/RORB/README.md) | Strict source-preserving report grammar, explicit statuses, companion associations, source clocks and DataFrame migration |
-| [PyRORB canonical reader package](https://github.com/Chain-Frost/pyrorb/tree/main/src/runoff_routing/rorb_readers) | Published canonical readers; downstream compatibility imports, no standalone reader wheel |
+| [PyRORB canonical reader package](https://github.com/Chain-Frost/pyrorb/tree/main/src/pyrorb/rorb_readers) | Published canonical readers; downstream compatibility imports, no standalone reader wheel |
 | [TUFLOW result dashboard adoption](work/2026-11-01-tuflow-result-dashboards-180.md) | #180 stacked PR 2: scope six result wrappers immediately, wait for the implemented foundation, then integrate and validate |
 | [TUFLOW proposed-run input preflight](work/2026-10-21-tuflow-input-preflight.md) | PR #143 read-only PyTUFLOW checks, integrated simulation preflight and standalone wrapper; merged as bcc8e5c, with separate follow-up records |
 | [TUFLOW batch preflight optimisation](work/2026-10-22-tuflow-batch-preflight-optimisation.md) | Stacked draft against PR #143: consume PyTUFLOW batch API, share GIS/filesystem inspection, preserve parity and benchmark 500-run workloads |
@@ -161,7 +172,7 @@ but they are not current architectural policy when they conflict with the canoni
 | [Installed scripts and distribution rename](work/2026-10-18-installed-scripts.md) | PR #120 wheel scripts, automatic MCP resolution, removed import shim and PyPI name migration |
 | [Installed scripts and MCP requirements](work/2026-10-17-installed-scripts-mcp-pip-distribution.md) | PR #130/#137: corrected wrapper copying, provisional packaging and outstanding engineering acceptance |
 | [Original script distribution requirements](audits/2026-10-17-installed-scripts-original-requirements.md) | Preserved original A–F requirements |
-| [Installed script inventory](audits/2026-10-19-installed-scripts-inventory.md) | All 168 source paths; 84 selected and 84 excluded; lifecycle sign-off outstanding |
+| [Installed script inventory](audits/2026-10-19-installed-scripts-inventory.md) | All 169 source paths; 85 selected and 84 excluded; lifecycle sign-off outstanding |
 | [Script remediation backlog](audits/2026-10-22-script-remediation-backlog.md) | 47 AB items: open/deferred work plus accepted-closed HY-8 evidence (AB-023); triaged safety, engineering and lifecycle tasks |
 | [CI resource efficiency and Windows acceptance](work/2026-11-08-ci-resource-efficiency.md) | Merged #272 implementation, post-merge validation and coordinated adoption by active stacks |
 | [CI dependency and PyTuflow wheel implementation](work/2026-11-08-ci-dependency-groups.md) | Completed #274/#272 wheel delivery and accepted Windows coverage; deferred, bounded dependency follow-up |

@@ -99,7 +99,8 @@ py -3.14 .\ryan-scripts\RORB-python\rorb_calibrate.py --catg "Q:\model\catchment
 Ranges are inclusive `start:end:step` or comma-separated values; use decimal numbers freely. The example explicitly authorises 12 combinations. The default maximum is 1,000 combinations. Multi-process RORB operation is **opt-in** via `--workers`; use one process until concurrency, licensing and file isolation are proven. When using external observed CSV, `--obs-time` and `--obs-flow` select the exact named columns and times must match RORB's numeric time values without interpolation. No automatic conversion of units or time references is performed.
 
 Live trials generate their CMD parameter files with PyRORB's published serializer. Install `pyrorb` if running
-a copied script outside a ryan-tools installation. Archived inspection and scoring use the local report adapter.
+a copied script outside a ryan-tools installation. Archived inspection and scoring adapt the canonical
+`pyrorb.rorb_readers` records without reparsing numeric rows. The dependency remains the bare `pyrorb` requirement.
 Set `--loss-model 2` for IL/RoC and supply a dimensionless runoff coefficient between 0 and 1 with `--continuing`.
 For loss model 1, `--continuing` is a continuing loss in mm/h. Optional `--hma` invokes the installed `vendor.PyHMA` from ryan-tools; `--hma-window` (time increments) and `--hma-weight` control scoring. PyHMA is not required for the default RMSE/NSE workflow.
 
@@ -111,12 +112,19 @@ For loss model 1, `--continuing` is a continuing loss in mm/h. Optional `--hma` 
   reproduction, not a claim that the parameter combination is a satisfactory observed-flood calibration.
 - A labelled RORB column cannot on its own establish provenance. The Pilgangoora source was independently established;
   do not transfer its `Hyd001`/`Hyd002` mapping to another model without equivalent source evidence.
-- The parser rejects absent or multiple hydrograph tables, incomplete or nonnumeric hydrograph records, non-finite values and non-increasing times. Only textual report footers terminate a table; malformed numeric rows fail rather than silently returning partial calibration scores. If the installed RORB version produces an alternative layout, the local agent should supply a de-identified sample and update the parser with tests.
+- The canonical reader rejects absent or multiple hydrograph tables, malformed numeric rows, non-finite values,
+  unrecognised boundaries and invalid full documents, including malformed interstation loss records. Its explicit
+  bare-table API retains the supported lowercase `end` fragment terminator. Printed Inc/Time labels remain unchanged;
+  the adapter also rejects distinct exact clocks that collapse to the same float at the scoring boundary. Unsupported
+  layouts require a synthetic upstream regression case based on authenticated grammar, rather than fallback parsing.
 - A separate observed CSV is supported only when its series and numerical time steps exactly align with the model. No interpolation, lag correction or unit conversion occurs.
 - PyHMA scoring is optional and may need numerical and version validation for the local Python/RORB versions.
 - Success in synthetic tests does **not** establish hydraulic validity or agreement with the historic calibrated outputs.
 
-Tests: `py -3.14 -m pytest tests/test_rorb_calibrate.py -q` (from the repository root). The calibration script remains repository-only; PR #145 also contains the separate unconstrained PyRORB dependency follow-up. Keep the PR unmerged until the local single-run comparison and final review are accepted.
+Tests: `py -3.14 -m pytest tests/test_rorb_calibrate.py -q` (from the repository root). The calibration script remains
+repository-only. Published-wheel calibration adoption and its zero-launch archive acceptance are recorded under
+[reader adoption #346](https://github.com/Chain-Frost/ryan-tools/issues/346) and
+[custody replay #348](https://github.com/Chain-Frost/ryan-tools/issues/348); retain their exact artifact gates.
 
 ## TUFLOW rainfall CSV to RORB STM
 
@@ -212,3 +220,38 @@ lengths shorter than the rainfall burst.
   Nathan, 2010), §3.2 p.28 and Table 5-2 pp.56–57; *RORBwin v6.52 release
   notes* §1.8 pp.29–30; *RORB_CMD documentation* (based on 6.31);
   [TUFLOW Classic/HPC 2026.0 §8.4.3.1.1](https://docs.tuflow.com/classic-hpc/manual/2026.0/TwoDBoundaries-2.html).
+
+
+## RORB OUT to TUFLOW rainfall CSV
+
+The historical [extract_rainfall-to-TUFLOW.py](extract_rainfall-to-TUFLOW.py) copied-script path
+still supports the original no-argument editable row-range batch and `*_Rainfall.csv`
+presentation output with source/row metadata. Its legacy initial-bin combination and
+coercion of malformed numbers to zero are retained for compatibility only. **Do not use
+those presentation CSVs as qualified TUFLOW STEPPED boundaries.**
+
+For a new metric boundary, use the published PyRORB exporter explicitly with a release that provides
+the canonical `pyrorb` import namespace and this API:
+
+```powershell
+python extract_rainfall-to-TUFLOW.py --boundary event.out event_boundary.csv --kind gross --column Catchment_mm
+python -m pyrorb.tuflow_rainfall event.out event_boundary.csv --kind gross --column Catchment_mm
+```
+
+The copied script passes arguments to PyRORB unchanged. Repeat `--column Subarea_A_mm`
+and other explicitly selected source columns for spatial rainfall; `--kind excess`
+selects printed rainfall excess, not gross rainfall. Use `--section` for an explicitly
+identified ambiguous kind and `--exact-step-hours` only with a caller-established source
+clock that agrees with the complete printed OUT clock. See `--boundary --help`.
+
+The boundary CSV has a single header `Time_hours` plus canonical depth columns, preserves
+every printed interval on its right edge, adds the boundary zero anchor and a dry tail
+where needed, and refuses overwrites. Printed report totals remain separate from the
+sum of rounded interval depths. No native solver is launched; correct TUFLOW polygon/site
+mapping and model/loss settings are still the caller's responsibility. The legacy
+presentation workflow is intentionally not reimplemented using the stricter API because
+its row selection, adjustment and output contract are different.
+
+Python callers can use `pyrorb.tuflow_rainfall.export_tuflow_rainfall` directly.
+The bounded native RORBwin/TUFLOW qualification is documented in
+[PyRORB #249](https://github.com/Chain-Frost/pyrorb/issues/249#issuecomment-7241265594).

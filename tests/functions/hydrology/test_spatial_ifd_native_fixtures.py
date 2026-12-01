@@ -162,7 +162,7 @@ def test_native_bom_extent_integrity_and_import() -> None:
             # GDAL's ASCII reader can use Float32 for decimal tokens. This
             # allowance is only for binary representation, not ARR equivalence.
             np.testing.assert_allclose(
-                reference.depths_mm, values, rtol=np.finfo(np.float32).eps, atol=0, err_msg=path.name
+                reference.depths_mm, values, rtol=float(np.finfo(np.float32).eps), atol=0, err_msg=path.name
             )
         assert path.read_bytes() == original, path.name
 
