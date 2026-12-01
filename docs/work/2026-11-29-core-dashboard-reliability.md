@@ -45,3 +45,9 @@ private-helper suppression are complete at `6260158f`; exact-head Codex
 review has no findings, and run 46275214417 passed Ruff/POSIX preflight,
 with remaining jobs pending. #341 implementation PR is #354. Agent E
 coordination is recorded on #311 and #240; native acceptance remains open.
+
+## Formal source PR merge receipts (2026-12-01)
+
+### PR #308
+
+Owner-directed formal GitHub merge of [#308](https://github.com/Chain-Frost/ryan-tools/pull/308) into [#363](https://github.com/Chain-Frost/ryan-tools/pull/363). Original qualified source `c16b0b62fba0905e7f889d1ae10e73664d2b5899` is already an actual ancestor of the integration head `7a43e27f09897c1dfbde15354eeac9a44eb13a4f` (behind=0). The original console relay, transient-frame cleanup and independent file logging are retained in the combined dashboard candidate; preserve the existing #354 failure persistence. [Original acceptance](https://github.com/Chain-Frost/ryan-tools/pull/308#issuecomment-7259274226), [combined CI 46343433396](https://github.com/Chain-Frost/ryan-tools/actions/runs/46343433396) and clean independent review remain applicable to unchanged code. Native Windows VS Code observation and reconciliation with main remain outstanding. #310 is already delivered through #365. This documentation-only lineage receipt enables the formal squash merge; it is not a waiver of acceptance or authorization for main merge or release.
