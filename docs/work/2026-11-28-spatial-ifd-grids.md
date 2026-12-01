@@ -2,11 +2,11 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Blocked; ARR centre acquisition and precision pending; authentic Geofabric catchment verified on Windows with BoM depths |
+| Status | All 36 ARR centres, 11,700 comparisons and authentic catchment replay complete on Windows 3.11/3.14; provider datum and raw precision confirmation pending |
 | Owner | Unassigned |
 | Created | 2026-11-28 |
 | Updated | 2026-12-01 |
-| Next review | 2026-12-12 or receipt of native-centre/catchment evidence |
+| Next review | 2026-12-12 or receipt of provider conventions |
 | Baseline | main 03b50c6fc332af93abdd5119159a5a593e9a3c86; branch feat/spatial-ifd-grid-cache; test-data 5c97b1b7bd898422b88a29d6109e2859084c1cf7 |
 
 ## Outcome and scope
@@ -546,3 +546,110 @@ socket connections/DNS disabled reproduced the event CSV hashes of its first run
 BoM-only catchment verification is complete. ARR-centre capture, raw precision
 qualification, full-grid residuals, cross-source catchment factors and their offline
 replay remain open on #351 and #240.
+
+## Approved 36-centre acquisition and offline replay (2026-12-01)
+
+All 36 approved native-centre requests returned ARR **2026v1**. The [capture
+manifest](evidence/spatial-ifd/arr-native-captures.csv) records the source URL,
+request coordinates, archive member, version, byte count, SHA-256, retrieval and cache
+insertion UTC. The [raw ZIP](evidence/spatial-ifd/arr-native-2026v1.zip) retains the entire
+unchanged JSON from each GET. ZIP SHA-256 is
+`7a6818278db1f9fe28cd993afbd932f208524eefbb030f477656e71438f37002`.
+First receipt 06:19:30 UTC, final cache admission 06:27:11 UTC. The first receipt time
+comes from the HTTP Date and local download time. Subsequent times are the UTC cache
+timestamps recorded immediately after response validation. BoM design rainfall depths
+© Commonwealth of Australia 2016, Bureau of Meteorology. Other ARR source data
+© Commonwealth of Australia (Geoscience Australia). The raw data carry their source
+attribution. The CSV comparisons are derived works. [ARR attribution](https://data.arr-software.org/about),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), [BoM disclaimer](https://www.bom.gov.au/disclaimer).
+
+The existing wrapper inspected the same snapshot at zero budget (0/36 cached).
+Its standard-library HTTP client received 403 on the first centre. A curl GET of the
+same documented URL succeeded. The existing PointCache and collect_grids fetcher
+interface admitted that first response and collected subsequent points serially using
+the same URL, 60-second timeout and 8 MiB response limit. After 14 cached points
+the service returned 429. Collection paused for 75 seconds, then waited 12 seconds
+before each of the remaining 22 requests. All succeeded. These are observed run
+conditions under this approval; the public API specifies no standing batch quota.
+The unmodified wrapper then compared the 120-minute, 1% reference with
+`--max-new-points 0` and reported 36 cached, 0 fetched, 0 NoData.
+
+**Coordinates and precision.** The exact scalar inputs and response echoes agree at
+four decimals at every centre. The published [map client](https://data.arr-software.org/static/js/datahub.js?v51)
+rounds dragged marker coordinates to three decimal places and leaves manually entered
+coordinates intact when recentering. Direct GET bypasses that UI rounding. All comparisons
+use untransformed GDA94 native centre numbers. The provider's backend scalar datum and
+sampling convention remain unconfirmed. F2 above froze exact-decimal comparison with
+no numerical allowance until source quantization is independently documented. No
+numerical pass band was estimated from these results.
+
+**Cell comparison.** Only `AllIFDDatasets / BoM IFD Depths` was read, using the
+native BoM baseline, 25 durations and 13 common AEPs. Preserved aliases are 63.2,
+39.35 and 18.13% mapped to ASCII codes 63212, 39347 and 18127. All 11,700 pairs
+were valid. Both asymmetric missing counts were zero. Of the 325 events, 322 agreed
+exactly in every cell. The remaining 92 cell differences all occur at five minutes.
+
+| AEP | Exact cells / 36 | ARR minus BoM catchment mean, mm (decimal depths) |
+| ---: | ---: | ---: |
+| 63.2% | 2 | +0.0284942674 |
+| 50% | 4 | +0.0330176224 |
+| 39.35% | 10 | +0.0389403099 |
+
+Across all pairs: signed bias +0.000082906 mm, MAE 0.000245299 mm, RMSE 0.002988582 mm,
+signed range −0.05 to +0.05 mm, maximum absolute relative difference 0.62112%.
+A retrospective calculation using decimal nearest-tenth rounding with ties to even
+reproduced **11,700/11,700** JSON values from the ASCII tokens. Half-up rounding missed
+five ties. This constrains the observed behaviour in this population. It does not
+independently establish the upstream algorithm or extend the preregistered criterion.
+The [2026v1 changelog](https://data.arr-software.org/changelog) describes three
+significant figures and does not explain these raw JSON ties.
+
+Counts of nonexact events per cell, west to east, northern row first:
+
+```text
+2 3 3 3 1 2
+3 2 3 3 3 2
+3 3 3 3 1 2
+3 3 3 3 2 2
+3 3 3 3 2 2
+3 3 3 2 2 2
+```
+
+There were 11,608/11,700 exact matches at the native alignment. Pairing each centre
+with its west, east, north or south BoM neighbour produced 2,065, 2,071, 2,832 and
+2,831 exact matches, respectively, in 9,750 overlapping pairs per direction. The
+native alignment was retained.
+
+**Catchment and replay.** For each source and event, verified the production
+mean and normalized factors against independent EPSG:3577 weights on HydroID
+26775986, and verified weighted closure within 1e-12 using each source's production
+weights. Independent mean and factor relative errors met the existing 1e-6 limits.
+Using original decimal depth pairs and the retained independent areas, the maximum
+absolute difference between sources was 0.03894031 mm in catchment mean and
+0.00969212 in a contributing cell's factor. For 120 minutes / 1% the source tokens
+match everywhere. The wrapper reports up to 0.000003052 mm from the raster reader's
+float32 conversion. The CSVs retain both numerical paths.
+
+Each Windows interpreter (3.11.16 and 3.14.6) unpacked and SHA-verified all 36 responses,
+built a fresh SQLite cache, and called collect_grids for all 325 events at zero budget.
+Python socket connect and DNS were disabled and PROJ networking was off. All produced
+grids reported 36 cached, zero fetched. Compared production grid depths to independently
+parsed JSON tokens and raster values to independently parsed ASCII tokens cast to
+float32. Production bias, MAE, RMSE and maximum absolute residuals agreed within
+the observed raster conversion error plus 1e-12 mm. The exact cell CSV was byte-identical
+across interpreters. The independently projected areas differ slightly by environment;
+the maximum cross-version difference in an independent event mean was 4e-12 mm.
+
+- [All 11,700 decimal cell pairs and signed residuals](evidence/spatial-ifd/native-cell-residuals.csv)
+- [All 325 event metrics and catchment means](evidence/spatial-ifd/native-event-summary.csv)
+- [Both sources' normalized factors in all five contributing cells for every event](evidence/spatial-ifd/native-catchment-factors.csv)
+
+These CSVs are the 3.14.6 receipts. The decimal mean and factor columns use original
+source tokens and the retained independently projected cell areas. The other mean and
+factor columns reproduce the production and reference-reader paths.
+
+**Disposition:** acquisition, cross-source comparison, authentic catchment and both
+offline Windows replays are complete. No repeat download is needed. Formal scientific
+equivalence remains open pending independent confirmation of the scalar datum, sampling
+and source precision rules, followed by application of F2 to the archived values.
+Keep the 92 exact-decimal differences visible. Next review 2026-12-12 or on provider response.
