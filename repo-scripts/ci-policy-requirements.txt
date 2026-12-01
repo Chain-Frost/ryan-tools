@@ -1,3 +1,6 @@
+# Windows CI has no libxml2 build headers. Use an available compatible lxml wheel
+# rather than attempting an sdist build while a new release's wheels are pending.
+--only-binary=lxml
 -c ci-typing-constraints.txt
 # Install from the repository root after the Windows binary GIS bootstrap.
 # Strict checking of arbitrary changed modules still needs the full runtime

@@ -2,12 +2,12 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Blocked; scientific acceptance awaits authentic BoM raster, request-coordinate evidence and catchment geometry; software validation passed |
+| Status | Active; authentic BoM reference intake and isolated offline regression passed; full-grid ARR datum/precision and authentic catchment acceptance outstanding |
 | Owner | Unassigned |
 | Created | 2026-11-28 |
-| Updated | 2026-11-29 |
-| Next review | 2026-12-12 or receipt of reference data |
-| Baseline | main 5eda4f06cafbbdc5f528bb108909438302a13ce5; branch feat/spatial-ifd-grid-cache |
+| Updated | 2026-12-01 |
+| Next review | 2026-12-12 or receipt of native-centre/catchment evidence |
+| Baseline | main 4ae2b9d94d8d7089b40ff2e832f8ed06f3096333; branch feat/spatial-ifd-grid-cache; test-data 5c97b1b7bd898422b88a29d6109e2859084c1cf7 |
 
 ## Outcome and scope
 
@@ -56,10 +56,10 @@ The reference depth of 100 mm above is illustrative, not a catchment mean. For a
 ## Next action and acceptance
 
 1. Use the verified BoM 2016 table for point acquisition. For larger jobs, use the documented BoM extent download where suitable, or obtain a permitted bulk delivery or request rate from the provider. Any new missing/NoData policy needs genuine-response evidence.
-2. Owner to provide a small BoM ASCII raster (5×5 to 10×10 preferred) and AEP, duration, datum/CRS, units, issue/version, extent/registration metadata when convenient. No user data is required now. Retain source privately unless publication is authorised.
-3. Derive exact sampling coordinates from that raster, compare point response values, axes and NoData mask; report max absolute/relative difference, MAE, RMSE and rounding/quantisation effects. Declare numerical tolerance based on source precision before comparison, and check multipliers against a common reference. Do not declare parity unless evidence supports it.
+2. Native BoM reference supplied and retained in the approved [test-data fixture](https://github.com/Chain-Frost/ryan-tools-test-data/tree/5c97b1b7bd898422b88a29d6109e2859084c1cf7/hydrology/spatial-ifd-nsw-2026-12-01). All original members verified; the supplied ARR point is off-centre and does not cover any of the 36 required native-centre requests. See the 2026-12-01 evidence below.
+3. Confirm the ARR scalar datum and rounding/sampling convention, freeze precision-derived criteria, and obtain authentic responses for the native cell centres under an approved bounded request budget. Compare aligned values, axes and NoData mask; report max absolute/relative difference, MAE, RMSE and rounding/quantisation effects. Check multipliers against a common reference. Do not declare parity unless evidence supports it.
 4. Check polygon weights on authentic catchment geometry and consider catalogue/installed-script promotion once qualified. Windows source and installed-library CLI checks passed on local NTFS using a disposable polygon. Reconcile stable API with #350; do not modify its branch.
-5. Keep PR #351 in draft pending the owner reference comparison and scientific review. The Windows GDA94 software and hosted checks are recorded below.
+5. Keep PR #351 in draft pending full-grid and authentic catchment acceptance. Confirm integrated-head Python 3.11 CI and later Windows Python 3.14 qualification. Historical Windows GDA94 software and hosted checks are recorded below.
 
 ## Validation and delivery
 
@@ -144,8 +144,8 @@ Catchment geometry must already use the grid CRS. GDA94 uses the GRS80 ellipsoid
 
 ## Scientific acceptance protocol (2026-11-29; WP-F)
 
-**Status: blocked on external inputs.** The owner has not supplied the reference raster or authentic
-catchment. No new point requests, reference comparisons or authentic geometry tests have been executed.
+**Historical status at protocol freeze:** blocked on external inputs. The owner had not yet supplied the reference
+raster or authentic catchment. No new point requests, reference comparisons or authentic geometry tests had been executed.
 This protocol is established before seeing residuals. It supplements the existing experimental CLI
 and comparison API; do not rewrite them or treat this protocol as evidence of successful parity.
 
@@ -300,3 +300,56 @@ without owner and integration-coordinator approval. Validate Python 3.11 first a
 3.14 before release, rerunning only affected prior acceptance. Record exact tested SHAs, reference
 identities, tolerances, metrics and limitations. Next review remains 2026-12-12 or receipt of
 reference data.
+
+## Native fixture intake and offline regression (2026-12-01)
+
+Owner-approved [test-data PR #5](https://github.com/Chain-Frost/ryan-tools-test-data/pull/5)
+merged at `5c97b1b7bd898422b88a29d6109e2859084c1cf7`. The parent `tests/test_data` gitlink pins that revision.
+The [fixture directory](https://github.com/Chain-Frost/ryan-tools-test-data/tree/5c97b1b7bd898422b88a29d6109e2859084c1cf7/hydrology/spatial-ifd-nsw-2026-12-01)
+contains 522 original BoM ASCII grids, the original GDA94 PRJ, the original ARR 2026v1 JSON
+and hash/provenance manifests. No source ZIP or converted raster is tracked.
+
+- Both supplied archives passed CRC checks; all 262 smaller-archive members are byte-identical
+  to the corresponding complete-archive members. All 523 extracted members and original
+  JSON have matching Git blob identities. Original archive/member SHA-256s and source attribution
+  are recorded in the fixture. Exact retrieval UTC is unavailable, not fabricated.
+- Native extent: 6 rows by 6 columns; 0.025-degree spacing, EPSG:4283 (GDA94/GRS80).
+  Actual edges west/east 152.575/152.725 and south/north -29.625/-29.475.
+  The 29 durations by 18 AEP codes contain 18,792 positive depth tokens and no NoData.
+  First and last native centres are (-29.4875, 152.5875) and (-29.6125, 152.7125).
+- At the supplied ARR point (-29.573, 152.648), native cell row 3, column 2 (zero-based)
+  is the untransformed-coordinate hypothesis. Its centre is (-29.5625, 152.6375).
+  Across 325 common events, raw decimal comparisons gave 322 exact matches and three
+  residuals of +0.04, +0.04 and +0.05 mm, all at 5 minutes. Bias and MAE were 0.0004 mm;
+  RMSE 0.004187894642712677 mm; maximum relative error 0.5025125628140703%.
+  AEP aliases 63.2/39.35/18.13 percent map explicitly to BoM filename codes
+  63212/39347/18127. These are fixed diagnostic observations, not a new scientific
+  acceptance tolerance. ARR scalar datum and raw rounding remain unconfirmed.
+- Added `tests/functions/hydrology/test_spatial_ifd_native_fixtures.py` (Git blob
+  `04664be18aa7a6b442b8f89eb3ca0b5977cb923d`). It checks hashes, all 522 original
+  raster imports, raw decimal tokens versus GDAL representation, grid geometry,
+  positive values/masks, and unchanged source bytes. The second test stores the
+  genuine JSON at its exact supplied point and reopens SQLite to replay all 325
+  events with a fetcher that fails the test if called. It verifies the exact
+  independent raw-token residuals, refuses a misaligned raster comparison and
+  proves that the off-centre point satisfies none of the 36 native-centre requests.
+  The GDAL float32 allowance tests reader representation only.
+- Isolated Linux CPython 3.13.5, NumPy 2.3.5, Rasterio 1.5.0 / GDAL 3.12.1:
+  `python -m pytest -q --noconftest tests/functions/hydrology/test_spatial_ifd_native_fixtures.py`
+  **2 passed in 0.62 s**. The isolated directory contained the two unchanged production
+  modules with exact Git blobs `d7f28685a1a70fc0ecbcc4b8e9dfbc4c31988276` and
+  `f0e974a986cdc53b8df10a9b14173f0bdd5ff148`; the local member manifest and
+  fixture data matched the merged test-data identities. This was not a full checkout,
+  full repository test, Windows run or installed-wheel qualification.
+- Reconcile current main `4ae2b9d94d8d7089b40ff2e832f8ed06f3096333` in this test-adoption batch,
+  preserving all current package/dependency and unrelated workflow changes. The script inventory
+  becomes 168 tracked, 84 selected and 84 excluded; the experimental wrapper remains outside
+  wheel/MCP selection. Git clone was unavailable (container DNS); the GitHub connector
+  delivered the checked tree. Ruff and strict Pyright were unavailable locally; obtain hosted
+  Python 3.11 and policy results on the integrated head. No new scientific acquisition,
+  production algorithm change, release or merge of #351 was performed.
+
+Next scientific gate: confirm datum, sampling and precision assumptions before a bounded
+36-point native-centre comparison. Obtain authentic catchment geometry and use the independent
+area/normalization protocol above. The reference raster is no longer a blocker; full-grid and
+catchment acceptance remain open. No new network requests or inferred permission.
