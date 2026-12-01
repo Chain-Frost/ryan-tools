@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Blocked; native-centre ARR access and authentic catchment unavailable; native fixture and independent synthetic-geometry numerical checks passed |
+| Status | Blocked; ARR centre acquisition and precision pending; authentic Geofabric catchment verified on Windows with BoM depths |
 | Owner | Unassigned |
 | Created | 2026-11-28 |
 | Updated | 2026-12-01 |
@@ -469,3 +469,80 @@ source CRS and provenance, transform a copy explicitly if required, and
 run the independent equal-area convergence protocol. Authentic geometry,
 operator confirmation and 36 centre responses remain external dependencies.
 No scientific acceptance or merge/release of #351 is claimed.
+
+## Windows native acceptance on the authentic Geofabric catchment (2026-12-01)
+
+Implementation head `e2a4e1a43c99f9ec9fe3af9322e345605558b1fe` passed all ten GitHub
+checks. The test-data pin is unchanged. On Windows, the three focused native fixture
+and weights tests passed on Python 3.11.16 and 3.14.6. These are source-checkout runs.
+
+**ARR preflight.** The supplied [request manifest](evidence/spatial-ifd/arr_native_centre_requests.csv)
+contains 36 unique positions in the expected row-major order. Every row, column,
+coordinate and URL was checked against the native origin and spacing. The wrapper
+ran with explicit EPSG:4283 grid and provisional request CRS, the recorded exact source
+path, snapshot `native-2016-acceptance-gda94`, 120 min / 1% AEP, default local cache,
+`--inspect-cache --max-new-points 0 --no-pause`. Result: 0 cached, 36 missing, zero
+point requests. The [API instructions](https://data.arr-software.org/about) describe
+point GETs and WGS84 for uploaded files. The [changelog](https://data.arr-software.org/changelog)
+reports three significant figures. Neither establishes a permissible automated interval,
+scalar datum or table-specific raw JSON quantization for this comparison. All 11,700
+centre/event residuals remain unevaluated. Retain the F2 precision protocol above:
+exact decimal diagnostics until both increments and rounding conventions are evidenced.
+Do not infer a tolerance from the off-centre point. Next review 2026-12-12 or upon
+receipt of an approved interval and provider conventions.
+
+**Catchment acquisition.** The Digital Atlas [Geofabric Surface Hydrology Network V3.3
+item](https://www.arcgis.com/home/item.html?id=cffa074a84f042dfa910fa9049a786e0)
+provides BoM's lowest-level stream-segment catchments. Attribution © Commonwealth
+of Australia (Bureau of Meteorology) 2022, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Queried layer 1 for features contained in the 6 × 6 grid envelope (input EPSG:4283),
+ordered by descending AlbersArea then ascending OBJECTID, and selected the largest.
+The returned entire polygon has HydroID 26775986, OBJECTID 1981208, NCB_ID 3098071.
+It is valid and strictly inside the reference extent. Both unmodified Esri JSON responses
+were retrieved 2026-12-01 UTC, with `outFields=*`, `returnGeometry=true`, `f=json` and
+`objectIds=1981208` at the [layer query endpoint](https://services-ap1.arcgis.com/ypkPEy1AmwPKGNNv/arcgis/rest/services/Geofabric_Surface_Hydrology_Network/FeatureServer/1/query).
+
+| Response | Request | SHA-256 |
+| --- | --- | --- |
+| [Service CRS](evidence/spatial-ifd/ahgf-26775986.json) | default, EPSG:3857 | ad7dc6dbe153ac54fd84854aa568474abf21ca2b999bb3146d64c56700bf7c18 |
+| [Reference CRS](evidence/spatial-ifd/ahgf-26775986-gda94.json) | outSR=4283 | 8c377b295735cdce5c5955b3f5df459d35d9f80a19da876d6fe5ceb726e65907 |
+
+The inverse Web Mercator and inverse **GDA94 to WGS 84 (2)** operations reproduced
+all 329 GDA94 ring positions within 1.97e-12 degrees of the service output. The default
+local operation (1) differs. Calculations used the service-returned GDA94 copy.
+
+**Independent BoM verification.** Each original raster affine defines the cell boxes.
+Intersect them with the polygon in GDA94 and segmentize the intersections and whole
+polygon at 0.0001 then 0.00005 degrees before projection into Australian Albers
+(EPSG:3577). Use projected planar area and independently sum depth × area / area
+over the footprint. Both implementations used identical BoM depths for each comparison;
+the independent ASCII reader verified the raster reader's float32 conversion. The
+existing off-centre ARR table supplied the 25 durations and 13 AEP labels only.
+The Windows results below use the precision and area criteria in F3 above.
+
+| Quantity | Result across both Python versions |
+| --- | ---: |
+| Independent catchment area | 7,167,168.17373 m² |
+| Production whole / covered area | 7,167,168.17339 / 7,167,168.17293 m² |
+| Positive-weight cells | 5 |
+| Refinement change, maximum of total and summed absolute cell differences / total | < 2.31e-11 |
+| Sum absolute production vs independent cell differences / total | < 1.79e-8 |
+| Maximum cell-area difference | < 0.057 m² |
+| Common events passing the 1e-6 mean and factor criteria | 325/325 |
+| Production factors normalized with production weights, maximum absolute closure | 4.45e-16 or less |
+| 120 min / 1% AEP independent and production mean | 94.308098334893 / 94.308098332596 mm |
+
+Each method's own weighted factors close within 1e-12. A supplemental check applying
+independent weights to production factors reaches 2.24e-10, above 1e-12; it includes
+the measured differences between area methods. Retain this result alongside both
+mean series. A second run on each interpreter with PROJ networking off and Python
+socket connections/DNS disabled reproduced the event CSV hashes of its first run.
+
+| Python | Per-cell areas | Event means and factor closure |
+| --- | --- | --- |
+| 3.11.16 | [36 cells](evidence/spatial-ifd/wpf-areas-3.11.16.csv) | [325 events](evidence/spatial-ifd/wpf-events-3.11.16.csv) |
+| 3.14.6 | [36 cells](evidence/spatial-ifd/wpf-areas-3.14.6.csv) | [325 events](evidence/spatial-ifd/wpf-events-3.14.6.csv) |
+
+BoM-only catchment verification is complete. ARR-centre capture, raw precision
+qualification, full-grid residuals, cross-source catchment factors and their offline
+replay remain open on #351 and #240.
