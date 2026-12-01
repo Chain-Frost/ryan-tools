@@ -8,6 +8,7 @@
 | Updated | 2026-12-01 |
 | Next review | 2026-12-08 |
 | Branch | `feat/qgis-batch-repath` |
+| Parent PR | [ryan-tools #371](https://github.com/Chain-Frost/ryan-tools/pull/371) |
 | Worktree | `C:/Codex-local/ryan-tools-qgis-repath` |
 | Baseline | Current main `03b50c6f`; merged without rewriting existing repather history |
 
@@ -65,16 +66,19 @@ merge or parent merge is authorized by this delivery.
   Python entry-point reads.
 - Focused script-inventory pytest collection is unavailable locally: file reads
   fail with bad-file-descriptor errors. Require hosted inventory coverage.
-- Resource commits are pushed and separate review PRs are open. Parent delivery
-  is being committed/pushed on the existing repather branch. No existing parent
-  PR was found across all historical PR pages/head lookup.
+- Resource commits are pushed and separate review PRs are open. Parent PR #371
+  is published from the reused repather branch; this final delivery record is
+  committed/pushed with it. QGIS resource #8 exact-head hosted checks pass; parent
+  final-head CI remains pending. No older repather PR was found across all
+  historical PR pages/head lookup.
 - Original W: worktree, dirty resource checkouts, cache files and nested plugin
   remain intact; raster/DXF/project settings are outside this parent change.
 
 ## Next action
 
-Publish the parent PR from the reused branch, record its exact-head hosted
-checks, and obtain review of all linked resource and plugin PRs. Complete native
+Review parent PR #371 and its final-head hosted checks together with all
+linked resource and plugin PRs. Record later CI results in the PR description
+when no source correction is needed. Complete native
 QGIS and Excel acceptance before treating those resource workflows as qualified.
 
 ## Historical evidence
