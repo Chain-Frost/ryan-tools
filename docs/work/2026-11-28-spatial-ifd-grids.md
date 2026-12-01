@@ -7,7 +7,7 @@
 | Created | 2026-11-28 |
 | Updated | 2026-12-01 |
 | Next review | 2026-12-12 or receipt of provider conventions |
-| Baseline | main 03b50c6fc332af93abdd5119159a5a593e9a3c86; branch feat/spatial-ifd-grid-cache; test-data 5c97b1b7bd898422b88a29d6109e2859084c1cf7 |
+| Baseline | main 03b50c6fc332af93abdd5119159a5a593e9a3c86; branch feat/spatial-ifd-grid-cache; test-data b7fca6986abb870564452c6ed8f886461e2e8a10 |
 
 ## Outcome and scope
 
@@ -56,10 +56,10 @@ The reference depth of 100 mm above is illustrative, not a catchment mean. For a
 ## Next action and acceptance
 
 1. Use the verified BoM 2016 table for point acquisition. For larger jobs, use the documented BoM extent download where suitable, or obtain a permitted bulk delivery or request rate from the provider. Any new missing/NoData policy needs genuine-response evidence.
-2. Native BoM reference supplied and retained in the approved [test-data fixture](https://github.com/Chain-Frost/ryan-tools-test-data/tree/5c97b1b7bd898422b88a29d6109e2859084c1cf7/hydrology/spatial-ifd-nsw-2026-12-01). All original members verified; the supplied ARR point is off-centre and does not cover any of the 36 required native-centre requests. See the 2026-12-01 evidence below.
-3. Confirm the ARR scalar datum and rounding/sampling convention, freeze precision-derived criteria, and obtain authentic responses for the native cell centres under an approved bounded request budget. Compare aligned values, axes and NoData mask; report max absolute/relative difference, MAE, RMSE and rounding/quantisation effects. Check multipliers against a common reference. Do not declare parity unless evidence supports it.
-4. Check polygon weights on authentic catchment geometry and consider catalogue/installed-script promotion once qualified. Windows source and installed-library CLI checks passed on local NTFS using a disposable polygon. Reconcile stable API with #350; do not modify its branch.
-5. Keep PR #351 in draft pending full-grid and authentic catchment acceptance. Confirm integrated-head Python 3.11 CI and later Windows Python 3.14 qualification. Historical Windows GDA94 software and hosted checks are recorded below.
+2. Native BoM grids, the off-centre response, all 36 genuine native-centre responses and authentic Geofabric catchment are retained as original individual files in the approved [test-data fixture](https://github.com/Chain-Frost/ryan-tools-test-data/tree/b7fca6986abb870564452c6ed8f886461e2e8a10/hydrology/spatial-ifd-nsw-2026-12-01). All source hashes and 11,700 cell-event pairs independently verified. No new acquisition required.
+3. The full-grid and cross-source catchment diagnostics are complete. Obtain ARR scalar datum and raw rounding/sampling confirmation, then adjudicate the archived 92 five-minute differences under the original precision protocol. Do not declare provider-certified parity from the retrospective rounding diagnostic.
+4. Authentic catchment weighting and normalization have passed independent numerical verification for both sources on Windows 3.11/3.14. Keep the wrapper repository-only pending scientific disposition; reconcile the stable API with #350 without modifying its branch.
+5. Keep PR #351 in draft pending provider convention/precision disposition and final integrated-head qualification. Prior Windows 3.11/3.14 and hosted checks are retained. Do not merge or release without owner/coordinator approval.
 
 ## Validation and delivery
 
@@ -304,7 +304,7 @@ reference data.
 ## Native fixture intake and offline regression (2026-12-01)
 
 Owner-approved [test-data PR #5](https://github.com/Chain-Frost/ryan-tools-test-data/pull/5)
-merged at `5c97b1b7bd898422b88a29d6109e2859084c1cf7`. The parent `tests/test_data` gitlink pins that revision.
+merged at `5c97b1b7bd898422b88a29d6109e2859084c1cf7`. At the initial intake checkpoint the parent `tests/test_data` gitlink pinned that revision.
 The [fixture directory](https://github.com/Chain-Frost/ryan-tools-test-data/tree/5c97b1b7bd898422b88a29d6109e2859084c1cf7/hydrology/spatial-ifd-nsw-2026-12-01)
 contains 522 original BoM ASCII grids, the original GDA94 PRJ, the original ARR 2026v1 JSON
 and hash/provenance manifests. No source ZIP or converted raster is tracked.
@@ -504,8 +504,8 @@ were retrieved 2026-12-01 UTC, with `outFields=*`, `returnGeometry=true`, `f=jso
 
 | Response | Request | SHA-256 |
 | --- | --- | --- |
-| [Service CRS](evidence/spatial-ifd/ahgf-26775986.json) | default, EPSG:3857 | ad7dc6dbe153ac54fd84854aa568474abf21ca2b999bb3146d64c56700bf7c18 |
-| [Reference CRS](evidence/spatial-ifd/ahgf-26775986-gda94.json) | outSR=4283 | 8c377b295735cdce5c5955b3f5df459d35d9f80a19da876d6fe5ceb726e65907 |
+| [Service CRS](https://github.com/Chain-Frost/ryan-tools-test-data/blob/b7fca6986abb870564452c6ed8f886461e2e8a10/hydrology/spatial-ifd-nsw-2026-12-01/catchment-26775986/ahgf-26775986.json) | default, EPSG:3857 | ad7dc6dbe153ac54fd84854aa568474abf21ca2b999bb3146d64c56700bf7c18 |
+| [Reference CRS](https://github.com/Chain-Frost/ryan-tools-test-data/blob/b7fca6986abb870564452c6ed8f886461e2e8a10/hydrology/spatial-ifd-nsw-2026-12-01/catchment-26775986/ahgf-26775986-gda94.json) | outSR=4283 | 8c377b295735cdce5c5955b3f5df459d35d9f80a19da876d6fe5ceb726e65907 |
 
 The inverse Web Mercator and inverse **GDA94 to WGS 84 (2)** operations reproduced
 all 329 GDA94 ring positions within 1.97e-12 degrees of the service output. The default
@@ -550,10 +550,9 @@ replay remain open on #351 and #240.
 ## Approved 36-centre acquisition and offline replay (2026-12-01)
 
 All 36 approved native-centre requests returned ARR **2026v1**. The [capture
-manifest](evidence/spatial-ifd/arr-native-captures.csv) records the source URL,
+manifest](https://github.com/Chain-Frost/ryan-tools-test-data/blob/b7fca6986abb870564452c6ed8f886461e2e8a10/hydrology/spatial-ifd-nsw-2026-12-01/arr-native-centres/arr-native-captures.csv) records the source URL,
 request coordinates, archive member, version, byte count, SHA-256, retrieval and cache
-insertion UTC. The [raw ZIP](evidence/spatial-ifd/arr-native-2026v1.zip) retains the entire
-unchanged JSON from each GET. ZIP SHA-256 is
+insertion UTC. The original raw ZIP at acquisition commit `e5cba1a79408ff042824e626ec7153a3070e088c` was verified and extracted into [individual original JSON files](https://github.com/Chain-Frost/ryan-tools-test-data/tree/b7fca6986abb870564452c6ed8f886461e2e8a10/hydrology/spatial-ifd-nsw-2026-12-01/arr-native-centres) under test-data PR #6. Original archive SHA-256 was
 `7a6818278db1f9fe28cd993afbd932f208524eefbb030f477656e71438f37002`.
 First receipt 06:19:30 UTC, final cache admission 06:27:11 UTC. The first receipt time
 comes from the HTTP Date and local download time. Subsequent times are the UTC cache
@@ -653,3 +652,30 @@ offline Windows replays are complete. No repeat download is needed. Formal scien
 equivalence remains open pending independent confirmation of the scalar datum, sampling
 and source precision rules, followed by application of F2 to the archived values.
 Keep the 92 exact-decimal differences visible. Next review 2026-12-12 or on provider response.
+
+## Complete fixture adoption and permanent regression (2026-12-01)
+
+[Data-only PR #6](https://github.com/Chain-Frost/ryan-tools-test-data/pull/6) merged at
+`b7fca6986abb870564452c6ed8f886461e2e8a10`. The independent [hosted extraction and verification](https://github.com/Chain-Frost/ryan-tools-test-data/actions/runs/46591682038)
+passed on Python 3.11. It verified the original archive SHA-256 and CRC, all 36
+original member hashes/byte lengths, exact request coordinates, source axes and
+version, both original catchment response hashes/CRS and all 11,700 cell-event
+pairs against the retained BoM ASCII tokens and existing decimal comparison CSV.
+Independent counts and metrics reproduced 11,608 exact pairs, 92 differences
+confined to five minutes, max 0.05 mm and RMSE 0.002988582261143891 mm.
+The [intake receipt](https://github.com/Chain-Frost/ryan-tools-test-data/blob/b7fca6986abb870564452c6ed8f886461e2e8a10/hydrology/spatial-ifd-nsw-2026-12-01/arr-native-centres/independent-intake.json)
+also independently reproduced the retrospective nearest-tenth diagnostic. No new
+ARR queries or source transformations. A shallow hosted checkout initially failed
+to switch to the data-only base after successful source verification; fetching
+the exact base fixed publication. Only original data/provenance and documentation
+are merged into data main; no acquisition or extraction workflow is included.
+
+The parent now pins the merged data revision. Removed the duplicate source ZIP,
+capture manifest and both raw Geofabric JSON files from the parent branch tip;
+historical evidence and original archive identity remain in Git history. Keep
+derived comparison CSVs and accepted area/mean receipts here. Permanent offline
+regression now exercises all 36 genuine point responses and 325 events, exact
+source residuals and the authentic catchment on both depth arrays. The new
+regression requires integrated CI; no new test pass or formal provider
+equivalence is asserted by this commit. Scientific gate remains limited to
+provider scalar datum, sampling and raw precision confirmation.

@@ -1,17 +1,22 @@
-"""Offline regression against the retained native BoM grids and one genuine ARR point.
+"""Offline regression on retained BoM grids and authentic ARR responses.
 
-The supplied point is not at a native cell centre. These checks preserve the
-observed diagnostic and do not establish spatial-grid or request-datum parity.
+Keep the observed source differences visible; do not infer a provider-certified
+rounding tolerance or scalar request datum from this population.
 """
 
+import csv
 import hashlib
 import json
+from collections import Counter
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import TypedDict, cast
 
 import numpy as np
+import numpy.typing as npt
 import pytest
+from shapely.geometry import Polygon
 
 from ryan_library.functions.hydrology.spatial_ifd import (
     GDA94,
@@ -20,9 +25,11 @@ from ryan_library.functions.hydrology.spatial_ifd import (
     IFDSource,
     Point,
     PointCache,
+    SpatialIFDGrid,
     collect_grids,
     inspect_cache,
 )
+from ryan_library.functions.hydrology.spatial_ifd_catchments import CatchmentWeights, catchment_weights
 from ryan_library.functions.hydrology.spatial_ifd_rasters import compare_reference, read_reference_raster
 
 FIXTURE = Path(__file__).resolve().parents[2] / "test_data" / "hydrology" / "spatial-ifd-nsw-2026-12-01"
@@ -235,3 +242,150 @@ def test_genuine_point_cache_and_native_cell_diagnostic(tmp_path: Path) -> None:
         compare_reference(grids[0], reference)
     assert reopened.get(POINT, SOURCE) == raw
     assert (FIXTURE / "results(2).json").read_bytes() == raw
+
+NATIVE_CAPTURES = FIXTURE / "arr-native-centres"
+NATIVE_SOURCE = IFDSource(SOURCE.table_path, "nsw-native-centres-2026v1", GDA94)
+
+
+class _CatchmentGeometry(TypedDict):
+    rings: list[list[list[float]]]
+
+
+class _CatchmentFeature(TypedDict):
+    attributes: dict[str, int]
+    geometry: _CatchmentGeometry
+
+
+class _CatchmentResponse(TypedDict):
+    spatialReference: dict[str, int]
+    features: list[_CatchmentFeature]
+
+
+def _admit_native_captures(cache: PointCache) -> dict[tuple[int, int], _RawTable]:
+    """Validate the original bytes before admitting each exact native point."""
+    with (NATIVE_CAPTURES / "arr-native-captures.csv").open(encoding="utf-8-sig", newline="") as stream:
+        manifest = list(csv.DictReader(stream))
+    tables: dict[tuple[int, int], _RawTable] = {}
+    for (row, col, point), entry in zip(NATIVE_GRID.points(), manifest, strict=True):
+        assert (int(entry["row_zero_based"]), int(entry["column_zero_based"])) == (row, col)
+        assert Decimal(entry["native_latitude_gda94"]) == point.latitude
+        assert Decimal(entry["native_longitude_gda94"]) == point.longitude
+        name = f"r{row:02d}_c{col:02d}.json"
+        assert entry["raw_response_filename"] == name
+        raw = (NATIVE_CAPTURES / name).read_bytes()
+        assert len(raw) == int(entry["bytes"])
+        assert hashlib.sha256(raw).hexdigest() == entry["sha256"]
+        doc = cast("_RawResponse", json.loads(raw, parse_float=Decimal))
+        assert doc["datahub_version"] == entry["version"] == "2026v1"
+        independent = doc["layers"]["AllIFDDatasets"]["BoM IFD Depths"]
+        table = cache.store(point, NATIVE_SOURCE, raw)
+        assert table.durations_min == tuple(independent["index"]) == BOM_DURATIONS[4:]
+        assert table.aeps_percent == tuple(float(aep) for aep in independent["columns"]) == ARR_AEPS
+        assert cache.get(point, NATIVE_SOURCE) == raw
+        tables[row, col] = independent
+    assert len(tables) == 36
+    return tables
+
+
+def _authentic_catchment_weights() -> tuple[CatchmentWeights, npt.NDArray[np.float64]]:
+    raw = (FIXTURE / "catchment-26775986" / "ahgf-26775986-gda94.json").read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == "8c377b295735cdce5c5955b3f5df459d35d9f80a19da876d6fe5ceb726e65907"
+    doc = cast("_CatchmentResponse", json.loads(raw))
+    assert doc["spatialReference"]["wkid"] == 4283
+    assert len(doc["features"]) == 1
+    feature = doc["features"][0]
+    assert feature["attributes"]["HydroID"] == 26775986
+    rings = feature["geometry"]["rings"]
+    assert len(rings) == 1
+    assert len(rings[0]) == 329
+    actual = catchment_weights(NATIVE_GRID, Polygon(rings[0]))
+    # Independent Australian Albers area receipt, Windows Python 3.11.16,
+    # docs/work/evidence/spatial-ifd/wpf-areas-3.11.16.csv.
+    expected = np.zeros((6, 6), dtype=np.float64)
+    expected[3, 1] = 319686.163476447
+    expected[3, 2] = 1210223.972908626
+    expected[4, 0] = 156592.228569851
+    expected[4, 1] = 4116438.746461614
+    expected[4, 2] = 1364227.062311095
+    total = float(np.sum(expected))
+    assert actual.catchment_area_m2 == pytest.approx(total, rel=1e-6)
+    assert actual.covered_area_m2 == pytest.approx(total, rel=1e-6)
+    assert float(np.sum(np.abs(actual.areas_m2 - expected))) / total <= 1e-6
+    np.testing.assert_array_equal(actual.areas_m2 > 0, expected > 0)
+    return actual, expected
+
+
+def _check_catchment_event(
+    grid: SpatialIFDGrid, weights: CatchmentWeights, independent_areas: npt.NDArray[np.float64]
+) -> None:
+    mean = float(np.average(grid.depths_mm, weights=independent_areas))
+    assert weights.mean_depth(grid) == pytest.approx(mean, rel=1e-6)
+    factors = weights.multipliers(grid)
+    np.testing.assert_allclose(factors, grid.depths_mm / mean, rtol=1e-6, atol=0)
+    assert float(np.average(factors, weights=weights.areas_m2)) == pytest.approx(1.0, rel=0, abs=1e-12)
+
+
+def _native_event_residuals(
+    grid: SpatialIFDGrid, expected: list[list[Decimal]], aep: Decimal
+) -> list[Decimal]:
+    code = AEP_ALIASES.get(aep, int(aep * 1000))
+    path = _bom_path(grid.duration_min, code)
+    raw_reference = _raw_depths(path)
+    reference = read_reference_raster(path, assume_crs=GDA94)
+    assert reference.spec == grid.spec
+    assert reference.valid.all()
+    original = np.asarray(raw_reference, dtype=np.float64)
+    np.testing.assert_array_equal(grid.depths_mm, np.asarray(expected, dtype=np.float64))
+    np.testing.assert_allclose(reference.depths_mm, original, rtol=float(np.finfo(np.float32).eps), atol=0)
+    residuals = [
+        value - depth
+        for row, ref_row in zip(expected, raw_reference, strict=True)
+        for value, depth in zip(row, ref_row, strict=True)
+    ]
+    report = compare_reference(grid, reference)
+    assert report.compared_cells == 36
+    assert report.reference_nodata_cells == 0
+    representation_error = float(np.max(np.abs(reference.depths_mm - original))) + 1e-12
+    assert report.max_absolute_mm == pytest.approx(float(max(map(abs, residuals))), rel=0, abs=representation_error)
+    return residuals
+
+
+def test_full_native_population_and_authentic_catchment_offline(tmp_path: Path) -> None:
+    """Replay every retained cell/event pair and both sources' catchment weighting."""
+    cache_path = tmp_path / "native-ifd.sqlite3"
+    tables = _admit_native_captures(PointCache(cache_path))
+    events = tuple(IFDEvent(duration, aep) for duration in BOM_DURATIONS[4:] for aep in ARR_AEPS)
+    cache = PointCache(cache_path)
+    coverage = inspect_cache(NATIVE_GRID, NATIVE_SOURCE, cache, events)
+    assert coverage.cached_cells == 36
+    assert not coverage.missing_points
+    grids = collect_grids(NATIVE_GRID, NATIVE_SOURCE, cache, events, fetcher=_reject_fetch)
+    assert len(grids) == 325
+    weights, independent_areas = _authentic_catchment_weights()
+    nonexact: Counter[tuple[int, Decimal]] = Counter()
+    residuals: list[Decimal] = []
+    for index, (event, grid) in enumerate(zip(events, grids, strict=True)):
+        assert (grid.duration_min, grid.aep_percent) == (event.duration_min, event.aep_percent)
+        assert grid.spec == NATIVE_GRID
+        assert (grid.cached_cells, grid.fetched_cells) == (36, 0)
+        duration_index, aep_index = divmod(index, len(ARR_AEPS))
+        expected = [[tables[row, col]["data"][duration_index][aep_index] for col in range(6)] for row in range(6)]
+        aep = Decimal(str(event.aep_percent))
+        differences = _native_event_residuals(grid, expected, aep)
+        nonexact[event.duration_min, aep] += sum(value != 0 for value in differences)
+        residuals.extend(differences)
+        _check_catchment_event(grid, weights, independent_areas)
+        code = AEP_ALIASES.get(aep, int(aep * 1000))
+        reference = read_reference_raster(_bom_path(event.duration_min, code), assume_crs=GDA94)
+        _check_catchment_event(replace(grid, depths_mm=reference.depths_mm), weights, independent_areas)
+
+    # Fixed observations, not a permissive engineering equivalence threshold.
+    assert len(residuals) == 11700
+    assert sum(value == 0 for value in residuals) == 11608
+    assert {event: count for event, count in nonexact.items() if count} == {
+        (5, Decimal("63.2")): 34,
+        (5, Decimal("50")): 32,
+        (5, Decimal("39.35")): 26,
+    }
+    assert min(residuals) == Decimal("-0.05")
+    assert max(residuals) == Decimal("0.05")
