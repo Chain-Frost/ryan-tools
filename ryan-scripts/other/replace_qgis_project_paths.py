@@ -67,7 +67,7 @@ def _replace(document: bytes, old: str, new: str) -> tuple[bytes, int]:
         raise ValueError(message)
     # Include file:///Q:/ and URL-encoded colons/separators; retain slash style.
     # A boundary avoids replacing the tail of strings such as OTHERQ:/.
-    pattern = re.compile(r"(?<![\w])" + re.escape(old[0]) + r"(?P<colon>:|%3a)(?=[/\\]|%2f|%5c)", re.I)
+    pattern = re.compile(r"(?<![\w])" + re.escape(old[0]) + r"(?P<colon>:|%3a)(?=[/\\]|%2f|%5c)", re.IGNORECASE)
     changed, count = pattern.subn(lambda match: new[0] + match["colon"], text)
     result = changed.encode("utf-8")
     if document.startswith(b"\xef\xbb\xbf"):
@@ -127,7 +127,7 @@ def _process(project: Path, *, old: str, new: str, suffix: str, write: bool) -> 
     return count
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:  # noqa: C901 - Keep CLI selection and per-project reporting together.
     """Select projects independently of script location and process each once."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--version", action="version", version=SCRIPT_VERSION)
@@ -178,12 +178,17 @@ def main(argv: list[str] | None = None) -> int:
         for project in projects:
             try:
                 changed += bool(
-                    _process(project, old=args.old_drive, new=args.new_drive, suffix=args.output_suffix, write=args.write)
+                    _process(
+                        project, old=args.old_drive, new=args.new_drive, suffix=args.output_suffix, write=args.write
+                    )
                 )
             except (OSError, ValueError, BadZipFile, ET.ParseError) as error:
                 print(f"ERROR {project}: {error}", file=sys.stderr)
                 if args.write:
-                    print("An incomplete output may remain after an I/O failure; inspect it before retrying.", file=sys.stderr)
+                    print(
+                        "An incomplete output may remain after an I/O failure; inspect it before retrying.",
+                        file=sys.stderr,
+                    )
                 failures += 1
         print(
             f"Checked {len(projects)} projects; {changed} with replacements; {failures} failures. "

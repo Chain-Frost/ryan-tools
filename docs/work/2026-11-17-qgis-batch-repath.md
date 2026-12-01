@@ -1,32 +1,85 @@
-# QGIS batch drive-prefix replacement
+# QGIS batch drive-prefix replacement and resource delivery
 
-- Status: Needs review; functional Windows acceptance passes, static tools blocked.
-- Owner: ChatGPT / maintainer.
-- Updated: 2026-11-17. Next review: 2026-11-24.
-- Branch: `feat/qgis-batch-repath`; worktree `C:/Codex-local/ryan-tools-qgis-repath`.
-- Scope: maintained standalone `ryan-scripts/other/replace_qgis_project_paths.py`;
-  folder or selected QGS/QGZ files, optional recursion, independent target directory,
-  editable defaults and CLI overrides, Q: to W: throughout XML, separate copies only.
-- Validation: Windows Python 3.14.4 disposable smoke passes for forward/backslash
-  and encoded/file URL paths, exact expected XML bytes, QGS companion/QGZ embedded
-  QGD and unknown ZIP member/comment preservation, preview, selection, recursion,
-  existing outputs, missing inputs/directory, corrupt ZIP and active QGD journal
-  refusal. Original hashes unchanged. Syntax and piped-source CLI help pass.
-  Repository documentation checker passes for all five changed Markdown files
-  with `--links-only`; staged whitespace checks pass.
-- Actual supplied P: project: read-only preview succeeds, 279 matching prefixes;
-  no project copy written and no referenced data accessed.
-- Environment limitation: endpoint control blocks Ruff, Pyright's Node and WSL
-  with WinError 5. Direct Python script reads on the new local worktree silently
-  return empty source; `cmd /c type ... | python - ...` executes the actual source
-  and was used for CLI smoke. Do not credit blocked static checks as passing.
-- The identical script was also copied to the user's W: checkout as an untracked
-  convenience copy. Direct `python ... --help` and the real-project preview both
-  pass from W:, including opening/closing installed-package banners.
-- Delivery: scoped local commit on the branch; no merge or release. Script remains
-  repository-only and is not added to wheel or MCP. Optional banner uses installed
-  ryan-tools when available; otherwise no package dependency or build is needed.
-- Next action: run Ruff format/lint and strict Pyright on the single new script
-  on an endpoint allowing the tools, review, and optionally reopen a disposable
-  output in QGIS. A maintainer can then integrate this branch. The existing
-  QGIS comparison and other overdue work-register reviews remain separate.
+| Field | Value |
+| --- | --- |
+| Status | Needs review; local checks pass, hosted and native resource acceptance pending |
+| Owner | Unassigned |
+| Created | 2026-11-17 |
+| Updated | 2026-12-01 |
+| Next review | 2026-12-08 |
+| Branch | `feat/qgis-batch-repath` |
+| Worktree | `C:/Codex-local/ryan-tools-qgis-repath` |
+| Baseline | Current main `03b50c6f`; merged without rewriting existing repather history |
+
+## Outcome and scope
+
+Deliver the existing maintained standalone
+[`replace_qgis_project_paths.py`](../../ryan-scripts/other/replace_qgis_project_paths.py)
+with folder/selected-project modes, preview by default and separate repaired QGS/QGZ
+copies. Preserve companion QGD files and ZIP attachments/comments. Original
+projects and existing outputs are protected. Incomplete new copies can remain
+after I/O failures and are reported explicitly.
+
+The user authorized resource and plugin submodules in the same parent PR. Keep
+independent repositories and publish their changes before pinning them:
+
+- [qgis-resources #8](https://github.com/Chain-Frost/qgis-resources/pull/8):
+  `5579228613ded10592cb4b12dc2d588bb9b3b8b2`, loaded/active FLT-to-COG scripts.
+  These deliberately assign source EPSG:28350 and may change PRJ sidecars; native
+  QGIS 4/GDAL and Windows/UNC acceptance remain pending. Separate from ryan-tools #368.
+- [excel-resources #1](https://github.com/Chain-Frost/excel-resources/pull/1):
+  `f03af8154050feb9ce987861a9034a1e99f737c6`, ARR Data Hub 2026 workbook via LFS.
+  Excel recalculation and engineering/formula acceptance remain pending.
+- [QGIS-TUFLOW-Plugin #1](https://github.com/Chain-Frost/QGIS-TUFLOW-Plugin/pull/1):
+  register the existing clean checkout as an optional submodule at already
+  published `bef11d6b194e26af8dc3f4fccbb806a1c3da3c92`. No plugin code changed.
+- Keep main's test-data pin `4535ff86`; the user's checkout at `f3c49e8` is an
+  older ancestor and must not remove the accepted RORB corpus.
+
+Repather stays repository-only, outside the wheel and MCP catalogue. MCP
+discovery was assessed: selected project XML repair remains a reviewed CLI
+operation with broad XML replacement, not a newly exposed agent tool. No
+library or package metadata changes; no wheel build required. No submodule
+merge or parent merge is authorized by this delivery.
+
+## Validation and delivery
+
+2026-12-01, Windows / normal Python 3.14.4:
+
+- Repather Ruff 0.16.6 lint and format pass.
+- Disposable source-executed smoke passes: QGS preview/write and exact drive
+  replacements, companion QGD preservation, unchanged original hashes, existing
+  output refusal, QGZ attachments/comment preservation, active QGD journal and
+  missing-input refusal. No private project was opened or modified.
+- Both changed resource scripts pass Ruff lint/format, Python 3.12 grammar and
+  compilation. QGIS MCP execution was unavailable; no native acceptance claimed.
+- Workbook OOXML ZIP integrity passes: six worksheets, zero external workbook
+  links, zero embedded VBA projects; SHA256
+  `60290c8ee32096139598ca734a098a08e3af1f4b6a17ae100f97eeb82812fa1c`,
+  67,445 bytes. Staged LFS pointer and successful upload match.
+- Local Pyright is unavailable: Node execution fails with Windows access denied.
+  Require final-head hosted validation; do not count this as a pass.
+- Repository documentation checker passes for all seven default READMEs and
+  central-index coverage; explicit links-only checks pass for six changed documents.
+  The checker was executed from source piped through cmd to avoid silent empty
+  Python entry-point reads.
+- Focused script-inventory pytest collection is unavailable locally: file reads
+  fail with bad-file-descriptor errors. Require hosted inventory coverage.
+- Resource commits are pushed and separate review PRs are open. Parent delivery
+  is being committed/pushed on the existing repather branch. No existing parent
+  PR was found across all historical PR pages/head lookup.
+- Original W: worktree, dirty resource checkouts, cache files and nested plugin
+  remain intact; raster/DXF/project settings are outside this parent change.
+
+## Next action
+
+Publish the parent PR from the reused branch, record its exact-head hosted
+checks, and obtain review of all linked resource and plugin PRs. Complete native
+QGIS and Excel acceptance before treating those resource workflows as qualified.
+
+## Historical evidence
+
+2026-11-17 validation recorded mapped/UNC and encoded/file URL replacements,
+selection/recursion, source preservation and QGS/QGZ/QGD checks. That earlier
+record also noted a 279-replacement preview of the supplied P: project. These
+are historical receipts, not rerun or expanded during this delivery.
