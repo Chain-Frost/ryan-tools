@@ -17,6 +17,7 @@ from loguru import logger
 
 from ...functions.tuflow.command_plan import CommandPlan
 from ...functions.tuflow.execution_history import CompletionSession, CsvExecutionLog, identify_runs, select_pending
+from ...functions.tuflow.model_features import inspect_model_features
 from ...functions.tuflow.runner_settings import CONT, OP
 from .simulation_runner import (
     AdvisoryInputCheck,
@@ -39,6 +40,7 @@ class WorkflowControls:
     continuation: CONT = CONT.RESUME
     export_commands: bool = True
     check_inputs: bool = True
+    preflight_report_csv: Path | None = None
 
     def __post_init__(self) -> None:
         if type(self.operation) is not OP or type(self.continuation) is not CONT:
@@ -135,6 +137,33 @@ def _warn_optional_file_paths(plan: CommandPlan, settings: RunnerSettings, follo
             )
 
 
+def _log_model_features(plan: CommandPlan, settings: RunnerSettings) -> None:
+    """Show declarations once per planned TCF; isolate failures from execution."""
+    tcfs = sorted({Path(str(run.tcf)) for run in plan.runs}, key=str)
+    if not tcfs:
+        return
+    logger.info("Model options from TCF/Read File (advisory; the solver TLF is authoritative):")
+    for tcf in tcfs:
+        path = tcf if tcf.is_absolute() else (settings.working_directory / tcf).absolute()
+        display = display_runner_path(tcf, settings.working_directory)
+        try:
+            features = inspect_model_features(path)
+        except Exception as exc:  # noqa: BLE001 - optional per-TCF advisory must not block a planned run
+            logger.warning(
+                "  {}: SGS=UNKNOWN | SGS target distance=UNKNOWN | Quadtree=UNKNOWN (advisory inspection failed: {})",
+                display,
+                exc,
+            )
+            continue
+        logger.info(
+            "  {}: SGS={} | SGS target distance={} | Quadtree={}",
+            display,
+            features.sgs,
+            features.target_distance,
+            features.quadtree,
+        )
+
+
 def run_simulation_workflow(
     settings: RunnerSettings,
     controls: WorkflowControls,
@@ -161,6 +190,7 @@ def run_simulation_workflow(
     # inspecting GPUs or launching any solver.
     plan = prepare_plan(settings)
     _warn_optional_file_paths(plan, settings, follow_up)
+    _log_model_features(plan, settings)
     logger.info(
         "Selected {} unique simulations ({} duplicates discarded; {} source files).",
         len(plan.runs),
@@ -176,7 +206,12 @@ def run_simulation_workflow(
         logger.success("Export-only: no solver processes, GPU scan or input checking.")
         return WorkflowOutcome(controls.operation, export_path=destination)
     if controls.operation is OP.PREFLIGHT_ONLY:
-        return WorkflowOutcome(controls.operation, export_path=destination, preflight_passed=check_plan_only(plan))
+        preflight_passed = (
+            check_plan_only(plan)
+            if controls.preflight_report_csv is None
+            else check_plan_only(plan, report_csv=controls.preflight_report_csv)
+        )
+        return WorkflowOutcome(controls.operation, export_path=destination, preflight_passed=preflight_passed)
     result, skipped = _run_with_history(plan, settings, controls, interruption=interruption)
     return WorkflowOutcome(controls.operation, export_path=destination, batch=result, skipped=skipped)
 

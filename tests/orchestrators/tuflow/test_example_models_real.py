@@ -16,7 +16,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit
-from urllib.request import url2pathname
+from urllib.request import url2pathname  # pyright: ignore[reportDeprecated] -- Python 3.11 lacks Path.from_uri.
 
 import pytest
 
@@ -138,13 +138,13 @@ def test_all_example_models_public_validation(example_plan: CommandPlan, tmp_pat
     parts = urlsplit(source_url)
     assert parts.scheme == "file", diagnostic.message
     # Resolve deliberately to compare physical installed source with the checked wheel.
-    assert Path(url2pathname(parts.path)).resolve() == expected_wheel.resolve(), diagnostic.message
+    assert Path(url2pathname(parts.path)).resolve() == expected_wheel.resolve(), diagnostic.message  # pyright: ignore[reportDeprecated] -- Python 3.11 lacks Path.from_uri.
     archive_info = direct_url.get("archive_info")
     assert isinstance(archive_info, dict), diagnostic.message
     source_info = cast(dict[str, object], archive_info)
     hashes = source_info.get("hashes")
     sha = cast(dict[str, object], hashes).get("sha256") if isinstance(hashes, dict) else None
-    accepted_sha = "41facdb3b220a9d032e7fb7e3a5ea94dee76a0e910fbeb0a5caf44289a6f4870"
+    accepted_sha = "b223a803d5c900b85c50855fc18128855dde016ac60e191de63043b440538fc3"
     assert sha == accepted_sha or source_info.get("hash") == f"sha256={accepted_sha}", diagnostic.message
     assert expected_wheel.name in diagnostic.source, diagnostic.message
     output = Path(os.environ.get("TUFLOW_EXAMPLE_REPORT_DIR", str(tmp_path))).absolute()

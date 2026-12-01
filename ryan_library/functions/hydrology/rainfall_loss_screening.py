@@ -1,6 +1,6 @@
 """Conservative, rainfall-excess-only screening of design storm temporal patterns.
 
-The input adapters intentionally reuse the BoM reader in 'runoff_routing.bom_ifd'
+The input adapters intentionally reuse the BoM reader in 'pyrorb.bom_ifd'
 (if installed) and the ARR 2026 assembly in 'pytuflow.arr'. Neither is copied here.
 A zero verdict applies only to the selected patterns and stated loss convention;
 it is not a statement about routed model discharge or unexamined patterns.
@@ -165,19 +165,18 @@ def _steps(
     return tuple((depth * fraction, float(timestep_min)) for fraction in _fractions(increments, name))
 
 
-def _rainfall_excess(steps: Sequence[tuple[float, float]], losses: LossSpec) -> tuple[float, float, float]:
-    """Compute each TP bin's effective rain and aggregate it across the whole storm.
+def rainfall_excess_increments(steps: Sequence[tuple[float, float]], losses: LossSpec) -> tuple[float, ...]:
+    """Apply the shared IL/CL or IL/coefficient convention per (mm, minutes) bin.
 
-    Fractional CL timing uses the post-IL rainfall fraction of the crossing bin.
-    Explicit full_increment timing instead applies the *whole* bin's CL capacity
-    when IL is exhausted, following the separately researched experimental
-    RORBwin 6.52 candidate. Neither profile has full native-model acceptance.
+    Neither crossing-bin timing option is qualified as native TUFLOW equivalence.
     """
     il_remaining = losses.initial_loss_mm
-    total_excess = 0.0
-    peak_rate = 0.0
-    max_bin = 0.0
+    increments: list[float] = []
     for rain, dt in steps:
+        _nonnegative(rain, "Rainfall increment")
+        if not isfinite(dt) or dt <= 0:
+            msg = "Rainfall timestep must be finite and positive"
+            raise ValueError(msg)
         consumed_il = min(il_remaining, rain)
         il_remaining -= consumed_il
         after_il = rain - consumed_il
@@ -192,9 +191,19 @@ def _rainfall_excess(steps: Sequence[tuple[float, float]], losses: LossSpec) -> 
             continuing_fraction = 1.0 if losses.continuing_loss_timing == "full_increment" else post_il_fraction
             continuing_capacity = continuing_loss * dt / 60.0 * continuing_fraction
             excess = after_il - min(after_il, continuing_capacity)
+        increments.append(excess)
+    return tuple(increments)
+
+
+def _rainfall_excess(steps: Sequence[tuple[float, float]], losses: LossSpec) -> tuple[float, float, float]:
+    """Summarize the shared per-interval loss accounting."""
+    total_excess = 0.0
+    peak_rate = 0.0
+    max_bin = 0.0
+    for excess, (_, dt) in zip(rainfall_excess_increments(steps, losses), steps, strict=True):
         total_excess += excess
-        max_bin = max(max_bin, excess)
         peak_rate = max(peak_rate, excess * 60.0 / dt)
+        max_bin = max(max_bin, excess)
     return total_excess, peak_rate, max_bin
 
 
@@ -410,6 +419,7 @@ def screen_arr_events(
     runoff_coefficients_by_aep: Mapping[str, float] | None = None,
     losses_by_aep: Mapping[str, LossSpec | Mapping[int, LossSpec]] | None = None,
     default_losses: LossSpec | None = None,
+    losses_by_event: Mapping[tuple[str, int, str | None], LossSpec] | None = None,
     continuing_loss_timing: Literal["fractional", "full_increment"] = "fractional",
     complete_storm: bool = False,
     source_preburst_ratios: Mapping[tuple[str, int, str | None], float | None] | None = None,
@@ -427,8 +437,15 @@ def screen_arr_events(
         coeff = runoff_coefficients_by_aep.get(name) if runoff_coefficients_by_aep is not None else None
         selection = losses_by_aep.get(name) if losses_by_aep is not None else None
         selected_losses = selection.get(int(item.duration)) if isinstance(selection, Mapping) else selection
-        override = selected_losses if selected_losses is not None else default_losses
         scenario = str(item.cc_scenario) if item.cc_scenario is not None else None
+        event_key = (name, int(item.duration), scenario)
+        override = (
+            losses_by_event[event_key]
+            if losses_by_event is not None and event_key in losses_by_event
+            else selected_losses
+            if selected_losses is not None
+            else default_losses
+        )
         if override is not None and complete_storm and item.preburst is None:
             ratio = (
                 source_preburst_ratios.get((name, int(item.duration), scenario))
@@ -514,7 +531,7 @@ def screen_bom_ifd(
     arf_by_event: Mapping[tuple[str, int], float] | None = None,
     rainfall_multiplier: float = 1.0,
 ) -> tuple[PatternScreen, ...]:
-    """Screen existing 'runoff_routing.bom_ifd.BoMIFD' using PyTUFLOW TPs.
+    """Screen existing 'pyrorb.bom_ifd.BoMIFD' using PyTUFLOW TPs.
 
     AEP strings remain exact (EY, percentage and '1 in N' are not interchangeable).
     Losses may be a fixed AEP entry or a duration-keyed AEP entry. Burst IL
@@ -555,7 +572,7 @@ def screen_bom_ifd(
             ):
                 try:
                     patterns = tuple(_pytuflow_pattern(p) for p in temporal_patterns.patterns(duration, name))
-                except LookupError, ValueError:
+                except (LookupError, ValueError):
                     pass
                 except Exception as exc:  # noqa: BLE001 - isolate external TP provider
                     # A provider may raise its own domain-specific missing-pattern
@@ -601,7 +618,7 @@ def screen_bom_ifd_csv(
         reader_name: str = "read_bom_ifd_csv"
         reader = cast(
             "Callable[[Path], _BoMSource]",
-            getattr(import_module("runoff_routing.bom_ifd"), reader_name),
+            getattr(import_module("pyrorb.bom_ifd"), reader_name),
         )
     except ImportError as exc:
         msg = (
