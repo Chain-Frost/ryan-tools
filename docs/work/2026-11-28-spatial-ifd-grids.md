@@ -353,3 +353,14 @@ Next scientific gate: confirm datum, sampling and precision assumptions before a
 36-point native-centre comparison. Obtain authentic catchment geometry and use the independent
 area/normalization protocol above. The reference raster is no longer a blocker; full-grid and
 catchment acceptance remain open. No new network requests or inferred permission.
+
+### Integrated-head preflight correction
+
+[Run 46543612838](https://github.com/Chain-Frost/ryan-tools/actions/runs/46543612838) at
+`0fc0bcc179ec5422c1a9a00e043994ef7776f106` passed script inventory (168/84),
+accepted-wheel verification and patch whitespace. Ruff reported PT018 in the new test's
+combined row/column assertion; Policy and expensive jobs did not execute their checks.
+Split the assertion without changing its meaning. Repeated the same isolated exact-source
+fixture run: **2 passed in 0.72 s**, corrected test Git blob
+`e88f86960e8d40a56164101a698db0d499b49ba5`. Fresh integrated-head hosted results are required;
+this is not a Windows or complete-repository test pass.

@@ -126,7 +126,8 @@ def _raw_depths(path: Path) -> list[list[Decimal]]:
         "nodata_value": "-9999",
     }, path.name
     values = [[Decimal(token) for token in line.split()] for line in lines[6:]]
-    assert len(values) == 6 and all(len(row) == 6 for row in values), path.name
+    assert len(values) == 6, path.name
+    assert all(len(row) == 6 for row in values), path.name
     return values
 
 
