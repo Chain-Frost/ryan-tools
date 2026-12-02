@@ -658,6 +658,26 @@ _LAYER_REFERENCE_COLUMNS = frozenset(
 )
 
 
+def _canonical_value(value: object, table: str, column: str, geometry_srs: dict[str, int]) -> tuple[bytes, bytes]:
+    if value is None:
+        tag, payload = b"N", b""
+    elif column in geometry_srs:
+        if not isinstance(value, bytes):
+            raise GeoPackageComparisonError(f"declared geometry is not a BLOB: {table}.{column}")  # noqa: EM102
+        tag, payload = b"B", _geometry_wkb(value, geometry_srs[column])
+    elif isinstance(value, int):
+        tag, payload = b"I", str(value).encode("ascii")
+    elif isinstance(value, float):
+        tag, payload = b"F", struct.pack(">d", value)
+    elif isinstance(value, str):
+        tag, payload = b"T", value.encode("utf-8")
+    elif isinstance(value, bytes):
+        tag, payload = b"B", value
+    else:
+        raise GeoPackageComparisonError(f"unsupported SQLite value type: {type(value).__name__}")  # noqa: EM102
+    return tag, payload
+
+
 def _canonical_row(
     values: tuple[object, ...],
     columns: tuple[str, ...],
@@ -672,22 +692,7 @@ def _canonical_row(
             continue
         if (table, column) in _LAYER_REFERENCE_COLUMNS and isinstance(value, str):
             value = layer_names.get(value, value)
-        if value is None:
-            tag, payload = b"N", b""
-        elif column in geometry_srs:
-            if not isinstance(value, bytes):
-                raise GeoPackageComparisonError(f"declared geometry is not a BLOB: {table}.{column}")  # noqa: EM102
-            tag, payload = b"B", _geometry_wkb(value, geometry_srs[column])
-        elif isinstance(value, int):
-            tag, payload = b"I", str(value).encode("ascii")
-        elif isinstance(value, float):
-            tag, payload = b"F", struct.pack(">d", value)
-        elif isinstance(value, str):
-            tag, payload = b"T", value.encode("utf-8")
-        elif isinstance(value, bytes):
-            tag, payload = b"B", value
-        else:
-            raise GeoPackageComparisonError(f"unsupported SQLite value type: {type(value).__name__}")  # noqa: EM102
+        tag, payload = _canonical_value(value, table, column, geometry_srs)
         output.extend(tag)
         output.extend(len(payload).to_bytes(8, "big"))
         output.extend(payload)
@@ -853,10 +858,7 @@ def compare_geopackages(first: Path, second: Path) -> tuple[tuple[tuple[str, str
             db_b.close()
 
 
-def find_logical_geopackage_matches(
-    records: list[FileRecord], byte_groups: list[DuplicateGroup]
-) -> tuple[list[LogicalGeoPackageMatch], list[LogicalGeoPackageFailure]]:
-    """Compare filename-paired GeoPackages and return report-only results."""
+def _geopackage_byte_group_ids(byte_groups: list[DuplicateGroup]) -> dict[Path, int]:
     byte_group_ids: dict[Path, int] = {}
     for index, byte_group in enumerate(byte_groups):
         if byte_group.suffix.casefold() != ".gpkg":
@@ -864,6 +866,14 @@ def find_logical_geopackage_matches(
         byte_group_ids[byte_group.keep_file] = index
         for path in byte_group.delete_files:
             byte_group_ids[path] = index
+    return byte_group_ids
+
+
+def find_logical_geopackage_matches(
+    records: list[FileRecord], byte_groups: list[DuplicateGroup]
+) -> tuple[list[LogicalGeoPackageMatch], list[LogicalGeoPackageFailure]]:
+    """Compare filename-paired GeoPackages and return report-only results."""
+    byte_group_ids = _geopackage_byte_group_ids(byte_groups)
     groups: dict[tuple[str, Path | None], list[FileRecord]] = defaultdict(list)
     for record in records:
         info = _gpkg_filename(record.path)

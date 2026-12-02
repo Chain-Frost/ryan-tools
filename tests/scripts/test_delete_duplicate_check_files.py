@@ -346,7 +346,8 @@ def test_fresh_scan_compares_different_size_gpkg_even_when_hash_candidates_are_f
 
     assert "Logical match 1" in (tmp_path / "deletions.txt").read_text(encoding="utf-8")
     assert not read_rows(tmp_path / "proposal.csv")
-    assert first.is_file() and second.is_file()
+    assert first.is_file()
+    assert second.is_file()
 
 
 @pytest.mark.parametrize("column", ["identifier", "table_name"])
