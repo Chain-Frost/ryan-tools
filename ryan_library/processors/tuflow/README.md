@@ -80,6 +80,12 @@ separate derived unusable-row count and not another source sample.
 The QA stability heuristic counts significant changes over the whole
 record, not a rolling time interval.
 
+PO location selection avoids expanding unrequested source columns into long rows, but retains whole-source
+rejection counts and known location usability. The full input still has to be scanned and checked; this is
+not selected-only numeric ingestion. The PO peak/stability QA reader instead projects its selected
+measurement/location columns during CSV ingestion because that report diagnoses only the requested series;
+record width and clock validation still cover the source. See [#229's work record](../../../docs/work/2026-11-08-wp11-fixture-benchmarks.md).
+
 `processor.raw_df` may retain an intermediate input table for diagnostics; call `discard_raw_dataframe()` after it is
 no longer needed.
 

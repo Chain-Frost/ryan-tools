@@ -25,7 +25,7 @@ from ryan_library.functions.excel_export import (
     build_data_dictionary,
 )
 from ryan_library.functions.loguru_helpers import setup_logger
-from ryan_library.functions.pandas.median_calc import finite_sorted_rows, median_calc
+from ryan_library.functions.pandas.median_calc import finite_sorted_rows, summarise_duration_statistics
 from ryan_library.functions.tuflow.tuflow_common import FileBatchProgress, collect_files, process_files_in_parallel
 from ryan_library.functions.versioning import get_tools_version
 from ryan_library.processors.tuflow.base_processor import BaseProcessor
@@ -569,14 +569,19 @@ def find_aep_dur_median(aggregated_df: DataFrame) -> DataFrame:
     rows: list[dict[str, Any]] = []
     median_df: DataFrame = DataFrame()
     try:
-        df: DataFrame = aggregated_df.copy()
-        df["count_TP"] = df.groupby(by=group_cols, observed=True)["AbsMax"].transform("size")
-        for _, grp in df.groupby(by=group_cols, observed=True):
-            stats_dict, _ = median_calc(
-                thinned_df=grp,
-                statcol="AbsMax",
-                tpcol="tp_text",
-                durcol="duration_text",
+        # The statistics helper computes observed and usable counts itself.
+        # Avoid copying the full event table and grouping it just to add an
+        # unused intermediate count. Require the statistic column as before.
+        if "AbsMax" not in aggregated_df.columns:
+            raise KeyError("AbsMax")
+        for _, grp in aggregated_df.groupby(by=group_cols, observed=True):
+            # This outer group already identifies one duration. The report
+            # calculates AEP-wide counts below, so no nested grouping is needed.
+            stats_dict = summarise_duration_statistics(
+                durgrp=grp,
+                stat_col="AbsMax",
+                tp_col="tp_text",
+                dur_col="duration_text",
             )
             row: dict[str, Any] = {
                 "aep_text": grp["aep_text"].iloc[0],

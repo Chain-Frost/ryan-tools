@@ -20,18 +20,20 @@ def is_water_level_measurement(name: str) -> bool:
 
 def clean_hydraulic_samples(values: Series, *, measurement: str) -> tuple[Series, dict[str, int]]:
     """Return numeric readings and rejected-sample reasons without replacing missing with zero."""
+    numbers = pd.to_numeric(values, errors="coerce")
+    finite = np.isfinite(numbers.to_numpy(dtype="float64", na_value=np.nan))
+    is_level = is_water_level_measurement(measurement)
+    # Normal finite solver output needs no allocation of stripped strings,
+    # rejection masks or an unchanged masked copy of the numeric series.
+    if finite.all() and not values.isna().any() and (not is_level or not numbers.eq(-99999).any()):
+        return numbers.copy(), {}
+
     text = values.astype("string").str.strip()
     missing = values.isna() | text.fillna("").eq("")
     asterisk = text.fillna("").eq("**********")
-    numbers = pd.to_numeric(values, errors="coerce")
-    finite = np.isfinite(numbers.to_numpy(dtype="float64", na_value=np.nan))
     nonfinite = pd.Series(~finite, index=values.index) & numbers.notna()
     malformed = numbers.isna() & ~missing & ~asterisk
-    sentinel = (
-        numbers.eq(-99999).fillna(False)
-        if is_water_level_measurement(measurement)
-        else pd.Series(False, index=values.index)
-    )
+    sentinel = numbers.eq(-99999).fillna(False) if is_level else pd.Series(False, index=values.index)
     no_data = asterisk | sentinel
     numbers = numbers.mask(nonfinite | no_data)
     reasons = {
