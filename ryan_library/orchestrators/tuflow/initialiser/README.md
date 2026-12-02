@@ -30,3 +30,27 @@ The shared TUFLOW text templates are maintained in `ryan_library/resources/tuflo
 `tuflow-initialiser init|build|catchments` is registered in `pyproject.toml`. Focused tests are in `tests/orchestrators/tuflow/initialiser/`. Real Windows/TUFLOW/GRASS verification is exercised through `repo-scripts/tuflow-initialiser/validate_test_project.py`.
 
 See the [living initialiser and Windows verification record](../../../../docs/work/tuflow-initialiser/README.md) and [development guide](../../../../docs/DEVELOPMENT_GUIDE.md) before changes. The living record documents access to the original checksummed fixture at immutable source baseline `33ac5fe`; after private visibility is applied, source access requires authorisation. The [July 2027 deletion-readiness review](https://github.com/Chain-Frost/ryan-tools/issues/314) requires verified preservation outside that repository before deletion. The historical source package is not a production runtime dependency. Issues #242–#245 retain their implementation/engineering requirements and #266 retains the representative mixed-CRS deferral under #312. Source archival does not complete those requirements.
+
+
+### Optional native hydraulic terrain preparation (#242)
+
+`build --terrain-outer-margin-m 100 --terrain-seam-buffer-m 50 --terrain-planning-resolution-m 10`
+uses the cardinal `2d_loc` rectangle enclosing the active model as the
+hydraulic terrain footprint. The outer margin expands that rectangle; the seam
+allowance controls overlap between sources independently. Crop bounds round
+outward to the planning grid, whose resolution does not set hydraulic or
+hydrological cell size. Omit the outer-margin setting to keep the existing
+uncropped hydraulic terrain route; an explicit zero enables cropping without
+additional margin.
+
+The shared crop engine retains source-grid values, requires single-band,
+matching projected metre CRS, north-up grids and declared NoData, and
+does not reproject elevations. Missing or uncertain native coverage fails the
+build before project publication. Coverage is conservative: each required
+planning cell must have a complete native-valid replacement from at least one
+written source; valid seam combinations can require a finer planning grid.
+The staged project's crop manifest and planning QA GeoPackage are under
+`terrain/prepared`; output paths in those records are project-relative.
+Hydrology still uses the full upstream analysis mosaic, independently of the
+hydraulic crop. These checks do not establish TUFLOW interpolation or DEM_Z
+equivalence; that remains #244 engineering acceptance.
