@@ -328,6 +328,80 @@ def test_logical_gpkg_comparator_rejects_sqlite_sidecars(utility: ModuleType, tm
         utility.compare_geopackages(first, second)
 
 
+def test_fresh_scan_compares_different_size_gpkg_even_when_hash_candidates_are_filtered(
+    utility: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = check_folder(tmp_path, "model")
+    first = folder / "Model_32m_TP01_Check.gpkg"
+    second = folder / "Model_32m_TP02_Check.gpkg"
+    rows = [(point_blob(1, 2), "same")]
+    write_geopackage(first, "TP01", rows=rows, timestamp="2026-01-01T00:00:00Z")
+    write_geopackage(second, "TP02", rows=rows, timestamp="2026-01-02T00:00:00Z", page_size=8192)
+    assert first.stat().st_size != second.stat().st_size
+
+    # Logical reporting must not depend on the byte-hash candidate boundary.
+    monkeypatch.setattr(utility, "add_hashes_to_candidates", lambda _records: [])
+    monkeypatch.setattr(utility, "DRY_RUN", True)
+    utility.main()
+
+    assert "Logical match 1" in (tmp_path / "deletions.txt").read_text(encoding="utf-8")
+    assert not read_rows(tmp_path / "proposal.csv")
+    assert first.is_file() and second.is_file()
+
+
+@pytest.mark.parametrize("column", ["identifier", "table_name"])
+def test_logical_gpkg_preserves_user_attributes_named_like_metadata(
+    utility: ModuleType, tmp_path: Path, column: str
+) -> None:
+    first = tmp_path / "Model_32m_TP01_Check.gpkg"
+    second = tmp_path / "Model_32m_TP02_Check.gpkg"
+    for path, run in ((first, "TP01"), (second, "TP02")):
+        write_geopackage(path, run, rows=[(point_blob(1, 2), "same")], timestamp="2026-01-01T00:00:00Z")
+        layer = f"Model_32m_{run}_Result"
+        with sqlite3.connect(path) as connection:
+            connection.execute(f'ALTER TABLE "{layer}" ADD COLUMN "{column}" TEXT')
+            connection.execute(f'UPDATE "{layer}" SET "{column}"=?', (layer,))  # noqa: S608
+    with pytest.raises(utility.GeoPackageComparisonError, match="row values differ"):
+        utility.compare_geopackages(first, second)
+
+
+@pytest.mark.parametrize("invalid_geometry", ["not a geometry", 1, 1.5])
+def test_logical_gpkg_rejects_non_blob_geometry_even_if_equal(
+    utility: ModuleType, tmp_path: Path, invalid_geometry: str | int | float
+) -> None:
+    first = tmp_path / "Model_32m_TP01_Check.gpkg"
+    second = tmp_path / "Model_32m_TP02_Check.gpkg"
+    for path, run in ((first, "TP01"), (second, "TP02")):
+        write_geopackage(path, run, rows=[(point_blob(1, 2), "same")], timestamp="2026-01-01T00:00:00Z")
+        layer = f"Model_32m_{run}_Result"
+        with sqlite3.connect(path) as connection:
+            connection.execute(f'UPDATE "{layer}" SET geom=?', (invalid_geometry,))  # noqa: S608
+    with pytest.raises(utility.GeoPackageComparisonError, match="declared geometry is not a BLOB"):
+        utility.compare_geopackages(first, second)
+
+
+def test_logical_gpkg_skips_byte_group_members_but_not_unrelated_candidates(
+    utility: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second, third = (tmp_path / f"Model_32m_TP{i:02}_Check.gpkg" for i in range(1, 4))
+    records = [utility.FileRecord(tmp_path, path, ".gpkg", 1, 1) for path in (first, second, third)]
+    groups = [
+        utility.DuplicateGroup(".gpkg", 1, "same", first, (second,)),
+        utility.DuplicateGroup(".qml", 1, "other", tmp_path / "style.qml", (tmp_path / "copy.qml",)),
+    ]
+    comparisons: list[tuple[Path, Path]] = []
+
+    def compare(left: Path, right: Path) -> tuple[tuple[tuple[str, str], ...], tuple[str, ...]]:
+        comparisons.append((left, right))
+        return (), ()
+
+    monkeypatch.setattr(utility, "compare_geopackages", compare)
+    matches, failures = utility.find_logical_geopackage_matches(records, groups)
+    assert comparisons == [(first, third)]
+    assert len(matches) == 1
+    assert not failures
+
+
 def test_non_scan_report_does_not_claim_a_logical_comparison(utility: ModuleType, tmp_path: Path) -> None:
     report = utility.write_report(
         duplicate_groups=[],

@@ -647,6 +647,17 @@ def _rtree_pairs(
     return result
 
 
+_LAYER_REFERENCE_COLUMNS = frozenset(
+    {
+        ("gpkg_contents", "table_name"),
+        ("gpkg_contents", "identifier"),
+        ("gpkg_geometry_columns", "table_name"),
+        ("gpkg_extensions", "table_name"),
+        ("gpkg_metadata_reference", "table_name"),
+    }
+)
+
+
 def _canonical_row(
     values: tuple[object, ...],
     columns: tuple[str, ...],
@@ -659,10 +670,14 @@ def _canonical_row(
         value = raw_value
         if table == "gpkg_contents" and column == "last_change":
             continue
-        if column in {"table_name", "identifier"} and isinstance(value, str):
+        if (table, column) in _LAYER_REFERENCE_COLUMNS and isinstance(value, str):
             value = layer_names.get(value, value)
         if value is None:
             tag, payload = b"N", b""
+        elif column in geometry_srs:
+            if not isinstance(value, bytes):
+                raise GeoPackageComparisonError(f"declared geometry is not a BLOB: {table}.{column}")  # noqa: EM102
+            tag, payload = b"B", _geometry_wkb(value, geometry_srs[column])
         elif isinstance(value, int):
             tag, payload = b"I", str(value).encode("ascii")
         elif isinstance(value, float):
@@ -670,8 +685,7 @@ def _canonical_row(
         elif isinstance(value, str):
             tag, payload = b"T", value.encode("utf-8")
         elif isinstance(value, bytes):
-            tag = b"B"
-            payload = _geometry_wkb(value, geometry_srs[column]) if column in geometry_srs else value
+            tag, payload = b"B", value
         else:
             raise GeoPackageComparisonError(f"unsupported SQLite value type: {type(value).__name__}")  # noqa: EM102
         output.extend(tag)
@@ -843,13 +857,13 @@ def find_logical_geopackage_matches(
     records: list[FileRecord], byte_groups: list[DuplicateGroup]
 ) -> tuple[list[LogicalGeoPackageMatch], list[LogicalGeoPackageFailure]]:
     """Compare filename-paired GeoPackages and return report-only results."""
-    byte_pairs = {
-        frozenset((left, right))
-        for group in byte_groups
-        for members in [(group.keep_file, *group.delete_files)]
-        for index, left in enumerate(members)
-        for right in members[index + 1 :]
-    }
+    byte_group_ids: dict[Path, int] = {}
+    for index, byte_group in enumerate(byte_groups):
+        if byte_group.suffix.casefold() != ".gpkg":
+            continue
+        byte_group_ids[byte_group.keep_file] = index
+        for path in byte_group.delete_files:
+            byte_group_ids[path] = index
     groups: dict[tuple[str, Path | None], list[FileRecord]] = defaultdict(list)
     for record in records:
         info = _gpkg_filename(record.path)
@@ -866,7 +880,8 @@ def find_logical_geopackage_matches(
                 first_info, second_info = _gpkg_filename(representative.path), _gpkg_filename(candidate.path)
                 if first_info is None or second_info is None or first_info[2] == second_info[2]:
                     continue
-                if frozenset((representative.path, candidate.path)) in byte_pairs:
+                byte_group_id = byte_group_ids.get(representative.path)
+                if byte_group_id is not None and byte_group_id == byte_group_ids.get(candidate.path):
                     continue
                 try:
                     layer_mapping, exclusions = compare_geopackages(representative.path, candidate.path)
@@ -1878,7 +1893,7 @@ def main() -> None:
 
     hashed_records = add_hashes_to_candidates(records)
     duplicate_groups = find_duplicate_groups(hashed_records)
-    logical_matches, logical_failures = find_logical_geopackage_matches(hashed_records, duplicate_groups)
+    logical_matches, logical_failures = find_logical_geopackage_matches(records, duplicate_groups)
     actions = build_delete_actions(duplicate_groups, hashed_records)
 
     planned_placeholder_actions = build_placeholder_actions(
