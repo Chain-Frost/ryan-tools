@@ -403,7 +403,7 @@ def _omitted_partition(
     return count, area
 
 
-def verify_exclusion_interfaces(project: Path, *, scenario: str = "EXG") -> ExclusionQA:  # noqa: C901
+def verify_exclusion_interfaces(project: Path, *, scenario: str = "EXG") -> ExclusionQA:
     """Verify actual published exclusions and flag possible missing inflows.
 
     All-touched cells deliberately overbound the omitted area; cell counts
@@ -476,10 +476,11 @@ def verify_exclusion_interfaces(project: Path, *, scenario: str = "EXG") -> Excl
             )
         )
     unassigned_count = int(np.count_nonzero(touched & ~seen))
-    remaining_area = excluded_area - math.fsum(item["upstream_excluded_polygon_area_m2"] for item in interfaces)
+    assigned_area = math.fsum(item["upstream_excluded_polygon_area_m2"] for item in interfaces)
+    remaining_area = excluded_area - assigned_area
     _require(remaining_area >= -max(1e-6, excluded_area * 1e-8), "Exclusion interface area counted more than once")
     if not unassigned_count:
-        _close(remaining_area, 0.0, "Exclusion interface area not conserved")
+        _close(assigned_area, excluded_area, "Exclusion interface area not conserved")
     return ExclusionQA(
         full_active_area_m2=full.area,
         applied_exclusion_area_m2=excluded_area,
