@@ -169,9 +169,7 @@ def test_case_variant_volume_is_preserved(script: ArchiveModule, tmp_path: Path)
     existing = tmp_path / "ARCHIVE.ZIP.002"
     existing.write_bytes(b"other owner")
     with pytest.raises(FileExistsError, match="already exists"):
-        script.create_zip_from_folders(
-            folders=[source], output_archive=tmp_path / "archive.zip", executable=Path("7z")
-        )
+        script.create_zip_from_folders(folders=[source], output_archive=tmp_path / "archive.zip", executable=Path("7z"))
     assert existing.read_bytes() == b"other owner"
 
 
@@ -197,13 +195,11 @@ def test_physical_input_alias_is_deduplicated(
     try:
         monkeypatch.setattr(subprocess, "run", fake_7zip)
         output = tmp_path / "archive.zip"
-        assert script.create_zip_from_folders(folders=[source, alias], output_archive=output, executable=Path("7z")) == [
-            output
-        ]
+        assert script.create_zip_from_folders(
+            folders=[source, alias], output_archive=output, executable=Path("7z")
+        ) == [output]
         with pytest.raises(ValueError, match="inside an input folder"):
-            script.create_zip_from_folders(
-                folders=[source], output_archive=alias / "inside.zip", executable=Path("7z")
-            )
+            script.create_zip_from_folders(folders=[source], output_archive=alias / "inside.zip", executable=Path("7z"))
     finally:
         if os.name == "nt":
             alias.rmdir()

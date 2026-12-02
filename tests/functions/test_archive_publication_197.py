@@ -251,9 +251,7 @@ def test_zip_interrupt_after_publish_rolls_back_only_owned_parts(
     _assert_no_private_artifacts(archive)
 
 
-def test_extra_volume_created_during_publication_is_preserved(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_extra_volume_created_during_publication_is_preserved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     archive = tmp_path / "split.zip"
     foreign = tmp_path / "split.zip.003"
 
