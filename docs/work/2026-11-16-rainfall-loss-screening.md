@@ -2,9 +2,9 @@
 
 **Owner:** hydrology implementation
 **Started:** 2026-11-16
-**Updated:** 2026-11-17
-**Status:** Draft implementation; reference-engine, genuine-data, and installed-wheel acceptance OPEN.
-**Next review:** 2026-11-23
+**Updated:** 2026-12-01
+**Status:** #332 scoped software and matched ARR installed acceptance complete; integration pending; #317/#319 engineering gates open.
+**Next review:** 2026-12-06
 
 ## Scope and ownership
 
@@ -88,3 +88,14 @@
 5. Keep the PR in draft and do not merge or trigger a release until explicit acceptance.
 
 `docs/RAIN_LOSS_SCREENING.md` owns user-facing options and limitations; do not copy its full manual here.
+
+## 29 November 2026: climate-loss integration checkpoint
+
+- #318 is merged; #322 / PR #332 retains the separate loss-reference year, same-SSP relative factors, unchanged baseline and omitted-preburst correction (0.1 mm positive excess counterexample).
+- Historical PR head `224417c2d197`: hosted Python CI succeeded; independent review thread for the false-DROP counterexample is resolved. Exact integrated-head validation and genuine saved ARR 2026 responses remain outstanding.
+- Reconcile with main `500feb7eca4389b3a32cbfda1cf90a1029b70a5c`, preserving the shared per-increment loss kernel and Python 3.11 compatibility; no regional factor tables or changes to native loss timing.
+- Next review: 2026-12-06. Require Python 3.11 CI, installed corrected PyTUFLOW 1.3.1 wheel, representative saved Data Hub/TP acceptance and separate native #319 materials/soils evidence. No merge, release or pruning authorisation.
+
+## 1 December 2026: accepted climate-loss software handoff
+
+[#332](https://github.com/Chain-Frost/ryan-tools/pull/332) at `ff2bb34c331d52a1c404e5b2308a21f0171fe0ea` passed seven hosted jobs, independent review and 44 matched-source ARR rows on Windows Python 3.11.16/3.14.6 ([#322 receipt](https://github.com/Chain-Frost/ryan-tools/issues/322#issuecomment-7265840774)). Its changes are incorporated through #360 and canonical BoM reader imports via #364. The alternate original BoM export provided 522 checked cells; the exact named #317 file is still absent. #319 demonstrated fractional material-loss interval depths for the tested stepped cases, with two independent volume-closure failures; smoothed rain and ponded-soil semantics are distinct. Native hydraulic equivalence and safe pruning are not qualified. Final combined checks and owner approval required.

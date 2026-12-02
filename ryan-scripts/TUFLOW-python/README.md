@@ -170,6 +170,18 @@ records the required Windows/SMB and live-solver checks and supported fixture ev
 
 At `INFO` level, startup prints the effective runner settings and the complete
 deduplicated simulation plan, including every run's flags, TCF and source location.
+
+The startup advisory reports explicitly declared SGS ON/OFF, target distance or
+precedence of SGS Sample Frequency, and whether a Quadtree Control File (including
+Single Level) is declared for each unique planned TCF. It reads only the TCF and
+ordinary direct Read File inclusions in order. Conditional declarations,
+unresolved variables and unreadable or recursive inclusions are reported as
+UNKNOWN where they can affect the result. It does not verify the declared QCF
+contents or calculate an automatic SGS sampling distance; the solver TLF is
+authoritative. Advisory inspection errors do not prevent execution. The advisory
+limits total include visits and bytes read per TCF. If a limit is reached,
+affected declarations are reported as unknown unless a later declaration
+establishes their value.
 This preview is before Resume filtering and does not assign GPU slots; the subsequent
 Resume summary identifies how many runs are pending or already successful. The
 current wrapper also prints its effective operation, continuation, export, input-check,
