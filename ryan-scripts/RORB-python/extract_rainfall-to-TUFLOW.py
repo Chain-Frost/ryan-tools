@@ -1,4 +1,4 @@
-"""Extract RORB rainfall tables into TUFLOW-ready CSV files.
+"""Extract legacy rainfall presentation CSVs or explicit PyRORB TUFLOW boundaries.
 
 Edit ``directory_path``, ``start_row``, and ``end_row`` in the ``__main__``
 block, and optionally override ``DEFAULT_OUTPUT_DIRECTORY``. Run
@@ -6,11 +6,14 @@ block, and optionally override ``DEFAULT_OUTPUT_DIRECTORY``. Run
 and multi-line catchment/sub-area headings from each top-level ``*.out`` file.
 
 Each output is named ``*_Rainfall.csv`` and includes source/row metadata plus a
-normalized rainfall table. Check the configured row range against the RORB file
-format and validate the first and final increments before TUFLOW use.
+normalized presentation table. The legacy row adjustment combines rainfall bins;
+it is NOT a qualified TUFLOW STEPPED boundary. For a right-edge interval-depth
+boundary use --boundary SOURCE.out OUTPUT.csv --kind gross --column Catchment_mm
+(or run python -m pyrorb.tuflow_rainfall directly).
 """
 
 import re
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -264,7 +267,25 @@ def process_out_files(
             print(f"Failed to process {file_path}: {exc}")
 
 
-if __name__ == "__main__":
+def main(argv: Sequence[str] | None = None) -> int:
+    """Keep the editable legacy batch and explicitly delegate qualified exports."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args:
+        if args in (["--help"], ["-h"]):
+            print("No arguments: legacy presentation CSVs using the editable settings.")
+            print("--boundary SOURCE.out OUTPUT.csv --kind gross --column Catchment_mm")
+            print("Use --boundary --help for all PyRORB boundary options.")
+            return 0
+        if args[0] != "--boundary":
+            print("Use no arguments for legacy extraction or --boundary for PyRORB export.", file=sys.stderr)
+            return 2
+        try:
+            from pyrorb.tuflow_rainfall import main as boundary_main
+        except ImportError:
+            print("Upgrade PyRORB (pip install --upgrade pyrorb) to enable boundary export.", file=sys.stderr)
+            return 2
+        return boundary_main(args[1:])
+
     directory_path = r"folder"
     start_row = 475
     end_row = 519
@@ -276,3 +297,8 @@ if __name__ == "__main__":
         header_line_count=HEADER_LINE_COUNT,
         output_directory=DEFAULT_OUTPUT_DIRECTORY,
     )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

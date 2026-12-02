@@ -59,7 +59,7 @@ python tuflow_maximum_pipeline.py `
 - Incremental state includes the assumed legacy source CRS and zone-name field; changing either forces a rebuild rather than reusing incorrectly referenced outputs.
 - The legacy raster-local-CRS label `GDA94_MG` is explicitly interpreted as `EPSG:28350` by default to preserve the RTIO project assumption. With another known source CRS, specify `--legacy-local-crs EPSG:...`. A differently referenced zone polygon is transformed into the assumed source CRS for clipping; the source CRS is **not** borrowed from the zone. These assumptions are not datum transformations or substitutes for CRS verification.
 - Incremental signatures are SHA-256 digests of **file paths, sizes and nanosecond modification times**, not hashes of file bytes. An unchanged fingerprint does not independently prove decoded pixel content is unchanged.
-- The wrapper prints its own version and the installed `ryan_functions` version at startup and completion; `--no-pause` disables the interactive completion pause.
+- The wrapper prints its own version and the installed `ryan-tools` version at startup and completion; `--no-pause` disables the interactive completion pause.
 - Normal publication errors trigger rollback of the previous GeoTIFF and external overview together. Two-file replacement is not a single atomic filesystem operation and sudden power loss may still leave backup files requiring recovery.
 - Output filename collisions are rejected across the entire job list before writes; omitting distinguishing placeholders from a custom output template is an error.
 

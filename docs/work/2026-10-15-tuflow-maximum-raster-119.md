@@ -30,7 +30,7 @@
 ## Remaining merge gates
 
 1. **CI:** Ruff, strict Pyright, focused tests and package checks at the latest head. Confirm the hosted GDAL tests are actually executed; tests skipped for absent `osgeo` do not establish numerical correctness.
-2. **Installed-wheel compatibility:** the copied wrapper requires a matching `ryan_functions` package containing the new `build_vrt` API and orchestrator. The repository's updated release automation no longer tracks a wheel in Git: build and verify a matching source wheel in CI; the automatic release allocator will select an unused version newer than v26.10.18.2 in the supported CI/Windows packaging flow, and smoke-test the copied wrapper against that installed wheel. Do not distribute the copied wrapper with an older package.
+2. **Installed-wheel compatibility:** the copied wrapper requires a matching `ryan-tools` package containing the new `build_vrt` API and orchestrator. The repository's updated release automation no longer tracks a wheel in Git: build and verify a matching source wheel in CI; the automatic release allocator will select an unused version newer than v26.10.18.2 in the supported CI/Windows packaging flow, and smoke-test the copied wrapper against that installed wheel. Do not distribute the copied wrapper with an older package.
 3. **Real-project validation:** run the script under QGIS 4 Python GDAL 3.12+ against representative v06/v07 RTIO results and both GeoPackages. Compare cell values, validity masks, affine transforms, CRS, output paths, overview levels and report sheets with independent expected outputs.
 4. **Alignment policy:** an opt-in `--strict-grid-alignment` setting now rejects differing pixel size/phase; the original nearest-neighbour default remains for drop-in behaviour. Confirm whether this default is appropriate on representative composite RTIO sources.
 5. **Incremental metadata:** existing source signature uses path/size/mtime, not a content hash. Check unchanged-source and changed-source reruns on the actual results.
@@ -43,3 +43,7 @@
 - The Python GDAL environment and proprietary RTIO project data are unavailable in this connected session. No claim of production pixel parity or packaged-wheel readiness is made.
 
 **Next action:** Verify CI on the reconciled branch; inspect focused test execution (not just skip counts), build/install the wheel, and complete independent RTIO raster validation before merge.
+
+## Phase 2 coordination — 2026-12-02
+
+Reconciled the original #119 head `198f04f93bf8397ab343c30e1840e8620f43b8a3` onto main `575409ad2a3f0be69ebdd052b54b8fd4aeec2480`. Eight non-documentation implementation/test/typing blobs are preserved exactly; only shared documentation/policy and inventory were reconciled, including current package name and Python 3.11 policy. The wrapper remains repository-only rather than silently extending the installed manifest. No native evidence inferred from historical green CI. See #119 and #240 for exact integrated qualification and contributor project-data gates.
