@@ -91,3 +91,58 @@ Analytical tests cover the integral of 10(1-p) = 5 hours/year, event-rate
 and Poisson conversion agreement = 6 hours/year, partial tails, invalid
 probabilities, complete cohort selection and missing TP rejection. Exact
 workbook formulas, method choice, and native evidence remain pending.
+
+## G4 checkpoint — reporting
+
+Reporting consumes calculated ClosureAssessment and AnnualisationResult
+objects; it does not rerun the calculations. JSON records contain event
+summary, intervals, samples, original frequency points, contributions,
+tail completeness and optional complete design selection records.
+Figures show criterion and threshold, shaded closure periods, open/closed
+timeline, total/longest duration, likelihood-duration input points and
+annualised contributions. Censored intervals and partial integrals are
+labelled. PNG/SVG are returned as bytes; publication remains caller-owned
+under #194, with no new overwrite mechanism.
+
+### Example: generic event and reports
+
+```python
+from pathlib import Path
+
+from ryan_library.functions.hydrology.closure_adapters import read_hydraulic_csv
+from ryan_library.functions.hydrology.closure_plots import figure_bytes, plot_closure_event
+from ryan_library.functions.hydrology.closure_reporting import closure_records, report_json
+from ryan_library.functions.hydrology.roadway_closure import (
+    EventIdentity,
+    TrafficabilityPolicy,
+    assess_trafficability,
+)
+
+series = read_hydraulic_csv(
+    Path("event.csv"),
+    EventIdentity("", "Example road", "Existing", "01p", "0060m", "TP01"),
+    time_column="minutes",
+    time_to_hours=1 / 60,
+    columns={"discharge": "Q"},
+)
+# Illustrative test policy only, not a recommended trafficability threshold.
+assessment = assess_trafficability(
+    series,
+    TrafficabilityPolicy("discharge", 5.0, "Example project criterion"),
+    max_gap_hours=1 / 60 + 1e-10,
+)
+payload = report_json(closure_records(assessment))
+image = figure_bytes(plot_closure_event(assessment), image_format="png")
+# Exclusive creation is illustrative for single files. Use the maintained
+# shared publication workflow for protected multi-file deliverables.
+with Path("closure.json").open("xb") as stream:
+    stream.write(payload)
+with Path("closure.png").open("xb") as stream:
+    stream.write(image)
+```
+
+This checkpoint is independent API delivery, not wrapper or workbook
+acceptance. Remaining: focused Python 3.11, Ruff and strict typing checks,
+representative PO replay and native project acceptance, workbook method
+reconciliation, RT2-F/RT2-C interface confirmation and final integrated
+qualification. No automatic main merge or release.
