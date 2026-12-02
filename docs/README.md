@@ -151,6 +151,7 @@ but they are not current architectural policy when they conflict with the canoni
 | [TGC terrain crop workflow](work/2026-11-04-tgc-terrain-crop.md) | Merged #204 baseline; #242/#244 integration, native-grid evidence and acceptance limits under #312 |
 | [TUFLOW initialiser — current record](work/tuflow-initialiser/README.md) | Accepted migration/native evidence, #312 development, #247 archive/private closeout and #314 conditional retention review |
 | [TUFLOW initialiser — aoi-entry-catchments.md](work/tuflow-initialiser/aoi-entry-catchments.md) | Historical catchment/subcatchment design and exact entry identities; current acceptance #243 |
+| [TUFLOW initialiser — engineering QA](work/tuflow-initialiser/engineering-qa.md) | Persisted D8 entry/reach and missing-flow interface QA (#243, #245) |
 | [TUFLOW initialiser — architecture.md](work/tuflow-initialiser/architecture.md) | Historical initial scope and shared function boundaries; current development #312 |
 | [TUFLOW initialiser — base-workflow-validation.md](work/tuflow-initialiser/base-workflow-validation.md) | Historical original-fixture validation receipts; authenticated source access and preservation plan in the living record |
 | [TUFLOW initialiser — future-work.md](work/tuflow-initialiser/future-work.md) | Deferred ideas and original exclusions; selected development under #312 and terrain integration #242 |
