@@ -16,7 +16,8 @@ import pytest
 def converter() -> ModuleType:
     path = Path(__file__).absolute().parents[3] / "ryan-scripts/cad-python/polyface_parquet_to_gpkg.py"
     spec = importlib.util.spec_from_file_location("polyface_publication", path)
-    assert spec is not None and spec.loader is not None
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -119,7 +120,8 @@ def test_failed_conversion_cleans_owned_workspace(
     sentinel.write_bytes(b"keep")
 
     def fail(*_args: object, **_kwargs: object) -> None:
-        raise OSError("injected write failure")
+        message = "injected write failure"
+        raise OSError(message)
 
     monkeypatch.setattr(converter, "write_faces", fail)
     with pytest.raises(OSError, match="injected"):
