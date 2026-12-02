@@ -138,6 +138,49 @@ CAD coordinates are preserved unchanged. Use `--crs EPSG:7850` only when the
 drawing's coordinate reference system is known; this assigns metadata and does
 not transform coordinates.
 
+## Overlapping DXF TIN upper-surface cleanup
+
+[clean_dxf_overlapping_tin.py](cad-python/clean_dxf_overlapping_tin.py) is a maintained
+standalone tool for ASCII DXF model-space triangular `POLYLINE` polyface meshes.
+It identifies complete, opposite-winding skins with matching horizontal
+footprints and consistent elevation ordering, independently of which winding
+belongs to the upper skin. It removes only the lower skin from an explicitly
+requested **new copy**. No re-triangulation, smoothing, coordinate shifts,
+raster generation or partial-overlap repair is performed. Binary DXFs, crossing
+surfaces, self-overlapping skins, degenerate/vertical/non-triangular faces and
+unmatched footprints are refused or left unchanged.
+
+Python 3.11-3.14 with ezdxf and Shapely 2 or later is required; no QGIS,
+GDAL or installed ryan-tools package is needed. Relative paths are based on
+the current working directory. Edit the settings at the top of the script or
+override them using CLI arguments. Preview is the default; writing is Windows-only
+to preserve no-clobber directory publication.
+
+```powershell
+python .\ryan-scripts\cad-python\clean_dxf_overlapping_tin.py --input "D:\CAD\bund.dxf" --dry-run --no-pause
+python .\ryan-scripts\cad-python\clean_dxf_overlapping_tin.py --input "D:\CAD\bund.dxf" --mesh-handle 2F --write --no-pause
+```
+
+- Repeat `--mesh-handle` to restrict analysis to particular model-space mesh handles,
+  or use `--all-meshes` to override an edited handle filter.
+- `--z-tolerance` is in drawing elevation units; `--area-tolerance` is in square
+  drawing units. Keep these small: they accommodate numerical discrepancies,
+  not intentional gaps or crossing surfaces. `--max-overlap-pairs` bounds the
+  pair comparison per mesh.
+- A write with eligible faces creates a **new** directory beside the source named
+  `<input stem>_cleaned` unless `--output-directory` is supplied. It contains
+  a cleaned DXF, a removed-face CSV and a JSON audit manifest with source/output
+  hashes, mesh decisions and geometry measurements. Existing destinations are
+  refused, and the input is never overwritten. The staged copy is reopened
+  and audited before directory publication. No output is produced if no faces
+  qualify.
+- Review the preview and intended terrain surface first. Two stacked surfaces
+  may be deliberate (e.g. bridges or solid geometry). Inspect the resulting
+  drawing and audit bundle before using it for terrain work.
+
+The workflow loads the DXF and geometry into memory. It is repository-only and
+not an MCP execution target until native Windows/CAD acceptance is established.
+
 ## QGIS project structural comparison (read-only)
 
 [other/compare_qgis_projects.py](other/compare_qgis_projects.py) compares two QGS/QGZ

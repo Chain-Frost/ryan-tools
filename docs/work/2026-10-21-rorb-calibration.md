@@ -2,12 +2,73 @@
 
 | Field | Value |
 | --- | --- |
-| Status | #145 merged; #347 PAR writer reconciled, final-head CI and review pending |
+| Status | #364 source, installed and archive acceptance complete; final integration pending |
 | Owner | ChatGPT / local maintainer agent |
 | Created | 2026-10-21 |
-| Updated | 2026-11-29 |
+| Updated | 2026-12-01 |
 | Next review | 2026-12-05 |
-| Baseline | main `ba738afffb42efb599e2aea0a9c1ca81ffe8c09c`; branch `refactor/rorb-calibration-pyrorb` |
+| Baseline | main `4ae2b9d94d8d7089b40ff2e832f8ed06f3096333`; existing branch `feat/pyrorb-calibration-reader-adoption-346` |
+
+## 2026-11-30 canonical consumer continuation
+
+Owner instructed proceeding through review, integration/publication and downstream qualification. The upstream
+coordinator owns the single #251 review/merge/normal-release sequence; RT-D retains this downstream branch.
+The accepted upstream correction is `88cfe7b4a990a1c9bbfc6a967fcae1166e377fb4`; its candidate archive acceptance
+and hosted quality passed, independently of the future published-wheel replay. Historical three-lane diagnostics
+are retained without repetition. The GitHub review service initially returned an unknown error; independent
+review subsequently completed with no major findings on both `88cfe7b` and reconciled `d70091e`; final
+publication remains separate from those review receipts.
+
+Reconciled existing calibration branch `786fdaccc1b02a2e5a9c14bd3a81eff7f520639e` with current main, preserving
+all main changes. The maintained standalone script now imports canonical `pyrorb` exclusively, retaining the
+bare dependency, selected columns, clocks, float-precision safeguard, scoring/plots, no-write defaults and
+invalid-document rejection. It reuses canonical rows; no local numeric fallback or legacy import shim.
+Focused consumer tests additionally admit the synthetic area-loss report and reject malformed loss metadata
+even when its hydrograph rows are valid. Existing producer integration `7fc2050e` and #352/#353/#360 ownership
+are preserved. This calibration branch is stacked on that existing integration for combined qualification;
+no broader downstream main merge or replacement producer PR is inferred.
+
+Preparation checks on Windows 11 / Python 3.14.5 against the isolated corrected candidate wheel:
+**36 calibration tests passed**, strict Pyright on the script/tests passed with zero diagnostics, and
+installed-script inventory documentation matched 167 tracked / 84 selected paths. Candidate wheel SHA-256:
+`8cc9bb0e561a355e0ef0558be7afedf40ac4a495a417223591b90dab688bcb67`. This is not index-artifact acceptance.
+Local Ruff execution remains blocked by Windows policy; hosted final-head checks remain required.
+
+### Actual published-wheel and installed-consumer acceptance
+
+Upstream #251 merged at `b9c9b57dfe15d756b5411f03d6a698157601136b`; independently reviewed reconciled head
+`d70091e` passed final PR quality, followed by successful main quality and normal publication of
+[PyRORB v26.11.30.2](https://github.com/Chain-Frost/pyrorb/releases/tag/v26.11.30.2).
+Actual index downloads, sizes and metadata were authenticated:
+
+- PyRORB wheel, 367,101 bytes: `3cf5de8d432f737d2033199c6058f3b7d696bf49283a13dd8c417aceaea097da`.
+- PyRORB sdist, 562,979 bytes: `923c31b76a1e8d842632bb159cadf30e194e264048757a1745e3726542418cd9`.
+
+All 86 installed PyRORB product files match the wheel and exact merged source; wheel/sdist name, version,
+Python requirement and canonical namespace were checked. Sorted filename/SHA-256 product-manifest fingerprint:
+`e7ff5c56c180a1a1bc4b191ef8fefa160ffe7e9dbf507e099c5c52f55304d445`.
+
+The actual published wheel and copied standalone calibration script passed the original authenticated report
+on RT345-CUSTODY-PC: full report `partial`, not invalid; correct distinct area losses; all **2,023 Q ordinates /
+289 increments/times**, source/summary tokens, scores, peaks and current plots unchanged. RMSE
+**95.1206399347255**, MSE **9047.936141591696**, NSE **-20.074156571084288**; calculated **467.856 at
+5.75 h**, observed **101.09 at 11.5 h**. Original file pairs rehashed unchanged; **zero native launches**,
+enforced by process audit hook. Explicit archive `--dry-run` writes nothing; selected archive scoring retains
+its existing CSV/PNG exports. Calibration preflight/native opt-in defaults are unchanged.
+
+Combined calibration, facade, direct-depth STM, storm conversion and rainfall exporter checks passed against
+source and installed product targets: **80 passed / six Windows symlink-privilege skips** in each layout.
+Installed module origins were checked to prevent source substitutions. Verification-only ryan-tools wheel
+`26.11.30.1`, 1,320,250 bytes: `02ec78b03ee9146e737c45d8d62a25375ef5b9b03c98c63ab01c7fd565d0f3e3`;
+all 437 installed product files match it. Product-manifest fingerprint:
+`6049a1dff28d55bcbad0ccae42639a51ea2ff00773b1a33899eec63905b006cc`.
+Bare `pyrorb` dependency verified in source and wheel metadata; neither PyRORB namespace is bundled.
+The no-bump build and wheel verifier pass. This ryan-tools wheel is a local verification artifact, not a release.
+
+Final branch revision, hosted quality and independent review are recorded in #346/#348 and the stacked PR.
+The coordinator retains the existing producer integration and #352/#353/#360 histories; no downstream main
+merge or publication is included in this qualification. #349 matched STM pairing/recession and scientific
+acceptance remain separate. No repeated historical diagnostic lanes or native run.
 
 ## 2026-11-29 #347 reconciliation
 
@@ -262,3 +323,55 @@ and explicit --execute --no-pause. Reconcile the observed peak clock against the
 original series. Final pushed-head CI/review and owner acceptance remain required.
 The historical P1 threads have implementation fixes and a clean independent review;
 no native or engineering acceptance follows from resolving software review.
+
+
+## 2026-11-29 canonical reader consumer candidate (release-gated)
+
+#145 and #347 are merged. The consumer branch replaces only `parse_hydrographs`
+and removes the duplicate local numeric grammar. It calls the released
+`runoff_routing.rorb_readers.readers.read_rorb_table_file`, accepts only one nonempty
+valid hydrograph table in a valid standard report or explicitly admitted bare table,
+and adapts canonical parsed rows to the existing float-list interface. Explicit
+series selection, archive-only scoring, CSV clock comparison, scores and plots
+are unchanged. No fallback numeric parsing or inferred sites/clocks.
+
+**Do not open for integration until upstream PyRORB #251 and a compatible public
+wheel are accepted.** The lowercase bare-table positive fixture is retained
+unchanged and is known to fail with currently published 26.11.29.2. Upstream
+#251 head `e5561744c5b4b90ca017851431e0c1d98597743b` passed software checks on
+its prior integrated base; the upstream integration owner owns reconciliation.
+Original RT345 custody remains blocked in #348. Preserve the accepted #145
+comparator `4578e22319ecca897c7ded27a9f7f57e321fa21b`; no native launches.
+
+Candidate tests retain malformed/ambiguous table rejection (canonical error codes),
+add missing increments, repeated times, duplicate ordinals and unsupported footer
+cases, and exercise signed-report lowercase-footer refusal. No new source or
+installed-wheel pass is claimed. After publication reconcile to then-current main,
+verify actual public wheel version/hash/imports, run calibration suite on 3.11 then
+3.14, repeat the exact custody replay with the final consumer and published wheel,
+obtain independent review and submit a PR for separate coordinator approval.
+
+### Retain the legacy scoring-clock guard
+
+The independent upstream #251 Windows review explicitly noted that distinct exact source
+times can collapse at float precision. Reproduced against installed published PyRORB
+26.11.29.2 (authenticated wheel SHA-256
+`9b0c993fb1515ac4bcd6ac0639ff92fae8901dd6adda531e10dd485537a0eedf`):
+the canonical table correctly retains two distinct Decimal source times, while both
+float convenience values are 1.0. The prior prepared adapter incorrectly admitted
+that scoring clock. Restore #145's strict increasing-float check **after** adapting the
+validated canonical rows. This is a consumer representation guard, not a change to the
+upstream parser, clocks or numerical source grammar.
+
+Focused extracted-function probes on Python 3.13.5 using the installed public wheel:
+reproduced the prior acceptance of collapsed clocks, verified rejection after the fix,
+verified a nearby representably distinct clock retained all four columns, and confirmed
+the existing lowercase bare-table publication dependency remains. Added the two
+clock controls to the committed calibration tests. Full candidate suite and published
+compatibility wheel qualification remain pending; no upstream changes, native launches,
+or private archive acceptance. Coordinate the eventual import namespace with PY-F
+against its actual published artifact, not an unpublished import path.
+
+## 1 December 2026: final consumer integration handoff
+
+[#364 `524f68a6`](https://github.com/Chain-Frost/ryan-tools/pull/364) passed all seven hosted checks (3,658 passed, 17 skipped, eight deselected) and clean independent review. [Actual published-wheel archive acceptance](https://github.com/Chain-Frost/ryan-tools/issues/348#issuecomment-7281531603) closed #348: PyRORB 26.11.30.2, all 2,023 Q ordinates and 289 clocks, scores, tokens, plots and original identities retained, zero native launches. [Current-release compatibility](https://github.com/Chain-Frost/ryan-tools/pull/364#issuecomment-7294789480) verified exact published 26.12.1.1 bytes and unchanged canonical reader and producer probes. No repeat archive or native execution. Bare dependency and sole pyrorb namespace retained; #349 remains separate. Final combined qualification and owner approval required.
