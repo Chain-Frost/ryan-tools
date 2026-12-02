@@ -441,7 +441,9 @@ def verify_exclusion_interfaces(project: Path, *, scenario: str = "EXG") -> Excl
             detail = contributing.difference(applied)
     _require(_union(path, grid, "detailed_analysis_extent").equals(detail), "Detailed analysis geometry differs")
     active = _union(path, grid, "active_extent")
-    _require(active.equals(expected) and active.covers(buffer), "Active geometry loses protected area or retains exclusions")
+    _require(
+        active.equals(expected) and active.covers(buffer), "Active geometry loses protected area or retains exclusions"
+    )
     _close(full.area - active.area, excluded_area, "Excluded area not removed exactly once")
     for prefix in ("2d_code", "2d_rf"):
         gis = project / "model/gis" / scenario / f"{prefix}_{scenario}_01_R.gpkg"

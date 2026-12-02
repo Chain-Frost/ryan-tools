@@ -91,9 +91,7 @@ def test_reach_routing_and_exclusion_inventory(tmp_path: Path) -> None:
         ("2d_rf", {"Name": "str:100", "f1": "float"}),
     ):
         path = gis / f"{name}_EXG_01_R.gpkg"
-        with fiona.open(
-            path, "w", driver="GPKG", schema={"geometry": "Polygon", "properties": props}, crs_wkt=crs
-        ):
+        with fiona.open(path, "w", driver="GPKG", schema={"geometry": "Polygon", "properties": props}, crs_wkt=crs):
             pass
     write_tuflow_layers(tmp_path, scenario="EXG", domain=domain, rainfall_name="RF01")
     analysis = gis.parent / "hydrology.gpkg"
