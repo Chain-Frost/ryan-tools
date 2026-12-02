@@ -98,9 +98,7 @@ def _prepare_terrain(
         raise ValueError(msg)
 
     outputs = [
-        (len(sources) - item.layer.order + 1, item.output.relative_to(project_dir))
-        for item in plan
-        if not item.omitted
+        (len(sources) - item.layer.order + 1, item.output.relative_to(project_dir)) for item in plan if not item.omitted
     ]
     manifest = {
         "footprint_bounds": list(footprint.bounds),
@@ -163,8 +161,7 @@ def set_model_terrain(  # noqa: C901 - crop and existing uncropped terrain publi
             max_cells=max_cells,
         )
         commands = [
-            f"Read Grid Zpts == {Path('..') / path} ! terrain priority {rank} (1 = highest)"
-            for rank, path in outputs
+            f"Read Grid Zpts == {Path('..') / path} ! terrain priority {rank} (1 = highest)" for rank, path in outputs
         ]
         tgc.write_text(template.replace(marker, "\n".join(commands)), encoding="utf-8")
         return
