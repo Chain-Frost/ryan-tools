@@ -1,0 +1,70 @@
+name: RT2-A bounded external GEV qualification
+on:
+  push:
+    branches: [qualification/rt2-a-gev-backend]
+permissions:
+  contents: read
+jobs:
+  actual-gev:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install exact public backend for qualification only
+        run: python -m pip install "ffa-toolkit @ git+https://github.com/Chain-Frost/ffa-toolkit.git@b28f5b5b5e526e1cddce5ad7c7f885a36146259d"
+      - name: Verify actual CLI contract, both H choices and output refusal
+        shell: python
+        run: |
+          import csv
+          import hashlib
+          import json
+          import subprocess
+          import sys
+          import tempfile
+          from pathlib import Path
+
+          launcher = Path("ryan-scripts/hydrology-python/run_flike_model.py").absolute()
+          with tempfile.TemporaryDirectory() as tmp:
+              root = Path(tmp)
+              ams = root / "AMS_123456_ExampleGauge.csv"
+              data = ("Year,AMS\n" + "".join(f"{y},{v}\n" for y, v in zip(range(2000, 2010), range(10, 20)))).encode()
+              ams.write_bytes(data)
+              for method, shift in (("gev_lmoments", 0), ("gev_lh_fixed", 1)):
+                  cmd = [sys.executable, str(launcher), "--ams", str(ams), "--method", method,
+                         "--output-dir", str(root / "outputs"), "--assert-gev-complete-positive",
+                         "--year-definition", "calendar year", "--aep", "2", "5", "10", "20", "50", "100"]
+                  subprocess.run(cmd, check=True)
+                  assert not (root / "outputs").exists() or not (root / "outputs" / "123456_ExampleGauge" / (method + ("_H1" if shift else ""))).exists()
+                  subprocess.run(cmd + ["--run"], check=True)
+                  bundle = root / "outputs" / "123456_ExampleGauge" / (method + ("_H1" if shift else ""))
+                  manifest = json.loads((bundle / "run_configuration.json").read_text())
+                  assert manifest["gev_h"] == shift
+                  assert manifest["native_equivalence"] == "unverified"
+                  assert manifest["input_sha256"] == hashlib.sha256(data).hexdigest()
+                  assert (bundle / "ams_input.csv").read_bytes() == data == ams.read_bytes()
+                  direct = root / f"direct_H{shift}"
+                  subprocess.run([sys.executable, "-m", "ffa_methods", "fit", "--ams", str(ams),
+                                  "--settings", str(bundle / "settings.json"), "--output", str(direct)], check=True)
+                  def read_csv(path):
+                      with path.open(encoding="utf-8-sig", newline="") as handle:
+                          return list(csv.DictReader(handle))
+                  raw = read_csv(bundle / "results.csv")
+                  reference = read_csv(direct / "results.csv")
+                  summary = read_csv(bundle / "aep_summary.csv")
+                  assert raw == reference and len(summary) == len(raw) == 6
+                  for row in summary:
+                      p = 1 - 1 / float(row["aep_1_in_years"])
+                      match = [x for x in reference if abs(float(x["input_non_exceedance_probability"]) - p) <= 1e-12]
+                      assert len(match) == 1
+                      assert float(row["point_estimate_m3s"]) == float(match[0]["value"])
+                      assert row["estimate_definition"] == "deterministic_fitted_quantile"
+                      assert row["lower_90_m3s"] == row["upper_90_m3s"] == ""
+                  before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in bundle.iterdir()}
+                  assert subprocess.run(cmd + ["--run"], check=False).returncode != 0
+                  assert before == {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in bundle.iterdir()}
+                  print(f"PASS H={shift}: six direct backend rows, provenance, preview, and no-clobber")
