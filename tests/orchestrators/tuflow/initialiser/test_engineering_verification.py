@@ -122,3 +122,7 @@ def test_reach_routing_and_exclusion_inventory(tmp_path: Path) -> None:
     assert report["interfaces"][0]["downstream_cell"] == (6, 6)
     assert report["interfaces"][0]["status"] == "candidate_missing_inflow"
     assert report["interface_status"] == "engineering_review_required"
+    assert report["interfaces"][0]["upstream_touched_cells"] == 1
+    assert report["interfaces"][0]["upstream_excluded_polygon_area_m2"] == pytest.approx(0.64)
+    assert report["unassigned_touched_cells"] == 0
+    assert report["unassigned_exclusion_area_m2"] == pytest.approx(0.0)

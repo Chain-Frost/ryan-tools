@@ -67,7 +67,7 @@ class RoutingGrid:
         return cell
 
 
-def _require(condition: bool, message: str) -> None:
+def _require(condition: bool | np.bool_, message: str) -> None:
     if not condition:
         raise ValueError(message)
 
@@ -203,7 +203,7 @@ class EntryQA(TypedDict):
     cumulative_area_by_aoi_m2: dict[int, float]
 
 
-def verify_entry_routing(project: Path) -> EntryQA:  # noqa: C901 - keep all per-AOI conservation checks together
+def verify_entry_routing(project: Path) -> EntryQA:
     """Reopen entry products; independently check partition, routes and slopes."""
     grid = _read_grid(project)
     path = project / "model/gis/inflow_catchments.gpkg"
@@ -238,7 +238,8 @@ def verify_entry_routing(project: Path) -> EntryQA:  # noqa: C901 - keep all per
             dtype="int32",
         )
         _require(np.array_equal(labels > 0, exterior), "AOI labelled exterior differs")
-        counts = dict(zip(*np.unique(labels, return_counts=True), strict=True))
+        values, frequencies = np.unique(labels, return_counts=True)
+        counts = {int(value): int(count) for value, count in zip(values, frequencies, strict=True)}
         crossings: set[tuple[Cell, Cell]] = set()
         for key, row in local.items():
             inlet = (_integer(row, "inlet_row"), _integer(row, "inlet_col"))
@@ -288,7 +289,7 @@ class ReachRoutingQA(TypedDict):
     excluded_downstream_cells: int
 
 
-def verify_reach_routing(project: Path) -> ReachRoutingQA:  # noqa: C901 - persisted reach checks
+def verify_reach_routing(project: Path) -> ReachRoutingQA:
     """Check local-area conservation, outlet cumulative area and downstream ownership."""
     grid = _read_grid(project)
     path = project / "model/gis/hydrology.gpkg"
@@ -314,6 +315,7 @@ def verify_reach_routing(project: Path) -> ReachRoutingQA:  # noqa: C901 - persi
         dtype="int32",
     )
     cumulative = upstream_sizes(grid.directions, mask)
+    complete = np.array_equal(mask, detailed)
     channels = 0
     edges = 0
     skipped = 0
@@ -322,7 +324,7 @@ def verify_reach_routing(project: Path) -> ReachRoutingQA:  # noqa: C901 - persi
         full_local = _number(row, "full_local_area_m2")
         _close(local, polygons[key].area, "Reach local area differs")
         _require(full_local >= local - 1e-6, "Full local area smaller than detailed local area")
-        if np.array_equal(mask, detailed):
+        if complete:
             _close(local, full_local, "Unexpected reduction in local area")
         if row.properties["type"] == "aoi_direct":
             _require(row.properties["upstream_area_m2"] is None, "Direct AOI has reach cumulative area")
@@ -361,6 +363,8 @@ class MissingFlowInterface(TypedDict):
     excluded_cell_centre: tuple[float, float]
     downstream_cell_centre: tuple[float, float] | None
     status: str
+    upstream_touched_cells: int
+    upstream_excluded_polygon_area_m2: float
 
 
 class ExclusionQA(TypedDict):
@@ -372,9 +376,34 @@ class ExclusionQA(TypedDict):
     exclusion_touched_cells: int
     interfaces: list[MissingFlowInterface]
     interface_status: str
+    unassigned_touched_cells: int
+    unassigned_exclusion_area_m2: float
 
 
-def verify_exclusion_interfaces(project: Path, *, scenario: str = "EXG") -> ExclusionQA:
+def _omitted_partition(
+    grid: RoutingGrid,
+    cell: Cell,
+    touched: NDArray[np.bool_],
+    seen: NDArray[np.bool_],
+    applied: BaseGeometry,
+) -> tuple[int, float]:
+    """Assign each touched cell once to its first omitted-to-retained exit."""
+    queue: deque[Cell] = deque([cell])
+    count = 0
+    area = 0.0
+    while queue:
+        current = queue.popleft()
+        _require(not seen[current], "Duplicate omitted cell assignment")
+        seen[current] = True
+        count += 1
+        x, y = grid.centre(current)
+        dx, dy = grid.transform.a / 2, -grid.transform.e / 2
+        area += applied.intersection(box(x - dx, y - dy, x + dx, y + dy)).area
+        queue.extend(upstream for upstream in incoming(grid.directions, *current) if touched[upstream])
+    return count, area
+
+
+def verify_exclusion_interfaces(project: Path, *, scenario: str = "EXG") -> ExclusionQA:  # noqa: C901
     """Verify actual published exclusions and flag possible missing inflows.
 
     All-touched cells deliberately overbound the omitted area; cell counts
@@ -387,10 +416,13 @@ def verify_exclusion_interfaces(project: Path, *, scenario: str = "EXG") -> Excl
     buffer = _union(path, grid, "aoi_buffer")
     contributing = _union(path, grid, "contributing_area")
     full = contributing.union(buffer)
+    full_mask = contributing_cells(grid.directions, grid.mask(aoi, all_touched=True), valid_cells=grid.valid)
+    _require(contributing.equals(mask_to_polygon(full_mask, grid.transform)), "Full upstream geometry differs from D8")
     _require(buffer.covers(aoi), "AOI buffer does not cover AOI")
     expected = full
     touched = np.zeros(grid.directions.shape, dtype=bool)
     excluded_area = 0.0
+    applied: BaseGeometry | None = None
     if "exclusions_applied" in layers:
         supplied = _union(path, grid, "exclusions_supplied")
         applied = _union(path, grid, "exclusions_applied")
@@ -398,9 +430,16 @@ def verify_exclusion_interfaces(project: Path, *, scenario: str = "EXG") -> Excl
         _require(applied.intersection(buffer).area <= 1e-6, "Exclusion overlaps protected AOI buffer")
         expected = full.difference(applied)
         excluded_area = applied.area
-        touched = grid.mask(applied, all_touched=True) & grid.mask(contributing)
+        touched = grid.mask(applied, all_touched=True) & full_mask
     else:
         _require("exclusions_supplied" not in layers, "Supplied exclusion has no applied geometry")
+    detail = contributing
+    if "exclusions_analysis_skipped" in layers:
+        _require(applied is not None, "Skipped analysis without applied exclusion")
+        if applied is not None:
+            _require(_union(path, grid, "exclusions_analysis_skipped").equals(applied), "Skipped geometry differs")
+            detail = contributing.difference(applied)
+    _require(_union(path, grid, "detailed_analysis_extent").equals(detail), "Detailed analysis geometry differs")
     active = _union(path, grid, "active_extent")
     _require(active.equals(expected) and active.covers(buffer), "Active geometry loses protected area or retains exclusions")
     _close(full.area - active.area, excluded_area, "Excluded area not removed exactly once")
@@ -412,6 +451,7 @@ def verify_exclusion_interfaces(project: Path, *, scenario: str = "EXG") -> Excl
 
     interfaces: list[MissingFlowInterface] = []
     retained = grid.mask(active, all_touched=True)
+    seen = np.zeros_like(touched)
     for row, col in zip(*np.nonzero(touched), strict=True):
         cell = (int(row), int(col))
         downstream = next_cell(grid.directions, *cell) if grid.valid[cell] else None
@@ -420,6 +460,10 @@ def verify_exclusion_interfaces(project: Path, *, scenario: str = "EXG") -> Excl
         status = "unresolved_missing_or_outgoing_direction"
         if downstream is not None and grid.valid[downstream]:
             status = "candidate_missing_inflow" if retained[downstream] else "unresolved_outside_active"
+        if applied is None:
+            msg = "Touched exclusion cell without exclusion geometry"
+            raise ValueError(msg)
+        count, area = _omitted_partition(grid, cell, touched, seen, applied)
         interfaces.append(
             MissingFlowInterface(
                 excluded_cell=cell,
@@ -427,8 +471,15 @@ def verify_exclusion_interfaces(project: Path, *, scenario: str = "EXG") -> Excl
                 excluded_cell_centre=grid.centre(cell),
                 downstream_cell_centre=grid.centre(downstream) if downstream is not None else None,
                 status=status,
+                upstream_touched_cells=count,
+                upstream_excluded_polygon_area_m2=area,
             )
         )
+    unassigned_count = int(np.count_nonzero(touched & ~seen))
+    remaining_area = excluded_area - math.fsum(item["upstream_excluded_polygon_area_m2"] for item in interfaces)
+    _require(remaining_area >= -max(1e-6, excluded_area * 1e-8), "Exclusion interface area counted more than once")
+    if not unassigned_count:
+        _close(remaining_area, 0.0, "Exclusion interface area not conserved")
     return ExclusionQA(
         full_active_area_m2=full.area,
         applied_exclusion_area_m2=excluded_area,
@@ -436,4 +487,6 @@ def verify_exclusion_interfaces(project: Path, *, scenario: str = "EXG") -> Excl
         exclusion_touched_cells=int(np.count_nonzero(touched)),
         interfaces=interfaces,
         interface_status="engineering_review_required" if excluded_area > 0 else "no_exclusions",
+        unassigned_touched_cells=unassigned_count,
+        unassigned_exclusion_area_m2=max(0.0, remaining_area),
     )

@@ -37,8 +37,10 @@ print(json.dumps(qa, indent=2))
 - Exclusion QA checks supplied-union intersection, exact polygon area removal,
   AOI/buffer preservation, code/rainfall identity and the cardinal location.
   The all-touched D8 interface inventory conservatively overbounds exclusion
-  cells. It is not an exact area per cell, hydraulic boundary location, runoff
-  volume, discharge or substitute boundary hydrograph. Partial-cell crossings,
+  cells. Each touched cell is attributed once to its first exit, with the exact
+  polygon intersection area summed within that D8 partition. The remaining
+  unassigned cells and area are reported separately. These are not hydraulic
+  boundary locations, runoff volumes, discharge or substitute hydrographs. Partial-cell crossings,
   unresolved directions and excluded areas with no resolved exit require
   engineering review. Even zero candidates does not establish zero missing flow.
 
