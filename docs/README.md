@@ -120,6 +120,7 @@ but they are not current architectural policy when they conflict with the canoni
 | [Integration #365: PR #364 provenance](audits/integration-365/pr-364.md) | Qualified canonical PyRORB producer, calibration and core integration; retained acceptance and source commit lineage |
 | [Integration #365: PR #360 provenance](audits/integration-365/pr-360.md) | Qualified core integration of archive, runner and climate-loss changes; retained acceptance and source commit lineage |
 | [Nested frequency storms](work/2026-11-28-nested-frequency-storms.md) | Depth-curve API, ARF/preburst/climate-loss design and experimental TUFLOW CSV workflow |
+| [Spatial IFD rainfall grids](work/2026-11-28-spatial-ifd-grids.md) | Owner-accepted bounded native-grid/catchment delivery; 11,700 comparisons; provider and live-request follow-up #369 non-blocking |
 | [Rainfall-loss screening development](work/2026-11-16-rainfall-loss-screening.md) | Draft #317/#318 wrapper, BoM/ARR 2026 adapters, outstanding genuine-data and engine-acceptance gates |
 | [TUFLOW rainfall and loss audit development](work/2026-11-18-tuflow-rainfall-audit.md) | #323/#324 read-only BC/rainfall, material/soil loss and spatial grouping implementation; review and native qualification gates |
 | [WP13 QGIS project structural comparison](work/2026-11-08-wp13-qgis-project-comparison.md) | Selected read-only #169 structural layer comparison, focused tests, review and Windows acceptance gates for draft #283 |
@@ -171,7 +172,7 @@ but they are not current architectural policy when they conflict with the canoni
 | [Installed scripts and distribution rename](work/2026-10-18-installed-scripts.md) | PR #120 wheel scripts, automatic MCP resolution, removed import shim and PyPI name migration |
 | [Installed scripts and MCP requirements](work/2026-10-17-installed-scripts-mcp-pip-distribution.md) | PR #130/#137: corrected wrapper copying, provisional packaging and outstanding engineering acceptance |
 | [Original script distribution requirements](audits/2026-10-17-installed-scripts-original-requirements.md) | Preserved original A–F requirements |
-| [Installed script inventory](audits/2026-10-19-installed-scripts-inventory.md) | All 168 source paths; 85 selected and 83 excluded; lifecycle sign-off outstanding |
+| [Installed script inventory](audits/2026-10-19-installed-scripts-inventory.md) | All 169 source paths; 85 selected and 84 excluded; lifecycle sign-off outstanding |
 | [Script remediation backlog](audits/2026-10-22-script-remediation-backlog.md) | 47 AB items: open/deferred work plus accepted-closed HY-8 evidence (AB-023); triaged safety, engineering and lifecycle tasks |
 | [CI resource efficiency and Windows acceptance](work/2026-11-08-ci-resource-efficiency.md) | Merged #272 implementation, post-merge validation and coordinated adoption by active stacks |
 | [CI dependency and PyTuflow wheel implementation](work/2026-11-08-ci-dependency-groups.md) | Completed #274/#272 wheel delivery and accepted Windows coverage; deferred, bounded dependency follow-up |
