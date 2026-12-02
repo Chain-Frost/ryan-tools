@@ -2,13 +2,13 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Integrated into #183; awaiting parent review |
+| Status | Core safety merged; RT2-B hard-linked log follow-up under review |
 | Owner | ChatGPT |
 | Created | 2026-11-04 |
-| Updated | 2026-11-07 |
-| Next review | 2026-11-14 |
+| Updated | 2026-12-02 |
+| Next review | 2026-12-05 |
 | Baseline | PR #201 child 70ae212f69fa922f8c3770829861456c9003d03a merged into #183 as 93b59f29d70e28b9eabf42e245e038b27c37a01f |
-| Branch / base | feat/batch-dashboard-foundation-180 -> main; former child fix/office-protection-safety-199 is merged |
+| Branch / base | fix/issue199-office-output-safety -> main; former child and parent merged |
 | Issue | [#199](https://github.com/Chain-Frost/ryan-tools/issues/199), AB-027 |
 
 ## Outcome
@@ -20,6 +20,14 @@ replacing existing outputs. Add preview and consistent dashboard outcomes.
 The [local guide](../../ryan-scripts/misc-python/README.md) owns the user contract.
 
 ## Current state
+
+RT2-B verified the core implementation on main `03b50c6f`. #183 merged as
+`312c7f5186f32dfea56aa1f0f0930c558683ad66`. Retain that safety work and its tests.
+The follow-up refuses an existing hard-linked log or nonregular log before
+opening it, including a hard link to a selected workbook. Two disposable
+hard-link regressions are added. Exact-head Python 3.11 checks and independent
+review are pending; native Office and UNC acceptance remain outstanding.
+The entries below are historical receipts, not current merge status.
 
 [PR #201](https://github.com/Chain-Frost/ryan-tools/pull/201) was merged into
 [PR #183](https://github.com/Chain-Frost/ryan-tools/pull/183) on 2026-11-07,

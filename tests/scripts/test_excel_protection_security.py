@@ -267,3 +267,37 @@ def test_log_cannot_alias_selected_workbook(
     assert script.main(input_directories=tmp_path) == 1
     assert source.read_bytes() == original
     assert not (tmp_path / "unprotected").exists()
+
+
+def test_log_hardlink_cannot_modify_workbook(
+    script: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source.xlsx"
+    original = workbook(source)
+    log_path = tmp_path / "details.log"
+    try:
+        os.link(source, log_path)
+    except OSError as exc:
+        pytest.skip(f"Hard links unavailable: {exc}")
+    monkeypatch.setattr(script, "LOG_FILE", log_path)
+    assert script.main(input_directories=tmp_path, use_live_dashboard=False) == 1
+    assert source.read_bytes() == original
+    assert log_path.read_bytes() == original
+    assert not (tmp_path / "unprotected").exists()
+
+
+def test_log_hardlink_cannot_modify_foreign_file(
+    script: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workbook(tmp_path / "source.xlsx")
+    foreign = tmp_path / "foreign.txt"
+    foreign.write_bytes(b"foreign data")
+    log_path = tmp_path / "details.log"
+    try:
+        os.link(foreign, log_path)
+    except OSError as exc:
+        pytest.skip(f"Hard links unavailable: {exc}")
+    monkeypatch.setattr(script, "LOG_FILE", log_path)
+    assert script.main(input_directories=tmp_path, use_live_dashboard=False) == 1
+    assert foreign.read_bytes() == b"foreign data"
+    assert not (tmp_path / "unprotected").exists()

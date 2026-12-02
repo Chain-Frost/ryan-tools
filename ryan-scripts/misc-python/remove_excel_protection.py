@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ryan_library.functions.file_verification import is_junction
 
-WRAPPER_VERSION = "2026-11-07.2"
+WRAPPER_VERSION = "2026-12-02.1"
 DEFAULT_INPUT_DIR = Path()
 # Relative output folders are based on each input directory.
 DEFAULT_OUTPUT_DIR = Path("unprotected")
@@ -207,11 +207,19 @@ def _log_path_for_jobs(jobs: list[tuple[Path, Path]], *, write: bool) -> Path | 
     log_path = None if not write or LOG_FILE is None else Path(LOG_FILE).expanduser().absolute()
     if log_path is not None:
         _reject_linked_path(log_path)
+        if log_path.exists():
+            metadata = log_path.stat()
+            # A hard-linked log could append to a workbook or another foreign file.
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink > 1:
+                message = f"Log must be a regular file without other hard links: {log_path}"
+                raise ValueError(message)
         # Follow links to prevent log output from aliasing workbook inputs/outputs.
         log_identity = log_path.resolve()
         for source, destination in jobs:
             planned_output = destination / f"{source.stem}_unprotected{source.suffix}"
-            if log_identity in (source.resolve(), planned_output.resolve()):
+            if log_identity in (source.resolve(), planned_output.resolve()) or (
+                log_path.exists() and log_path.samefile(source)
+            ):
                 message = f"Log file aliases a workbook input or output: {log_path}"
                 raise ValueError(message)
     return log_path
