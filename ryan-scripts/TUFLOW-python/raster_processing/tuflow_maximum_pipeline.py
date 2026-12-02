@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Build, clip, compress, and report TUFLOW maximum rasters for v06 and v07.
 
 The pipeline discovers result grids under both version folders, creates a

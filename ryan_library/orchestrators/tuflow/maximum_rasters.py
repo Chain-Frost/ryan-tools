@@ -18,7 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeAlias
 
 from loguru import logger
 from osgeo import gdal, ogr, osr
@@ -40,7 +40,7 @@ ALGORITHM_ID = "gdal-vrt-max-clip-v3"
 OVERVIEW_LEVELS = DEFAULT_OVERVIEW_LEVELS
 OVERVIEW_RESAMPLING = "NEAREST"
 
-type ReportCell = str | int | float | datetime | None
+ReportCell: TypeAlias = str | int | float | datetime | None
 
 # ---------------------------------------------------------------------------
 # Data structures
