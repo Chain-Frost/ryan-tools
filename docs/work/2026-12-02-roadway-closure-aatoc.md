@@ -1,0 +1,50 @@
+# RT2-G — Roadway closure and AATOC (#92, #249)
+
+| Field | Value |
+| --- | --- |
+| Status | Active; staged independent calculations; no engineering acceptance yet |
+| Owner | RT2-G |
+| Updated | 2026-12-02 |
+| Next review | 2026-12-09 |
+| Baseline | Main 575409ad2a3f0be69ebdd052b54b8fd4aeec2480 |
+| Coordination | #240, RT2-F (#229), RT2-C (#194) |
+
+## Calculation contract
+
+The existing PO workflow and #215 population semantics remain unchanged. Its
+legacy method counts strict exceedance samples and multiplies by the inferred
+first distinct timestep, including both endpoints. It is not interval integration.
+
+New generic intervals use hours, strict greater-than (equality is open), finite
+strictly increasing times, finite values and a caller-declared maximum supported
+gap. An explicit None accepts adjacent spacing without asserting expected sample
+completeness. Missing/nonfinite values and gaps exceeding the support limit are
+rejected, never interpolated. Linear crossing and previous-sample hold are
+separate methods. No extrapolation outside the observed window. Endpoint-censored
+intervals give observed lower bounds; unknown onset/reopening is None. A closed
+singleton has a zero-duration censored interval; an open singleton has none.
+Equality between two closed periods separates the periods even at a shared
+boundary timestamp.
+
+The generic sampled-count helper documents the established metric; the existing
+vectorised pandas pathway remains authoritative for the legacy workflow. Do not
+replace its grouping, source validity, zero-versus-unusable or export behaviour.
+
+## Acceptance gates and next work
+
+- G1: generic interval core and analytical tests, strict validation; Python 3.11,
+  Ruff and strict typing pending exact-head evidence.
+- G2: trafficability policy and tabular/PO adapters; use supplied hydraulic state,
+  no duplicate culvert solver or authority thresholds. Preserve six PO grouping keys.
+- G3: explicit event-rate/AEP interpretation and tail assumptions; no default
+  annualisation method claimed to be workbook-equivalent.
+- G4: report calculated result objects and safe static figure outputs.
+- G5: generic adapter contract plus integration with existing PO ingestion.
+- Workbook path Chain-Frost/excel-resources/workbooks/aatoc_pptx-dev.xlsx:
+  connector returns Git LFS pointer sha256
+  a6986e5a5c549d79425a09d21d481d2a27e4c6508b48df54a497da01bb597c04,
+  size 172793. Actual formulas/cached values not accessed. Local review required.
+- RT2-F owns performance; RT2-C owns shared publication. Interface proposal posted
+  on #240. Do not change shared closure orchestrator before agreement.
+- Coordinator to reconcile shared documentation indexes and formally merge the
+  stack after final review; no direct main merge.
