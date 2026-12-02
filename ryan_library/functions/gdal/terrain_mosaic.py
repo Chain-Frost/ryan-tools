@@ -14,11 +14,11 @@ from typing import Any, TypedDict, cast
 
 import fiona
 import numpy as np
+import pyproj
 import rasterio
 import rasterio.io
 import rasterio.windows
 from affine import Affine
-from pyproj import CRS as PyprojCRS
 from rasterio.crs import CRS
 from rasterio.enums import Resampling
 from rasterio.features import rasterize
@@ -62,7 +62,7 @@ class TerrainLayer:
 
 def require_horizontal_crs(crs: CRS) -> None:
     """Refuse ambiguous vertical coordinates rather than transform DEM values."""
-    parsed = PyprojCRS.from_wkt(crs.to_wkt())
+    parsed = pyproj.CRS.from_wkt(crs.to_wkt())
     if parsed.is_compound or len(parsed.axis_info) != 2 or not (parsed.is_geographic or parsed.is_projected):
         msg = "Terrain reprojection requires an unambiguous two-dimensional horizontal CRS"
         raise ValueError(msg)
