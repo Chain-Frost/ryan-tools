@@ -89,16 +89,12 @@ def _find_member(
     return member
 
 
-def _audit_primary(
-    index: dict[str, list[Path]], primary: Path, primary_ext: str, secondary_ext: str
-) -> list[str]:
+def _audit_primary(index: dict[str, list[Path]], primary: Path, primary_ext: str, secondary_ext: str) -> list[str]:
     findings: list[str] = []
     valid_primary = _find_member(index, primary, primary, "PRIMARY", findings, required=True)
     if valid_primary is None:
         return findings
-    secondary = _find_member(
-        index, primary.with_suffix(secondary_ext), primary, "SECONDARY", findings, required=True
-    )
+    secondary = _find_member(index, primary.with_suffix(secondary_ext), primary, "SECONDARY", findings, required=True)
     dependencies = [valid_primary]
     if primary_ext.casefold() == ".flt":
         header = _find_member(index, primary.with_suffix(".hdr"), primary, "HEADER", findings, required=True)
@@ -282,6 +278,6 @@ if __name__ == "__main__":
         wrapper_version=WRAPPER_VERSION,
         leading_blank_line=True,
     )
-    if (PAUSE_ON_FINISH if args.pause is None else args.pause):
+    if PAUSE_ON_FINISH if args.pause is None else args.pause:
         pause_console()
     raise SystemExit(result)

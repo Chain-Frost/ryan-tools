@@ -143,9 +143,7 @@ def test_failed_replacement_preserves_report_and_foreign_files(
     assert list(tmp_path.glob(".flt-audit-*")) == [foreign]
 
 
-def test_racing_new_report_is_preserved(
-    audit: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_racing_new_report_is_preserved(audit: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     dataset(tmp_path)
     report = tmp_path / "report.txt"
     publish = audit._publish_report
