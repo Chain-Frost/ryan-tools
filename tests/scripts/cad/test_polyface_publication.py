@@ -77,9 +77,7 @@ def test_success_and_collision(converter: ModuleType, inputs: tuple[Path, Path],
 
 
 @pytest.mark.parametrize("suffix", ["-journal", "-wal", "-shm"])
-def test_sidecars_are_preserved(
-    converter: ModuleType, inputs: tuple[Path, Path], tmp_path: Path, suffix: str
-) -> None:
+def test_sidecars_are_preserved(converter: ModuleType, inputs: tuple[Path, Path], tmp_path: Path, suffix: str) -> None:
     output = tmp_path / "mesh.gpkg"
     sidecar = output.with_name(output.name + suffix)
     sidecar.write_bytes(b"foreign SQLite sidecar")
