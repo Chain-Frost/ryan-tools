@@ -1,6 +1,6 @@
 """Compatibility exports for the canonical PyRORB reader_types module."""
 
-from runoff_routing.rorb_readers.reader_types import (
+from pyrorb.rorb_readers.reader_types import (
     NUMBER,
     Diagnostic,
     Record,
