@@ -36,7 +36,7 @@ from shapely import covers as covers_geometry
 from shapely import union_all
 from shapely.geometry import box, mapping, shape
 
-from .raster_processing import geotiff_creation_options
+from .raster_processing import RasterProfile, geotiff_creation_options
 
 
 @dataclass(frozen=True, slots=True)
@@ -401,7 +401,7 @@ def _retained_bounds(
     return west, south, east, north
 
 
-def _output_profile(source: Any, window: Window, output_profile: str) -> dict[str, Any]:
+def _output_profile(source: Any, window: Window, output_profile: RasterProfile) -> dict[str, Any]:
     profile = dict(source.profile)
     width, height = int(window.width), int(window.height)
     options = dict(option.split("=", maxsplit=1) for option in geotiff_creation_options(output_profile, "ALL_CPUS"))
@@ -426,7 +426,7 @@ def write_layer(
     grid: PlanningGrid,
     bounds: AnalysisBounds,
     *,
-    output_profile: str = "tuflow",
+    output_profile: RasterProfile = "tuflow",
     conservative_native: bool = False,
 ) -> None:
     """Write a non-overwriting native-grid copy of the retained terrain.
