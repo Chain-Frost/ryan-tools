@@ -133,7 +133,7 @@ external calculation backend and its own dependencies must be available separate
   `Exclude` column. Duplicate years, malformed rows, missing/negative/nonfinite
   flows and insufficient included positive observations are refused.
 - `bayesian_lp3` requires a trusted copy of the research
-  `run_flood_frequency_analysis.py` CLI via `--lp3-script`. It uses the
+  *run_flood_frequency_analysis.py* CLI via `--lp3-script`. It uses the
   research sampler's supported return-period grid. A zero-mixture assumption
   requires explicit `--allow-research-zero-mixture`; it is not verified Flike behaviour.
   The reported point is the quantile at posterior expected parameters, not the
@@ -154,7 +154,7 @@ external calculation backend and its own dependencies must be available separate
   calculation and validated summary, under
   `<output-dir>/<station_name>/<method>` (fixed LH includes `_Hn`).
   Each new bundle contains the original input bytes, backend outputs,
-  `aep_summary.csv` and `run_configuration.json` (written last as the completion
+  `aep_summary.csv` and *run_configuration.json* (generated manifest, written last as the completion
   marker). Existing bundles are refused; choose another output root for a rerun.
   If output I/O fails, an incomplete new directory can remain without a complete
   manifest; inspect it and choose a fresh output root. No existing outputs are
