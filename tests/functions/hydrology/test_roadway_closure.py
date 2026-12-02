@@ -45,21 +45,29 @@ def test_csv_units_and_source(tmp_path: Path) -> None:
     path = tmp_path / "observations.csv"
     path.write_text("minutes,Q,H,V\n0,0,0,0\n60,10,1,2\n120,0,0,0\n", encoding="utf-8")
     series = read_hydraulic_csv(
-        path, EventIdentity("", "Road", "Existing", "01p", "0060m", "TP01"),
-        time_column="minutes", time_to_hours=1 / 60, columns={"discharge": "Q", "depth": "H", "velocity": "V"}
+        path,
+        EventIdentity("", "Road", "Existing", "01p", "0060m", "TP01"),
+        time_column="minutes",
+        time_to_hours=1 / 60,
+        columns={"discharge": "Q", "depth": "H", "velocity": "V"},
     )
     assert series.times_hours == (0, 1, 2)
     assert series.identity.source == str(path.absolute())
     assert series.identity.tp == "TP01"
-    assert assess_trafficability(series, TrafficabilityPolicy("discharge", 5, "Q rule"), max_gap_hours=1).result.total_hours == 1
+    result = assess_trafficability(series, TrafficabilityPolicy("discharge", 5, "Q rule"), max_gap_hours=1)
+    assert result.result.total_hours == 1
 
 
-@pytest.mark.parametrize("data", ["0,1\n1,\n", "0,1\n1,-99999\n", "0,1\n0,2\n", "0,1\n2,inf\n"])
+@pytest.mark.parametrize("data", ["0,1\n1,\n", "0,1\n1,-99999\n", "0,1\n0,2\n", "0,1\n2,inf\n", "0,1\n\n2,3\n"])
 def test_invalid_csv(tmp_path: Path, data: str) -> None:
     path = tmp_path / "invalid.csv"
     path.write_text("t,Q\n" + data, encoding="utf-8")
     with pytest.raises(ValueError):
         read_hydraulic_csv(
-            path, EventIdentity("", "Road"), time_column="t", time_to_hours=1,
-            columns={"discharge": "Q"}, no_data_values=(-99999.0,)
+            path,
+            EventIdentity("", "Road"),
+            time_column="t",
+            time_to_hours=1,
+            columns={"discharge": "Q"},
+            no_data_values=(-99999.0,),
         )

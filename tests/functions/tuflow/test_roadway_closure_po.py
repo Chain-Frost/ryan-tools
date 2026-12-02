@@ -13,11 +13,21 @@ def test_po_grouping_and_legacy_parity() -> None:
     frames: list[pd.DataFrame] = []
     for scenario in ("Existing", "Proposed"):
         for tp, values in (("TP01", [0, 0, 0]), ("TP02", [0, 10, 0]), ("TP03", [10, 10, 10])):
-            frames.append(pd.DataFrame({
-                "directory_path": "output", "trim_runcode": scenario, "Location": "Road",
-                "aep_text": "01p", "duration_text": "0060m", "tp_text": tp,
-                "Type": "Flow", "Time": [0, 1, 2], "Value": values,
-            }))
+            frames.append(
+                pd.DataFrame(
+                    {
+                        "directory_path": "output",
+                        "trim_runcode": scenario,
+                        "Location": "Road",
+                        "aep_text": "01p",
+                        "duration_text": "0060m",
+                        "tp_text": tp,
+                        "Type": "Flow",
+                        "Time": [0, 1, 2],
+                        "Value": values,
+                    }
+                )
+            )
     frame = pd.concat(frames, ignore_index=True)
     legacy = calculate_threshold_durations(frame, [5.0], "Flow")
     assert summarise_results(legacy)["Central_Value"].tolist() == [1, 1]
