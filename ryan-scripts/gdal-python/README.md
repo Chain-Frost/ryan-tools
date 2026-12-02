@@ -1,5 +1,31 @@
 # GDAL Python wrappers
 
+## FLT/TIFF migration audit
+
+`check_flt_tif.py` scans selected roots recursively for missing, ambiguous,
+unusable or stale TIFF counterparts. An FLT requires a same-stem `.hdr`; its
+optional filename-qualified `.flt.aux.xml` is included in freshness checks.
+Standalone `.prj` files do not count. This is a filename and modification-time
+screen, not verification of raster values, CRS, georeferencing, masks or NoData.
+
+```powershell
+python check_flt_tif.py -i "Q:\\Results" --preview --no-pause
+python check_flt_tif.py -i "Q:\\Results" --output migration-audit.txt --no-pause
+python check_flt_tif.py -i "Q:\\Results" --output migration-audit.txt --overwrite --no-pause
+```
+
+Relative report paths use the first input root, including when several roots
+are selected. `--write`/`--no-write` (or `--preview`) and
+`--overwrite`/`--no-overwrite` override editable defaults in either direction.
+Preview creates neither report nor log; write runs create only the report.
+Existing reports are protected unless overwrite is explicitly selected. Report
+publication uses owned sibling staging, refuses linked/raster/hard-linked
+outputs, and rechecks the destination before publication. Keep the destination
+directory under your control: an explicit overwrite is not a filesystem-wide
+transaction against concurrent third-party replacements. Unsupported hard-link
+publication on POSIX fails closed. Findings alone do not cause a nonzero exit;
+configuration, scan or publication failures do.
+
 ## Safe GeoTIFF recompression
 
 `recompress_geotiffs.py` audits `.tif` and `.tiff` files recursively without

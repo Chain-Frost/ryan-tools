@@ -89,6 +89,7 @@ def test_check_flt_tif_matches_counterpart_case_insensitively(tmp_path: Path) ->
     primary = tmp_path / "Result.FLT"
     secondary = tmp_path / "RESULT.TIF"
     primary.write_text("primary", encoding="utf-8")
+    (tmp_path / "RESULT.HDR").write_text("header", encoding="utf-8")
     secondary.write_text("secondary", encoding="utf-8")
 
     result = script.check_files_in_directory((tmp_path, ".flt", ".tif"))
