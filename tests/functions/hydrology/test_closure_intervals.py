@@ -33,7 +33,8 @@ def test_previous_sample_hold_and_legacy_differ_at_boundary() -> None:
 def test_continuous_closure_and_open_equality() -> None:
     result = calculate_closure_intervals([0, 2, 4], [2, 2, 2], 1, max_gap_hours=2)
     assert result.total_hours == 4
-    assert result.intervals[0].start_censored and result.intervals[0].end_censored
+    assert result.intervals[0].start_censored
+    assert result.intervals[0].end_censored
     assert sampled_exceedance_hours([2, 2, 2], 1, 2) == 6
     dry = calculate_closure_intervals([0, 2, 4], [0, 1, -2], 1, max_gap_hours=2)
     assert dry.total_hours == dry.longest_hours == dry.closure_count == 0

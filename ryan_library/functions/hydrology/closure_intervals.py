@@ -7,6 +7,7 @@ observation window is made. Censored endpoints are bounds, not observed crossing
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from math import fsum, isfinite
 from typing import Literal
 
@@ -82,7 +83,7 @@ def validate_time_axis(times_hours: Sequence[float], *, max_gap_hours: float | N
     if not isfinite(times_hours[-1] - times_hours[0]):
         msg = "Observation span must be finite"
         raise ValueError(msg)
-    for left, right in zip(times_hours, times_hours[1:]):
+    for left, right in pairwise(times_hours):
         gap = right - left
         if not isfinite(gap) or gap <= 0:
             msg = "Time axis must be strictly increasing with finite gaps"
@@ -92,9 +93,7 @@ def validate_time_axis(times_hours: Sequence[float], *, max_gap_hours: float | N
             raise ValueError(msg)
 
 
-def _crossing(
-    left_time: float, right_time: float, left_value: float, right_value: float, threshold: float
-) -> float:
+def _crossing(left_time: float, right_time: float, left_value: float, right_value: float, threshold: float) -> float:
     # Scale only if subtraction would overflow. Threshold is bracketed.
     left_distance = abs(left_value - threshold)
     right_distance = abs(right_value - threshold)
@@ -132,9 +131,7 @@ def calculate_closure_intervals(
     def boundary(index: int) -> float:
         if method == "previous":
             return times_hours[index]
-        return _crossing(
-            times_hours[index - 1], times_hours[index], values[index - 1], values[index], threshold
-        )
+        return _crossing(times_hours[index - 1], times_hours[index], values[index - 1], values[index], threshold)
 
     intervals: list[ClosureInterval] = []
     start: int | None = None
@@ -144,16 +141,12 @@ def calculate_closure_intervals(
                 start = index
         elif start is not None:
             intervals.append(
-                ClosureInterval(
-                    times_hours[0] if start == 0 else boundary(start), boundary(index), start == 0, False
-                )
+                ClosureInterval(times_hours[0] if start == 0 else boundary(start), boundary(index), start == 0, False)
             )
             start = None
     if start is not None:
         intervals.append(
-            ClosureInterval(
-                times_hours[0] if start == 0 else boundary(start), times_hours[-1], start == 0, True
-            )
+            ClosureInterval(times_hours[0] if start == 0 else boundary(start), times_hours[-1], start == 0, True)
         )
     return ClosureResult(times_hours[0], times_hours[-1], method, max_gap_hours, tuple(intervals))
 
