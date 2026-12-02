@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import chain
 from math import isfinite
 
 import pandas as pd
@@ -28,6 +29,9 @@ def iter_po_closure_events(
     This preserves observed group identity, not an expected-run manifest.
     Multivariate aligned inputs use HydraulicSeries directly.
     """
+    if field not in ("discharge", "depth", "velocity"):
+        msg = "Unsupported hydraulic field"
+        raise ValueError(msg)
     required = {"Type", "Location", "Time", "Value"}
     if not required.issubset(po_df.columns):
         msg = "PO frame missing Type, Location, Time or Value"
@@ -50,7 +54,7 @@ def iter_po_closure_events(
         try:
             times = tuple(float(value) for value in pd.to_numeric(group["Time"], errors="coerce").astype(float))
             values = tuple(float(value) for value in pd.to_numeric(group["Value"], errors="coerce").astype(float))
-            if not identity.location or any(not isfinite(value) or value == -99999.0 for value in (*times, *values)):
+            if not identity.location or any(not isfinite(value) or value == -99999.0 for value in chain(times, values)):
                 msg = "Missing location or nonfinite/no-data PO observation"
                 raise ValueError(msg)
             series = HydraulicSeries(
@@ -60,7 +64,7 @@ def iter_po_closure_events(
                 depth=values if field == "depth" else None,
                 velocity=values if field == "velocity" else None,
             )
-        except ValueError as exc:
+        except (TypeError, ValueError) as exc:
             yield POEvent(identity, None, str(exc))
         else:
             yield POEvent(identity, series, None)

@@ -76,21 +76,27 @@ def test_duplicate_points_and_conflicting_cutoff() -> None:
     point = FrequencyDuration(0.1, 2, "a")
     with pytest.raises(ValueError):
         annualise_closure(
-            [point, point], basis="event_rate", rare_tail_hours=None,
-            frequent_zero_cutoff=None, method_provenance="test"
+            [point, point],
+            basis="event_rate",
+            rare_tail_hours=None,
+            frequent_zero_cutoff=None,
+            method_provenance="test",
         )
     with pytest.raises(ValueError):
         annualise_closure(
-            [point], basis="event_rate", rare_tail_hours=2,
-            frequent_zero_cutoff=0.1, method_provenance="test"
+            [point], basis="event_rate", rare_tail_hours=2, frequent_zero_cutoff=0.1, method_provenance="test"
         )
 
 
 def _ensemble() -> list[DesignEvent]:
     return [
         DesignEvent(
-            0.1, storm, EventIdentity("source", "Road", "Existing", "10p", str(storm), tp),
-            hours, False, "threshold=1; linear"
+            0.1,
+            storm,
+            EventIdentity("source", "Road", "Existing", "10p", str(storm), tp),
+            hours,
+            False,
+            "threshold=1; linear",
         )
         for storm, durations in ((1.0, (0, 2, 4, 6)), (2.0, (1, 3, 5, 7)))
         for tp, hours in zip(("TP01", "TP02", "TP03", "TP04"), durations, strict=True)
@@ -100,12 +106,18 @@ def _ensemble() -> list[DesignEvent]:
 def test_complete_ensemble_upper_median_and_mean() -> None:
     events = _ensemble()
     upper = select_critical_durations(
-        events, expected_frequencies=[0.1], expected_storm_hours=[1, 2],
-        expected_tps=["TP01", "TP02", "TP03", "TP04"], tp_statistic="upper_median"
+        events,
+        expected_frequencies=[0.1],
+        expected_storm_hours=[1, 2],
+        expected_tps=["TP01", "TP02", "TP03", "TP04"],
+        tp_statistic="upper_median",
     )[0]
     mean = select_critical_durations(
-        events, expected_frequencies=[0.1], expected_storm_hours=[1, 2],
-        expected_tps=["TP01", "TP02", "TP03", "TP04"], tp_statistic="mean"
+        events,
+        expected_frequencies=[0.1],
+        expected_storm_hours=[1, 2],
+        expected_tps=["TP01", "TP02", "TP03", "TP04"],
+        tp_statistic="mean",
     )[0]
     assert upper.critical_storm_hours == 2
     assert upper.point.closure_hours == 5
@@ -118,6 +130,9 @@ def test_complete_ensemble_upper_median_and_mean() -> None:
 def test_missing_tp_rejected() -> None:
     with pytest.raises(ValueError):
         select_critical_durations(
-            _ensemble()[:-1], expected_frequencies=[0.1], expected_storm_hours=[1, 2],
-            expected_tps=["TP01", "TP02", "TP03", "TP04"], tp_statistic="upper_median"
+            _ensemble()[:-1],
+            expected_frequencies=[0.1],
+            expected_storm_hours=[1, 2],
+            expected_tps=["TP01", "TP02", "TP03", "TP04"],
+            tp_statistic="upper_median",
         )

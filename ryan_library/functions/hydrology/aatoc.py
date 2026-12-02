@@ -89,9 +89,7 @@ def _coordinate(frequency: float, basis: FrequencyBasis) -> float:
     raise ValueError(msg)
 
 
-def _trapezoid(
-    left: tuple[float, float], right: tuple[float, float], kind: RangeKind
-) -> FrequencyContribution:
+def _trapezoid(left: tuple[float, float], right: tuple[float, float], kind: RangeKind) -> FrequencyContribution:
     low, low_hours = left
     high, high_hours = right
     area = (high - low) * (low_hours / 2 + high_hours / 2)
@@ -101,9 +99,7 @@ def _trapezoid(
     return FrequencyContribution(low, high, low_hours, high_hours, area, kind)
 
 
-def _rare_tail(
-    first: tuple[float, float], endpoint: float | None
-) -> tuple[FrequencyContribution | None, bool]:
+def _rare_tail(first: tuple[float, float], endpoint: float | None) -> tuple[FrequencyContribution | None, bool]:
     if endpoint is None:
         return None, first[0] == 0
     if not isfinite(endpoint) or endpoint < 0:

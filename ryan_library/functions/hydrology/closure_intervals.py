@@ -151,15 +151,19 @@ def calculate_closure_intervals(
     return ClosureResult(times_hours[0], times_hours[-1], method, max_gap_hours, tuple(intervals))
 
 
+def _state_as_number(state: object) -> float:
+    if not isinstance(state, bool):
+        msg = "Closure states must be booleans"
+        raise ValueError(msg)
+    return float(state)
+
+
 def calculate_state_intervals(
     times_hours: Sequence[float], closed: Sequence[bool], *, max_gap_hours: float | None
 ) -> ClosureResult:
     """Use explicit sampled trafficability state without inventing a crossing."""
-    if not all(isinstance(state, bool) for state in closed):
-        msg = "Closure states must be booleans"
-        raise ValueError(msg)
     return calculate_closure_intervals(
-        times_hours, [float(state) for state in closed], 0.5, max_gap_hours=max_gap_hours, method="previous"
+        times_hours, [_state_as_number(state) for state in closed], 0.5, max_gap_hours=max_gap_hours, method="previous"
     )
 
 
