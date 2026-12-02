@@ -213,3 +213,39 @@ def test_windows_staging_uses_default_directory_permissions(tmp_path: Path, monk
         (staging / "data").write_text("accessible", encoding="utf-8")
     assert modes == [0o777]
     assert not staging.exists()
+
+
+def test_zip_interrupt_after_publish_rolls_back_only_owned_parts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive = tmp_path / "split.zip"
+    first = tmp_path / "split.zip.001"
+    second = tmp_path / "split.zip.002"
+    foreign = tmp_path / "foreign"
+    foreign.write_bytes(b"foreign")
+
+    def fake_run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        index = next(i for i, arg in enumerate(command) if arg.startswith("-v"))
+        stage = Path(command[index + 1])
+        for number in (1, 2):
+            stage.with_name(f"{stage.name}.{number:03d}").write_bytes(b"ours")
+        return subprocess.CompletedProcess(command, 0)
+
+    native_publish = archive_utils._publish_archive_part  # pyright: ignore[reportPrivateUsage]
+
+    def interrupt(staged: Path, destination: Path) -> None:
+        native_publish(staged, destination)
+        if destination == second:
+            first.unlink()
+            foreign.rename(first)
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(archive_utils.subprocess, "run", fake_run)
+    monkeypatch.setattr(archive_utils, "_publish_archive_part", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        archive_utils.create_7zip_archive(
+            executable=Path("7z"), output_archive=archive, inputs=[], max_part_size_bytes=1024
+        )
+    assert first.read_bytes() == b"foreign"
+    assert not second.exists()
+    _assert_no_private_artifacts(archive)

@@ -139,3 +139,36 @@ def test_progress_switch_controls_7zip_progress_stream(
     assert with_progress == [tmp_path / f"verbose{suffix}.zip"]
     assert "-bsp1" not in observed_commands[0]
     assert "-bsp1" in observed_commands[1]
+
+
+@pytest.mark.parametrize("names", [("002",), ("001", "0002"), ("001", "003")])
+def test_invalid_volume_numbering_is_not_published(
+    script: ArchiveModule, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, names: tuple[str, ...]
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    output = tmp_path / "archive.zip"
+
+    def fake_7zip(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        index = next(i for i, arg in enumerate(command) if arg.startswith("-v"))
+        stage = Path(command[index + 1])
+        for name in names:
+            stage.with_name(f"{stage.name}.{name}").write_bytes(b"volume")
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", fake_7zip)
+    with pytest.raises(RuntimeError, match="non-sequential"):
+        script.create_zip_from_folders(folders=[source], output_archive=output, executable=Path("7z"))
+    assert set(tmp_path.iterdir()) == {source}
+
+
+def test_case_variant_volume_is_preserved(script: ArchiveModule, tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    existing = tmp_path / "ARCHIVE.ZIP.002"
+    existing.write_bytes(b"other owner")
+    with pytest.raises(FileExistsError, match="already exists"):
+        script.create_zip_from_folders(
+            folders=[source], output_archive=tmp_path / "archive.zip", executable=Path("7z")
+        )
+    assert existing.read_bytes() == b"other owner"
