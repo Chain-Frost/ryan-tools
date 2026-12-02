@@ -120,7 +120,9 @@ class POProcessor(BaseProcessor):
         self.df["AbsValue"] = self.df["Value"].abs()
         # Preserve raw TUFLOW level values and row counts for source/split parity,
         # but prevent the -99999 dry marker from contributing to derived extrema.
-        level_types: set[str] = {str(name) for name in self.df["Type"].unique() if is_water_level_measurement(str(name))}
+        level_types: set[str] = {
+            str(name) for name in self.df["Type"].unique() if is_water_level_measurement(str(name))
+        }
         levels = self.df["Type"].isin(level_types)
         dry = levels & self.df["Value"].eq(-99999).fillna(False)
         self.df.loc[dry, "AbsValue"] = float("nan")

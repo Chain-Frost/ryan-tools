@@ -42,10 +42,7 @@ def test_selected_po_matches_full_parse(tmp_path: Path, selection: set[str]) -> 
 def test_selection_outcome_and_full_source_evidence(tmp_path: Path, selection: str, invalid: bool) -> None:
     path = tmp_path / "Model_01p_00120m_TP01_PO.csv"
     path.write_text(
-        "Dummy,Time,H,Q,Q\n"
-        "Dummy,Time,Dry,Rejected,Wet\n"
-        "row,0,-99999,inf,0\n"
-        "row,1,-99999,inf,-1\n",
+        "Dummy,Time,H,Q,Q\nDummy,Time,Dry,Rejected,Wet\nrow,0,-99999,inf,0\nrow,1,-99999,inf,-1\n",
         encoding="utf-8",
     )
     processor = POProcessor(file_path=path, entity_filter=frozenset({selection}))

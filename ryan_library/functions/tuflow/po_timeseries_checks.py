@@ -281,9 +281,13 @@ def _parse_po_csv(
             # Read the original two header records as ordinary rows. Dropping
             # those records rather than using physical-line skiprows preserves
             # quoted multiline fields and the parser's blank-line handling.
-            df = pd.read_csv(
-                path, header=None, usecols=positions, dtype=str, low_memory=False, on_bad_lines="error", engine="c"
-            ).iloc[2:].reset_index(drop=True)
+            df = (
+                pd.read_csv(
+                    path, header=None, usecols=positions, dtype=str, low_memory=False, on_bad_lines="error", engine="c"
+                )
+                .iloc[2:]
+                .reset_index(drop=True)
+            )
             df.columns = header.columns[positions]
     except pd.errors.EmptyDataError:
         return None, "NO_COLUMNS", True
