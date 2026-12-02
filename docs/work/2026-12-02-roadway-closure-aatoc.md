@@ -48,3 +48,16 @@ replace its grouping, source validity, zero-versus-unusable or export behaviour.
   on #240. Do not change shared closure orchestrator before agreement.
 - Coordinator to reconcile shared documentation indexes and formally merge the
   stack after final review; no direct main merge.
+
+## G2/G5 checkpoint
+
+HydraulicSeries and EventIdentity accept supplied SI hydraulic states. All
+thresholds are caller-specified. Magnitudes are opt-in; explicit Boolean
+compound rules use previous-sample hold. Depth-velocity crossing uses the
+sampled product, not separately interpolated fields. The generic CSV adapter
+accepts explicit column mapping, time scaling and no-data markers. The PO
+adapter retains the six grouping keys and yields unusable events with errors.
+One measurement per group is supported; aligned multivariate states can be
+supplied directly. Missing source files/cadence require upstream evidence.
+Existing processors, orchestrators and exports remain untouched. Synthetic
+legacy parity and dry/invalid event tests are provided, not yet executed.
