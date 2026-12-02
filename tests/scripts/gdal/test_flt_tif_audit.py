@@ -12,7 +12,8 @@ import pytest
 def audit() -> ModuleType:
     path = Path(__file__).absolute().parents[3] / "ryan-scripts/gdal-python/check_flt_tif.py"
     spec = importlib.util.spec_from_file_location("flt_tif_audit", path)
-    assert spec is not None and spec.loader is not None
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -132,7 +133,8 @@ def test_failed_replacement_preserves_report_and_foreign_files(
     sentinel.write_bytes(b"foreign")
 
     def fail(_path: Path, _target: Path) -> Path:
-        raise OSError("injected replacement failure")
+        message = "injected replacement failure"
+        raise OSError(message)
 
     monkeypatch.setattr(Path, "replace", fail)
     assert audit.main(input_directories=tmp_path, output_file=report, overwrite=True) == 1
