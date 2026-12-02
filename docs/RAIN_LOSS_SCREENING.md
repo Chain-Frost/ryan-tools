@@ -567,9 +567,8 @@ an independently verified RORB/TUFLOW no-flow result.
 
 * `screen_bom_ifd_csv(path, ...)` delegates the official BoM "IFD Design" or
   "All Design Rainfall" CSV (including 2026 exports) to the **existing**
-  `runoff_routing.bom_ifd.read_bom_ifd_csv` reader. This in-development package
-  is **optional** and is not vendored or made a required `ryan-tools` dependency.
-  If it is not installed, pre-read the table and call `screen_bom_ifd(...)`.
+  `pyrorb.bom_ifd.read_bom_ifd_csv` reader in the separately installed
+  PyRORB dependency. For an already parsed table, call `screen_bom_ifd(...)`.
 * `screen_bom_ifd(imported_ifd, ...)` accepts any existing BoM reader object
   exposing `.probabilities`, `.durations_min`, and `.depth_mm_at()`.
   Its `losses_by_aep` is keyed by the **exact** BoM probability label (e.g.

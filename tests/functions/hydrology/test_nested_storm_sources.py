@@ -320,7 +320,7 @@ def test_real_queensland_reference_regional_and_unity_arf(tmp_path: Path) -> Non
 
 @pytest.mark.parametrize("intensity", [False, True])
 def test_bom_csv_reader_round_trip_depth_and_intensity(tmp_path: Path, *, intensity: bool) -> None:
-    pytest.importorskip("runoff_routing.bom_ifd")
+    pytest.importorskip("pyrorb.bom_ifd")
     path = tmp_path / "bom.csv"
     title = "All Design Rainfall Intensity (mm/h)" if intensity else "All Design Rainfall Depth (mm)"
     values = "5 min,5,120,144\n1 hour,60,30,36\n" if intensity else "5 min,5,10,12\n1 hour,60,30,36\n"
@@ -339,7 +339,7 @@ def test_bom_csv_reader_round_trip_depth_and_intensity(tmp_path: Path, *, intens
 
 
 def test_bom_label_uses_actual_arr_arf_and_preburst_lookup(tmp_path: Path) -> None:
-    pytest.importorskip("runoff_routing.bom_ifd")
+    pytest.importorskip("pyrorb.bom_ifd")
     pytest.importorskip("pytuflow.arr.api_client")
     pytest.importorskip("pytuflow.arr.arf")
     response_path = tmp_path / "arr.json"

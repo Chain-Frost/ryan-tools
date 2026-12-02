@@ -85,7 +85,7 @@ def fetch_arr_response(
 
 def read_bom_source(path: Path) -> BomDepthSource:
     """Use the established BoM CSV reader, not another CSV dialect parser."""
-    reader = cast("Callable[[Path], BomDepthSource]", import_module("runoff_routing.bom_ifd").read_bom_ifd_csv)
+    reader = cast("Callable[[Path], BomDepthSource]", import_module("pyrorb.bom_ifd").read_bom_ifd_csv)
     return reader(path)
 
 

@@ -1393,7 +1393,7 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - coordin
                 message = "BoM mode needs a readable --ifd depths_all_design.csv."
                 raise _error(message)
             reader_name: str = "read_bom_ifd_csv"
-            reader = cast("Callable[[Path], Any]", getattr(import_module("runoff_routing.bom_ifd"), reader_name))
+            reader = cast("Callable[[Path], Any]", getattr(import_module("pyrorb.bom_ifd"), reader_name))
             imported: Any = reader(ifd_path)
             aeps = _aep_selection([p.label for p in imported.probabilities], aep_chosen, aep_mode)
             durations = _durations(list(imported.durations_min), duration_chosen, arr=False)
