@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import rasterio
+from numpy.typing import NDArray
 from rasterio.crs import CRS
 from rasterio.transform import from_origin
 from shapely.geometry import box
@@ -72,7 +73,7 @@ def test_geographic_fallback_is_reprojected_for_tuflow(tmp_path: Path) -> None:
     assert text.index("terrain_priority_002_reprojected") < text.index(str(lidar.resolve()))
 
 
-def _native_raster(path: Path, values: np.ndarray, resolution: float) -> None:
+def _native_raster(path: Path, values: NDArray[np.float64], resolution: float) -> None:
     with rasterio.open(
         path,
         "w",

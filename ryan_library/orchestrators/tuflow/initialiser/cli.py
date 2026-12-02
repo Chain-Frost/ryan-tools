@@ -174,7 +174,9 @@ def main() -> int:
                 generate_catchments=_configured(args.catchments, GENERATE_CATCHMENTS),
                 terrain_outer_margin_m=_configured(args.terrain_outer_margin_m, TERRAIN_OUTER_MARGIN_M),
                 terrain_seam_buffer_m=_configured(args.terrain_seam_buffer_m, TERRAIN_SEAM_BUFFER_M),
-                terrain_planning_resolution_m=_configured(args.terrain_planning_resolution_m, TERRAIN_PLANNING_RESOLUTION_M),
+                terrain_planning_resolution_m=_configured(
+                    args.terrain_planning_resolution_m, TERRAIN_PLANNING_RESOLUTION_M
+                ),
             )
         )
     elif args.command == "catchments":

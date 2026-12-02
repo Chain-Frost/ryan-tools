@@ -652,5 +652,3 @@ def write_coverage_qa(
     if certified_union is not None:
         result["uncertified_native_planning_cells"] = int(np.count_nonzero(required & ~certified_union))
     return result
-
-

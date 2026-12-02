@@ -2,9 +2,9 @@
 
 Inputs are declared highest-to-lowest priority. TUFLOW's sequential
 Read Grid Zpts layering is low-to-high priority (last takes precedence).
-Source rasters with different CRS are individually GDAL-warped for TUFLOW,
-preserving each source's own raster resolution rather than resampling all
-hydraulic topography to the coarser watershed analysis grid.
+The existing uncropped route reprojects nonmatching sources individually.
+The optional crop route only supports matching horizontal CRS and retains
+native grids without elevation reprojection.
 """
 
 import json
