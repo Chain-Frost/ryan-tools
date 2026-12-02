@@ -573,7 +573,8 @@ def find_aep_dur_median(aggregated_df: DataFrame) -> DataFrame:
         # Avoid copying the full event table and grouping it just to add an
         # unused intermediate count. Require the statistic column as before.
         if "AbsMax" not in aggregated_df.columns:
-            raise KeyError("AbsMax")
+            msg = "AbsMax"
+            raise KeyError(msg)
         for _, grp in aggregated_df.groupby(by=group_cols, observed=True):
             # This outer group already identifies one duration. The report
             # calculates AEP-wide counts below, so no nested grouping is needed.

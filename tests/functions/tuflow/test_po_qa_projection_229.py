@@ -37,7 +37,8 @@ def test_qa_projection_matches_full_width_peak_results(tmp_path: Path) -> None:
     config = _peak_config()
     full, status, _ = checks._parse_po_csv(path)
     selected, selected_status, _ = checks._parse_po_csv(path, config=config)
-    assert full is not None and selected is not None
+    assert full is not None
+    assert selected is not None
     assert status is selected_status is None
     assert full.df.shape[1] == 6
     assert selected.df.shape[1] == 4

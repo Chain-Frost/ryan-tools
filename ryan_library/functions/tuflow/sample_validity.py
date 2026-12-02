@@ -24,7 +24,7 @@ def clean_hydraulic_samples(values: Series, *, measurement: str) -> tuple[Series
     finite = np.isfinite(numbers.to_numpy(dtype="float64", na_value=np.nan))
     is_level = is_water_level_measurement(measurement)
     # Normal finite solver output needs no allocation of stripped strings,
-    # rejection masks or an unchanged masked copy of the numeric series.
+    # or rejection masks; retain an independent numeric series.
     if finite.all() and not values.isna().any() and (not is_level or not numbers.eq(-99999).any()):
         return numbers.copy(), {}
 
