@@ -41,7 +41,10 @@ def plot_closure_event(assessment: ClosureAssessment) -> Figure:
         f"Total {result.total_hours:.3g} h | Longest {result.longest_hours:.3g} h | "
         f"{result.closure_count} closure periods{qualifier}"
     )
-    timeline.axhspan(0, 1, color=_OPEN)
+    if result.observation_start_hours < result.observation_end_hours:
+        timeline.axvspan(result.observation_start_hours, result.observation_end_hours, color=_OPEN)
+    else:
+        timeline.axvline(result.observation_start_hours, color=_OPEN, linewidth=1.5)
     _shade_closures(timeline, assessment)
     timeline.set_ylim(0, 1)
     timeline.set_yticks([])
@@ -74,7 +77,7 @@ def plot_annualisation(result: AnnualisationResult) -> Figure:
     curve.set_ylabel("Selected closure duration (h)")
     curve.set_title("Input event likelihood and closure duration")
     labels = [
-        f"{part.lower_frequency:.3g}–{part.upper_frequency:.3g}\n{part.kind.replace('_', ' ')}"
+        f"{part.lower_frequency:.3g}-{part.upper_frequency:.3g}\n{part.kind.replace('_', ' ')}"
         for part in result.contributions
     ]
     contributions.bar(range(len(labels)), [part.hours_per_year for part in result.contributions])
@@ -82,9 +85,7 @@ def plot_annualisation(result: AnnualisationResult) -> Figure:
     contributions.set_ylabel("Contribution (h/year)")
     contributions.set_xlabel(f"Integration ranges ({result.integration_units})")
     qualifier = "" if result.complete else " — partial, tails uncovered"
-    fig.suptitle(
-        f"{result.estimate_label}: {result.integrated_hours_per_year:.3g} h/year{qualifier}"
-    )
+    fig.suptitle(f"{result.estimate_label}: {result.integrated_hours_per_year:.3g} h/year{qualifier}")
     return fig
 
 

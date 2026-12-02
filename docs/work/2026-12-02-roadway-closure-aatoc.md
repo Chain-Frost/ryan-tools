@@ -146,3 +146,14 @@ acceptance. Remaining: focused Python 3.11, Ruff and strict typing checks,
 representative PO replay and native project acceptance, workbook method
 reconciliation, RT2-F/RT2-C interface confirmation and final integrated
 qualification. No automatic main merge or release.
+
+### Hosted preflight corrections
+
+The first hosted runs exposed deterministic lint/format and strict typing
+findings. The interval Boolean check is now delegated to a runtime validator;
+CSV parsing is split into column and scalar validation, rejecting blank
+observation rows as well as missing/extra fields. Annualisation formatting and
+plot range labels were corrected, and the timeline no longer shades any
+unobserved positive-length period for a singleton event. All fixes have been
+carried forward through the stack. Final checks must be read at the exact
+current PR heads rather than inferred from earlier runs.

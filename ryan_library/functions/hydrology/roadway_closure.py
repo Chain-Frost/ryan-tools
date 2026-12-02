@@ -159,6 +159,14 @@ def assess_explicit_state(
         raise ValueError(msg)
     result = calculate_state_intervals(series.times_hours, closed, max_gap_hours=max_gap_hours)
     return ClosureAssessment(
-        series.identity, series.times_hours, tuple(float(state) for state in closed), closed,
-        "explicit_state", 0.5, "state (0=open, 1=closed)", policy_description, False, result
+        series.identity,
+        series.times_hours,
+        tuple(float(state) for state in closed),
+        closed,
+        "explicit_state",
+        0.5,
+        "state (0=open, 1=closed)",
+        policy_description,
+        False,
+        result,
     )
