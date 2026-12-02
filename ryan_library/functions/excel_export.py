@@ -7,7 +7,7 @@ import os
 from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime
-from tempfile import mkstemp
+from uuid import uuid4
 
 __lazy_modules__: list[str] = ["openpyxl", "pandas"]
 import re
@@ -252,15 +252,11 @@ class ExcelExporter:
                 for target in targets:
                     target.path.parent.mkdir(parents=True, exist_ok=True)
                     # Sibling files avoid creating restricted-ACL directories on Windows SMB shares.
-                    descriptor, name = mkstemp(
-                        prefix=".ryan-export-", suffix=target.path.suffix, dir=target.path.parent
-                    )
-                    temporary = Path(name)
-                    try:
+                    # Exclusive creation retains the ordinary umask and inherited file ACL.
+                    temporary = target.path.with_name(f".ryan-export-{uuid4().hex}{target.path.suffix}")
+                    with temporary.open("xb"):
                         identity = temporary.lstat()
                         stack.callback(_remove_report_stage, temporary, identity)
-                    finally:
-                        os.close(descriptor)
                     if not identity.st_ino:
                         msg = f"Cannot establish stable staging file identity for {target.path}"
                         raise OSError(msg)

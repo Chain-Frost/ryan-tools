@@ -1,6 +1,7 @@
 """Report publication must preserve earlier data and propagate incomplete exports."""
 
 import os
+import stat
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -275,3 +276,21 @@ def test_interrupted_publication_records_completed_output(tmp_path: Path, monkey
     assert (tmp_path / "report.xlsx").is_file()
     assert "already published" in " ".join(caught.value.__notes__)
     assert list(tmp_path.iterdir()) == [tmp_path / "report.xlsx"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX umask controls file permission bits")
+def test_published_reports_preserve_normal_file_permissions(tmp_path: Path) -> None:
+    frame = pd.DataFrame({"v": [1]})
+    previous_umask = os.umask(0o027)
+    try:
+        exports.ExcelExporter().export_dataframes(
+            {"report": {"dataframes": [frame], "sheets": ["Data"]}},
+            output_directory=tmp_path,
+            file_name="report",
+            export_mode="both",
+            raw_exports=[exports.RawTableExport("raw.csv", frame, "csv")],
+        )
+    finally:
+        os.umask(previous_umask)
+    assert len(list(tmp_path.iterdir())) == 3
+    assert {stat.S_IMODE(path.stat().st_mode) for path in tmp_path.iterdir()} == {0o640}
