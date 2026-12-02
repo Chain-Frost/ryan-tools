@@ -63,13 +63,7 @@ def archive_path_for_folder(folder: Path) -> Path:
 
 def _existing_archive_artifact(archive: Path) -> Path | None:
     """Detect archive and volume collisions, including case aliases and broken links."""
-    base = archive.name.casefold()
-    prefix = f"{base}."
-    for candidate in sorted(archive.parent.iterdir(), key=lambda path: path.name.casefold()):
-        name = candidate.name.casefold()
-        if name == base or (name.startswith(prefix) and name[len(prefix) :].isdigit()):
-            return candidate
-    return None
+    return min(_archive_artifacts(archive), key=lambda path: path.name.casefold(), default=None)
 
 
 def _same_file_identity(path: Path, original: os.stat_result) -> bool:
@@ -171,6 +165,63 @@ def _staged_archive_outputs(
     return outputs
 
 
+def _validated_volume_limit(max_part_size_gib: int | None, max_part_size_bytes: int | None) -> int | None:
+    if max_part_size_gib is not None and max_part_size_gib < 1:
+        msg = f"Maximum archive part size must be at least 1 GiB, got {max_part_size_gib}."
+        raise ValueError(msg)
+
+    if max_part_size_gib is not None:
+        if max_part_size_bytes is not None:
+            msg = "Specify only one archive part size."
+            raise ValueError(msg)
+        max_part_size_bytes = max_part_size_gib * 1024**3
+    if max_part_size_bytes is not None and max_part_size_bytes < 1:
+        msg = "Maximum archive part size must be positive."
+        raise ValueError(msg)
+    return max_part_size_bytes
+
+
+def _rollback_archive_parts(published: Sequence[tuple[Path, os.stat_result]], exc: BaseException) -> None:
+    for destination, identity in reversed(published):
+        try:
+            if _same_file_identity(destination, identity):
+                destination.unlink()
+        except OSError as rollback_error:
+            exc.add_note(f"Could not roll back archive part {destination}: {rollback_error}")
+
+
+def _archive_artifacts(archive: Path) -> list[Path]:
+    base = archive.name.casefold()
+    prefix = f"{base}."
+    result: list[Path] = []
+    for path in archive.parent.iterdir():
+        name = path.name.casefold()
+        if name == base or (name.startswith(prefix) and name[len(prefix) :].isdigit()):
+            result.append(path)
+    return result
+
+
+def _publish_archive_set(
+    stages: Sequence[Path],
+    output_archive: Path,
+    *,
+    zip_format: bool,
+    published: list[tuple[Path, os.stat_result]],
+) -> None:
+    for stage in stages:
+        destination = output_archive if zip_format and len(stages) == 1 else output_archive.parent / stage.name
+        stage_identity = stage.lstat()
+        # Register before publication so an interrupt immediately after rename/link is covered.
+        published.append((destination, stage_identity))
+        _publish_archive_part(stage, destination)
+    expected = {path.name for path, _identity in published}
+    if {path.name for path in _archive_artifacts(output_archive)} != expected or any(
+        not _same_file_identity(path, identity) for path, identity in published
+    ):
+        msg = f"Archive output set changed during publication: {output_archive}"
+        raise FileExistsError(msg)
+
+
 def create_7zip_archive(
     *,
     executable: Path,
@@ -191,18 +242,7 @@ def create_7zip_archive(
     diagnostics and the original single-volume .zip naming convention. Supply
     at most one volume-size option.
     """
-    if max_part_size_gib is not None and max_part_size_gib < 1:
-        msg = f"Maximum archive part size must be at least 1 GiB, got {max_part_size_gib}."
-        raise ValueError(msg)
-
-    if max_part_size_gib is not None:
-        if max_part_size_bytes is not None:
-            msg = "Specify only one archive part size."
-            raise ValueError(msg)
-        max_part_size_bytes = max_part_size_gib * 1024**3
-    if max_part_size_bytes is not None and max_part_size_bytes < 1:
-        msg = "Maximum archive part size must be positive."
-        raise ValueError(msg)
+    max_part_size_bytes = _validated_volume_limit(max_part_size_gib, max_part_size_bytes)
     zip_format = output_archive.suffix.casefold() == ".zip"
 
     if existing := _existing_archive_artifact(output_archive):
@@ -244,20 +284,10 @@ def create_7zip_archive(
                 msg = f"Output archive already exists: {existing}"
                 raise FileExistsError(msg)
 
-            for stage in stages:
-                destination = output_archive if zip_format and len(stages) == 1 else output_archive.parent / stage.name
-                stage_identity = stage.lstat()
-                # Register before publication so an interrupt immediately after rename/link is covered.
-                published.append((destination, stage_identity))
-                _publish_archive_part(stage, destination)
+            _publish_archive_set(stages, output_archive, zip_format=zip_format, published=published)
             return tuple(path for path, _identity in published)
     except BaseException as exc:
-        for destination, identity in reversed(published):
-            try:
-                if _same_file_identity(destination, identity):
-                    destination.unlink()
-            except OSError as rollback_error:
-                exc.add_note(f"Could not roll back archive part {destination}: {rollback_error}")
+        _rollback_archive_parts(published, exc)
         raise
     finally:
         if _same_file_identity(lock_path, lock_identity):
