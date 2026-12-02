@@ -61,3 +61,33 @@ One measurement per group is supported; aligned multivariate states can be
 supplied directly. Missing source files/cadence require upstream evidence.
 Existing processors, orchestrators and exports remain untouched. Synthetic
 legacy parity and dry/invalid event tests are provided, not yet executed.
+
+## G3 checkpoint — annualisation
+
+The candidate explicitly distinguishes the annual-maximum probability integral
+from the event-rate integral. AEP is a fraction, never a percent. The former
+computes an expectation for one annual-maximum event per year, not all event
+closures. The latter integrates additive hours against exceedance event rate;
+unique road closure hours also require absence of overlapping closure events.
+Poisson conversion lambda = -ln(1 - p) is available only when selected and
+requires p < 1. Trapezoids are exact for an assumed piecewise-linear curve in
+the integration coordinate, not necessarily for the physical frequency curve.
+
+Rare-tail endpoint duration at zero frequency is explicit (constant
+continuation is one option, not a default). Frequent tail may be continued
+linearly to a specified zero-duration cutoff, then assumed zero. Otherwise
+uncovered tails are reported as incomplete, not a total AATOC. No extrapolation
+is inferred from the workbook. Original points, assumptions, coordinate
+units and per-range contributions are retained.
+
+The ensemble selection requires a complete declared TP/frequency/storm grid,
+refuses duplicates and censored events, and separates scenarios/locations and
+policy provenance. Upper-middle TP or arithmetic mean is explicit; critical
+storm maximises that statistic, ties choose the shortest storm. Input source
+records remain available. Neither a representative TP nor a critical-duration
+design envelope is asserted to be an unbiased expected-event estimator.
+
+Analytical tests cover the integral of 10(1-p) = 5 hours/year, event-rate
+and Poisson conversion agreement = 6 hours/year, partial tails, invalid
+probabilities, complete cohort selection and missing TP rejection. Exact
+workbook formulas, method choice, and native evidence remain pending.
