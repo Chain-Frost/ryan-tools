@@ -340,7 +340,10 @@ def test_fresh_scan_compares_different_size_gpkg_even_when_hash_candidates_are_f
     assert first.stat().st_size != second.stat().st_size
 
     # Logical reporting must not depend on the byte-hash candidate boundary.
-    monkeypatch.setattr(utility, "add_hashes_to_candidates", lambda _records: [])
+    def no_hash_candidates(_records: list[object]) -> list[object]:
+        return []
+
+    monkeypatch.setattr(utility, "add_hashes_to_candidates", no_hash_candidates)
     monkeypatch.setattr(utility, "DRY_RUN", True)
     utility.main()
 
