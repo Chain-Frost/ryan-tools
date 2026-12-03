@@ -84,8 +84,12 @@ def test_editable_settings_and_explicit_cli_overrides(monkeypatch: pytest.Monkey
     settings = pipeline.parse_args()
     assert settings.models == ("GD02",)
     assert settings.profile == "efficient"
-    assert settings.strict_grid_alignment and settings.overwrite and settings.dry_run
-    assert settings.no_overviews and settings.no_report and settings.no_pause
+    assert settings.strict_grid_alignment
+    assert settings.overwrite
+    assert settings.dry_run
+    assert settings.no_overviews
+    assert settings.no_report
+    assert settings.no_pause
     assert settings.report == pipeline.REPORT_PATH
     monkeypatch.setattr(
         sys,
@@ -106,8 +110,12 @@ def test_editable_settings_and_explicit_cli_overrides(monkeypatch: pytest.Monkey
     settings = pipeline.parse_args()
     assert settings.models is None
     assert settings.profile == "tuflow"
-    assert not settings.strict_grid_alignment and not settings.overwrite and not settings.dry_run
-    assert not settings.no_overviews and not settings.no_report and not settings.no_pause
+    assert not settings.strict_grid_alignment
+    assert not settings.overwrite
+    assert not settings.dry_run
+    assert not settings.no_overviews
+    assert not settings.no_report
+    assert not settings.no_pause
 
 
 def test_matching_nan_nodata_and_mixed_sentinels(tmp_path: Path) -> None:
