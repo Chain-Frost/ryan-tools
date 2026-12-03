@@ -40,9 +40,9 @@ replace its grouping, source validity, zero-versus-unusable or export behaviour.
   annualisation method claimed to be workbook-equivalent.
 - G4: report calculated result objects and safe static figure outputs.
 - G5: generic adapter contract plus integration with existing PO ingestion.
-- Workbook source object verified from the owner's upload; exact integration
-  reconciliation complete, rare-tail formula defect identified. See 2026-12-03
-  workbook receipt below. Engineering extrapolation remains explicitly selected.
+- Workbook verified from owner upload; exact integration and the rare-tail
+  formula defect are recorded below. Explicit site-specific extrapolation
+  remains required.
 - RT2-F owns performance; RT2-C owns shared publication. Interface proposal posted
   on #240. Do not change shared closure orchestrator before agreement.
 - Coordinator to reconcile shared documentation indexes and formally merge the
@@ -96,6 +96,14 @@ Prior #377 exact head fcbc053a: all seven CI jobs passed. Prior #379 exact head
 2804f4d5: hosted tests and six of seven CI jobs passed; Policy failed at the
 untyped csv.reader empty-default argument. Replaced that default by None and
 explicitly reject an absent header.
+
+Native replay follow-up: hosted run 47113293909 reached the original CSV but the
+independent test reader failed on the trailing empty record. The new reference
+reader ignores empty CSV records, matching the maintained parser; it still
+requires all 181 observations. Replaced float-indexed pandas scalar access
+with an explicit threshold-to-duration mapping and set absolute-only numerical
+comparison tolerance. No change to the production PO processor or interval
+calculation. Re-run exact-head CI before claiming native replay acceptance.
 
 ## G3 checkpoint — annualisation
 
@@ -268,3 +276,55 @@ for a real roadway assessment, and coordinated optional wrapper/publication
 integration. The original RORB TP cohort is not contained in the workbook.
 Do not conflate the verified workbook integration with scientific validation
 of its reversed rare-event regression or qualification of a design ensemble.
+
+## 2026-12-03 — Operational wrapper and final replay
+
+The original sampled mode, legacy output names and shared export APIs are
+unchanged. The existing PO wrapper now has opt-in linear and previous-sample
+interval modes. Explicit measurement-to-field mapping, one threshold,
+positive maximum supported gap, magnitude selection and policy description
+are required; no default road trafficability threshold is introduced.
+The interval path refuses partial or invalid source files before filtering,
+and refuses missing or invalid grouped observations before publication.
+Individual file paths and the established directory/scenario/location/AEP/
+duration/TP identities are retained; multiple source paths within one
+event group are rejected.
+
+The new interval report includes event summary and individual interval
+tables, in CSV and gzip-Parquet plus the selected formatted report. Empty
+interval tables retain their schema (a dry event remains a summary row).
+Optional editable POAnnualisationOptions require explicit frequency and
+duration label mappings, expected TP labels, selection statistic, frequency
+basis, rare endpoint and frequent zero cutoff (None leaves that tail
+uncovered), and method provenance. One directory/scenario/location/policy
+cohort per annualisation report is required. Complete expected grids are
+checked; censored/invalid/missing members are refused, not treated as zero.
+The annualisation summary, frequency contributions and critical-duration
+selection are exported in the same shared protected batch. AATOC is never
+silently enabled by the wrapper. Depth-velocity and compound rules remain
+available through the existing aligned HydraulicSeries API, not inferred
+from PO water level.
+
+Example single-field interval report (threshold is illustrative only):
+
+```powershell
+python calculate_po_closure_durations.py --working-directory . --closure-method linear --thresholds 50 --measurement-type Flow --hydraulic-field discharge --max-gap-hours 0.017 --policy-description "Project-specific closure rule" --no-pause
+```
+
+For annualisation, edit ANNUALISATION_OPTIONS in the copied wrapper using
+the documented POAnnualisationOptions example. Set the actual project labels,
+expected cohort and justified endpoints; do not use the defective workbook
+rare-tail regression. Annual maximum AEP trapezoids reproduce the workbook
+integration, and event-rate or Poisson conversion remain explicit alternatives.
+The plotting API produces PNG/SVG bytes; the wrapper publishes tables only
+through the shared ExcelExporter/RawTableExport transaction (no competing
+figure-file publisher). Continue coordinated integration after #378 and #383,
+preserving their qualified shared interfaces.
+
+Hosted run 47113293909 failed in the independent native fixture reader
+(trailing blank CSV record) and its pandas scalar indexing type check, not
+the production interval solver. The test and source provenance contract
+have been corrected on #379 and carried into this stack. Exact-head
+CI and independent review are still required. The uploaded workbook and
+pinned tutorial PO data resolved the former local-data access gates; no
+need to request additional files merely for this bounded acceptance.

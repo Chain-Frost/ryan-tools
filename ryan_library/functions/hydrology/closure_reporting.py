@@ -13,10 +13,10 @@ from .aatoc_selection import DurationSelection
 from .roadway_closure import ClosureAssessment
 
 
-def closure_records(assessment: ClosureAssessment) -> dict[str, object]:
-    """Return event summary, individual interval and sampled-state tables."""
+def closure_summary_record(assessment: ClosureAssessment) -> dict[str, object]:
+    """Return an event summary without materialising the sampled-state table."""
     result = assessment.result
-    summary: dict[str, object] = {
+    return {
         **asdict(assessment.identity),
         "criterion": assessment.criterion,
         "threshold": assessment.threshold,
@@ -34,17 +34,45 @@ def closure_records(assessment: ClosureAssessment) -> dict[str, object]:
         "final_reopening_hours": result.final_reopening_hours,
         "censored": result.censored,
     }
-    intervals = [
+    
+
+def closure_interval_records(assessment: ClosureAssessment) -> list[dict[str, object]]:
+    """Return calculated individual intervals, including censored endpoints."""
+    return [
         {"period": index, **asdict(interval), "duration_hours": interval.duration_hours}
-        for index, interval in enumerate(result.intervals, start=1)
+        for index, interval in enumerate(assessment.result.intervals, start=1)
     ]
+
+
+def closure_records(assessment: ClosureAssessment) -> dict[str, object]:
+    """Return event summary, individual interval and sampled-state tables."""
     samples = [
         {"time_hours": time, "criterion_value": value, "closed": closed}
         for time, value, closed in zip(
             assessment.times_hours, assessment.criterion_values, assessment.closed, strict=True
         )
     ]
-    return {"summary": summary, "intervals": intervals, "samples": samples}
+    return {
+        "summary": closure_summary_record(assessment),
+        "intervals": closure_interval_records(assessment),
+        "samples": samples,
+    }
+
+
+def annualisation_summary_record(result: AnnualisationResult) -> dict[str, object]:
+    """Return the integral, assumptions and coverage status."""
+    return {
+        "basis": result.basis,
+        "estimate_label": result.estimate_label,
+        "integration_units": result.integration_units,
+        "integrated_hours_per_year": result.integrated_hours_per_year,
+        "complete": result.complete,
+        "rare_tail_covered": result.rare_tail_covered,
+        "frequent_tail_covered": result.frequent_tail_covered,
+        "rare_tail_hours": result.rare_tail_hours,
+        "frequent_zero_cutoff": result.frequent_zero_cutoff,
+        "method_provenance": result.method_provenance,
+    }
 
 
 def annualisation_records(
@@ -52,18 +80,7 @@ def annualisation_records(
 ) -> dict[str, object]:
     """Return original frequency inputs, per-range integral and assumptions."""
     return {
-        "summary": {
-            "basis": result.basis,
-            "estimate_label": result.estimate_label,
-            "integration_units": result.integration_units,
-            "integrated_hours_per_year": result.integrated_hours_per_year,
-            "complete": result.complete,
-            "rare_tail_covered": result.rare_tail_covered,
-            "frequent_tail_covered": result.frequent_tail_covered,
-            "rare_tail_hours": result.rare_tail_hours,
-            "frequent_zero_cutoff": result.frequent_zero_cutoff,
-            "method_provenance": result.method_provenance,
-        },
+        "summary": annualisation_summary_record(result),
         "input_points": [asdict(point) for point in result.input_points],
         "contributions": [asdict(part) for part in result.contributions],
         "design_selections": [asdict(selection) for selection in selections],

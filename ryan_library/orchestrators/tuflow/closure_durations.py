@@ -29,6 +29,7 @@ from ...functions.tuflow.closure_durations_functions import (
     collect_po_data,
     summarise_results,
 )
+from ...functions.tuflow.roadway_closure_reports import POIntervalOptions, build_po_interval_tables
 from ...functions.tuflow.tuflow_common import FileBatchProgress, bulk_read_and_merge_tuflow_csv, log_failed_inputs
 from ...processors.tuflow.base_processor import BaseProcessor
 from ...processors.tuflow.processor_collection import ProcessorCollection
@@ -49,12 +50,14 @@ def run_closure_durations(
     use_live_dashboard: bool = True,
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
+    interval_options: POIntervalOptions | None = None,
 ) -> bool:
     """Process PO closure durations with a dashboard that lasts through export.
 
     The legacy raw tables and selected formatted reports remain one protected
     publication batch. Shared per-file outcomes prevent publication of a partial
     input population; hydraulic validity is owned by the processor contract.
+    Explicit interval_options selects a separate interval/annualisation report.
     """
     if paths is None:
         paths = [Path.cwd()]
@@ -90,6 +93,11 @@ def run_closure_durations(
                         f"{batch_progress.completed} completed; report not exported"
                     )
                     raise RuntimeError(msg)
+                if interval_options is not None:
+                    _run_interval_report(
+                        collection, normalized_locations, data_type, interval_options, export_mode, dashboard
+                    )
+                    return True
                 if normalized_locations:
                     collection.filter_locations(locations=normalized_locations)
                 if not collection.processors:
@@ -186,3 +194,56 @@ def _export_closure_duration_artifacts(
         data_dictionary_metadata={"Workflow": "Closure durations"},
         raw_exports=raw_exports,
     )
+
+
+def _run_interval_report(
+    collection: ProcessorCollection,
+    locations: frozenset[str],
+    measurement_type: str,
+    options: POIntervalOptions,
+    export_mode: Literal["excel", "parquet", "both"],
+    dashboard: LiveWorkflowDashboard,
+) -> None:
+    """Reuse shared PO discovery and protected table publication."""
+    invalid = [str(processor.file_path) for processor in collection.processors if processor.input_health != "OK"]
+    if invalid:
+        msg = f"Interval mode refuses partial or invalid PO sources: {', '.join(invalid)}"
+        raise ValueError(msg)
+    if locations:
+        collection.filter_locations(locations=locations)
+    if not collection.processors:
+        if options.annualisation is not None:
+            msg = "No PO events available for the declared annualisation cohort"
+            raise ValueError(msg)
+        dashboard.mark_finished(index=1, status="SKIP", detail="no PO events")
+        dashboard.finish(outcome="SKIPPED", detail="no report generated")
+        return
+    dashboard.set_phase("Aggregating")
+    tables = build_po_interval_tables(
+        _collect_po_data(collection=collection), measurement_type=measurement_type, options=options
+    )
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M")
+    dashboard.set_phase("Exporting")
+    export_dict: dict[str, ExportContent] = {
+        "closure_intervals": {"dataframes": list(tables.values()), "sheets": list(tables)}
+    }
+    raw_exports = [
+        raw
+        for name, frame in tables.items()
+        for raw in (
+            RawTableExport(f"{timestamp}_{name.lower()}.csv", frame, "csv"),
+            RawTableExport(f"{timestamp}_{name.lower()}.parquet.gzip", frame, "parquet"),
+        )
+    ]
+    ExcelExporter().export_dataframes(
+        export_dict=export_dict,
+        output_directory=Path.cwd(),
+        export_mode=export_mode,
+        parquet_compression="gzip",
+        include_data_dictionary=True,
+        data_dictionary_metadata={"Workflow": "Roadway closure intervals"},
+        raw_exports=raw_exports,
+    )
+    logger.info("Interval report export complete.")
+    dashboard.mark_finished(index=1, status="OK", detail=f"{len(tables['Closure_Events'])} event(s)")
+    dashboard.finish(outcome="SUCCESS", detail="closure interval report exported")
