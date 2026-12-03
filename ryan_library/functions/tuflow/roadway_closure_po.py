@@ -24,7 +24,9 @@ class POEvent:
 def iter_po_closure_events(po_df: DataFrame, *, measurement_type: str, field: HydraulicField) -> Iterator[POEvent]:
     """Map one PO measurement to a supplied SI hydraulic field, hours.
 
-    This preserves observed group identity, not an expected-run manifest.
+    This preserves the established group identity and actual file path where
+    available, not an expected-run manifest. Ambiguous multi-file groups are
+    refused even if their timestamps happen not to overlap.
     Multivariate aligned inputs use HydraulicSeries directly.
     """
     if field not in ("discharge", "depth", "velocity"):
@@ -41,15 +43,23 @@ def iter_po_closure_events(po_df: DataFrame, *, measurement_type: str, field: Hy
         if key in filtered.columns
     ]
     for _, group in filtered.groupby(keys, dropna=False, observed=False):
+        directory = first_value(group["directory_path"]) if "directory_path" in keys else ""
+        source = first_value(group["path"]) if "path" in group.columns else directory
         identity = EventIdentity(
-            first_value(group["directory_path"]) if "directory_path" in keys else "",
+            source,
             first_value(group["Location"]),
             first_value(group["trim_runcode"]) if "trim_runcode" in keys else "",
             first_value(group["aep_text"]) if "aep_text" in keys else "",
             first_value(group["duration_text"]) if "duration_text" in keys else "",
             first_value(group["tp_text"]) if "tp_text" in keys else "",
+            directory,
         )
         try:
+            if "path" in group.columns:
+                paths = group["path"].astype("string").fillna("").str.strip()
+                if not source or not paths.eq(source).all():
+                    msg = "PO group contains missing or multiple source paths"
+                    raise ValueError(msg)
             times = tuple(float(value) for value in pd.to_numeric(group["Time"], errors="coerce").astype(float))
             values = tuple(float(value) for value in pd.to_numeric(group["Value"], errors="coerce").astype(float))
             if not identity.location or any(not isfinite(value) or value == -99999.0 for value in chain(times, values)):

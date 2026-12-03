@@ -46,6 +46,8 @@ def test_native_module09_closure_replay(
     assert series is not None
     assert series.discharge is not None
     assert series.identity.location == "Loc1_L"
+    assert series.identity.source == str(path.absolute())
+    assert series.identity.source_directory == str(path.parent.absolute())
     assert len(series.times_hours) == len(raw) == 181
     assert series.times_hours == pytest.approx([time for time, _ in raw], rel=0, abs=1e-12)
     assert series.discharge == pytest.approx([value for _, value in raw], rel=0, abs=1e-12)
