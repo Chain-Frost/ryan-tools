@@ -53,6 +53,7 @@ def test_csv_units_and_source(tmp_path: Path) -> None:
     )
     assert series.times_hours == (0, 1, 2)
     assert series.identity.source == str(path.absolute())
+    assert series.identity.source_directory == str(path.parent.absolute())
     assert series.identity.tp == "TP01"
     result = assess_trafficability(series, TrafficabilityPolicy("discharge", 5, "Q rule"), max_gap_hours=1)
     assert result.result.total_hours == 1

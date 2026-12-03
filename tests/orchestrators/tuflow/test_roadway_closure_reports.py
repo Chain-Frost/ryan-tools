@@ -52,7 +52,9 @@ def _options(*, annualise: bool = False) -> POIntervalOptions:
 
 def test_dry_and_closed_events_and_annualisation() -> None:
     frame = pd.concat([_event("10p", [0, 2, 0]), _event("50p", [0, 0, 0])], ignore_index=True)
-    tables = build_po_interval_tables(frame, measurement_type="Flow", options=_options(annualise=True))
+    tables = build_po_interval_tables(
+        frame, measurement_type="Flow", options=_options(annualise=True), source_complete=True
+    )
     assert tables["Closure_Events"]["total_hours"].tolist() == [1.0, 0.0]
     assert tables["Closure_Intervals"]["duration_hours"].tolist() == [1.0]
     assert tables["Closure_Intervals"]["source"].tolist() == ["inputs/10p.csv"]
@@ -71,11 +73,15 @@ def test_unqualified_design_cohort_is_refused(problem: str) -> None:
     )
     frame = rare if problem == "missing" else pd.concat([rare, frequent], ignore_index=True)
     with pytest.raises(ValueError):
-        build_po_interval_tables(frame, measurement_type="Flow", options=_options(annualise=True))
+        build_po_interval_tables(
+            frame, measurement_type="Flow", options=_options(annualise=True), source_complete=True
+        )
 
 
 def test_dry_interval_table_has_schema() -> None:
-    tables = build_po_interval_tables(_event("50p", [0, 0, 0]), measurement_type="Flow", options=_options())
+    tables = build_po_interval_tables(
+        _event("50p", [0, 0, 0]), measurement_type="Flow", options=_options(), source_complete=True
+    )
     assert tables["Closure_Intervals"].empty
     assert "duration_hours" in tables["Closure_Intervals"].columns
     assert tables["Closure_Events"]["total_hours"].tolist() == [0.0]
@@ -85,6 +91,8 @@ def test_operational_report_uses_shared_publication(tmp_path: Path, monkeypatch:
     monkeypatch.chdir(tmp_path)
     collection = MagicMock()
     processor = MagicMock()
+    processor.processed = True
+    processor.rejected_samples = 0
     processor.input_health = "OK"
     processor.data_type = "PO"
     processor.df = _event("10p", [0, 2, 0])
@@ -104,6 +112,8 @@ def test_partial_source_does_not_publish(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.chdir(tmp_path)
     collection = MagicMock()
     processor = MagicMock()
+    processor.processed = True
+    processor.rejected_samples = 1
     processor.input_health = "PARTIAL"
     processor.file_path = Path("partial_PO.csv")
     collection.processors = [processor]
@@ -113,3 +123,10 @@ def test_partial_source_does_not_publish(tmp_path: Path, monkeypatch: pytest.Mon
     ):
         closure_durations.run_closure_durations(paths=[tmp_path], interval_options=_options(), use_live_dashboard=False)
     assert not list(tmp_path.glob("*_closure_*.csv"))
+
+
+def test_unverified_frame_cannot_publish_dry_closure() -> None:
+    with pytest.raises(ValueError, match="verified complete"):
+        build_po_interval_tables(
+            _event("50p", [0, 0, 0]), measurement_type="Flow", options=_options(), source_complete=False
+        )

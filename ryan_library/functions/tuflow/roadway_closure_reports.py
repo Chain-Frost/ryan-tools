@@ -112,13 +112,13 @@ def _annualisation_tables(events: Sequence[DesignEvent], options: POAnnualisatio
 
 
 def build_po_interval_tables(
-    po_df: DataFrame, *, measurement_type: str, options: POIntervalOptions
+    po_df: DataFrame, *, measurement_type: str, options: POIntervalOptions, source_complete: bool
 ) -> dict[str, DataFrame]:
     """Calculate per-event closure tables; refuse unusable input, never invent dry events.
 
-    Callers must check processor health before passing processed rows, since
-    an upstream parser can discard invalid measurements. The declared cohort
-    is mandatory for annualisation and no probability is inferred from text.
+    Source completeness must be explicitly verified before passing a frame,
+    since upstream parsing can discard invalid observations. The declared
+    cohort is mandatory for annualisation; no probability is inferred from text.
     """
     field = options.policy.criterion
     if field == "depth_velocity":
@@ -127,7 +127,9 @@ def build_po_interval_tables(
     summaries: list[dict[str, object]] = []
     intervals: list[dict[str, object]] = []
     design_events: list[DesignEvent] = []
-    for event in iter_po_closure_events(po_df, measurement_type=measurement_type, field=field):
+    for event in iter_po_closure_events(
+        po_df, measurement_type=measurement_type, field=field, source_complete=source_complete
+    ):
         if event.series is None:
             msg = f"Unusable PO event {event.identity}: {event.error}"
             raise ValueError(msg)

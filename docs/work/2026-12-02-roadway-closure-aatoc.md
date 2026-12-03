@@ -105,6 +105,18 @@ with an explicit threshold-to-duration mapping and set absolute-only numerical
 comparison tolerance. No change to the production PO processor or interval
 calculation. Re-run exact-head CI before claiming native replay acceptance.
 
+## Independent review follow-up — 2026-12-03
+
+The PO adapter now accepts a BaseProcessor directly and consumes its existing
+input_health, processed and rejected_samples evidence. Partial or failed
+sources return an unusable source record, including when all values were
+removed. Bare DataFrames require explicit source_complete=True after upstream
+validity checking. This behaviour is confined to the new closure API; no PO
+processor schema, default filtering, raw data, legacy sampled calculation or
+other workflow is changed. Real PO-format regressions cover rejected first,
+interior and final observations, wholly rejected input and unchanged processor
+frames. Generic CSV source directory is derived from the actual file path.
+
 ## G3 checkpoint — annualisation
 
 The candidate explicitly distinguishes the annual-maximum probability integral
@@ -192,6 +204,14 @@ and five forensic reversed-regression cases), without redistributing the binary
 workbook or adding dependencies. Exact-head CI remains required. Prior #380
 e81a9d1c had six of seven CI jobs pass; Policy failed due to an unannotated
 candidate list. Added its concrete tuple annotation.
+
+The independent review identified unknown generic CSV directory scope as an
+ensemble mixing risk. CSV source directories now come from actual input
+paths. AATOC selection rejects an absent directory/cohort scope and refuses
+mixed scopes; in-memory sources may provide an explicit nonempty cohort
+identifier. Added regressions for two separate directories with complementary
+TPs, a valid same-directory cohort and missing scope. This changes only the
+new AATOC selection API, not existing ensemble statistics.
 
 ## G4 checkpoint — reporting
 
@@ -356,3 +376,16 @@ Annualisation is restricted to one directory/location/scenario/policy cohort
 in a run; use explicit input and location selection. For ordinary interval
 reports only observed measurement groups are included, not a certified
 expected-run inventory. Use a declared cohort to detect missing design events.
+
+### Independent review correction and compatibility boundary
+
+The user requested that any invalid-items handling remain optional or avoid
+disrupting existing workflows. No new invalid-item view is injected into PO
+processing or legacy exports. The new closure adapter consumes existing
+processor evidence, and bare-frame users must explicitly confirm completeness.
+Only the opt-in interval/annualisation workflow enforces this stricter
+source-health gate. The legacy sampled path and every other processor
+consumer continue with existing semantics. A partial source is refused
+before any publication; its remaining finite samples are not presented as a
+complete zero-closure event. Source scope is derived from actual generic CSV
+paths and explicitly required for annualisation. Tests cover both corrections.

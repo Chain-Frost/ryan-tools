@@ -216,7 +216,11 @@ def _run_interval_report(
     dashboard: LiveWorkflowDashboard,
 ) -> None:
     """Reuse shared PO discovery and protected table publication."""
-    invalid = [str(processor.file_path) for processor in collection.processors if processor.input_health != "OK"]
+    invalid = [
+        str(processor.file_path)
+        for processor in collection.processors
+        if not processor.processed or processor.input_health != "OK" or processor.rejected_samples
+    ]
     if invalid:
         msg = f"Interval mode refuses partial or invalid PO sources: {', '.join(invalid)}"
         raise ValueError(msg)
@@ -231,7 +235,7 @@ def _run_interval_report(
         return
     dashboard.set_phase("Aggregating")
     tables = build_po_interval_tables(
-        _collect_po_data(collection=collection), measurement_type=measurement_type, options=options
+        _collect_po_data(collection=collection), measurement_type=measurement_type, options=options, source_complete=True
     )
     timestamp = datetime.now().strftime("%Y%m%d-%H%M")
     dashboard.set_phase("Exporting")
