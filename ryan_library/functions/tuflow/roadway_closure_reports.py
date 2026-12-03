@@ -1,0 +1,159 @@
+"""Assemble explicit PO closure and optional annualisation report tables."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass, fields
+from math import isfinite
+
+from pandas import DataFrame
+
+from ..hydrology.aatoc import FrequencyBasis, FrequencyContribution, annualise_closure
+from ..hydrology.aatoc_selection import DesignEvent, TPStatistic, select_critical_durations
+from ..hydrology.closure_intervals import ClosureInterval, IntervalMethod
+from ..hydrology.closure_reporting import (
+    annualisation_summary_record,
+    closure_interval_records,
+    closure_summary_record,
+)
+from ..hydrology.roadway_closure import ClosureAssessment, EventIdentity, TrafficabilityPolicy, assess_trafficability
+from .roadway_closure_po import iter_po_closure_events
+
+
+@dataclass(frozen=True)
+class POAnnualisationOptions:
+    """Explicit mapping of source labels and expected complete design cohort.
+
+    Frequencies are fractional AEPs or annual rates, according to basis.
+    Tail parameters have the integration-coordinate units in annualise_closure.
+    None leaves an unobserved tail uncovered. One scope per report is required.
+    """
+
+    frequency_by_label: Mapping[str, float]
+    storm_hours_by_label: Mapping[str, float]
+    expected_tps: tuple[str, ...]
+    tp_statistic: TPStatistic
+    basis: FrequencyBasis
+    rare_tail_hours: float | None
+    frequent_zero_cutoff: float | None
+    method_provenance: str
+
+
+@dataclass(frozen=True)
+class POIntervalOptions:
+    """Opt-in single-field PO policy, with explicit observation support."""
+
+    policy: TrafficabilityPolicy
+    max_gap_hours: float
+    method: IntervalMethod = "linear"
+    annualisation: POAnnualisationOptions | None = None
+
+    def __post_init__(self) -> None:
+        if not isfinite(self.max_gap_hours) or self.max_gap_hours <= 0:
+            msg = "PO interval mode requires a positive finite maximum supported gap"
+            raise ValueError(msg)
+        if self.policy.criterion == "depth_velocity":
+            msg = "PO interval mode accepts one measured field; use aligned HydraulicSeries for depth-velocity"
+            raise ValueError(msg)
+        if self.method not in ("linear", "previous"):
+            msg = "PO interval method must be linear or previous"
+            raise ValueError(msg)
+
+
+def _design_event(assessment: ClosureAssessment, options: POAnnualisationOptions) -> DesignEvent:
+    identity = assessment.identity
+    try:
+        frequency = options.frequency_by_label[identity.aep]
+        storm_hours = options.storm_hours_by_label[identity.duration]
+    except KeyError as exc:
+        msg = f"Event {identity.source!r} has an unmapped frequency or duration label: {exc}"
+        raise ValueError(msg) from exc
+    return DesignEvent.from_assessment(assessment, frequency=frequency, storm_duration_hours=storm_hours)
+
+
+def _annualisation_tables(events: Sequence[DesignEvent], options: POAnnualisationOptions) -> dict[str, DataFrame]:
+    selected = select_critical_durations(
+        events,
+        expected_frequencies=tuple(options.frequency_by_label.values()),
+        expected_storm_hours=tuple(options.storm_hours_by_label.values()),
+        expected_tps=options.expected_tps,
+        tp_statistic=options.tp_statistic,
+    )
+    result = annualise_closure(
+        [item.point for item in selected],
+        basis=options.basis,
+        rare_tail_hours=options.rare_tail_hours,
+        frequent_zero_cutoff=options.frequent_zero_cutoff,
+        method_provenance=options.method_provenance,
+    )
+    scope = events[0].identity
+    provenance = {
+        "source_directory": scope.source_directory,
+        "location": scope.location,
+        "scenario": scope.scenario,
+    }
+    return {
+        "Annual_Closure": DataFrame([{**provenance, **annualisation_summary_record(result)}]),
+        "Frequency_Ranges": DataFrame(
+            [asdict(part) for part in result.contributions],
+            columns=[field.name for field in fields(FrequencyContribution)],
+        ),
+        "Critical_Durations": DataFrame(
+            [
+                {
+                    **asdict(item.point),
+                    "critical_storm_hours": item.critical_storm_hours,
+                    "representative_tp": item.representative_tp,
+                    "tp_statistic": item.tp_statistic,
+                    "event_count": len(item.events),
+                }
+                for item in selected
+            ]
+        ),
+    }
+
+
+def build_po_interval_tables(
+    po_df: DataFrame, *, measurement_type: str, options: POIntervalOptions, source_complete: bool
+) -> dict[str, DataFrame]:
+    """Calculate per-event closure tables; refuse unusable input, never invent dry events.
+
+    Source completeness must be explicitly verified before passing a frame,
+    since upstream parsing can discard invalid observations. The declared
+    cohort is mandatory for annualisation; no probability is inferred from text.
+    """
+    field = options.policy.criterion
+    if field == "depth_velocity":
+        msg = "Aligned multivariate state is required for depth-velocity"
+        raise ValueError(msg)
+    summaries: list[dict[str, object]] = []
+    intervals: list[dict[str, object]] = []
+    design_events: list[DesignEvent] = []
+    for event in iter_po_closure_events(
+        po_df, measurement_type=measurement_type, field=field, source_complete=source_complete
+    ):
+        if event.series is None:
+            msg = f"Unusable PO event {event.identity}: {event.error}"
+            raise ValueError(msg)
+        assessment = assess_trafficability(
+            event.series, options.policy, max_gap_hours=options.max_gap_hours, method=options.method
+        )
+        summaries.append(closure_summary_record(assessment))
+        identity = asdict(event.identity)
+        intervals.extend({**identity, **record} for record in closure_interval_records(assessment))
+        if options.annualisation is not None:
+            design_events.append(_design_event(assessment, options.annualisation))
+    if not summaries:
+        msg = f"No usable PO observations for measurement type {measurement_type!r}"
+        raise ValueError(msg)
+    interval_columns = [
+        *(field.name for field in fields(EventIdentity)),
+        "period",
+        *(field.name for field in fields(ClosureInterval)),
+        "duration_hours",
+    ]
+    tables = {
+        "Closure_Events": DataFrame(summaries),
+        "Closure_Intervals": DataFrame(intervals, columns=interval_columns),
+    }
+    if options.annualisation is not None:
+        tables.update(_annualisation_tables(design_events, options.annualisation))
+    return tables
