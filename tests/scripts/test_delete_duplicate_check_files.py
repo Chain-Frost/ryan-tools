@@ -5,8 +5,10 @@ from __future__ import annotations
 import csv
 import importlib.util
 import os
+import sqlite3
+import struct
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 from types import ModuleType
@@ -109,6 +111,311 @@ def planned_actions(utility: ModuleType, root: Path) -> tuple[list[DeleteRecord]
 def read_rows(path: Path) -> list[dict[str, str]]:
     with path.open(newline="", encoding="utf-8") as file:
         return list(csv.DictReader(file))
+
+
+def write_geopackage(
+    path: Path,
+    run: str,
+    *,
+    rows: Sequence[tuple[bytes | None, str | None]],
+    timestamp: str,
+    page_size: int = 4096,
+) -> None:
+    """Write a small anonymised GeoPackage fixture with TP-derived layer names."""
+    layer = f"Model_32m_{run}_Result"
+    attribute_layer = f"Model_32m_{run}_Lookup"
+    path.unlink(missing_ok=True)
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute(f"PRAGMA page_size={page_size}")
+        connection.executescript(
+            """
+            PRAGMA application_id=1196444487;
+            PRAGMA user_version=10300;
+            CREATE TABLE gpkg_spatial_ref_sys (
+                srs_name TEXT NOT NULL, srs_id INTEGER NOT NULL PRIMARY KEY,
+                organization TEXT NOT NULL, organization_coordsys_id INTEGER NOT NULL,
+                definition TEXT NOT NULL, description TEXT
+            );
+            CREATE TABLE gpkg_contents (
+                table_name TEXT NOT NULL PRIMARY KEY, data_type TEXT NOT NULL,
+                identifier TEXT UNIQUE, description TEXT DEFAULT '',
+                last_change DATETIME NOT NULL, min_x DOUBLE, min_y DOUBLE,
+                max_x DOUBLE, max_y DOUBLE, srs_id INTEGER
+            );
+            CREATE TABLE gpkg_geometry_columns (
+                table_name TEXT NOT NULL, column_name TEXT NOT NULL,
+                geometry_type_name TEXT NOT NULL, srs_id INTEGER NOT NULL,
+                z TINYINT NOT NULL, m TINYINT NOT NULL,
+                PRIMARY KEY (table_name, column_name)
+            );
+            """
+        )
+        connection.execute(
+            "INSERT INTO gpkg_spatial_ref_sys VALUES (?,4326,'EPSG',4326,?,'')",
+            ("WGS 84", 'GEOGCS["WGS 84"]'),
+        )
+        connection.execute(
+            "INSERT INTO gpkg_contents VALUES (?, 'features', ?, '', ?, NULL, NULL, NULL, NULL, 4326)",
+            (layer, layer, timestamp),
+        )
+        connection.execute(
+            "INSERT INTO gpkg_contents VALUES (?, 'attributes', ?, '', ?, NULL, NULL, NULL, NULL, NULL)",
+            (attribute_layer, attribute_layer, timestamp),
+        )
+        connection.execute("INSERT INTO gpkg_geometry_columns VALUES (?, 'geom', 'POINT', 4326, 0, 0)", (layer,))
+        connection.execute(f'CREATE TABLE "{layer}" (fid INTEGER PRIMARY KEY, geom BLOB, value TEXT)')
+        connection.executemany(
+            f'INSERT INTO "{layer}" VALUES (?, ?, ?)',  # noqa: S608
+            [(i + 1, geom, value) for i, (geom, value) in enumerate(rows)],
+        )
+        connection.execute(f'CREATE TABLE "{attribute_layer}" (fid INTEGER PRIMARY KEY, label TEXT)')
+        connection.executemany(
+            f'INSERT INTO "{attribute_layer}" VALUES (?, ?)',  # noqa: S608
+            [(1, None), (2, "duplicate"), (3, "duplicate")],
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def point_blob(x: float, y: float) -> bytes:
+    return b"GP\x00\x01" + struct.pack("<i", 4326) + struct.pack("<BI2d", 1, 1, x, y)
+
+
+def test_logical_gpkg_comparator_maps_run_names_and_preserves_duplicate_null_rows(
+    utility: ModuleType, tmp_path: Path
+) -> None:
+    from shapely import from_wkb, to_wkb
+
+    first = tmp_path / "unicode space" / "Model_32m_TP01_Check.gpkg"
+    second = tmp_path / "unicode space" / "Model_32m_TP02_Check.gpkg"
+    first.parent.mkdir()
+    row_geom = point_blob(1.25, -4.5)
+    rows = [(row_geom, None), (row_geom, None), (None, "attribute-only nullable geometry")]
+    write_geopackage(first, "TP01", rows=rows, timestamp="2026-01-01T00:00:00.000Z")
+    write_geopackage(second, "TP02", rows=rows, timestamp="2026-01-02T00:00:00.000Z", page_size=8192)
+
+    assert first.stat().st_size != second.stat().st_size
+    assert utility.compare_geopackages(first, second) == (
+        (
+            ("Model_32m_TP01_Lookup", "Model_32m_TP02_Lookup"),
+            ("Model_32m_TP01_Result", "Model_32m_TP02_Result"),
+        ),
+        utility._GPKG_EXCLUSIONS,
+    )
+
+    records = [
+        utility.FileRecord(first.parent, path, ".gpkg", path.stat().st_size, path.stat().st_mtime_ns)
+        for path in (first, second)
+    ]
+    logical_matches, failures = utility.find_logical_geopackage_matches(records, [])
+    assert len(logical_matches) == 1
+    assert not failures
+    assert not utility.build_delete_actions([], records)
+    report = utility.write_report(
+        duplicate_groups=[],
+        actions=[],
+        placeholder_actions=[],
+        report_file=tmp_path / "report.txt",
+        proposal_file=tmp_path / "proposal.csv",
+        totals=utility.ScanTotals(file_count=2, total_bytes=sum(record.size_bytes for record in records)),
+        logical_matches=logical_matches,
+        logical_failures=failures,
+    )
+    report_text = report.read_text(encoding="utf-8")
+    assert "Logical GeoPackage comparisons (report only)" in report_text
+    assert "Logical match 1" in report_text
+    assert "cannot be restored by the byte-identical recovery workflow" in report_text
+
+    # Different valid WKB byte order encodings must yield the same geometry.
+    geometry = from_wkb(row_geom[8:])
+    other_order = b"GP\x00\x01" + struct.pack("<i", 4326) + to_wkb(geometry, byte_order=0)
+    write_geopackage(
+        second,
+        "TP02",
+        rows=[(other_order, None), (row_geom, None), (None, "attribute-only nullable geometry")],
+        timestamp="2026-01-02T00:00:00.000Z",
+    )
+    assert utility.compare_geopackages(first, second)[0]
+
+
+@pytest.mark.parametrize(
+    "change", ["geometry", "invalid_wkb", "attribute", "schema", "crs", "timestamp", "extra_metadata"]
+)
+def test_logical_gpkg_comparator_fails_closed_on_data_schema_crs_or_metadata_changes(
+    utility: ModuleType, tmp_path: Path, change: str
+) -> None:
+    first = tmp_path / "Model_32m_TP01_Check.gpkg"
+    second = tmp_path / "Model_32m_TP02_Check.gpkg"
+    original = [(point_blob(1, 2), "same"), (point_blob(3, 4), None)]
+    write_geopackage(first, "TP01", rows=original, timestamp="2026-01-01T00:00:00Z")
+    replacement = original.copy()
+    if change == "geometry":
+        replacement[0] = (point_blob(1, 2.5), "same")
+    elif change == "invalid_wkb":
+        replacement[0] = (point_blob(1, 2) + b"trailing bytes", "same")
+    elif change == "attribute":
+        replacement[0] = (point_blob(1, 2), "changed")
+    second_timestamp = "not-a-timestamp" if change == "timestamp" else "2026-01-02T00:00:00Z"
+    write_geopackage(second, "TP02", rows=replacement, timestamp=second_timestamp)
+    with sqlite3.connect(second) as connection:
+        if change == "schema":
+            layer = "Model_32m_TP02_Result"
+            connection.execute(f'ALTER TABLE "{layer}" ADD COLUMN extra TEXT')
+        elif change == "crs":
+            connection.execute("UPDATE gpkg_spatial_ref_sys SET definition='different' WHERE srs_id=4326")
+        elif change == "extra_metadata":
+            connection.execute("CREATE TABLE project_metadata (key TEXT PRIMARY KEY, value TEXT)")
+            connection.execute("INSERT INTO project_metadata VALUES ('unexpected', 'value')")
+    with pytest.raises(utility.GeoPackageComparisonError):
+        utility.compare_geopackages(first, second)
+
+
+@pytest.mark.parametrize("layer_change", ["missing", "extra", "unmapped"])
+def test_logical_gpkg_comparator_rejects_missing_extra_or_unmapped_layers(
+    utility: ModuleType, tmp_path: Path, layer_change: str
+) -> None:
+    first = tmp_path / "Model_32m_TP01_Check.gpkg"
+    second = tmp_path / "Model_32m_TP02_Check.gpkg"
+    rows = [(point_blob(1, 2), "same")]
+    write_geopackage(first, "TP01", rows=rows, timestamp="2026-01-01T00:00:00Z")
+    write_geopackage(second, "TP02", rows=rows, timestamp="2026-01-02T00:00:00Z")
+    with sqlite3.connect(second) as connection:
+        if layer_change == "missing":
+            connection.execute("DELETE FROM gpkg_contents WHERE table_name LIKE '%_Lookup'")
+            connection.execute('DROP TABLE "Model_32m_TP02_Lookup"')
+        elif layer_change == "extra":
+            connection.execute(
+                "INSERT INTO gpkg_contents VALUES ('Model_32m_TP02_Extra', 'attributes', 'Model_32m_TP02_Extra', '', '2026-01-02T00:00:00Z', NULL, NULL, NULL, NULL, NULL)"
+            )
+            connection.execute('CREATE TABLE "Model_32m_TP02_Extra" (fid INTEGER PRIMARY KEY, value TEXT)')
+        else:
+            connection.execute(
+                "UPDATE gpkg_contents SET table_name='Model_32m_TP02_Other', identifier='Model_32m_TP02_Other' WHERE table_name='Model_32m_TP02_Lookup'"
+            )
+            connection.execute('ALTER TABLE "Model_32m_TP02_Lookup" RENAME TO "Model_32m_TP02_Other"')
+    with pytest.raises(utility.GeoPackageComparisonError):
+        utility.compare_geopackages(first, second)
+
+
+def test_logical_gpkg_comparator_streams_large_rows_and_rejects_ambiguous_names(
+    utility: ModuleType, tmp_path: Path
+) -> None:
+    first = tmp_path / "Model_32m_TP01_Check.gpkg"
+    second = tmp_path / "Model_32m_TP02_Check.gpkg"
+    rows = [(point_blob(float(index), float(index + 1)), str(index % 17)) for index in range(2_100)]
+    write_geopackage(first, "TP01", rows=rows, timestamp="2026-01-01T00:00:00Z")
+    write_geopackage(second, "TP02", rows=rows, timestamp="2026-01-02T00:00:00Z")
+    assert utility.compare_geopackages(first, second)[0]
+    assert utility._gpkg_filename(tmp_path / "Model_TP01_TP02_Check.gpkg") is None
+
+
+def test_geopackage_sqlite_uri_escapes_network_share_path_components(utility: ModuleType) -> None:
+    path = Path("//server/share/Model Results/Run #1.gpkg")
+    uri = utility._sqlite_readonly_uri(path)
+    assert uri.endswith("/Model%20Results/Run%20%231.gpkg?mode=ro")
+
+
+def test_logical_gpkg_comparator_rejects_sqlite_sidecars(utility: ModuleType, tmp_path: Path) -> None:
+    first = tmp_path / "Model_32m_TP01_Check.gpkg"
+    second = tmp_path / "Model_32m_TP02_Check.gpkg"
+    rows = [(point_blob(1, 2), "same")]
+    write_geopackage(first, "TP01", rows=rows, timestamp="2026-01-01T00:00:00Z")
+    write_geopackage(second, "TP02", rows=rows, timestamp="2026-01-02T00:00:00Z")
+    Path(f"{first}-shm").touch()
+    with pytest.raises(utility.GeoPackageComparisonError, match="sidecar"):
+        utility.compare_geopackages(first, second)
+
+
+def test_fresh_scan_compares_different_size_gpkg_even_when_hash_candidates_are_filtered(
+    utility: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = check_folder(tmp_path, "model")
+    first = folder / "Model_32m_TP01_Check.gpkg"
+    second = folder / "Model_32m_TP02_Check.gpkg"
+    rows = [(point_blob(1, 2), "same")]
+    write_geopackage(first, "TP01", rows=rows, timestamp="2026-01-01T00:00:00Z")
+    write_geopackage(second, "TP02", rows=rows, timestamp="2026-01-02T00:00:00Z", page_size=8192)
+    assert first.stat().st_size != second.stat().st_size
+
+    # Logical reporting must not depend on the byte-hash candidate boundary.
+    def no_hash_candidates(_records: list[object]) -> list[object]:
+        return []
+
+    monkeypatch.setattr(utility, "add_hashes_to_candidates", no_hash_candidates)
+    monkeypatch.setattr(utility, "DRY_RUN", True)
+    utility.main()
+
+    assert "Logical match 1" in (tmp_path / "deletions.txt").read_text(encoding="utf-8")
+    assert not read_rows(tmp_path / "proposal.csv")
+    assert first.is_file()
+    assert second.is_file()
+
+
+@pytest.mark.parametrize("column", ["identifier", "table_name"])
+def test_logical_gpkg_preserves_user_attributes_named_like_metadata(
+    utility: ModuleType, tmp_path: Path, column: str
+) -> None:
+    first = tmp_path / "Model_32m_TP01_Check.gpkg"
+    second = tmp_path / "Model_32m_TP02_Check.gpkg"
+    for path, run in ((first, "TP01"), (second, "TP02")):
+        write_geopackage(path, run, rows=[(point_blob(1, 2), "same")], timestamp="2026-01-01T00:00:00Z")
+        layer = f"Model_32m_{run}_Result"
+        with sqlite3.connect(path) as connection:
+            connection.execute(f'ALTER TABLE "{layer}" ADD COLUMN "{column}" TEXT')
+            connection.execute(f'UPDATE "{layer}" SET "{column}"=?', (layer,))  # noqa: S608
+    with pytest.raises(utility.GeoPackageComparisonError, match="row values differ"):
+        utility.compare_geopackages(first, second)
+
+
+@pytest.mark.parametrize("invalid_geometry", ["not a geometry", 1, 1.5])
+def test_logical_gpkg_rejects_non_blob_geometry_even_if_equal(
+    utility: ModuleType, tmp_path: Path, invalid_geometry: str | int | float
+) -> None:
+    first = tmp_path / "Model_32m_TP01_Check.gpkg"
+    second = tmp_path / "Model_32m_TP02_Check.gpkg"
+    for path, run in ((first, "TP01"), (second, "TP02")):
+        write_geopackage(path, run, rows=[(point_blob(1, 2), "same")], timestamp="2026-01-01T00:00:00Z")
+        layer = f"Model_32m_{run}_Result"
+        with sqlite3.connect(path) as connection:
+            connection.execute(f'UPDATE "{layer}" SET geom=?', (invalid_geometry,))  # noqa: S608
+    with pytest.raises(utility.GeoPackageComparisonError, match="declared geometry is not a BLOB"):
+        utility.compare_geopackages(first, second)
+
+
+def test_logical_gpkg_skips_byte_group_members_but_not_unrelated_candidates(
+    utility: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second, third = (tmp_path / f"Model_32m_TP{i:02}_Check.gpkg" for i in range(1, 4))
+    records = [utility.FileRecord(tmp_path, path, ".gpkg", 1, 1) for path in (first, second, third)]
+    groups = [
+        utility.DuplicateGroup(".gpkg", 1, "same", first, (second,)),
+        utility.DuplicateGroup(".qml", 1, "other", tmp_path / "style.qml", (tmp_path / "copy.qml",)),
+    ]
+    comparisons: list[tuple[Path, Path]] = []
+
+    def compare(left: Path, right: Path) -> tuple[tuple[tuple[str, str], ...], tuple[str, ...]]:
+        comparisons.append((left, right))
+        return (), ()
+
+    monkeypatch.setattr(utility, "compare_geopackages", compare)
+    matches, failures = utility.find_logical_geopackage_matches(records, groups)
+    assert comparisons == [(first, third)]
+    assert len(matches) == 1
+    assert not failures
+
+
+def test_non_scan_report_does_not_claim_a_logical_comparison(utility: ModuleType, tmp_path: Path) -> None:
+    report = utility.write_report(
+        duplicate_groups=[],
+        actions=[],
+        placeholder_actions=[],
+        report_file=tmp_path / "apply-report.txt",
+        proposal_file=tmp_path / "proposal.csv",
+        totals=utility.ScanTotals(file_count=0, total_bytes=0),
+    )
+    assert "Logical GeoPackage comparisons" not in report.read_text(encoding="utf-8")
 
 
 def test_find_check_folders_walks_nested_directories_only(utility: ModuleType, tmp_path: Path) -> None:
