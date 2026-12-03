@@ -105,3 +105,15 @@ requires all 181 observations. Replaced float-indexed pandas scalar access
 with an explicit threshold-to-duration mapping and set absolute-only numerical
 comparison tolerance. No change to the production PO processor or interval
 calculation. Re-run exact-head CI before claiming native replay acceptance.
+
+## Independent review follow-up — 2026-12-03
+
+The PO adapter now accepts a BaseProcessor directly and consumes its existing
+input_health, processed and rejected_samples evidence. Partial or failed
+sources return an unusable source record, including when all values were
+removed. Bare DataFrames require explicit source_complete=True after upstream
+validity checking. This behaviour is confined to the new closure API; no PO
+processor schema, default filtering, raw data, legacy sampled calculation or
+other workflow is changed. Real PO-format regressions cover rejected first,
+interior and final observations, wholly rejected input and unchanged processor
+frames. Generic CSV source directory is derived from the actual file path.
