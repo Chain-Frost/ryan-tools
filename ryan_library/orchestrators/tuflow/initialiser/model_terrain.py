@@ -22,6 +22,7 @@ from rasterio.vrt import WarpedVRT
 from shapely.geometry.base import BaseGeometry
 
 from ....functions.gdal.terrain_crop import AnalysisBounds, TerrainLayer, build_plan, write_coverage_qa, write_layer
+from ....functions.gdal.terrain_mosaic import require_horizontal_crs
 
 
 def _crop_bounds(footprint: BaseGeometry, outer_margin_m: float, resolution: float) -> AnalysisBounds:
@@ -177,6 +178,8 @@ def set_model_terrain(  # noqa: C901 - crop and existing uncropped terrain publi
             if dem.crs == target_crs:
                 input_path = str(source)
             else:
+                require_horizontal_crs(dem.crs)
+                require_horizontal_crs(target_crs)
                 prepared_dir.mkdir(parents=True, exist_ok=True)
                 name = f"terrain_priority_{rank:03d}_reprojected.tif"
                 output = prepared_dir / name
@@ -187,6 +190,8 @@ def set_model_terrain(  # noqa: C901 - crop and existing uncropped terrain publi
                     crs=target_crs,
                     resampling=Resampling.bilinear,
                     nodata=-9999.0,
+                    APPLY_VERTICAL_SHIFT="NO",
+                    MULT_FACTOR_VERTICAL_SHIFT="1",
                 ) as vrt:
                     raster_copy(vrt, output, driver="GTiff", compress="deflate", BIGTIFF="IF_SAFER")
                 with rasterio.open(output) as reprojected:

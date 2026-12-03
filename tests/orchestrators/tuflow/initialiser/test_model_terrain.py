@@ -69,6 +69,9 @@ def test_geographic_fallback_is_reprojected_for_tuflow(tmp_path: Path) -> None:
     with rasterio.open(prepared) as raster:
         assert raster.crs == CRS.from_epsg(28350)
         assert raster.count == 1
+        valid = raster.read_masks(1) > 0
+        assert np.any(valid)
+        np.testing.assert_allclose(raster.read(1)[valid], 123, atol=1e-5, rtol=0)
     text = (project / "model" / "GEOM_01.tgc").read_text(encoding="utf-8")
     assert text.index("terrain_priority_002_reprojected") < text.index(str(lidar.resolve()))
 
