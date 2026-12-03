@@ -1,0 +1,97 @@
+{
+  "requested_product": "Bureau of Meteorology 2016 Design Rainfall IFD native depths",
+  "observed_wa_product_version": null,
+  "inventory_basis": "Nominal inventory from original plan and retained NSW source family. WA provider inventory unverified.",
+  "key": [
+    "tile_id",
+    "probability_filename_token",
+    "duration_minutes"
+  ],
+  "tile_ids_from": "extent-tile-selection.csv",
+  "probability_filename_tokens": [
+    "99999",
+    "99752",
+    "98168",
+    "95021",
+    "86466",
+    "63212",
+    "39347",
+    "18127",
+    "50000",
+    "20000",
+    "10000",
+    "05000",
+    "02000",
+    "01000",
+    "00500",
+    "00200",
+    "00100",
+    "00050"
+  ],
+  "durations_minutes": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    10,
+    15,
+    20,
+    25,
+    30,
+    45,
+    60,
+    90,
+    120,
+    180,
+    270,
+    360,
+    540,
+    720,
+    1080,
+    1440,
+    1800,
+    2160,
+    2880,
+    4320,
+    5760,
+    7200,
+    8640,
+    10080
+  ],
+  "default_status": "pending",
+  "status_overrides": [],
+  "counts": {
+    "pending": 31320,
+    "downloaded": 0,
+    "validated": 0,
+    "failed": 0,
+    "approved_exclusion": 0
+  },
+  "planned_cells": 567240,
+  "acquired_rainfall_cells": 0,
+  "pilot": {
+    "inland": "WA_R02_C03",
+    "coastal": "WA_R01_C03",
+    "expected_dimensions_cols_rows": [
+      109,
+      87
+    ],
+    "shared_edge_latitude_deg": "-33.0750",
+    "status": "pending; portal access blocked before extent submission"
+  },
+  "minimum_seconds_between_attempt_sets": 30,
+  "portal_attempt": {
+    "method": "GET",
+    "url": "https://www.bom.gov.au/water/designRainfalls/revised-ifd/?year=2016",
+    "response_date_utc": "2026-12-03T13:04:55Z",
+    "http_status": 403,
+    "disposition": "Provider block page identified automation. Stopped before extent submission.",
+    "body": {
+      "filename": "bom-portal.html",
+      "bytes": 1384,
+      "sha256": "b5d622263979a638bd6d4f82c1bcaaa8aec0e3e861e8a1214839b8c2f6bf335c"
+    }
+  },
+  "provider_approval": "No pilot or regional/bulk permission on record"
+}

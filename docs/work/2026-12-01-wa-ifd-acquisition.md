@@ -1,8 +1,77 @@
 # Western Australia BoM IFD and ARR climate data acquisition
 
-Status: Active; manifest independently checked and published guideline tables transcribed; no WA rainfall or region geometry acquired.
+Status: Blocked after ABS boundary acceptance. BoM portal access was denied, and ARR provider region geometry is outstanding.
 Owner direction (2026-12-01): prepare explicit geographic requests in ryan-tools for a local agent, together with matching climate change boundaries and factors.
 Related: [#351](https://github.com/Chain-Frost/ryan-tools/pull/351), [#369](https://github.com/Chain-Frost/ryan-tools/issues/369), [#240](https://github.com/Chain-Frost/ryan-tools/issues/240). Do not block the accepted bounded spatial-IFD implementation or duplicate its evidence.
+
+## RT2-D checkpoint ? 2026-12-03
+
+The full ABS ASGS Edition 3 (2021) States and Territories archive returned HTTP 200. In the shapefile,
+`STE_CODE21 = '5'` selects Western Australia. The original PRJ and the decoded layer both identify GDA94
+(EPSG:4283). ZIP validation checked the five expected flat member names and CRCs before reading. The local
+`wa_boundaries.gpkg` contains layer `wa_abs_asgs_2021` with identical attributes and geometry on readback, in
+EPSG:4283. The layer preserves the ABS coordinates and every component. SQLite integrity and a read through
+the existing spatial IFD catchment API passed. [ABS dataset metadata and terms](https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/access-and-downloads/digital-boundary-files).
+
+- All 2,605 ABS WA polygon components, including offshore components, fit inside the original envelope.
+  The full valid multipolygon has no interior rings. The bounds are 112.92111395?E to 129.00191899?E
+  and 35.19200799?S to 13.68870401?S. Out-of-envelope area is 0 km?. The independently calculated
+  GRS80 geodesic area is 2,526,632.4814 km?. ABS reports 2,526,632.4825 km?. Code 9 (Other Territories),
+  which includes Christmas and Cocos (Keeling) Islands, is outside this WA scope. This is coverage of the
+  ABS statistical coastline and represented islands. [ABS state and territory scope](https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs/edition-3-july-2021-june-2026/main-structure-and-greater-capital-city-statistical-areas/australia-and-stateterritory).
+- The [tile selection](evidence/wa-ifd/extent-tile-selection.csv) retains all 60 rectangles and 567,240 planned cells.
+  WA overlaps 51 tiles and 368,566 cells by positive area, including 361,304 wholly covered cells and 7,262
+  partially covered cells. No cell intersects solely by touching. GDAL centre rasterization independently
+  agreed with all 60 centre counts, 364,149 in total. The other nine tiles remain in the full coastal and
+  interstate envelope. Catchments extending beyond the envelope and marine rainfall availability still need
+  separate evidence before trimming or declaring catchment coverage.
+- The inland pilot candidate is `WA_R02_C03` and the coastal candidate is `WA_R01_C03`. Both are 109 ? 87.
+  The planned shared edge is latitude ?33.0750? and the facing centre rows are 0.025? apart. The production
+  2016 portal GET returned HTTP 403 at 13:04:55 UTC with an automated-access block. Requests stopped before
+  any extent submission. No provider pilot or bulk approval is recorded. Actual WA dimensions, cell
+  registration, CRS, NoData, depth units, event labels and seams are pending. The [status manifest](evidence/wa-ifd/bom-acquisition-status.json)
+  assigns all 31,320 nominal tile/probability/duration keys pending through the default status. Acquired
+  WA rainfall is 0 of 567,240 planned cells. The portal failure is recorded separately from each unsubmitted event.
+- The publisher PDF returned HTTP 200. The 10 rainfall, 12 temperature and seven loss-rate rows were
+  rechecked against the original tables. Every nominal BoM duration resolves to one published rainfall
+  rate for the supported probability range from 1 EY through PMP. Windows Python 3.11 verified the
+  same-SSP 2030 reference ratio and independent rainfall, IL and CL inputs from the 1961?1990 baseline.
+  [Factor metadata and published-name crosswalk](evidence/wa-ifd/arr-guideline-factor-metadata.json) links table
+  names to their published rate groups. It carries zero confirmed WA provider region IDs. The
+  [rainfall multipliers](evidence/wa-ifd/arr_guideline_rainfall_multipliers.csv) contain 348 SSP/year/duration
+  rows. The [IL and CL multipliers](evidence/wa-ifd/arr_guideline_loss_multipliers.csv) contain 84 SSP/year/group
+  rows. Both tables carry separate 1961?1990 and same-SSP 2030 reference columns and use the published
+  central estimates. Rounding, interpolation beyond the tabulated scope and non-crossing correction
+  remain provider qualification items.
+  [ARR Book 1 v4.2](https://www.arr-software.org/pdfs/ARR_190514_Book1_V4.2.pdf).
+- The public Data Hub changelog reports 2026 v1 and the ARR FAQ says temporal-pattern shapefiles are
+  unavailable publicly. No authoritative WA region geometry or provider raster, matched WA responses,
+  region overlap/gap classification, boundary or multi-region catchment validation was available. The
+  GeoPackage therefore carries the ABS layer only. The BoM NetCDF and ARR GeoTIFF await their respective
+  sources. [Data Hub changelog](https://data.arr-software.org/changelog). [ARR FAQ](https://arr.ga.gov.au/contact-us).
+- Windows Python 3.11.16 passed 45 focused spatial IFD, raster/catchment, nested storm and climate-loss tests,
+  and the repository documentation check. These are existing API checks, plus a real WA vector readback.
+  Native WA rainfall pixel/mask round-trip and production nested storm/ARR loss compatibility depend on
+  source delivery. The accepted 11,700-cell NSW comparison was reused by reference.
+
+The [source inventory](evidence/wa-ifd/source-inventory.json) records HTTP receipts, version, boundary
+metrics and the complete original/derived hashes. The [evidence checksum list](evidence/wa-ifd/SHA256SUMS)
+covers the tracked manifests and CSV tables. Original ZIP and PDF, the raw HTTP 403 receipt, and the
+GeoPackage are retained locally. Provider outreach and a separate distribution destination remain pending.
+Resume with a provider-approved BoM transfer or pilot route, at least 30 seconds between approved request
+sets, and an authoritative ARR geometry or provider-native grid. Next review 2026-12-12 or provider response.
+
+### Reproduce the boundary checks offline
+
+Read the SHA-256-verified ZIP with pyogrio and select the single WA row. Form a polygon for each exact tile
+edge rectangle. For each 0.025? cell, use integer units of 0.0001 degree to form the four edges and centre.
+Use GEOS intersects, covers and touches against the polygon. Count full coverage first, then positive-area
+partial coverage and touch-only cells. Compute tile distance in longitude/latitude degrees for diagnosis.
+It is an angular GEOS distance, not a catchment buffer or a measurement in kilometres. For geodesic area,
+orient exterior rings counterclockwise and interiors clockwise, then sum the GRS80 signed area including
+holes. Compare centre counts against a north-up GDAL rasterization using origin (112.75, ?13.5), cell size
+0.025? and shape 870 ? 652. Write the selected feature to the GeoPackage with source attribution and verify
+attributes, geometry and CRS after closing and reopening. The software versions are in the source inventory.
 
 ## Coverage and request manifest
 

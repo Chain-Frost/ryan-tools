@@ -1,0 +1,73 @@
+{
+  "version": "ARR Book 1 v4.2, Chapter 6, 2024-08-27",
+  "source_inventory": "source-inventory.json",
+  "tables": {
+    "rainfall": {
+      "path": "arr_guideline_rainfall_rates.csv",
+      "source_tables": [
+        "1.6.1",
+        "1.6.5"
+      ],
+      "unit": "percent per degree Celsius",
+      "probability_scope": "1 EY through PMP",
+      "duration_scope": "Published limits and standard-duration rows only"
+    },
+    "temperature": {
+      "path": "arr_guideline_temperature_projections.csv",
+      "source_table": "1.6.2",
+      "unit": "degrees Celsius"
+    },
+    "loss": {
+      "path": "arr_guideline_loss_rates.csv",
+      "source_table": "1.6.3",
+      "unit": "percent per degree Celsius"
+    }
+  },
+  "reference_period": "1961-1990",
+  "historical_to_target": "(1 + rate_percent_per_degree / 100) ** delta_temperature_c",
+  "2030_to_target": "historical_to_target / historical_to_2030 using the same SSP and rate, for unrounded simple scaling",
+  "regional_crosswalk": {
+    "status": "pending provider geometry, version, IDs and selection rules",
+    "confirmed_wa_provider_regions": [],
+    "published_names_to_loss_table_group": {
+      "East Flatlands": "East Flatlands; West Flatlands; Rangelands; Rangelands West",
+      "West Flatlands": "East Flatlands; West Flatlands; Rangelands; Rangelands West",
+      "Rangelands": "East Flatlands; West Flatlands; Rangelands; Rangelands West",
+      "Rangelands West": "East Flatlands; West Flatlands; Rangelands; Rangelands West",
+      "Murray Basin": "Murray Basin",
+      "Southern Slopes Mainland": "Southern Slopes Mainland; Southern Slopes Tasmania",
+      "Southern Slopes Tasmania": "Southern Slopes Mainland; Southern Slopes Tasmania",
+      "East Coast North": "East Coast North; East Coast South",
+      "East Coast South": "East Coast North; East Coast South",
+      "Central Slopes": "Central Slopes",
+      "Wet Tropics": "Wet Tropics",
+      "Monsoonal North": "Monsoonal North"
+    }
+  },
+  "derived_multipliers": {
+    "version": "ARR v4.2 Table 1.6.1 through 1.6.3 and 1.6.5 central-estimate simple scaling, 2026-12-03",
+    "rainfall": {
+      "path": "arr_guideline_rainfall_multipliers.csv",
+      "rows": 348,
+      "key": [
+        "ssp",
+        "nominal_year",
+        "duration_minutes"
+      ],
+      "probability_scope": "1 EY through PMP"
+    },
+    "loss": {
+      "path": "arr_guideline_loss_multipliers.csv",
+      "rows": 84,
+      "key": [
+        "ssp",
+        "nominal_year",
+        "published_region_names"
+      ]
+    },
+    "units": "dimensionless",
+    "stored_decimal_places": 15,
+    "reference_2030": "Same SSP, 2021-2040 period, 2030 nominal year",
+    "scope": "Published central rates and temperature projections only. Provider matches and spatial applicability are pending."
+  }
+}
