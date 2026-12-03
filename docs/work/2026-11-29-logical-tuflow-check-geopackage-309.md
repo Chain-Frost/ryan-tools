@@ -50,3 +50,17 @@ Published the feature through the authenticated GitHub connection after `git pus
 A final report-only correction omits the logical-comparison section in saved-proposal apply reports, where no logical scan runs. Added a regression; the focused suite now passes 56 tests.
 
 The comparator also rejects SQLite `-shm` files alongside WAL and journal sidecars; its anonymised regression passes. The focused suite now passes 57 tests.
+
+## 2026-12-04 combined review correction
+
+A scratch SQLite control reproduced WAL and SHM creation beside a cleanly
+closed WAL database even when opened with mode=ro. The comparator now checks
+the raw SQLite header and sidecars before connecting and again after comparison;
+only quiescent rollback-journal inputs are supported. Do not compare active
+writers or assume metadata checks constitute a lock against external edits.
+Geometry normalisation uses the installed Shapely/GEOS default supported
+serialization dimension with ISO WKB and verifies the original and serialized
+geometry type/dimension sequence (including collection children). Unsupported
+measured dimensions fail closed, not as equal after dropping ordinates. Added
+clean-WAL source preservation, XYZ byte-order/elevation and lost-M controls.
+Native project and actual UNC qualification remain outstanding.

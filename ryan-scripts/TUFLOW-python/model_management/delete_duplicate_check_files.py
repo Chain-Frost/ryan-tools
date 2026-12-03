@@ -469,13 +469,25 @@ def _sqlite_readonly_uri(path: Path) -> str:
     return f"{path.absolute().as_uri()}?mode=ro"
 
 
-def _check_gpkg_sidecars(path: Path) -> None:
+def _check_gpkg_readable_source(path: Path) -> None:
+    """Require a quiescent rollback-journal database before SQLite opens it."""
     for suffix in ("-wal", "-journal", "-shm"):
         if Path(f"{path}{suffix}").exists():
             raise GeoPackageComparisonError(f"SQLite sidecar is present: {path.name}{suffix}")  # noqa: EM102
+    # A read-only SQLite connection can itself create WAL/SHM files when a
+    # cleanly closed database retains WAL header versions. Inspect raw bytes
+    # instead, before opening a connection (and again after the comparison).
+    with path.open("rb") as source:
+        header = source.read(100)
+    if len(header) != 100 or header[:16] != b"SQLite format 3\x00":
+        raise GeoPackageComparisonError("invalid SQLite database header")  # noqa: EM101
+    if header[18:20] != b"\x01\x01":
+        raise GeoPackageComparisonError("WAL mode or unsupported SQLite file versions")  # noqa: EM101
 
 
-def _wkb_end(value: bytes, offset: int = 0, depth: int = 0) -> int:  # noqa: C901
+def _wkb_end(
+    value: bytes, offset: int = 0, depth: int = 0, *, geometry_types: list[int] | None = None
+) -> int:  # noqa: C901
     """Return the exact end of one supported standard/ISO WKB geometry."""
     if depth > 64 or len(value) - offset < 5:
         raise GeoPackageComparisonError("truncated or excessively nested WKB")  # noqa: EM101
@@ -489,6 +501,8 @@ def _wkb_end(value: bytes, offset: int = 0, depth: int = 0) -> int:  # noqa: C90
     dimensions = {0: 2, 1: 3, 2: 3, 3: 4}.get(dimension_code, 0)
     if dimensions == 0 or base_type not in {1, 2, 3, 4, 5, 6, 7}:
         raise GeoPackageComparisonError("unsupported WKB geometry type or dimensions")  # noqa: EM101
+    if geometry_types is not None:
+        geometry_types.append(raw_type)
     cursor = offset + 5
 
     def read_count(position: int) -> tuple[int, int]:
@@ -521,7 +535,7 @@ def _wkb_end(value: bytes, offset: int = 0, depth: int = 0) -> int:  # noqa: C90
     if count > (len(value) - cursor) // 5:
         raise GeoPackageComparisonError("truncated WKB collection members")  # noqa: EM101
     for _ in range(count):
-        cursor = _wkb_end(value, cursor, depth + 1)
+        cursor = _wkb_end(value, cursor, depth + 1, geometry_types=geometry_types)
     return cursor
 
 
@@ -544,7 +558,8 @@ def _geometry_wkb(value: bytes, expected_srs: int) -> bytes:  # noqa: C901
     try:
         from shapely import from_wkb, to_wkb
 
-        if _wkb_end(value, offset) != len(value):
+        input_types: list[int] = []
+        if _wkb_end(value, offset, geometry_types=input_types) != len(value):
             raise GeoPackageComparisonError("WKB payload has trailing bytes")  # noqa: EM101
         geometry = from_wkb(value[offset:], on_invalid="raise")
         if bool(flags & 0x10) != bool(geometry.is_empty):
@@ -554,7 +569,13 @@ def _geometry_wkb(value: bytes, expected_srs: int) -> bytes:  # noqa: C901
             min_x, min_y, max_x, max_y = geometry.bounds
             if envelope != (min_x, max_x, min_y, max_y):
                 raise ValueError("XY envelope disagrees with geometry bounds")  # noqa: EM101
-        return to_wkb(geometry, output_dimension=4, byte_order=1, include_srid=False)
+        # Use the installed Shapely/GEOS default output dimension. GEOS 3.11
+        # supports XYZ but not XYM/XYZM; never silently discard an ordinate.
+        normalized = to_wkb(geometry, byte_order=1, include_srid=False, flavor="iso")
+        output_types: list[int] = []
+        if _wkb_end(normalized, geometry_types=output_types) != len(normalized) or output_types != input_types:
+            raise ValueError("WKB serialization changes geometry type or ordinates")  # noqa: EM101
+        return normalized
     except Exception as error:
         raise GeoPackageComparisonError(f"invalid or unsupported WKB: {error}") from error  # noqa: EM102
 
@@ -776,8 +797,8 @@ def compare_geopackages(first: Path, second: Path) -> tuple[tuple[tuple[str, str
     db_a = db_b = None
     try:
         before = (first.stat(), second.stat())
-        _check_gpkg_sidecars(first)
-        _check_gpkg_sidecars(second)
+        _check_gpkg_readable_source(first)
+        _check_gpkg_readable_source(second)
         db_a = sqlite3.connect(_sqlite_readonly_uri(first), uri=True)
         db_b = sqlite3.connect(_sqlite_readonly_uri(second), uri=True)
         db_a.row_factory = db_b.row_factory = sqlite3.Row
@@ -841,8 +862,8 @@ def compare_geopackages(first: Path, second: Path) -> tuple[tuple[tuple[str, str
         canonical_names = {name: name[len(a[0]) + 1 :] for name in layers_a}
         canonical_names.update({name: name[len(b[0]) + 1 :] for name in layers_b})
         _compare_rows(db_a, db_b, table_pairs, storage_a, canonical_names)
-        _check_gpkg_sidecars(first)
-        _check_gpkg_sidecars(second)
+        _check_gpkg_readable_source(first)
+        _check_gpkg_readable_source(second)
         after = (first.stat(), second.stat())
         if any((x.st_size, x.st_mtime_ns) != (y.st_size, y.st_mtime_ns) for x, y in zip(before, after, strict=True)):
             raise GeoPackageComparisonError("file changed during comparison")  # noqa: EM101

@@ -328,6 +328,49 @@ def test_logical_gpkg_comparator_rejects_sqlite_sidecars(utility: ModuleType, tm
         utility.compare_geopackages(first, second)
 
 
+def test_cleanly_closed_wal_database_is_refused_without_creating_sidecars(utility: ModuleType, tmp_path: Path) -> None:
+    first = tmp_path / "Model_32m_TP01_Check.gpkg"
+    second = tmp_path / "Model_32m_TP02_Check.gpkg"
+    rows = [(point_blob(1, 2), "same")]
+    write_geopackage(first, "TP01", rows=rows, timestamp="2026-01-01T00:00:00Z")
+    write_geopackage(second, "TP02", rows=rows, timestamp="2026-01-02T00:00:00Z")
+    connection = sqlite3.connect(first)
+    try:
+        assert connection.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+    finally:
+        connection.close()
+    assert set(tmp_path.iterdir()) == {first, second}
+    before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in (first, second)}
+    with pytest.raises(utility.GeoPackageComparisonError, match="WAL mode"):
+        utility.compare_geopackages(first, second)
+    assert set(tmp_path.iterdir()) == {first, second}
+    assert {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in (first, second)} == before
+
+
+def test_geometry_wkb_normalises_xyz_without_losing_elevation(utility: ModuleType) -> None:
+    header = b"GP\x00\x01" + struct.pack("<i", 4326)
+    little = header + struct.pack("<BI3d", 1, 1001, 1, 2, 3)
+    big = header + struct.pack(">BI3d", 0, 1001, 1, 2, 3)
+    changed = header + struct.pack("<BI3d", 1, 1001, 1, 2, 4)
+    assert utility._geometry_wkb(little, 4326) == utility._geometry_wkb(big, 4326)
+    assert utility._geometry_wkb(little, 4326) != utility._geometry_wkb(changed, 4326)
+
+
+def test_geometry_wkb_refuses_lost_measured_ordinate(
+    utility: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shapely
+
+    def without_measure(_geometry: object, **_kwargs: object) -> bytes:
+        return struct.pack("<BI2d", 1, 1, 1, 2)
+
+    monkeypatch.setattr(shapely, "to_wkb", without_measure)
+    header = b"GP\x00\x01" + struct.pack("<i", 4326)
+    measured = header + struct.pack("<BI3d", 1, 2001, 1, 2, 3)
+    with pytest.raises(utility.GeoPackageComparisonError, match="invalid or unsupported WKB"):
+        utility._geometry_wkb(measured, 4326)
+
+
 def test_fresh_scan_compares_different_size_gpkg_even_when_hash_candidates_are_filtered(
     utility: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -1154,7 +1154,9 @@ or change `ROOT_DIR` in the script.
   metadata, non-layer metadata, typed row multisets (including `NULL`s and repeated rows), and geometry values after
   validating GeoPackage geometry headers and normalizing WKB byte order. Valid `gpkg_contents.last_change` timestamps
   and RTree internal node storage are the only exclusions. Unsupported content, ambiguous names, SQLite sidecars or
-  comparison errors are reported as unproven. These matches appear in a separate report section and never enter
+  comparison errors are reported as unproven. Cleanly closed WAL-mode databases are also refused before SQLite opens
+  them; compare quiescent rollback-journal files only. Unsupported geometry dimensions are refused rather than
+  silently dropping ordinates. These matches appear in a separate report section and never enter
   deletion proposals, placeholders, apply or restore workflows. Rows stream in batches to a temporary disk-backed
   index to bound memory; large files and network paths may take substantial time.
 - **Default `COMPARE_ACROSS_CHECK_FOLDERS = True`:** keep one copy of each content group across all scanned
