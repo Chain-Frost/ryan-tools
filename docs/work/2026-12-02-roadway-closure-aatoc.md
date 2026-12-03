@@ -212,3 +212,180 @@ mixed scopes; in-memory sources may provide an explicit nonempty cohort
 identifier. Added regressions for two separate directories with complementary
 TPs, a valid same-directory cohort and missing scope. This changes only the
 new AATOC selection API, not existing ensemble statistics.
+
+## G4 checkpoint — reporting
+
+Reporting consumes calculated ClosureAssessment and AnnualisationResult
+objects; it does not rerun the calculations. JSON records contain event
+summary, intervals, samples, original frequency points, contributions,
+tail completeness and optional complete design selection records.
+Figures show criterion and threshold, shaded closure periods, open/closed
+timeline, total/longest duration, likelihood-duration input points and
+annualised contributions. Censored intervals and partial integrals are
+labelled. PNG/SVG are returned as bytes; publication remains caller-owned
+under #194, with no new overwrite mechanism.
+
+### Example: generic event and reports
+
+```python
+from pathlib import Path
+
+from ryan_library.functions.hydrology.closure_adapters import read_hydraulic_csv
+from ryan_library.functions.hydrology.closure_plots import figure_bytes, plot_closure_event
+from ryan_library.functions.hydrology.closure_reporting import closure_records, report_json
+from ryan_library.functions.hydrology.roadway_closure import (
+    EventIdentity,
+    TrafficabilityPolicy,
+    assess_trafficability,
+)
+
+series = read_hydraulic_csv(
+    Path("event.csv"),
+    EventIdentity("", "Example road", "Existing", "01p", "0060m", "TP01"),
+    time_column="minutes",
+    time_to_hours=1 / 60,
+    columns={"discharge": "Q"},
+)
+# Illustrative test policy only, not a recommended trafficability threshold.
+assessment = assess_trafficability(
+    series,
+    TrafficabilityPolicy("discharge", 5.0, "Example project criterion"),
+    max_gap_hours=1 / 60 + 1e-10,
+)
+payload = report_json(closure_records(assessment))
+image = figure_bytes(plot_closure_event(assessment), image_format="png")
+# Exclusive creation is illustrative for single files. Use the maintained
+# shared publication workflow for protected multi-file deliverables.
+with Path("closure.json").open("xb") as stream:
+    stream.write(payload)
+with Path("closure.png").open("xb") as stream:
+    stream.write(image)
+```
+
+This checkpoint is independent API delivery, not operational wrapper
+acceptance. See the updated native-data and workbook receipts above. Final
+hosted execution, independent review and coordinated wrapper integration
+remain required. No automatic main merge or release.
+
+### Hosted preflight corrections
+
+The first hosted runs exposed deterministic lint/format and strict typing
+findings. The interval Boolean check is now delegated to a runtime validator;
+CSV parsing is split into column and scalar validation, rejecting blank
+observation rows as well as missing/extra fields. Annualisation formatting and
+plot range labels were corrected, and the timeline no longer shades any
+unobserved positive-length period for a singleton event. All fixes have been
+carried forward through the stack. Final checks must be read at the exact
+current PR heads rather than inferred from earlier runs.
+
+## 2026-12-03 — Follow-up status
+
+The uploaded workbook removed the local file dependency. The pinned test-data
+submodule removed the native model-result availability dependency for the
+bounded tutorial replay. Prior #381 exact head a28fb278: six of seven CI jobs
+passed, including hosted Python 3.11 tests; Policy failed on partial unknown
+Matplotlib method signatures. This module follows the existing culvert
+plotting module's local reportUnknownMemberType=false policy, retaining all
+other strict typing checks. The three follow-up commits preserve all previous
+work and carry the updated PO and workbook regressions forward. No new
+dependency or separate validation PR. Read latest CI and exact-head review.
+
+Outstanding: final hosted native replay/workbook regression and typing checks,
+independent review, approved engineering rare-tail/trafficability assumptions
+for a real roadway assessment, and coordinated optional wrapper/publication
+integration. The original RORB TP cohort is not contained in the workbook.
+Do not conflate the verified workbook integration with scientific validation
+of its reversed rare-event regression or qualification of a design ensemble.
+
+## 2026-12-03 — Operational wrapper and final replay
+
+The original sampled mode, legacy output names and shared export APIs are
+unchanged. The existing PO wrapper now has opt-in linear and previous-sample
+interval modes. Explicit measurement-to-field mapping, one threshold,
+positive maximum supported gap, magnitude selection and policy description
+are required; no default road trafficability threshold is introduced.
+The interval path refuses partial or invalid source files before filtering,
+and refuses missing or invalid grouped observations before publication.
+Individual file paths and the established directory/scenario/location/AEP/
+duration/TP identities are retained; multiple source paths within one
+event group are rejected.
+
+The new interval report includes event summary and individual interval
+tables, in CSV and gzip-Parquet plus the selected formatted report. Empty
+interval tables retain their schema (a dry event remains a summary row).
+Optional editable POAnnualisationOptions require explicit frequency and
+duration label mappings, expected TP labels, selection statistic, frequency
+basis, rare endpoint and frequent zero cutoff (None leaves that tail
+uncovered), and method provenance. One directory/scenario/location/policy
+cohort per annualisation report is required. Complete expected grids are
+checked; censored/invalid/missing members are refused, not treated as zero.
+The annualisation summary, frequency contributions and critical-duration
+selection are exported in the same shared protected batch. AATOC is never
+silently enabled by the wrapper. Depth-velocity and compound rules remain
+available through the existing aligned HydraulicSeries API, not inferred
+from PO water level.
+
+Example single-field interval report (threshold is illustrative only):
+
+```powershell
+python calculate_po_closure_durations.py --working-directory . --closure-method linear --thresholds 50 --measurement-type Flow --hydraulic-field discharge --max-gap-hours 0.017 --policy-description "Project-specific closure rule" --no-pause
+```
+
+For annualisation, edit ANNUALISATION_OPTIONS in the copied wrapper using
+the documented POAnnualisationOptions example. Set the actual project labels,
+expected cohort and justified endpoints; do not use the defective workbook
+rare-tail regression. Annual maximum AEP trapezoids reproduce the workbook
+integration, and event-rate or Poisson conversion remain explicit alternatives.
+The plotting API produces PNG/SVG bytes; the wrapper publishes tables only
+through the shared ExcelExporter/RawTableExport transaction (no competing
+figure-file publisher). Continue coordinated integration after #378 and #383,
+preserving their qualified shared interfaces.
+
+Hosted run 47113293909 failed in the independent native fixture reader
+(trailing blank CSV record) and its pandas scalar indexing type check, not
+the production interval solver. The test and source provenance contract
+have been corrected on #379 and carried into this stack. Exact-head
+CI and independent review are still required. The uploaded workbook and
+pinned tutorial PO data resolved the former local-data access gates; no
+need to request additional files merely for this bounded acceptance.
+
+### Optional AATOC settings
+
+The following is a synthetic illustration of the copied wrapper's editable
+ANNUALISATION_OPTIONS. Replace every label, cohort member and tail assumption
+with project-specific evidence. The mapping keys must match the actual
+parsed PO labels, not guessed filename conventions.
+
+```python
+ANNUALISATION_OPTIONS = POAnnualisationOptions(
+    frequency_by_label={"01p": 0.01, "05p": 0.05},
+    storm_hours_by_label={"0060m": 1.0, "0120m": 2.0},
+    expected_tps=("01", "02"),
+    tp_statistic="upper_median",
+    basis="annual_maximum_aep",
+    rare_tail_hours=None,
+    frequent_zero_cutoff=None,
+    method_provenance="Illustrative observed-frequency range only",
+)
+```
+
+Select linear or previous interval mode and the actual threshold, policy
+description and maximum gap in the wrapper settings. This example deliberately
+reports a partial frequency integral until justified endpoints are provided.
+Annualisation is restricted to one directory/location/scenario/policy cohort
+in a run; use explicit input and location selection. For ordinary interval
+reports only observed measurement groups are included, not a certified
+expected-run inventory. Use a declared cohort to detect missing design events.
+
+### Independent review correction and compatibility boundary
+
+The user requested that any invalid-items handling remain optional or avoid
+disrupting existing workflows. No new invalid-item view is injected into PO
+processing or legacy exports. The new closure adapter consumes existing
+processor evidence, and bare-frame users must explicitly confirm completeness.
+Only the opt-in interval/annualisation workflow enforces this stricter
+source-health gate. The legacy sampled path and every other processor
+consumer continue with existing semantics. A partial source is refused
+before any publication; its remaining finite samples are not presented as a
+complete zero-closure event. Source scope is derived from actual generic CSV
+paths and explicitly required for annualisation. Tests cover both corrections.
