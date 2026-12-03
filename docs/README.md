@@ -119,12 +119,14 @@ but they are not current architectural policy when they conflict with the canoni
 | [Integration #365: PR #353 provenance](audits/integration-365/pr-353.md) | Qualified rainfall exporter contribution; retained acceptance and source commit lineage |
 | [Integration #365: PR #364 provenance](audits/integration-365/pr-364.md) | Qualified canonical PyRORB producer, calibration and core integration; retained acceptance and source commit lineage |
 | [Integration #365: PR #360 provenance](audits/integration-365/pr-360.md) | Qualified core integration of archive, runner and climate-loss changes; retained acceptance and source commit lineage |
+| [Core utilities, archive and dashboard reliability](work/2026-11-29-core-dashboard-reliability.md) | #308, #310 and #341 implementation, validation and integration handoff |
 | [Nested frequency storms](work/2026-11-28-nested-frequency-storms.md) | Depth-curve API, ARF/preburst/climate-loss design and experimental TUFLOW CSV workflow |
 | [Spatial IFD rainfall grids](work/2026-11-28-spatial-ifd-grids.md) | Owner-accepted bounded native-grid/catchment delivery; 11,700 comparisons; provider and live-request follow-up #369 non-blocking |
 | [Rainfall-loss screening development](work/2026-11-16-rainfall-loss-screening.md) | Draft #317/#318 wrapper, BoM/ARR 2026 adapters, outstanding genuine-data and engine-acceptance gates |
 | [TUFLOW rainfall and loss audit development](work/2026-11-18-tuflow-rainfall-audit.md) | #323/#324 read-only BC/rainfall, material/soil loss and spatial grouping implementation; review and native qualification gates |
 | [WP13 QGIS project structural comparison](work/2026-11-08-wp13-qgis-project-comparison.md) | Selected read-only #169 structural layer comparison, focused tests, review and Windows acceptance gates for draft #283 |
 | [WP06 owned-output publication](work/2026-11-08-wp06-publication.md) | Profile PNG staging, archive and GDAL output safety, validation and stacked PR delivery |
+| [Multi-folder archive publication](work/2026-12-02-multifolder-archive-359.md) | #359 staged ZIP publication, identity-bound rollback and split-set native acceptance |
 | [WP01 TLF parser metadata reliability](work/2026-11-08-tlf-parser-wp01.md) | Staged #239/#224/#231 implementation, linked PRs and acceptance record |
 | [WP07 file discovery and input outcomes](work/2026-11-08-wp07-file-discovery.md) | #203 finder cycle protection and #195 truthful input outcomes accepted with Windows 10/SMB limits; integrated into draft #251 via #257/#268 |
 | [Missing TLF ensemble inference](work/2026-11-07-missing-tlf-ensembles.md) | Folder inference implementation, local validation and delivery |
