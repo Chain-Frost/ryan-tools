@@ -485,9 +485,7 @@ def _check_gpkg_readable_source(path: Path) -> None:
         raise GeoPackageComparisonError("WAL mode or unsupported SQLite file versions")  # noqa: EM101
 
 
-def _wkb_end(
-    value: bytes, offset: int = 0, depth: int = 0, *, geometry_types: list[int] | None = None
-) -> int:  # noqa: C901
+def _wkb_end(value: bytes, geometry_types: list[int], offset: int = 0, depth: int = 0) -> int:  # noqa: C901
     """Return the exact end of one supported standard/ISO WKB geometry."""
     if depth > 64 or len(value) - offset < 5:
         raise GeoPackageComparisonError("truncated or excessively nested WKB")  # noqa: EM101
@@ -501,8 +499,7 @@ def _wkb_end(
     dimensions = {0: 2, 1: 3, 2: 3, 3: 4}.get(dimension_code, 0)
     if dimensions == 0 or base_type not in {1, 2, 3, 4, 5, 6, 7}:
         raise GeoPackageComparisonError("unsupported WKB geometry type or dimensions")  # noqa: EM101
-    if geometry_types is not None:
-        geometry_types.append(raw_type)
+    geometry_types.append(raw_type)
     cursor = offset + 5
 
     def read_count(position: int) -> tuple[int, int]:
@@ -535,7 +532,7 @@ def _wkb_end(
     if count > (len(value) - cursor) // 5:
         raise GeoPackageComparisonError("truncated WKB collection members")  # noqa: EM101
     for _ in range(count):
-        cursor = _wkb_end(value, cursor, depth + 1, geometry_types=geometry_types)
+        cursor = _wkb_end(value, geometry_types, cursor, depth + 1)
     return cursor
 
 
@@ -559,7 +556,7 @@ def _geometry_wkb(value: bytes, expected_srs: int) -> bytes:  # noqa: C901
         from shapely import from_wkb, to_wkb
 
         input_types: list[int] = []
-        if _wkb_end(value, offset, geometry_types=input_types) != len(value):
+        if _wkb_end(value, input_types, offset) != len(value):
             raise GeoPackageComparisonError("WKB payload has trailing bytes")  # noqa: EM101
         geometry = from_wkb(value[offset:], on_invalid="raise")
         if bool(flags & 0x10) != bool(geometry.is_empty):
@@ -573,7 +570,7 @@ def _geometry_wkb(value: bytes, expected_srs: int) -> bytes:  # noqa: C901
         # supports XYZ but not XYM/XYZM; never silently discard an ordinate.
         normalized = to_wkb(geometry, byte_order=1, include_srid=False, flavor="iso")
         output_types: list[int] = []
-        if _wkb_end(normalized, geometry_types=output_types) != len(normalized) or output_types != input_types:
+        if _wkb_end(normalized, output_types) != len(normalized) or output_types != input_types:
             raise ValueError("WKB serialization changes geometry type or ordinates")  # noqa: EM101
         return normalized
     except Exception as error:

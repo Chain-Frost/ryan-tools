@@ -356,9 +356,7 @@ def test_geometry_wkb_normalises_xyz_without_losing_elevation(utility: ModuleTyp
     assert utility._geometry_wkb(little, 4326) != utility._geometry_wkb(changed, 4326)
 
 
-def test_geometry_wkb_refuses_lost_measured_ordinate(
-    utility: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_geometry_wkb_refuses_lost_measured_ordinate(utility: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     import shapely
 
     def without_measure(_geometry: object, **_kwargs: object) -> bytes:
