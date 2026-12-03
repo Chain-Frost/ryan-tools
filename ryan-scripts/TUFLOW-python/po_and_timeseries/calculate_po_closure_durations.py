@@ -1,17 +1,19 @@
 # ryan-scripts\\TUFLOW-python\\po_and_timeseries\\calculate_po_closure_durations.py
 """Wrapper for computing closure durations from TUFLOW PO files.
 
-Update ``paths`` or ``thresholds`` below to customise processing.
-``data_type`` defaults to ``"Flow"`` and ``allowed_locations`` can
-restrict which locations are loaded from the CSV files.
-``EXPORT_MODE`` selects formatted reports; the legacy raw CSV and gzip-Parquet
-tables are always included in the same protected output batch.
+Edit the settings below or override them with command-line options.
+Sampled mode preserves the original count-times-timestep method and output.
+Linear and previous-sample interval modes require an explicit project policy,
+one threshold and a positive maximum supported observation gap.
+All table reports use the existing protected export batch.
 """
 
 from pathlib import Path
 from typing import Literal
 
-WRAPPER_VERSION = "2026-11-08.1"
+from ryan_library.functions.tuflow.roadway_closure_reports import POAnnualisationOptions
+
+WRAPPER_VERSION = "2026-12-03.1"
 PAUSE_ON_FINISH = True
 
 CONSOLE_LOG_LEVEL = "INFO"
@@ -20,18 +22,27 @@ LIVE_REFRESH_PER_SECOND = 2.0
 LIVE_MAX_ROWS = 10
 LOCATIONS_TO_INCLUDE: list[str] = []
 EXPORT_MODE: Literal["excel", "parquet", "both"] = "excel"
+MEASUREMENT_TYPE = "Flow"
+THRESHOLDS: list[float] | None = None
+CLOSURE_METHOD: Literal["sampled", "linear", "previous"] = "sampled"
+HYDRAULIC_FIELD: Literal["discharge", "depth", "velocity"] = "discharge"
+MAX_GAP_HOURS: float | None = None
+POLICY_DESCRIPTION = ""
+MAGNITUDE = False
+# Optional explicit complete-design-cohort mapping and annualisation policy.
+# See the RT2-G work record and POAnnualisationOptions; None disables AATOC.
+ANNUALISATION_OPTIONS: POAnnualisationOptions | None = None
 WORKING_DIR: Path = Path(__file__).absolute().parent
 # Optional explicit folder roots to scan. If left empty, the wrapper scans WORKING_DIR recursively.
 PATHS_TO_PROCESS: list[Path] = []
 # WORKING_DIR: Path = Path(r"E:\path\to\custom\directory")
 
-# TODO. expand this to work on a variety of file formats and data types.
-# Ultimately, we are just looking at exceedance duration of some form so should not be that hard.
-
 import argparse
 
 from loguru import logger
 
+from ryan_library.functions.hydrology.roadway_closure import TrafficabilityPolicy
+from ryan_library.functions.tuflow.roadway_closure_reports import POIntervalOptions
 from ryan_library.functions.wrapper_utils import (
     CommonWrapperOptions,
     add_common_cli_arguments,
@@ -54,6 +65,13 @@ def main(
     use_live_dashboard: bool | None = None,
     live_refresh_per_second: float | None = None,
     live_max_rows: int | None = None,
+    thresholds: list[float] | None = None,
+    measurement_type: str | None = None,
+    closure_method: Literal["sampled", "linear", "previous"] | None = None,
+    hydraulic_field: Literal["discharge", "depth", "velocity"] | None = None,
+    max_gap_hours: float | None = None,
+    policy_description: str | None = None,
+    magnitude: bool | None = None,
 ) -> int:
     print_wrapper_banner(
         wrapper_source="TUFLOW-python/po_and_timeseries/calculate_po_closure_durations.py",
@@ -78,10 +96,20 @@ def main(
     )
     effective_export_mode: Literal["excel", "parquet", "both"] = export_mode or EXPORT_MODE
     try:
+        effective_thresholds = THRESHOLDS if thresholds is None else thresholds
+        interval_options = _interval_options(
+            method=CLOSURE_METHOD if closure_method is None else closure_method,
+            thresholds=effective_thresholds,
+            field=HYDRAULIC_FIELD if hydraulic_field is None else hydraulic_field,
+            max_gap_hours=MAX_GAP_HOURS if max_gap_hours is None else max_gap_hours,
+            description=POLICY_DESCRIPTION if policy_description is None else policy_description,
+            magnitude=MAGNITUDE if magnitude is None else magnitude,
+        )
         outcome = run_closure_durations(
             paths=effective_paths_to_process,
-            thresholds=None,
-            data_type="Flow",
+            thresholds=effective_thresholds if interval_options is None else None,
+            data_type=MEASUREMENT_TYPE if measurement_type is None else measurement_type,
+            interval_options=interval_options,
             allowed_locations=effective_locations,
             log_level=effective_console_log_level,
             export_mode=effective_export_mode,
@@ -100,27 +128,64 @@ def main(
     return 1 if outcome is False else 0
 
 
-def _parse_cli_arguments() -> tuple[CommonWrapperOptions, Literal["excel", "parquet", "both"] | None]:
+def _interval_options(
+    *,
+    method: Literal["sampled", "linear", "previous"],
+    thresholds: list[float] | None,
+    field: Literal["discharge", "depth", "velocity"],
+    max_gap_hours: float | None,
+    description: str,
+    magnitude: bool,
+) -> POIntervalOptions | None:
+    if method == "sampled":
+        if ANNUALISATION_OPTIONS is not None:
+            msg = "Annualisation requires explicit interval mode"
+            raise ValueError(msg)
+        return None
+    if thresholds is None or len(thresholds) != 1 or max_gap_hours is None:
+        msg = "Interval mode requires exactly one threshold and --max-gap-hours"
+        raise ValueError(msg)
+    return POIntervalOptions(
+        TrafficabilityPolicy(field, thresholds[0], description, magnitude),
+        max_gap_hours,
+        method,
+        ANNUALISATION_OPTIONS,
+    )
+
+
+def _parse_cli_arguments() -> tuple[CommonWrapperOptions, argparse.Namespace]:
     parser = argparse.ArgumentParser(
         description=(
-            "Compute closure durations from PO files. Raw CSV and gzip-Parquet tables are always included; "
-            "--export-mode selects formatted reports. Command-line options override the script defaults."
+            "Compute closure durations from PO files using the legacy sampled method or explicit interval policy. "
+            "Raw CSV and gzip-Parquet tables are included; --export-mode selects formatted reports."
         )
     )
     add_common_cli_arguments(parser=parser)
     add_export_mode_cli_argument(parser=parser)
-    args: argparse.Namespace = parser.parse_args()
-    common: CommonWrapperOptions = parse_common_cli_arguments(args=args)
-    export_mode: Literal["excel", "parquet", "both"] | None = args.export_mode
-    return common, export_mode
+    parser.add_argument("--measurement-type", help="Exact PO measurement label; use actual depth, not water level.")
+    parser.add_argument("--thresholds", type=float, nargs="+", help="Closure thresholds; interval mode requires one.")
+    parser.add_argument("--closure-method", choices=("sampled", "linear", "previous"))
+    parser.add_argument("--hydraulic-field", choices=("discharge", "depth", "velocity"))
+    parser.add_argument("--max-gap-hours", type=float, help="Maximum supported spacing in interval mode.")
+    parser.add_argument("--policy-description", help="Project-specific closure policy and source.")
+    parser.add_argument("--magnitude", action=argparse.BooleanOptionalAction, default=None)
+    args = parser.parse_args()
+    return parse_common_cli_arguments(args=args), args
 
 
 if __name__ == "__main__":
-    common_options, cli_export_mode = _parse_cli_arguments()
+    common_options, cli = _parse_cli_arguments()
     result: int = main(
         console_log_level=common_options.console_log_level,
         locations_to_include=common_options.locations_to_include,
-        export_mode=cli_export_mode,
+        export_mode=cli.export_mode,
+        thresholds=cli.thresholds,
+        measurement_type=cli.measurement_type,
+        closure_method=cli.closure_method,
+        hydraulic_field=cli.hydraulic_field,
+        max_gap_hours=cli.max_gap_hours,
+        policy_description=cli.policy_description,
+        magnitude=cli.magnitude,
         working_directory=common_options.working_directory,
         use_live_dashboard=common_options.use_live_dashboard,
         live_refresh_per_second=common_options.live_refresh_per_second,
