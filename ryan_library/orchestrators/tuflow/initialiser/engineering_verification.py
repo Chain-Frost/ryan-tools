@@ -9,7 +9,7 @@ from collections import deque
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import TypedDict
 
 import fiona
 import numpy as np
@@ -116,11 +116,11 @@ def _read_grid(project: Path) -> RoutingGrid:
             "Invalid GRASS D8 direction",
         )
         directions = np.where(valid, raw, 0).astype(np.int16)
-        return RoutingGrid(directions, elevations, valid, dem.transform, cast("CRS", dem.crs))
+        return RoutingGrid(directions, elevations, valid, dem.transform, dem.crs)
 
 
 def _rows(path: Path, grid: RoutingGrid, layer: str | None = None) -> list[fiona.model.Feature]:
-    with fiona.open(path, layer=layer) as src:
+    with (fiona.open(path) if layer is None else fiona.open(path, layer=layer)) as src:
         _require(bool(src.crs_wkt) and CRS.from_wkt(src.crs_wkt) == grid.crs, f"Wrong CRS: {path}, {layer}")
         return list(src)
 
@@ -203,9 +203,34 @@ class EntryQA(TypedDict):
     cumulative_area_by_aoi_m2: dict[int, float]
 
 
+def _entry_analysis_mask(project: Path, grid: RoutingGrid) -> NDArray[np.bool_] | None:
+    """Read the actual persisted detailed-analysis cell selection, if available."""
+    path = project / "model/gis/hydrology.gpkg"
+    if not path.is_file():
+        return None
+    detailed = grid.mask(_union(path, grid, "contributing_area"))
+    if "exclusions_analysis_skipped" in fiona.listlayers(path):
+        detailed &= ~grid.mask(_union(path, grid, "exclusions_analysis_skipped"), all_touched=True)
+    return detailed
+
+
+def _entry_excluded(
+    status: object, labels: NDArray[np.int32], identifier: int, detailed: NDArray[np.bool_] | None
+) -> bool:
+    """Refuse false exclusion labels and missing omitted-cell evidence."""
+    excluded = status == "excluded_from_detailed_analysis"
+    if detailed is None:
+        _require(not excluded, "Excluded entry has no persisted analysis-mask evidence")
+    else:
+        expected = bool(np.any((labels == identifier) & ~detailed))
+        _require(excluded == expected, "Entry exclusion status differs from persisted analysis mask")
+    return excluded
+
+
 def verify_entry_routing(project: Path) -> EntryQA:
     """Reopen entry products; independently check partition, routes and slopes."""
     grid = _read_grid(project)
+    detailed = _entry_analysis_mask(project, grid)
     path = project / "model/gis/inflow_catchments.gpkg"
     aois = _indexed(_rows(path, grid, "aoi_inputs"), "aoi_id")
     entries = _indexed(_rows(path, grid, "aoi_inflow_catchments"), "catch_id")
@@ -257,7 +282,7 @@ def verify_entry_routing(project: Path) -> EntryQA:
             _close(_number(row, "area_m2"), polygons[key].area, "Entry local area differs")
             _close(_number(row, "aoi_total_m2"), area, "AOI cumulative area differs")
             status = row.properties["status"]
-            if status == "excluded_from_detailed_analysis":
+            if _entry_excluded(status, labels, key, detailed):
                 excluded += 1
                 continue
             _require(status == "complete" and key in paths, "Missing complete entry path")
@@ -442,7 +467,8 @@ def verify_exclusion_interfaces(project: Path, *, scenario: str = "EXG") -> Excl
     _require(_union(path, grid, "detailed_analysis_extent").equals(detail), "Detailed analysis geometry differs")
     active = _union(path, grid, "active_extent")
     _require(
-        active.equals(expected) and active.covers(buffer), "Active geometry loses protected area or retains exclusions"
+        active.equals(expected) and buffer.difference(active).is_empty,
+        "Active geometry loses protected area or retains exclusions",
     )
     _close(full.area - active.area, excluded_area, "Excluded area not removed exactly once")
     for prefix in ("2d_code", "2d_rf"):

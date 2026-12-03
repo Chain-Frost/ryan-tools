@@ -49,3 +49,16 @@ area checks, overlapping exclusion geometry counted once and an omitted-to-
 retained D8 edge. Representative model, terrain and hydraulic acceptance
 remain separately recorded under #243, #244 and #245. Do not reinterpret the
 reported signed slope or use the inventory as automatically generated BCs.
+
+## 2026-12-04 corrective software verification
+
+A synthetic repeat of the reported buffered-polygon case, including a Fiona
+GeoPackage round trip on Shapely 2.1.2 / GEOS 3.13.1, reproduced a false
+`active.covers(buffer)` predicate although `buffer.difference(active)` was
+empty (zero missing area). Reconstructed active geometry was topologically
+equal to the persisted active geometry. Verify an exactly empty buffer
+remainder together with the existing exact active/expected equality, not
+an expanded numerical tolerance. Added a genuinely damaged protected-area
+control and correct/incorrect entry-status tests against persisted omitted
+cell selection. The synthetic control does not constitute native project
+acceptance; representative validation remains deferred.
