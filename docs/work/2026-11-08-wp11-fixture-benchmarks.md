@@ -2,11 +2,11 @@
 
 | Field | Value |
 | --- | --- |
-| Status | First-stage native acceptance PASS; reconciled child pending exact-head CI and review; broader #228/#229 open |
+| Status | RT2-F processor and selected-QA optimisation candidate; #228/#229 remain open |
 | Owner | WP11 implementation / maintainer |
 | Created | 2026-11-08 |
-| Updated | 2026-11-08 |
-| Next review | 2026-11-15 |
+| Updated | 2026-12-02 |
+| Next review | 2026-12-09 |
 | Baseline | #251 feature branch fix/tlf-hyphenated-variables-239 at dc6d74455e092d3611b975f0fc3975a977578ecc |
 | Tracking | [WP11 in #240](https://github.com/Chain-Frost/ryan-tools/issues/240), [fixtures #228](https://github.com/Chain-Frost/ryan-tools/issues/228), [scalability #229](https://github.com/Chain-Frost/ryan-tools/issues/229) |
 
@@ -215,3 +215,59 @@ content; the reconciled head requires its own hosted Windows Python 3.14
 CI and review before it is merged into draft #251. Neither the full 300-run
 workload nor live SMB, peak-RSS, cold-cache, Dask or partitioned-output
 engineering acceptance is claimed. #228/#229 remain open.
+
+
+## RT2-F — 2026-12-02 performance implementation checkpoint (#229)
+
+Refreshed baseline: `575409ad2a3f0be69ebdd052b54b8fd4aeec2480` (main), branch
+`perf/issue229-tuflow-processing`. The historical POMM accumulated DataFrame reconstruction was already fixed on
+main. This candidate instead bypasses a second duration grouping in the already duration-specific POMM group,
+retains the shared deterministic finite-member/upper-middle/nearest-mean rules, and removes a redundant sort for
+global numeric range. No closure algorithms, exporter publication or dependency changes.
+
+- POProcessor still performs full-width source health validation: rejected counts and known usable/unusable
+  locations historically cover the whole input, even when selecting one location. It now avoids an extra raw copy,
+  creates long rows only for selected locations, retains original sorted row positions and numeric promotion, and
+  keeps dry-level sentinel and source metadata semantics. A finite-numeric fast path avoids unnecessary
+  rejection-string masks. Unselected columns must still be validated; this is not a claim of selected-only ingestion.
+- Peak/stability QA already diagnoses selected series. Its two-row header identifies the required time and
+  measurement/location columns before `read_csv(usecols=...)`; whole-source record-width and time checks remain.
+  The default PO processor's full-source counts are not redefined as selected-only counts.
+- The common processing API accepts an optional positive `max_workers` cap. In the non-dashboard path an
+  explicitly capped pool processes ordered windows of at most twice the worker count. Default scheduling is
+  unchanged pending comparative throughput measurements. The result collection still retains all successful
+  frames; no bounded full-series export or memory-budget guarantee is implied.
+
+### Limited parser-stage experiment (not full production validation)
+
+Scratch reproduction of the changed parser/cleaning algorithms (not an imported repository checkout), Python
+3.13.5, pandas 2.2.3, NumPy 2.3.5, Linux x86_64 container on AMD EPYC 9V74, five visible logical CPUs.
+One deterministic 4,456,691-byte synthetic PO CSV: 100 locations, H/Q/V, 2,881 timestamps, selected every fifth
+location in the 20-location case. Three alternating fresh-process repetitions; already-generated file, filesystem
+cache uncontrolled, one serial process, no metadata attachment, IPC or export. RSS is Linux process high-water RSS
+including interpreter and imported libraries, not aggregate multi-worker memory.
+
+| Case | Median wall old / candidate (s) | Median parser stage old / candidate (s) | Peak RSS median old / candidate (MiB) |
+| --- | ---: | ---: | ---: |
+| 20 locations (172,860 rows) | 2.138 / 0.479 | 1.874 / 0.346 | 267.5 / 188.1 |
+| 100 locations (864,300 rows) | 1.901 / 0.831 | 1.752 / 0.686 | 267.5 / 253.3 |
+
+The scratch comparison asserted complete DataFrame values, dtypes, sorted index and order for both one-file
+populations, plus five small mixed-source selection cases including dry, negative, zero, duplicate headers and
+invalid observations. A separate scratch check compared full and projected two-row QA reads.
+The measured wall-time factors (4.46x selected, 2.29x all) are confined to that reproduction; do not extrapolate
+to production, the complete 300-run workload or Windows/SMB. No repository checkout, hosted test, native wheel,
+POMM timing or aggregate/export qualification was performed in that experiment.
+
+### Acceptance and next action
+
+Run the repository's existing exact-source/wheel benchmark
+(`python repo-scripts/benchmarks/benchmark_po_workload.py`) on separate baseline/candidate checkouts with matching
+versions, inputs and settings. Retain both manifests, real-fixture regression results, and source identities.
+Use focused PO processor, WP04 source health, POMM and QA checks and the bounded-pool regression in ordinary
+Python 3.11 CI. Keep full workloads outside routine CI. The full workload requires deliberate disk/RAM approval
+and the script's existing guards; report skipped cases rather than silently increasing limits.
+Remaining: actual cold/warm cache and independent phase/IPC/CPU measurements, production full-series partitioned
+aggregation/export with RT2-C, summary-only pre-expansion reductions for consumers requiring that product, and
+optional alternative execution comparison. Coordinate closure integration with RT2-G (#92); do not sort chronological
+intervals. Dask remains unadopted pending demonstrated benefit. No merge or release without RT2-A/#240.
