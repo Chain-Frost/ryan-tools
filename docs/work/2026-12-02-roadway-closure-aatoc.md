@@ -328,3 +328,31 @@ have been corrected on #379 and carried into this stack. Exact-head
 CI and independent review are still required. The uploaded workbook and
 pinned tutorial PO data resolved the former local-data access gates; no
 need to request additional files merely for this bounded acceptance.
+
+### Optional AATOC settings
+
+The following is a synthetic illustration of the copied wrapper's editable
+ANNUALISATION_OPTIONS. Replace every label, cohort member and tail assumption
+with project-specific evidence. The mapping keys must match the actual
+parsed PO labels, not guessed filename conventions.
+
+```python
+ANNUALISATION_OPTIONS = POAnnualisationOptions(
+    frequency_by_label={"01p": 0.01, "05p": 0.05},
+    storm_hours_by_label={"0060m": 1.0, "0120m": 2.0},
+    expected_tps=("01", "02"),
+    tp_statistic="upper_median",
+    basis="annual_maximum_aep",
+    rare_tail_hours=None,
+    frequent_zero_cutoff=None,
+    method_provenance="Illustrative observed-frequency range only",
+)
+```
+
+Select linear or previous interval mode and the actual threshold, policy
+description and maximum gap in the wrapper settings. This example deliberately
+reports a partial frequency integral until justified endpoints are provided.
+Annualisation is restricted to one directory/location/scenario/policy cohort
+in a run; use explicit input and location selection. For ordinary interval
+reports only observed measurement groups are included, not a certified
+expected-run inventory. Use a declared cohort to detect missing design events.

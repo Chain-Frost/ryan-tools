@@ -41,6 +41,8 @@ import argparse
 
 from loguru import logger
 
+from ryan_library.functions.hydrology.roadway_closure import TrafficabilityPolicy
+from ryan_library.functions.tuflow.roadway_closure_reports import POIntervalOptions
 from ryan_library.functions.wrapper_utils import (
     CommonWrapperOptions,
     add_common_cli_arguments,
@@ -50,8 +52,6 @@ from ryan_library.functions.wrapper_utils import (
     pause_console,
     print_wrapper_banner,
 )
-from ryan_library.functions.hydrology.roadway_closure import TrafficabilityPolicy
-from ryan_library.functions.tuflow.roadway_closure_reports import POIntervalOptions
 from ryan_library.orchestrators.tuflow.closure_durations import run_closure_durations
 
 

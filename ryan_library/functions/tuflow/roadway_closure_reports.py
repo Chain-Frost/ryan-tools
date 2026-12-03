@@ -111,9 +111,7 @@ def _annualisation_tables(events: Sequence[DesignEvent], options: POAnnualisatio
     }
 
 
-def build_po_interval_tables(
-    po_df: DataFrame, *, measurement_type: str, options: POIntervalOptions
-) -> dict[str, DataFrame]:
+def build_po_interval_tables(po_df: DataFrame, *, measurement_type: str, options: POIntervalOptions) -> dict[str, DataFrame]:
     """Calculate per-event closure tables; refuse unusable input, never invent dry events.
 
     Callers must check processor health before passing processed rows, since

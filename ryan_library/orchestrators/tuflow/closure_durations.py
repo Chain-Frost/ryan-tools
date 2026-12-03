@@ -98,50 +98,7 @@ def run_closure_durations(
                         collection, normalized_locations, data_type, interval_options, export_mode, dashboard
                     )
                     return True
-                if normalized_locations:
-                    collection.filter_locations(locations=normalized_locations)
-                if not collection.processors:
-                    logger.warning("No PO CSV files were processed.")
-                    dashboard.mark_finished(index=1, status="SKIP", detail="no PO processors")
-                    dashboard.finish(outcome="SKIPPED", detail="no report generated")
-                    return True
-
-                dashboard.set_phase("Aggregating")
-                po_df: DataFrame = _collect_po_data(collection=collection)
-                if po_df.empty:
-                    logger.warning("PO processors returned no data. Skipping export.")
-                    dashboard.mark_finished(index=1, status="SKIP", detail="no PO rows")
-                    dashboard.finish(outcome="SKIPPED", detail="no report generated")
-                    return True
-
-                result_df: DataFrame = _calculate_threshold_durations(
-                    po_df=po_df,
-                    thresholds=thresholds,
-                    measurement_type=data_type,
-                )
-                if result_df.empty:
-                    logger.warning("No hydrograph data processed.")
-                    dashboard.mark_finished(index=1, status="SKIP", detail="no exceedance rows")
-                    dashboard.finish(outcome="SKIPPED", detail="no report generated")
-                    return True
-
-                timestamp: str = datetime.now().strftime("%Y%m%d-%H%M")
-                summary_df: DataFrame = summarise_results(df=result_df)
-                summary_df["AEP_sort_key"] = summary_df["AEP"].str.extract(r"([0-9]*\.?[0-9]+)")[0].astype(dtype=float)
-                summary_df = summary_df.sort_values(
-                    by=["Path", "Location", "ThresholdFlow", "AEP_sort_key"], ignore_index=True
-                )
-                summary_df = summary_df.drop(columns="AEP_sort_key")
-                dashboard.set_phase("Exporting")
-                _export_closure_duration_artifacts(
-                    durations_df=result_df,
-                    summary_df=summary_df,
-                    timestamp=timestamp,
-                    export_mode=export_mode,
-                )
-                logger.info("Closure duration export complete.")
-                dashboard.mark_finished(index=1, status="OK", detail=f"{len(result_df)} duration row(s)")
-                dashboard.finish(outcome="SUCCESS", detail="closure report exported")
+                _run_sampled_report(collection, normalized_locations, thresholds, data_type, export_mode, dashboard)
                 return True
             except KeyboardInterrupt:
                 dashboard.mark_finished(index=1, status="FAIL", detail="interrupted")
@@ -152,6 +109,62 @@ def run_closure_durations(
                 dashboard.mark_finished(index=1, status="FAIL", detail="processing or export failed")
                 dashboard.finish(outcome="FAILED", detail="processing or export failed")
                 raise
+
+
+def _run_sampled_report(
+    collection: ProcessorCollection,
+    normalized_locations: frozenset[str],
+    thresholds: list[float],
+    data_type: str,
+    export_mode: Literal["excel", "parquet", "both"],
+    dashboard: LiveWorkflowDashboard,
+) -> None:
+    """Preserve the legacy sampled calculation, summary, and output names."""
+    if normalized_locations:
+        collection.filter_locations(locations=normalized_locations)
+    if not collection.processors:
+        logger.warning("No PO CSV files were processed.")
+        dashboard.mark_finished(index=1, status="SKIP", detail="no PO processors")
+        dashboard.finish(outcome="SKIPPED", detail="no report generated")
+        return
+
+    dashboard.set_phase("Aggregating")
+    po_df: DataFrame = _collect_po_data(collection=collection)
+    if po_df.empty:
+        logger.warning("PO processors returned no data. Skipping export.")
+        dashboard.mark_finished(index=1, status="SKIP", detail="no PO rows")
+        dashboard.finish(outcome="SKIPPED", detail="no report generated")
+        return
+
+    result_df: DataFrame = _calculate_threshold_durations(
+        po_df=po_df,
+        thresholds=thresholds,
+        measurement_type=data_type,
+    )
+    if result_df.empty:
+        logger.warning("No hydrograph data processed.")
+        dashboard.mark_finished(index=1, status="SKIP", detail="no exceedance rows")
+        dashboard.finish(outcome="SKIPPED", detail="no report generated")
+        return
+
+    timestamp: str = datetime.now().strftime("%Y%m%d-%H%M")
+    summary_df: DataFrame = summarise_results(df=result_df)
+    summary_df["AEP_sort_key"] = summary_df["AEP"].str.extract(r"([0-9]*\.?[0-9]+)")[0].astype(dtype=float)
+    summary_df = summary_df.sort_values(
+        by=["Path", "Location", "ThresholdFlow", "AEP_sort_key"], ignore_index=True
+    )
+    summary_df = summary_df.drop(columns="AEP_sort_key")
+    dashboard.set_phase("Exporting")
+    _export_closure_duration_artifacts(
+        durations_df=result_df,
+        summary_df=summary_df,
+        timestamp=timestamp,
+        export_mode=export_mode,
+    )
+    logger.info("Closure duration export complete.")
+    dashboard.mark_finished(index=1, status="OK", detail=f"{len(result_df)} duration row(s)")
+    dashboard.finish(outcome="SUCCESS", detail="closure report exported")
+    return
 
 
 def _export_closure_duration_artifacts(

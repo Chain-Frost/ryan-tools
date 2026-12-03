@@ -34,7 +34,7 @@ def closure_summary_record(assessment: ClosureAssessment) -> dict[str, object]:
         "final_reopening_hours": result.final_reopening_hours,
         "censored": result.censored,
     }
-    
+
 
 def closure_interval_records(assessment: ClosureAssessment) -> list[dict[str, object]]:
     """Return calculated individual intervals, including censored endpoints."""
