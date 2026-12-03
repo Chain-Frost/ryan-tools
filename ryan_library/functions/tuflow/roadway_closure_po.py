@@ -8,6 +8,7 @@ from math import isfinite
 import pandas as pd
 from pandas import DataFrame
 
+from ...processors.tuflow.base_processor import BaseProcessor
 from ..hydrology.roadway_closure import EventIdentity, HydraulicField, HydraulicSeries
 from .closure_durations_functions import first_value
 
@@ -21,14 +22,51 @@ class POEvent:
     error: str | None
 
 
-def iter_po_closure_events(po_df: DataFrame, *, measurement_type: str, field: HydraulicField) -> Iterator[POEvent]:
-    """Map one PO measurement to a supplied SI hydraulic field, hours.
+def iter_po_closure_events(
+    data: DataFrame | BaseProcessor,
+    *,
+    measurement_type: str,
+    field: HydraulicField,
+    source_complete: bool = False,
+) -> Iterator[POEvent]:
+    """Opt-in closure adapter; never change the shared processor or its frame.
 
-    This preserves the established group identity and actual file path where
-    available, not an expected-run manifest. Ambiguous multi-file groups are
-    refused even if their timestamps happen not to overlap.
-    Multivariate aligned inputs use HydraulicSeries directly.
+    A PO processor supplies its existing file-level health evidence directly.
+    A partial or failed source yields an unusable source record, not a dry
+    event, even if all rejected observations have already been dropped.
+    Bare frames require the caller to affirm complete source observations
+    with source_complete=True after checking upstream rejection evidence.
+    This is not an expected-run manifest. Multivariate aligned inputs use
+    HydraulicSeries directly.
     """
+    if isinstance(data, BaseProcessor):
+        if data.data_type != "PO":
+            msg = "Closure adapter requires a PO processor"
+            raise ValueError(msg)
+        source = str(data.file_path.absolute())
+        directory = str(data.file_path.absolute().parent)
+        if not data.processed or data.input_health != "OK" or data.rejected_samples:
+            identity = EventIdentity(source, "", source_directory=directory)
+            reason = f"Unusable PO source: {data.input_health}; rejected samples={data.rejected_samples}"
+            yield POEvent(identity, None, reason)
+            return
+        po_df = data.df
+        if "path" not in po_df.columns:
+            po_df = po_df.assign(path=source)
+        if "directory_path" not in po_df.columns:
+            po_df = po_df.assign(directory_path=directory)
+    else:
+        if not source_complete:
+            msg = "Bare PO frames require verified complete source observations"
+            raise ValueError(msg)
+        po_df = data
+    yield from _iter_complete_po_groups(po_df, measurement_type=measurement_type, field=field)
+
+
+def _iter_complete_po_groups(
+    po_df: DataFrame, *, measurement_type: str, field: HydraulicField
+) -> Iterator[POEvent]:
+    """Preserve grouping and refuse ambiguous multi-file event identities."""
     if field not in ("discharge", "depth", "velocity"):
         msg = "Unsupported hydraulic field"
         raise ValueError(msg)

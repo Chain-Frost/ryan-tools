@@ -1,12 +1,15 @@
 """Analytically soluble annualisation and design-ensemble selection."""
 
+from dataclasses import replace
 from math import expm1
+from pathlib import Path
 
 import pytest
 
 from ryan_library.functions.hydrology.aatoc import FrequencyDuration, annualise_closure
 from ryan_library.functions.hydrology.aatoc_selection import DesignEvent, select_critical_durations
-from ryan_library.functions.hydrology.roadway_closure import EventIdentity
+from ryan_library.functions.hydrology.closure_adapters import read_hydraulic_csv
+from ryan_library.functions.hydrology.roadway_closure import EventIdentity, TrafficabilityPolicy, assess_trafficability
 
 
 def test_annual_maximum_probability_integral_and_contributions() -> None:
@@ -93,7 +96,7 @@ def _ensemble() -> list[DesignEvent]:
         DesignEvent(
             0.1,
             storm,
-            EventIdentity("source", "Road", "Existing", "10p", str(storm), tp),
+            EventIdentity("source", "Road", "Existing", "10p", str(storm), tp, "fixture"),
             hours,
             False,
             "threshold=1; linear",
@@ -136,3 +139,53 @@ def test_missing_tp_rejected() -> None:
             expected_tps=["TP01", "TP02", "TP03", "TP04"],
             tp_statistic="upper_median",
         )
+
+
+def test_unknown_cohort_scope_rejected() -> None:
+    events = _ensemble()
+    events = [replace(event, identity=replace(event.identity, source_directory="")) for event in events]
+    with pytest.raises(ValueError, match="known source directory"):
+        select_critical_durations(
+            events,
+            expected_frequencies=[0.1],
+            expected_storm_hours=[1, 2],
+            expected_tps=["TP01", "TP02", "TP03", "TP04"],
+            tp_statistic="upper_median",
+        )
+
+
+@pytest.mark.parametrize("same_directory", [False, True])
+def test_csv_cohort_requires_same_source_directory(tmp_path: Path, same_directory: bool) -> None:
+    events: list[DesignEvent] = []
+    for index, tp in enumerate(("TP01", "TP02")):
+        directory = tmp_path / ("shared" if same_directory else f"run_{index}")
+        directory.mkdir(exist_ok=True)
+        path = directory / f"{tp}.csv"
+        path.write_text("hours,Q\n0,0\n1,2\n2,0\n", encoding="utf-8")
+        series = read_hydraulic_csv(
+            path,
+            EventIdentity("", "Road", "Existing", "10p", "0060m", tp),
+            time_column="hours",
+            time_to_hours=1,
+            columns={"discharge": "Q"},
+        )
+        assessment = assess_trafficability(series, TrafficabilityPolicy("discharge", 1, "Test only"), max_gap_hours=1)
+        events.append(DesignEvent.from_assessment(assessment, frequency=0.1, storm_duration_hours=1))
+    if not same_directory:
+        with pytest.raises(ValueError, match="different source directories"):
+            select_critical_durations(
+                events,
+                expected_frequencies=[0.1],
+                expected_storm_hours=[1],
+                expected_tps=["TP01", "TP02"],
+                tp_statistic="upper_median",
+            )
+    else:
+        selected = select_critical_durations(
+            events,
+            expected_frequencies=[0.1],
+            expected_storm_hours=[1],
+            expected_tps=["TP01", "TP02"],
+            tp_statistic="upper_median",
+        )
+        assert selected[0].point.closure_hours == 1

@@ -40,7 +40,7 @@ def test_native_module09_closure_replay(
     processor.process()
     assert processor.processed
     assert processor.input_health == "OK"
-    events = list(iter_po_closure_events(processor.df, measurement_type="Flow", field="discharge"))
+    events = list(iter_po_closure_events(processor, measurement_type="Flow", field="discharge"))
     assert len(events) == 1
     series = events[0].series
     assert series is not None
@@ -60,7 +60,9 @@ def test_native_module09_closure_replay(
     for threshold in thresholds:
         expected = sum(value > threshold for _, value in raw) * timestep
         assert sampled[threshold] == pytest.approx(expected, rel=0, abs=1e-12)
-        assert sampled_exceedance_hours(series.discharge, threshold, timestep) == pytest.approx(expected, rel=0, abs=1e-12)
+        assert sampled_exceedance_hours(series.discharge, threshold, timestep) == pytest.approx(
+            expected, rel=0, abs=1e-12
+        )
     assert sampled[50.0] == pytest.approx(sampled_50, rel=0, abs=1e-12)
 
     def assess(threshold: float) -> ClosureResult:

@@ -50,7 +50,10 @@ def read_hydraulic_csv(
     columns: Mapping[HydraulicField, str],
     no_data_values: tuple[float, ...] = (),
 ) -> HydraulicSeries:
-    """Read aligned SI hydraulic values without sorting or gap filling."""
+    """Read aligned SI hydraulic values without sorting or gap filling.
+
+    Source path and directory are taken from the actual file, not caller labels.
+    """
     if not isfinite(time_to_hours) or time_to_hours <= 0 or not columns:
         msg = "Positive time conversion and hydraulic columns required"
         raise ValueError(msg)
@@ -69,7 +72,7 @@ def read_hydraulic_csv(
         identity.aep,
         identity.duration,
         identity.tp,
-        identity.source_directory,
+        str(path.absolute().parent),
     )
     return HydraulicSeries(
         source,

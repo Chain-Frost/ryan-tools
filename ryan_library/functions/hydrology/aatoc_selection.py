@@ -59,6 +59,9 @@ def _validate_events(events: Sequence[DesignEvent]) -> None:
     if not events:
         msg = "At least one design event is required"
         raise ValueError(msg)
+    if any(not event.identity.source_directory.strip() for event in events):
+        msg = "Design event requires a known source directory or explicit cohort scope"
+        raise ValueError(msg)
     scopes = {
         (event.identity.source_directory, event.identity.location, event.identity.scenario, event.policy_provenance)
         for event in events
@@ -97,7 +100,8 @@ def select_critical_durations(
 ) -> tuple[DurationSelection, ...]:
     """Require an explicit complete rectangular TP/duration/frequency grid.
 
-    Select the maximum duration-bin statistic at each frequency; ties choose
+    Require a common nonempty source directory or explicit in-memory cohort
+    scope. Select the maximum duration-bin statistic at each frequency; ties choose
     the shortest storm. Upper median uses the actual upper-middle TP (ties
     ordered by TP identifier). Mean is an expectation, not a representative
     TP. Censored and duplicate members are refused, not treated as zero.
