@@ -91,6 +91,7 @@ def test_spawn_pool_retains_complete_failure_record_and_report_rows(
         patch.object(peak.cf, "ProcessPoolExecutor", side_effect=spawn_executor),
         patch("ryan_library.functions.loguru_helpers.Queue", side_effect=spawn_context.Queue),
         patch("ryan_library.functions.loguru_helpers.Process", side_effect=spawn_context.Process),
+        patch("ryan_library.functions.loguru_helpers.Event", side_effect=spawn_context.Event),
         patch("ryan_library.functions.live_dashboard._DashboardConsole", return_value=console),
         patch.object(peak, "ExcelExporter") as exporter,
         patch.object(peak, "setup_logger", wraps=peak.setup_logger) as setup_logger,
