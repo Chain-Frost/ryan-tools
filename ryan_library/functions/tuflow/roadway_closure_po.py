@@ -63,9 +63,7 @@ def iter_po_closure_events(
     yield from _iter_complete_po_groups(po_df, measurement_type=measurement_type, field=field)
 
 
-def _iter_complete_po_groups(
-    po_df: DataFrame, *, measurement_type: str, field: HydraulicField
-) -> Iterator[POEvent]:
+def _iter_complete_po_groups(po_df: DataFrame, *, measurement_type: str, field: HydraulicField) -> Iterator[POEvent]:
     """Preserve grouping and refuse ambiguous multi-file event identities."""
     if field not in ("discharge", "depth", "velocity"):
         msg = "Unsupported hydraulic field"
