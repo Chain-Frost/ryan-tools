@@ -1,6 +1,8 @@
 """TUFLOW terrain source precedence and GDAL reprojection tests."""
 
 import json
+import subprocess
+import sys
 from hashlib import sha256
 from pathlib import Path
 
@@ -76,7 +78,9 @@ def test_geographic_fallback_is_reprojected_for_tuflow(tmp_path: Path) -> None:
     assert text.index("terrain_priority_002_reprojected") < text.index(str(lidar.resolve()))
 
 
-def _native_raster(path: Path, values: NDArray[np.float64], resolution: float) -> None:
+def _native_raster(
+    path: Path, values: NDArray[np.float64], resolution: float, *, origin: tuple[float, float] = (0, 100)
+) -> None:
     with rasterio.open(
         path,
         "w",
@@ -85,7 +89,7 @@ def _native_raster(path: Path, values: NDArray[np.float64], resolution: float) -
         width=values.shape[1],
         count=1,
         crs=CRS.from_epsg(28350),
-        transform=from_origin(0, 100, resolution, resolution),
+        transform=from_origin(*origin, resolution, resolution),
         dtype="float32",
         nodata=-9999.0,
     ) as dataset:
@@ -168,3 +172,53 @@ def test_crop_rejects_mixed_crs_instead_of_resampling(tmp_path: Path) -> None:
             outer_margin_m=0,
         )
     assert not (project / "terrain" / "prepared").exists()
+
+
+def test_partial_planning_cells_keep_high_priority_native_edges(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    high = tmp_path / "high.tif"
+    low = tmp_path / "low.tif"
+    values = np.full((20, 20), 20.0)
+    values[1, 1] = -9999
+    _native_raster(high, values, 1, origin=(11, 89))
+    _native_raster(low, np.full((10, 10), 10.0), 10)
+    set_model_terrain(
+        project_dir=project,
+        sources=[high, low],
+        target_crs=CRS.from_epsg(28350),
+        footprint=box(0, 0, 100, 100),
+        outer_margin_m=0,
+        seam_buffer_m=0,
+        planning_resolution_m=10,
+    )
+    prepared = project / "terrain" / "prepared"
+    manifest = json.loads((prepared / "terrain_crop_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["coverage_qa"]["unpreserved_priority_source_cells"] == 0
+    with rasterio.open(project / manifest["layers"][1]["output"]) as actual, rasterio.open(high) as original:
+        assert actual.bounds == original.bounds
+        assert actual.transform == original.transform
+        np.testing.assert_array_equal(actual.read(1), original.read(1))
+        np.testing.assert_array_equal(actual.read_masks(1), original.read_masks(1))
+        assert next(actual.sample([(30.5, 75.5)]))[0] == 20
+        assert next(actual.sample([(15.5, 69.5)]))[0] == 20
+    with rasterio.open(project / manifest["layers"][0]["output"]) as fallback:
+        assert next(fallback.sample([(12.5, 87.5)]))[0] == 10
+
+
+def test_uncropped_model_terrain_does_not_import_osgeo() -> None:
+    script = """
+import importlib.abc
+import sys
+
+class BlockOsgeo(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == 'osgeo' or fullname.startswith('osgeo.'):
+            raise ModuleNotFoundError(fullname)
+
+sys.meta_path.insert(0, BlockOsgeo())
+from ryan_library.orchestrators.tuflow.initialiser import cli, model_terrain
+assert callable(cli.main)
+assert callable(model_terrain.set_model_terrain)
+"""
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr

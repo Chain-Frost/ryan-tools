@@ -25,6 +25,7 @@ import rasterio
 import rasterio.crs
 import rasterio.warp
 import rasterio.windows
+from affine import Affine
 from loguru import logger
 from rasterio.enums import Resampling
 from rasterio.features import geometry_mask, shapes
@@ -129,6 +130,46 @@ def _read_mask_geometries(mask_path: Path, destination_crs: str) -> list[dict[st
     return geometries
 
 
+def _overlap_validity(
+    mask: np.ndarray[Any, Any],
+    source_transform: Affine,
+    destination_transform: Affine,
+    destination_shape: tuple[int, int],
+    *,
+    require_full: bool,
+) -> np.ndarray[Any, np.dtype[np.bool_]]:
+    """Aggregate all intersecting native pixels on same-CRS rectilinear grids.
+
+    The summed-area table is restricted to the caller's bounded source window.
+    Unlike a sampled warp, this includes partial edge overlaps.
+    """
+    height, width = destination_shape
+    x = (
+        destination_transform.c - source_transform.c + np.arange(width + 1) * destination_transform.a
+    ) / source_transform.a
+    y = (
+        source_transform.f - destination_transform.f - np.arange(height + 1) * destination_transform.e
+    ) / -source_transform.e
+    c0 = np.floor(x[:-1]).astype(np.int64)
+    c1 = np.ceil(x[1:]).astype(np.int64)
+    r0 = np.floor(y[:-1]).astype(np.int64)
+    r1 = np.ceil(y[1:]).astype(np.int64)
+    full = ((r0 >= 0) & (r1 <= mask.shape[0]))[:, None] & ((c0 >= 0) & (c1 <= mask.shape[1]))[None, :]
+    c0 = np.clip(c0, 0, mask.shape[1])
+    c1 = np.clip(c1, 0, mask.shape[1])
+    r0 = np.clip(r0, 0, mask.shape[0])
+    r1 = np.clip(r1, 0, mask.shape[0])
+    integral = np.zeros((mask.shape[0] + 1, mask.shape[1] + 1), dtype=np.int64)
+    integral[1:, 1:] = mask > 0
+    np.cumsum(integral, axis=0, out=integral)
+    np.cumsum(integral, axis=1, out=integral)
+    count = integral[np.ix_(r1, c1)] - integral[np.ix_(r0, c1)] - integral[np.ix_(r1, c0)] + integral[np.ix_(r0, c0)]
+    if not require_full:
+        return count > 0
+    size = (r1 - r0)[:, None] * (c1 - c0)[None, :]
+    return full & (size > 0) & (count == size)
+
+
 def _native_mask_on_grid(
     layer: TerrainLayer,
     grid: PlanningGrid,
@@ -170,26 +211,13 @@ def _native_mask_on_grid(
                 source_window = Window(c0, r0, c1 - c0, r1 - r0)
                 source_mask = source.read_masks(1, window=source_window)
                 source_mask[~np.isfinite(source.read(1, window=source_window))] = 0
-                sampled = np.zeros((int(destination.height), int(destination.width)), dtype=np.uint8)
-                rasterio.warp.reproject(
-                    source=source_mask,
-                    destination=sampled,
-                    src_transform=rasterio.windows.transform(source_window, source.transform),
-                    src_crs=source.crs,
-                    dst_transform=tile_transform,
-                    dst_crs=grid.crs,
-                    resampling=resampling,
+                valid = _overlap_validity(
+                    source_mask,
+                    rasterio.windows.transform(source_window, source.transform),
+                    tile_transform,
+                    (int(destination.height), int(destination.width)),
+                    require_full=resampling == Resampling.min,
                 )
-                valid = sampled > 0 if resampling == Resampling.max else sampled == 255
-                if resampling == Resampling.min:
-                    xs = west + np.arange(int(destination.width)) * grid.resolution
-                    ys = north - np.arange(int(destination.height)) * grid.resolution
-                    valid &= (
-                        (xs[None, :] >= source.bounds.left)
-                        & (xs[None, :] + grid.resolution <= source.bounds.right)
-                        & (ys[:, None] <= source.bounds.top)
-                        & (ys[:, None] - grid.resolution >= source.bounds.bottom)
-                    )
                 output[row : row + int(destination.height), col : col + int(destination.width)] = valid
     return output
 
@@ -421,6 +449,72 @@ def _output_profile(source: Any, window: Window, output_profile: RasterProfile) 
     return profile
 
 
+def _native_retention(
+    planned: PlannedLayer,
+    grid: PlanningGrid,
+    transform: Affine,
+    shape: tuple[int, int],
+) -> np.ndarray[Any, np.dtype[np.bool_]]:
+    """Retain any native cell intersecting the allocated planning coverage."""
+    requested = from_bounds(*array_bounds(*shape, transform), grid.transform)
+    c0 = max(0, math.floor(requested.col_off) - 1)
+    c1 = min(grid.width, math.ceil(requested.col_off + requested.width) + 1)
+    r0 = max(0, math.floor(requested.row_off) - 1)
+    r1 = min(grid.height, math.ceil(requested.row_off + requested.height) + 1)
+    if c0 >= c1 or r0 >= r1:
+        return np.zeros(shape, dtype=bool)
+    if (c1 - c0) * (r1 - r0) > 16_000_000:
+        msg = "Native retention window too large; refine terrain crop bounds or planning grid"
+        raise ValueError(msg)
+    return _overlap_validity(
+        planned.retained_mask[r0:r1, c0:c1],
+        rasterio.windows.transform(Window(c0, r0, c1 - c0, r1 - r0), grid.transform),
+        transform,
+        shape,
+        require_full=False,
+    )
+
+
+def _verify_native_crop(
+    source: Any, source_window: Window, planned: PlannedLayer, grid: PlanningGrid, bounds: AnalysisBounds
+) -> None:
+    """Read back the retained native grid; refuse changed masks or elevations."""
+    with rasterio.open(planned.output) as output:
+        if (
+            output.crs != source.crs
+            or output.dtypes != source.dtypes
+            or output.width != source_window.width
+            or output.height != source_window.height
+            or output.transform != rasterio.windows.transform(source_window, source.transform)
+        ):
+            msg = f"Prepared native grid metadata changed: {planned.output}"
+            raise ValueError(msg)
+        for _, window in output.block_windows(1):
+            native = Window(
+                source_window.col_off + window.col_off,
+                source_window.row_off + window.row_off,
+                window.width,
+                window.height,
+            )
+            raw = source.read(1, window=native)
+            transform = rasterio.windows.transform(native, source.transform)
+            expected = (source.read_masks(1, window=native) > 0) & np.isfinite(raw)
+            expected &= _native_retention(planned, grid, transform, raw.shape)
+            expected &= geometry_mask(
+                [mapping(box(bounds.xmin, bounds.ymin, bounds.xmax, bounds.ymax))],
+                out_shape=raw.shape,
+                transform=transform,
+                invert=True,
+                all_touched=True,
+            )
+            actual = output.read_masks(1, window=window) > 0
+            if not np.array_equal(actual, expected) or not np.array_equal(
+                output.read(1, window=window)[actual], raw[expected]
+            ):
+                msg = f"Prepared terrain lost native priority coverage or values: {planned.output}"
+                raise ValueError(msg)
+
+
 def write_layer(
     planned: PlannedLayer,
     grid: PlanningGrid,
@@ -476,16 +570,19 @@ def write_layer(
                     data = source.read(1, window=read_window)
                     source_valid = (source.read_masks(1, window=read_window) > 0) & np.isfinite(data)
                     destination_transform = rasterio.windows.transform(read_window, source.transform)
-                    retained = np.zeros(data.shape, dtype=np.uint8)
-                    rasterio.warp.reproject(
-                        source=retained_source,
-                        destination=retained,
-                        src_transform=grid.transform,
-                        src_crs=grid.crs,
-                        dst_transform=destination_transform,
-                        dst_crs=source.crs,
-                        resampling=Resampling.max if conservative_native else Resampling.nearest,
-                    )
+                    if conservative_native:
+                        retained = _native_retention(planned, grid, destination_transform, data.shape)
+                    else:
+                        retained = np.zeros(data.shape, dtype=np.uint8)
+                        rasterio.warp.reproject(
+                            source=retained_source,
+                            destination=retained,
+                            src_transform=grid.transform,
+                            src_crs=grid.crs,
+                            dst_transform=destination_transform,
+                            dst_crs=source.crs,
+                            resampling=Resampling.nearest,
+                        )
                     inside = geometry_mask(
                         [mapping(box(bounds.xmin, bounds.ymin, bounds.xmax, bounds.ymax))],
                         out_shape=data.shape,
@@ -497,6 +594,8 @@ def write_layer(
                     # Discovery rejects sources without a nodata value.
                     data[~valid] = cast("float", source.nodata)
                     destination.write(data, 1, window=destination_window)
+            if conservative_native:
+                _verify_native_crop(source, source_window, planned, grid, bounds)
             complete = True
         finally:
             if not complete:
@@ -605,7 +704,8 @@ def write_coverage_qa(
     original_union = np.zeros(grid.shape, dtype=bool)
     final_union = np.zeros(grid.shape, dtype=bool)
     certified_union = np.zeros(grid.shape, dtype=bool) if certify_native else None
-    for planned in plan:
+    priority_loss = 0
+    for planned in reversed(plan) if certify_native else plan:
         reported = replace(planned, output=planned.output.relative_to(relative_to)) if relative_to else planned
         with rasterio.open(planned.layer.source) as source:
             _qa_add_geometry(
@@ -626,8 +726,10 @@ def write_coverage_qa(
         _qa_add_mask(path, "final_clipped_extent", final, grid, reported, "written_raster_planning_valid")
         original_union |= original
         final_union |= final
-        if certified_union is not None and not planned.omitted:
-            certified_union |= _confirmed_replacement(replace(planned.layer, source=planned.output), grid, bounds)
+        if certified_union is not None:
+            priority_loss += int(np.count_nonzero(original & ~final & ~certified_union))
+            if not planned.omitted:
+                certified_union |= _confirmed_replacement(replace(planned.layer, source=planned.output), grid, bounds)
 
     required = geometry_mask(
         [requested_geometry],
@@ -650,4 +752,5 @@ def write_coverage_qa(
     }
     if certified_union is not None:
         result["uncertified_native_planning_cells"] = int(np.count_nonzero(required & ~certified_union))
+        result["unpreserved_priority_source_cells"] = priority_loss
     return result

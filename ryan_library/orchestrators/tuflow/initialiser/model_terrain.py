@@ -7,11 +7,13 @@ The optional crop route only supports matching horizontal CRS and retains
 native grids without elevation reprojection.
 """
 
+from __future__ import annotations
+
 import json
 import math
 from collections.abc import Sequence
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import rasterio
 import rasterio.crs
@@ -21,11 +23,15 @@ from rasterio.shutil import copy as raster_copy
 from rasterio.vrt import WarpedVRT
 from shapely.geometry.base import BaseGeometry
 
-from ....functions.gdal.terrain_crop import AnalysisBounds, TerrainLayer, build_plan, write_coverage_qa, write_layer
 from ....functions.gdal.terrain_mosaic import require_horizontal_crs
+
+if TYPE_CHECKING:
+    from ....functions.gdal.terrain_crop import AnalysisBounds
 
 
 def _crop_bounds(footprint: BaseGeometry, outer_margin_m: float, resolution: float) -> AnalysisBounds:
+    from ....functions.gdal.terrain_crop import AnalysisBounds
+
     if footprint.is_empty or not footprint.is_valid or footprint.geom_type not in {"Polygon", "MultiPolygon"}:
         msg = "Terrain footprint must be a nonempty valid polygon"
         raise ValueError(msg)
@@ -58,6 +64,8 @@ def _prepare_terrain(
     max_cells: int,
 ) -> list[tuple[int, Path]]:
     """Use the shared crop engine; retain native values and low-to-high read order."""
+    from ....functions.gdal.terrain_crop import TerrainLayer, build_plan, write_coverage_qa, write_layer
+
     project_dir = project_dir.absolute()
     bounds = _crop_bounds(footprint, outer_margin_m, planning_resolution_m)
     prepared_dir = project_dir / "terrain" / "prepared"
@@ -91,6 +99,7 @@ def _prepare_terrain(
         qa["lost_original_planning_cells"]
         or qa["final_uncovered_planning_cells"]
         or qa["uncertified_native_planning_cells"]
+        or qa["unpreserved_priority_source_cells"]
     ):
         msg = (
             "Unsafe terrain crop: required native coverage could not be certified; "

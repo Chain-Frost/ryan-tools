@@ -54,3 +54,11 @@ The staged project's crop manifest and planning QA GeoPackage are under
 Hydrology still uses the full upstream analysis mosaic, independently of the
 hydraulic crop. These checks do not establish TUFLOW interpolation or DEM_Z
 equivalence; that remains #244 engineering acceptance.
+
+The planning inventory includes partially intersected native cells, including
+source edges not aligned to the planning resolution. Only complete valid
+higher-priority native coverage can replace lower terrain. Prepared rasters
+are checked against the original native masks and elevation values, and the
+coverage receipt additionally checks source priority rather than union alone.
+GDAL Python bindings used by the optional crop engine are imported only when
+cropping is requested; the existing uncropped routes retain their requirements.
