@@ -235,7 +235,10 @@ def _run_interval_report(
         return
     dashboard.set_phase("Aggregating")
     tables = build_po_interval_tables(
-        _collect_po_data(collection=collection), measurement_type=measurement_type, options=options, source_complete=True
+        _collect_po_data(collection=collection),
+        measurement_type=measurement_type,
+        options=options,
+        source_complete=True,
     )
     timestamp = datetime.now().strftime("%Y%m%d-%H%M")
     dashboard.set_phase("Exporting")

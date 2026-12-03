@@ -73,9 +73,7 @@ def test_unqualified_design_cohort_is_refused(problem: str) -> None:
     )
     frame = rare if problem == "missing" else pd.concat([rare, frequent], ignore_index=True)
     with pytest.raises(ValueError):
-        build_po_interval_tables(
-            frame, measurement_type="Flow", options=_options(annualise=True), source_complete=True
-        )
+        build_po_interval_tables(frame, measurement_type="Flow", options=_options(annualise=True), source_complete=True)
 
 
 def test_dry_interval_table_has_schema() -> None:
