@@ -40,10 +40,9 @@ replace its grouping, source validity, zero-versus-unusable or export behaviour.
   annualisation method claimed to be workbook-equivalent.
 - G4: report calculated result objects and safe static figure outputs.
 - G5: generic adapter contract plus integration with existing PO ingestion.
-- Workbook path Chain-Frost/excel-resources/workbooks/aatoc_pptx-dev.xlsx:
-  connector returns Git LFS pointer sha256
-  a6986e5a5c549d79425a09d21d481d2a27e4c6508b48df54a497da01bb597c04,
-  size 172793. Actual formulas/cached values not accessed. Local review required.
+- Workbook source object verified from the owner's upload; exact integration
+  reconciliation complete, rare-tail formula defect identified. See 2026-12-03
+  workbook receipt below. Engineering extrapolation remains explicitly selected.
 - RT2-F owns performance; RT2-C owns shared publication. Interface proposal posted
   on #240. Do not change shared closure orchestrator before agreement.
 - Coordinator to reconcile shared documentation indexes and formally merge the
@@ -61,6 +60,42 @@ One measurement per group is supported; aligned multivariate states can be
 supplied directly. Missing source files/cadence require upstream evidence.
 Existing processors, orchestrators and exports remain untouched. Synthetic
 legacy parity and dry/invalid event tests are provided, not yet executed.
+
+## 2026-12-03 — Native PO fixture acceptance extension
+
+The owner pointed to the existing pinned test-data submodule. No new dataset,
+private hydrographs or submodule update is required for this bounded replay.
+Its revision b7fca6986abb870564452c6ed8f886461e2e8a10 includes 43 native PO CSVs.
+Six Module 09 tutorial simulations cover 1%, 2%, 5% AEP and one/two-hour storms;
+each contains 181 flow samples at Loc1_L (1,086 samples total). Raw CSV values
+were independently read via the authenticated connector. The separate
+segment-wise threshold-crossing calculation gave these reference results:
+
+| AEP | Storm hours | Sampled 50 m3/s (h) | Linear 50 m3/s (h) | Periods | Linear 1 m3/s (h) |
+| --- | --- | --- | --- | --- | --- |
+| 1% | 1 | 0.633346 | 0.6361423275449206 | 1 | 2.416038924230554 |
+| 1% | 2 | 0.816683 | 0.8188927404903472 | 1 | 2.315991902089972 |
+| 2% | 1 | 0.500010 | 0.511183582740752 | 1 | 2.393803440598786 |
+| 2% | 2 | 0.683347 | 0.6758992407377385 | 1 | 2.2830974352756623 |
+| 5% | 1 | 0.150003 | 0.14123356092140393 | 1 | 2.3620724720462545 |
+| 5% | 2 | 0.316673 | 0.3097574619321163 | 2 | 2.249686546199905 |
+
+All six close at the final sample for the 1 m3/s test criterion. None closes at
+100 m3/s. The last 50 m3/s case has two distinct periods and longest duration
+0.1689267905326357 h. These are test thresholds, not adopted trafficability policy.
+
+Added a six-case regression exercising the maintained BaseProcessor, processed
+PO adapter, legacy sampled calculation and interpolated intervals at all three
+thresholds, with source values checked against CSV and expected durations fixed
+from the independent calculation. The files are genuine model results, but
+not a full stochastic TP population or an independent engineering road policy.
+The current hosted Python 3.11 execution is a separate gate; no test pass
+is claimed before checking its result.
+
+Prior #377 exact head fcbc053a: all seven CI jobs passed. Prior #379 exact head
+2804f4d5: hosted tests and six of seven CI jobs passed; Policy failed at the
+untyped csv.reader empty-default argument. Replaced that default by None and
+explicitly reject an absent header.
 
 ## G3 checkpoint — annualisation
 
@@ -89,8 +124,66 @@ design envelope is asserted to be an unbiased expected-event estimator.
 
 Analytical tests cover the integral of 10(1-p) = 5 hours/year, event-rate
 and Poisson conversion agreement = 6 hours/year, partial tails, invalid
-probabilities, complete cohort selection and missing TP rejection. Exact
-workbook formulas, method choice, and native evidence remain pending.
+probabilities, complete cohort selection and missing TP rejection. Workbook formula reconciliation is recorded below; engineering tail policy remains explicit.
+
+## 2026-12-03 — Workbook reconciliation
+
+The owner uploaded the exact LFS object. Verified 172,793 bytes and SHA-256
+a6986e5a5c549d79425a09d21d481d2a27e4c6508b48df54a497da01bb597c04.
+Read the original XLSX ZIP XML formulas and cached numeric values without
+editing/recalculating the workbook. Three visible sheets; no defined names.
+
+The actual workbook integrates **annual maximum AEP**, not event rate:
+C = 1 - A/100; D(next) = (B(next)+B(previous))*(C(next)-C(previous))/2.
+Sum column D to obtain the workbook-labelled AATOC hours/year. The current
+annual_maximum_aep basis with explicit points reproduces this directly.
+The alternative J column is algebraically equivalent where finite; the
+Chinnamon 300 m3/s case has a repeated zero-duration endpoint, so E52/G52/J52
+and G53/J53 contain #DIV/0! while the primary D52 contribution is correctly zero.
+
+Independent recalculation from the original cached A/B cells (math.fsum of
+trapezoids) matches all 43 individual D contributions within 2.7e-15 h/year
+and all six D totals within 7.2e-15 h/year:
+
+| Sheet/cell | Cached hours/year | Rare duration hours |
+| --- | --- | --- |
+| AATOC-QLDexample D14 | 16.962199491499995 | 65 (fixed) |
+| AATOC D11 | 9.177124947992386 | 69.42509902357703 |
+| AATOC D23 | 13.615128572537566 | 75.02583953335338 |
+| AATOC D35 | 6.329257222361424 | 66.85154132382662 |
+| AATOC D47 | 7.728705896351146 | 69.74128301151264 |
+| AATOC D59 | 1.8140912475039732 | 56.81832031911534 |
+
+Workbook tails: all five WA curves assume 100% AEP at zero hours; QLD uses
+74% at zero hours. All stop at 0.000001% AEP (= 1e-8 fractional AEP), so
+the implementation reports the unintegrated rare tail rather than claiming
+full coverage. No additional frequent tail is assumed in exact reproduction.
+The rare terminal WA durations use FORECAST.LINEAR(A10,A3:A9,B3:B9) and its
+four analogous row ranges: Excel's known_y is AEP (%) and known_x is duration
+(hours), reversed relative to predicting duration from AEP. Independently
+reproduced all five cached rare durations via statistics.linear_regression
+using the reversed axes. This is a dimensional error, not an acceptable
+engineering extrapolation. Correcting argument order alone yields endpoint
+durations of 28.2742, 38.1727, 21.5949, 24.4283 and 8.97043 h, each below the
+corresponding 1% duration; do not adopt that regression automatically either.
+The QLD endpoint 65 h is an input, not the same regression. Keep explicit
+physically justified endpoint assumptions or report an incomplete integral.
+No change to production method defaults or forced adoption of the workbook
+error.
+
+Summary Closure Flows-DurExc contains supplied RORB exceedance duration,
+critical storm, critical TP and low/high summary fields for 30 cases, not the
+underlying TP-by-duration populations or their selection formulas. The source
+does not establish median vs mean or a universal 0.3 m trafficability rule
+(the 0.3 m is this workbook's project assumption). Existing explicit selection
+options remain unchanged. Workbook agreement is for supplied inputs and
+integration only, not validation of the originating hydrographs or tail policy.
+
+Added compact workbook receipt JSON and 11 parametrized tests (six integral
+and five forensic reversed-regression cases), without redistributing the binary
+workbook or adding dependencies. Exact-head CI remains required. Prior #380
+e81a9d1c had six of seven CI jobs pass; Policy failed due to an unannotated
+candidate list. Added its concrete tuple annotation.
 
 ## G4 checkpoint — reporting
 
@@ -141,11 +234,10 @@ with Path("closure.png").open("xb") as stream:
     stream.write(image)
 ```
 
-This checkpoint is independent API delivery, not wrapper or workbook
-acceptance. Remaining: focused Python 3.11, Ruff and strict typing checks,
-representative PO replay and native project acceptance, workbook method
-reconciliation, RT2-F/RT2-C interface confirmation and final integrated
-qualification. No automatic main merge or release.
+This checkpoint is independent API delivery, not operational wrapper
+acceptance. See the updated native-data and workbook receipts above. Final
+hosted execution, independent review and coordinated wrapper integration
+remain required. No automatic main merge or release.
 
 ### Hosted preflight corrections
 
@@ -157,3 +249,22 @@ plot range labels were corrected, and the timeline no longer shades any
 unobserved positive-length period for a singleton event. All fixes have been
 carried forward through the stack. Final checks must be read at the exact
 current PR heads rather than inferred from earlier runs.
+
+## 2026-12-03 — Follow-up status
+
+The uploaded workbook removed the local file dependency. The pinned test-data
+submodule removed the native model-result availability dependency for the
+bounded tutorial replay. Prior #381 exact head a28fb278: six of seven CI jobs
+passed, including hosted Python 3.11 tests; Policy failed on partial unknown
+Matplotlib method signatures. This module follows the existing culvert
+plotting module's local reportUnknownMemberType=false policy, retaining all
+other strict typing checks. The three follow-up commits preserve all previous
+work and carry the updated PO and workbook regressions forward. No new
+dependency or separate validation PR. Read latest CI and exact-head review.
+
+Outstanding: final hosted native replay/workbook regression and typing checks,
+independent review, approved engineering rare-tail/trafficability assumptions
+for a real roadway assessment, and coordinated optional wrapper/publication
+integration. The original RORB TP cohort is not contained in the workbook.
+Do not conflate the verified workbook integration with scientific validation
+of its reversed rare-event regression or qualification of a design ensemble.

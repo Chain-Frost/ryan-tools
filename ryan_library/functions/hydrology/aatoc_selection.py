@@ -124,7 +124,7 @@ def select_critical_durations(
 
     selections: list[DurationSelection] = []
     for frequency in sorted(expected_frequencies):
-        candidates = []
+        candidates: list[tuple[float, float, str | None]] = []
         for hours in sorted(expected_storm_hours):
             members = tuple(observed[frequency, hours, tp] for tp in sorted(expected_tps))
             duration, tp = _statistic(members, tp_statistic)

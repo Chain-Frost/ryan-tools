@@ -1,5 +1,8 @@
 """Stakeholder plots consuming previously calculated closure results."""
 
+# Matplotlib signatures retain partially typed keyword arguments; match culvert plotting.
+# pyright: reportUnknownMemberType=false
+
 from io import BytesIO
 from typing import Literal
 
