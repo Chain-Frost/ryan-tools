@@ -1,8 +1,16 @@
-"""Finds primary raster files (e.g., .flt) that are missing their secondary counterpart
-(e.g., .tif) or where the primary file is newer than the secondary file.
+"""Audit raster counterpart presence and freshness, not numerical equivalence.
 
-Outputs a text file listing all missing/older secondary files. Useful for QA
-during raster format migrations.
+For FLT rasters require <stem>.hdr and consider optional <stem>.flt.aux.xml.
+Standalone .prj files are not raster freshness dependencies. Match names
+case-insensitively and report missing, ambiguous, unusable and stale members.
+No pixel, CRS, NoData or georeferencing comparison is performed.
+
+Requires the installed ryan-tools package. Example:
+    python check_flt_tif.py -i "D:\\Results" --preview --no-pause
+
+Relative report paths are based on the first input directory. The default
+creates a new report; --overwrite explicitly permits replacing an existing
+regular report. --preview/--no-write creates no files.
 """
 
 # moved from unsorted, not tested in production yet - 2026-08-20
@@ -11,151 +19,271 @@ from __future__ import annotations
 
 from pathlib import Path
 
-# ==============================================================================
-# WRAPPER IDENTITY
-WRAPPER_VERSION = "2026-11-07.2"
-
-# EDITABLE DEFAULTS
+WRAPPER_VERSION = "2026-12-03.1"
 DEFAULT_INPUT_DIR = Path()
 DEFAULT_OUTPUT_FILE = Path("missing_tifs.txt")
 DEFAULT_PRIMARY_EXT = ".flt"
 DEFAULT_SECONDARY_EXT = ".tif"
-# ==============================================================================
+WRITE = True
+OVERWRITE = False
+PAUSE_ON_FINISH = True
+CONSOLE_LOG_LEVEL = "SUCCESS"
 
 import argparse
+import ctypes
 import os
-from multiprocessing import Pool, cpu_count
+import stat
+from concurrent.futures import ThreadPoolExecutor
+from tempfile import TemporaryDirectory
 
 from loguru import logger
 
+from ryan_library.functions.file_verification import has_linked_component, is_junction
 from ryan_library.functions.loguru_helpers import setup_logger
-from ryan_library.functions.path_stuff import PathOrList, to_path_list
-from ryan_library.functions.wrapper_utils import change_working_directory, pause_console, print_wrapper_banner
+from ryan_library.functions.path_stuff import PathLike, PathOrList, to_path_list
+from ryan_library.functions.wrapper_utils import pause_console, print_wrapper_banner
+
+
+def _walk_error(error: OSError) -> None:
+    raise error
 
 
 def parallel_walk(directory: Path) -> list[Path]:
-    """Returns a list of all directories under the given root directory."""
+    """Enumerate directories without following symlinks or junctions."""
     all_paths: list[Path] = []
-    for root, _dirs, _files in os.walk(directory):
-        all_paths.append(Path(root))
-    logger.debug("Completed walking in {}", directory)
+    for root, dirs, _files in os.walk(directory, onerror=_walk_error):
+        folder = Path(root)
+        kept: list[str] = []
+        for name in sorted(dirs):
+            child = folder / name
+            if child.is_symlink() or is_junction(child):
+                logger.warning("Skipping linked directory {}", child)
+            else:
+                kept.append(name)
+        dirs[:] = kept
+        all_paths.append(folder)
     return all_paths
 
 
-def check_files_in_directory(args: tuple[Path, str, str]) -> list[str]:
-    """Checks a single directory for primary extensions missing secondary extensions."""
-    directory, primary_ext, secondary_ext = args
-    missing_or_older_files: list[str] = []
-
-    primary_files: set[str] = {
-        path.name for path in directory.iterdir() if path.name.lower().endswith(primary_ext.lower())
-    }
-    secondary_files: dict[str, str] = {
-        path.name.lower(): path.name
-        for path in directory.iterdir()
-        if path.name.lower().endswith(secondary_ext.lower())
-    }
-
-    for primary_file in primary_files:
-        secondary_file: str = Path(primary_file).stem + secondary_ext
-
-        primary_path: Path = directory / primary_file
-        matching_secondary: str | None = secondary_files.get(secondary_file.lower())
-
-        if matching_secondary is None:
-            missing_or_older_files.append(str(primary_path))
-        elif primary_path.stat().st_mtime > (directory / matching_secondary).stat().st_mtime:
-            # The primary file is newer than the secondary file (out of date)
-            missing_or_older_files.append(str(primary_path))
-
-    return missing_or_older_files
+def _find_member(
+    index: dict[str, list[Path]],
+    expected: Path,
+    primary: Path,
+    kind: str,
+    findings: list[str],
+    *,
+    required: bool,
+) -> Path | None:
+    candidates = index.get(expected.name.casefold(), [])
+    if not candidates:
+        if required:
+            findings.append(f"MISSING_{kind}\t{primary}\t{expected}")
+        return None
+    if len(candidates) != 1:
+        paths = ", ".join(str(path) for path in candidates)
+        findings.append(f"AMBIGUOUS_{kind}\t{primary}\t{paths}")
+        return None
+    member = candidates[0]
+    if member.is_symlink() or is_junction(member) or not member.is_file():
+        findings.append(f"UNUSABLE_{kind}\t{primary}\t{member}")
+        return None
+    return member
 
 
-def main(*, input_directories: PathOrList | None = None) -> int:
-    if input_directories is None:
-        targets: list[Path] = [Path(DEFAULT_INPUT_DIR).absolute()]
-    else:
-        targets = [p.absolute() for p in to_path_list(input_directories)]
-
-    # We just change to the first directory to satisfy the standard, but we'll scan all of them.
-    targets = list(dict.fromkeys(targets))
-    if any(not target.is_dir() for target in targets):
-        logger.error("Every input must be an existing directory.")
-        return 1
-    if targets and not change_working_directory(target_dir=targets[0]):
-        return 1
-
-    logger.info(
-        "Scanning {} root directories for {} files missing a {} counterpart...",
-        len(targets),
-        DEFAULT_PRIMARY_EXT,
-        DEFAULT_SECONDARY_EXT,
-    )
-
-    # Collect all top-level directories to distribute among processes
-    top_level_directories: list[Path] = []
-    for target_directory in targets:
-        top_level_directories.extend(path for path in target_directory.iterdir() if path.is_dir())
-
-    logger.info("Collected {} top-level directories.", len(top_level_directories))
-
-    # Walk directories
-    if top_level_directories:
-        with Pool(processes=min(cpu_count(), len(top_level_directories))) as pool:
-            all_directories: list[list[Path]] = pool.map(parallel_walk, top_level_directories)
-    else:
-        all_directories = []
-
-    # Flatten the list of directories, including the root directories themselves
-    directories: list[Path] = list(dict.fromkeys(targets + [path for sublist in all_directories for path in sublist]))
-    logger.info("Completed walking. {} total directories to process.", len(directories))
-
-    with Pool(processes=min(cpu_count(), len(directories))) as pool:
-        results: list[list[str]] = pool.map(
-            func=check_files_in_directory,
-            iterable=[(d, DEFAULT_PRIMARY_EXT, DEFAULT_SECONDARY_EXT) for d in directories],
+def _audit_primary(index: dict[str, list[Path]], primary: Path, primary_ext: str, secondary_ext: str) -> list[str]:
+    findings: list[str] = []
+    valid_primary = _find_member(index, primary, primary, "PRIMARY", findings, required=True)
+    if valid_primary is None:
+        return findings
+    secondary = _find_member(index, primary.with_suffix(secondary_ext), primary, "SECONDARY", findings, required=True)
+    dependencies = [valid_primary]
+    if primary_ext.casefold() == ".flt":
+        header = _find_member(index, primary.with_suffix(".hdr"), primary, "HEADER", findings, required=True)
+        auxiliary = _find_member(
+            index,
+            primary.with_name(primary.name + ".aux.xml"),
+            primary,
+            "AUXILIARY",
+            findings,
+            required=False,
         )
+        dependencies.extend(path for path in (header, auxiliary) if path is not None)
+    if secondary is not None:
+        secondary_mtime = secondary.stat().st_mtime_ns
+        for dependency in dependencies:
+            if dependency.stat().st_mtime_ns > secondary_mtime:
+                findings.append(f"STALE_SECONDARY\t{primary}\t{dependency} newer than {secondary}")
+    return findings
 
-    all_missing_files: list[str] = [item for sublist in results for item in sublist]
 
-    output_file: Path = Path(DEFAULT_OUTPUT_FILE).absolute()
-    output_file.parent.mkdir(parents=True, exist_ok=True)
+def check_files_in_directory(args: tuple[Path, str, str]) -> list[str]:
+    """Report issues for each primary raster in one directory."""
+    directory, primary_ext, secondary_ext = args
+    index: dict[str, list[Path]] = {}
+    for member in sorted(directory.iterdir()):
+        index.setdefault(member.name.casefold(), []).append(member)
+    findings: list[str] = []
+    for name, members in sorted(index.items()):
+        if name.endswith(primary_ext.casefold()):
+            findings.extend(_audit_primary(index, members[0], primary_ext, secondary_ext))
+    return findings
 
+
+def _validate_extensions(primary: str, secondary: str) -> None:
+    for extension in (primary, secondary):
+        if not extension.startswith(".") or not extension[1:].isalnum():
+            message = f"Expected a single file suffix: {extension!r}"
+            raise ValueError(message)
+    if primary.casefold() == secondary.casefold():
+        message = "Primary and secondary extensions must differ"
+        raise ValueError(message)
+
+
+def _output_state(output: Path, *, overwrite: bool) -> tuple[int, int, int, int, int] | None:
+    # Preserve mapped drive/UNC spelling, but reject linked destination components.
+    if has_linked_component(output):
+        message = f"Linked report destination is not supported: {output}"
+        raise ValueError(message)
+    name = output.name.casefold()
+    protected = (
+        DEFAULT_PRIMARY_EXT.casefold(),
+        DEFAULT_SECONDARY_EXT.casefold(),
+        ".flt",
+        ".tif",
+        ".tiff",
+        ".hdr",
+        ".aux.xml",
+        ".prj",
+        ".ovr",
+        ".msk",
+    )
+    # Reject raster names even if absent, and Windows ADS/trailing-dot aliases.
+    if name.endswith(protected) or name.endswith((".", " ")) or ":" in name:
+        message = f"Report path may alias a raster or dependency: {output}"
+        raise ValueError(message)
+    if not os.path.lexists(output):
+        return None
+    if not overwrite:
+        message = f"Report already exists: {output}; use --overwrite to replace it"
+        raise FileExistsError(message)
+    # SMB may report a link count of one for multiple names. DRIVE_FIXED
+    # identifies local fixed storage, including when a drive letter is used.
+    if os.name == "nt" and ctypes.windll.kernel32.GetDriveTypeW(output.anchor) != 3:
+        message = f"Cannot verify hard links for overwrite on this drive; choose a new report path: {output}"
+        raise ValueError(message)
+    metadata = output.stat()
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+        message = f"Existing report must be a regular file without other hard links: {output}"
+        raise ValueError(message)
+    return metadata.st_dev, metadata.st_ino, metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns
+
+
+def _publish_report(
+    output: Path, findings: list[str], *, overwrite: bool, expected: tuple[int, int, int, int, int] | None
+) -> None:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if _output_state(output, overwrite=overwrite) != expected:
+        message = f"Report destination changed during audit: {output}"
+        raise FileExistsError(message)
+    with TemporaryDirectory(prefix=".flt-audit-", dir=output.parent) as workspace:
+        staged = Path(workspace) / "report.txt"
+        with staged.open("w", encoding="utf-8", newline="\n") as stream:
+            stream.write("Raster counterpart presence/freshness audit; not numerical equivalence.\n")
+            stream.write("Standalone .prj files are excluded from freshness checking.\n")
+            stream.write("STATUS\tPRIMARY\tDETAIL\n")
+            stream.writelines(f"{line}\n" for line in findings)
+        if _output_state(output, overwrite=overwrite) != expected:
+            message = f"Report destination changed during audit: {output}"
+            raise FileExistsError(message)
+        if expected is not None:
+            # Explicit overwrite only. The user must control the destination directory.
+            staged.replace(output)
+        elif os.name == "nt":
+            # Windows rename is no-clobber, unlike POSIX rename.
+            staged.rename(output)
+        else:
+            os.link(staged, output)
+
+
+def main(
+    *,
+    input_directories: PathOrList | None = None,
+    output_file: PathLike | None = None,
+    write: bool | None = None,
+    overwrite: bool | None = None,
+) -> int:
+    """Scan raster metadata and optionally publish a report."""
     try:
-        with output_file.open(mode="w") as file:
-            file.writelines(f"{item}\n" for item in all_missing_files)
-        logger.success("Output written to {} with {} entries.", output_file.name, len(all_missing_files))
-    except OSError:
-        logger.exception("Error writing to file {}", output_file.name)
+        targets = list(
+            dict.fromkeys(
+                path.expanduser().absolute()
+                for path in to_path_list(DEFAULT_INPUT_DIR if input_directories is None else input_directories)
+            )
+        )
+        if not targets or any(not target.is_dir() or has_linked_component(target) for target in targets):
+            message = "Every input must be an existing unlinked directory"
+            raise ValueError(message)
+        _validate_extensions(DEFAULT_PRIMARY_EXT, DEFAULT_SECONDARY_EXT)
+        effective_write = WRITE if write is None else write
+        effective_overwrite = OVERWRITE if overwrite is None else overwrite
+        if type(effective_write) is not bool or type(effective_overwrite) is not bool:
+            message = "WRITE and OVERWRITE must be True or False"
+            raise ValueError(message)
+        output = Path(DEFAULT_OUTPUT_FILE if output_file is None else output_file).expanduser()
+        output = (targets[0] / output).absolute()
+        expected = _output_state(output, overwrite=effective_overwrite) if effective_write else None
+        directories = list(dict.fromkeys(folder for root in targets for folder in parallel_walk(root)))
+        logger.info("Scanning {} directories for raster dependencies", len(directories))
+        with ThreadPoolExecutor() as executor:
+            results = executor.map(
+                check_files_in_directory,
+                ((folder, DEFAULT_PRIMARY_EXT, DEFAULT_SECONDARY_EXT) for folder in directories),
+            )
+            findings = [finding for result in results for finding in result]
+        if not effective_write:
+            for finding in findings:
+                logger.success("{}", finding)
+            logger.success("Preview: {} findings; no report written", len(findings))
+            return 0
+        _publish_report(output, findings, overwrite=effective_overwrite, expected=expected)
+        logger.success("Report written to {} with {} findings (presence/freshness only)", output, len(findings))
+        return 0
+    except (OSError, ValueError, TypeError):
+        logger.exception("Raster counterpart audit failed")
         return 1
-
-    return 0
 
 
 def _parse_cli_arguments() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Finds primary raster files missing a secondary counterpart.")
-    parser.add_argument(
-        "-i", "--input_directories", type=Path, nargs="+", default=None, help="Root directories to scan."
-    )
-    parser.add_argument("--no-pause", action="store_true", help="Do not pause the console after execution.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-i", "--input_directories", type=Path, nargs="+", help="Root directories to scan.")
+    parser.add_argument("--output", "--output-file", type=Path, help="Report path; relative to first input root.")
+    parser.add_argument("--write", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--preview", dest="write", action="store_false", default=None, help="Do not create a report.")
+    parser.add_argument("--overwrite", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--pause", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--version", action="version", version=WRAPPER_VERSION)
     return parser.parse_args()
 
 
 if __name__ == "__main__":
-    args: argparse.Namespace = _parse_cli_arguments()
+    args = _parse_cli_arguments()
     print_wrapper_banner(
         wrapper_source="gdal-python/check_flt_tif.py", wrapper_file=Path(__file__), wrapper_version=WRAPPER_VERSION
     )
-
-    with setup_logger(console_log_level="SUCCESS", log_file="check_flt_tif.log", file_log_level="INFO"):
-        result: int = main(input_directories=args.input_directories)
-
+    # Console only: an unchecked file-log path could modify a selected raster.
+    with setup_logger(console_log_level=CONSOLE_LOG_LEVEL):
+        result = main(
+            input_directories=args.input_directories,
+            output_file=args.output,
+            write=args.write,
+            overwrite=args.overwrite,
+        )
     print_wrapper_banner(
         wrapper_source="gdal-python/check_flt_tif.py",
         wrapper_file=Path(__file__),
         wrapper_version=WRAPPER_VERSION,
         leading_blank_line=True,
     )
-    if not args.no_pause:
+    if PAUSE_ON_FINISH if args.pause is None else args.pause:
         pause_console()
     raise SystemExit(result)
