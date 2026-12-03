@@ -584,7 +584,7 @@ def inspect_sources(paths: tuple[Path, ...], *, strict_alignment: bool = False) 
             msg = "Every source raster must define a NoData value."
             raise RuntimeError(msg)
         nodata = valid_nodata[0]
-        if not all(math.isclose(value, nodata) for value in valid_nodata[1:]):
+        if not all(value == nodata or (math.isnan(value) and math.isnan(nodata)) for value in valid_nodata[1:]):
             msg = f"Source NoData values differ: {nodata_values}"
             raise RuntimeError(msg)
         if unaligned:

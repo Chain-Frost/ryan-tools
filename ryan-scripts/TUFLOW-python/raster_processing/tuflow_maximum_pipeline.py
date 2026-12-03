@@ -70,6 +70,17 @@ DEFAULT_AEPS = AEP_NAMES
 GRID_TYPES = ("d_HR_Max", "h_HR_Max", "V_Max", "Z0_Max")
 OUTPUT_TEMPLATE = "RTIO_{version}_{model}_EXG_CCNear_{aep}_MAXIMUM_04M_{grid}.tif"
 REPORT_TEMPLATE = "MaxRaster_Summary_{stamp}.xlsx"
+DEFAULT_MODELS: tuple[str, ...] | None = None  # None processes all discovered models.
+PROFILE = "tuflow"
+STRICT_GRID_ALIGNMENT = False
+OVERWRITE = False
+DRY_RUN = False
+BUILD_OVERVIEWS = True
+WRITE_REPORT = True
+PAUSE_ON_EXIT = True
+REPORT_PATH: Path | None = None
+ZONE_FIELD = MODEL_FIELD
+LEGACY_LOCAL_CRS = DEFAULT_LEGACY_LOCAL_CRS
 FG_COMBINED_MODEL = "FG"
 FG_COMBINED_EXTENTS = ("FG01", "FG02")
 FG_DIRECT_MODELS = ("FG03",)
@@ -153,7 +164,8 @@ def parse_args() -> argparse.Namespace:
         nargs="+",
         help="Only process selected AEP folders (default: all configured AEPs).",
     )
-    parser.add_argument(
+    model_selection = parser.add_mutually_exclusive_group()
+    model_selection.add_argument(
         "--model",
         "--extent",
         dest="models",
@@ -161,6 +173,10 @@ def parse_args() -> argparse.Namespace:
         metavar="NAME",
         help="Only process selected output models, for example GD01 FG FG03.",
     )
+    model_selection.add_argument(
+        "--all-models", dest="models", action="store_const", const=None, help="Process all discovered models."
+    )
+    parser.set_defaults(models=DEFAULT_MODELS)
     parser.add_argument(
         "--grid",
         nargs="+",
@@ -169,7 +185,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--profile",
         choices=("tuflow", "efficient"),
-        default="tuflow",
+        default=PROFILE,
         help="Compression profile: conservative DEFLATE or tiled ZSTD (default: tuflow).",
     )
     parser.add_argument(
@@ -182,16 +198,17 @@ def parse_args() -> argparse.Namespace:
         "--main-zones", type=Path, default=MAIN_ZONES, help="Main model output-zone GeoPackage (one layer)."
     )
     parser.add_argument("--fg-zones", type=Path, default=FG_ZONES, help="Special output-zone GeoPackage (one layer).")
-    parser.add_argument("--zone-field", default=MODEL_FIELD, help="Polygon attribute used to match model names.")
+    parser.add_argument("--zone-field", default=ZONE_FIELD, help="Polygon attribute used to match model names.")
 
     parser.add_argument(
         "--legacy-local-crs",
-        default=DEFAULT_LEGACY_LOCAL_CRS,
+        default=LEGACY_LOCAL_CRS,
         help="Assumed projected CRS for legacy GDA94_MG rasters (default EPSG:28350).",
     )
     parser.add_argument(
         "--strict-grid-alignment",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=STRICT_GRID_ALIGNMENT,
         help="Reject sources whose pixel sizes or origins cannot align without resampling.",
     )
     parser.add_argument(
@@ -203,12 +220,27 @@ def parse_args() -> argparse.Namespace:
         metavar="[main|fg:]MODEL=EXTENT1,EXTENT2",
         help="Source extents contributing to an output zone. When supplied, replaces default FG groups.",
     )
-    parser.add_argument("--overwrite", action="store_true", help="Rebuild every discovered output.")
-    parser.add_argument("--dry-run", action="store_true", help="Report intended actions without writing rasters.")
-    parser.add_argument("--no-overviews", action="store_true", help="Do not create external .ovr pyramids.")
-    parser.add_argument("--no-report", action="store_true", help="Do not create the Excel summary.")
-    parser.add_argument("--no-pause", action="store_true", help="Do not pause an interactive console on completion.")
-    parser.add_argument("--report", type=Path, help="Write the Excel summary to this path.")
+    parser.add_argument(
+        "--overwrite", action=argparse.BooleanOptionalAction, default=OVERWRITE, help="Rebuild every discovered output."
+    )
+    parser.add_argument(
+        "--dry-run",
+        action=argparse.BooleanOptionalAction,
+        default=DRY_RUN,
+        help="Report intended actions without writing rasters.",
+    )
+    for option, enabled, description in (
+        ("overviews", BUILD_OVERVIEWS, "Create external .ovr pyramids."),
+        ("report-output", WRITE_REPORT, "Create the Excel summary."),
+        ("pause", PAUSE_ON_EXIT, "Pause an interactive console on completion."),
+    ):
+        dest = "no_report" if option == "report-output" else f"no_{option}"
+        negative = "--no-report" if option == "report-output" else f"--no-{option}"
+        pair = parser.add_mutually_exclusive_group()
+        pair.add_argument(f"--{option}", dest=dest, action="store_false", help=description)
+        pair.add_argument(negative, dest=dest, action="store_true", help=f"Disable {option}.")
+        parser.set_defaults(**{dest: not enabled})
+    parser.add_argument("--report", type=Path, default=REPORT_PATH, help="Write the Excel summary to this path.")
     return parser.parse_args()
 
 

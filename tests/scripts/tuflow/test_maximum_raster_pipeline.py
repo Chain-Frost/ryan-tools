@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import math
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -35,7 +36,9 @@ def load_pipeline():
     return module
 
 
-def make_raster(path: Path, values: np.ndarray, *, origin_x: float, epsg: int = 28350) -> None:
+def make_raster(
+    path: Path, values: np.ndarray, *, origin_x: float, epsg: int = 28350, nodata: float = -9999.0
+) -> None:
     driver = gdal.GetDriverByName("GTiff")
     rows, columns = values.shape
     dataset = driver.Create(str(path), columns, rows, 1, gdal.GDT_Float32)
@@ -45,7 +48,7 @@ def make_raster(path: Path, values: np.ndarray, *, origin_x: float, epsg: int = 
     spatial_reference.ImportFromEPSG(epsg)
     dataset.SetProjection(spatial_reference.ExportToWkt())
     band = dataset.GetRasterBand(1)
-    band.SetNoDataValue(-9999.0)
+    band.SetNoDataValue(nodata)
     band.WriteArray(values.astype(np.float32))
     dataset.FlushCache()
     dataset = None
@@ -64,6 +67,62 @@ def test_original_defaults_produce_original_output_locations(tmp_path: Path) -> 
     assert output == tmp_path / "01.0p" / "RTIO_v06_GD01_EXG_CCNear_01.0p_MAXIMUM_04M_d_HR_Max.tif"
     fg_output = pipeline.output_path("v06", "FG", "01.0p", "V_Max", True, output_root=tmp_path)
     assert fg_output == tmp_path / "FG" / "01.0p" / "RTIO_v06_FG_EXG_CCNear_01.0p_MAXIMUM_04M_V_Max-clip.tif"
+
+
+def test_editable_settings_and_explicit_cli_overrides(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    pipeline = load_pipeline()
+    pipeline.DEFAULT_MODELS = ("GD02",)
+    pipeline.PROFILE = "efficient"
+    pipeline.STRICT_GRID_ALIGNMENT = True
+    pipeline.OVERWRITE = True
+    pipeline.DRY_RUN = True
+    pipeline.BUILD_OVERVIEWS = False
+    pipeline.WRITE_REPORT = False
+    pipeline.PAUSE_ON_EXIT = False
+    pipeline.REPORT_PATH = tmp_path / "selected.xlsx"
+    monkeypatch.setattr(sys, "argv", ["tuflow_maximum_pipeline.py"])
+    settings = pipeline.parse_args()
+    assert settings.models == ("GD02",)
+    assert settings.profile == "efficient"
+    assert settings.strict_grid_alignment and settings.overwrite and settings.dry_run
+    assert settings.no_overviews and settings.no_report and settings.no_pause
+    assert settings.report == pipeline.REPORT_PATH
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "tuflow_maximum_pipeline.py",
+            "--all-models",
+            "--profile",
+            "tuflow",
+            "--no-strict-grid-alignment",
+            "--no-overwrite",
+            "--no-dry-run",
+            "--overviews",
+            "--report-output",
+            "--pause",
+        ],
+    )
+    settings = pipeline.parse_args()
+    assert settings.models is None
+    assert settings.profile == "tuflow"
+    assert not settings.strict_grid_alignment and not settings.overwrite and not settings.dry_run
+    assert not settings.no_overviews and not settings.no_report and not settings.no_pause
+
+
+def test_matching_nan_nodata_and_mixed_sentinels(tmp_path: Path) -> None:
+    first, second = tmp_path / "a.tif", tmp_path / "b.tif"
+    values = np.ones((2, 2))
+    make_raster(first, values, origin_x=0, nodata=float("nan"))
+    make_raster(second, values, origin_x=0, nodata=float("nan"))
+    assert math.isnan(maximum_rasters.inspect_sources((first, second)).nodata)
+    dataset = gdal.Open(str(second), gdal.GA_Update)
+    assert dataset is not None
+    dataset.GetRasterBand(1).SetNoDataValue(-9999.0)
+    dataset.FlushCache()
+    dataset = None
+    with pytest.raises(RuntimeError, match="Source NoData values differ"):
+        maximum_rasters.inspect_sources((first, second))
 
 
 def test_generic_source_group_parser() -> None:
