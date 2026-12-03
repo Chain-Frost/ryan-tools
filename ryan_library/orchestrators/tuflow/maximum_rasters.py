@@ -5,6 +5,10 @@ here. The invoking wrapper supplies roots, templates and output-zone mappings.
 GDAL 3.12+ with Python osgeo bindings is required for pixel-function maxima.
 """
 
+# ruff: noqa: C901, BLE001, SIM115, PTH105
+# Native SWIG bindings have no complete type stubs; scope accommodation here.
+# pyright: reportMissingTypeStubs=false, reportUnknownArgumentType=false, reportUnknownMemberType=false
+# pyright: reportUnknownVariableType=false, reportUnknownParameterType=false
 from __future__ import annotations
 
 import hashlib

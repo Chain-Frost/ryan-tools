@@ -24,6 +24,9 @@ Examples:
     python tuflow_maximum_pipeline.py --profile efficient
 """
 
+# ruff: noqa: BLE001
+# Native SWIG bindings have no complete type stubs; scope accommodation here.
+# pyright: reportMissingTypeStubs=false, reportUnknownMemberType=false, reportUnknownVariableType=false
 from __future__ import annotations
 
 import argparse
