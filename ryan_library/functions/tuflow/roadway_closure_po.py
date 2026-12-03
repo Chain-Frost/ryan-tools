@@ -21,9 +21,7 @@ class POEvent:
     error: str | None
 
 
-def iter_po_closure_events(
-    po_df: DataFrame, *, measurement_type: str, field: HydraulicField
-) -> Iterator[POEvent]:
+def iter_po_closure_events(po_df: DataFrame, *, measurement_type: str, field: HydraulicField) -> Iterator[POEvent]:
     """Map one PO measurement to a supplied SI hydraulic field, hours.
 
     This preserves observed group identity, not an expected-run manifest.
