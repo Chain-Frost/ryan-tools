@@ -61,3 +61,39 @@ One measurement per group is supported; aligned multivariate states can be
 supplied directly. Missing source files/cadence require upstream evidence.
 Existing processors, orchestrators and exports remain untouched. Synthetic
 legacy parity and dry/invalid event tests are provided, not yet executed.
+
+## 2026-12-03 — Native PO fixture acceptance extension
+
+The owner pointed to the existing pinned test-data submodule. No new dataset,
+private hydrographs or submodule update is required for this bounded replay.
+Its revision b7fca6986abb870564452c6ed8f886461e2e8a10 includes 43 native PO CSVs.
+Six Module 09 tutorial simulations cover 1%, 2%, 5% AEP and one/two-hour storms;
+each contains 181 flow samples at Loc1_L (1,086 samples total). Raw CSV values
+were independently read via the authenticated connector. The separate
+segment-wise threshold-crossing calculation gave these reference results:
+
+| AEP | Storm hours | Sampled 50 m3/s (h) | Linear 50 m3/s (h) | Periods | Linear 1 m3/s (h) |
+| --- | --- | --- | --- | --- | --- |
+| 1% | 1 | 0.633346 | 0.6361423275449206 | 1 | 2.416038924230554 |
+| 1% | 2 | 0.816683 | 0.8188927404903472 | 1 | 2.315991902089972 |
+| 2% | 1 | 0.500010 | 0.511183582740752 | 1 | 2.393803440598786 |
+| 2% | 2 | 0.683347 | 0.6758992407377385 | 1 | 2.2830974352756623 |
+| 5% | 1 | 0.150003 | 0.14123356092140393 | 1 | 2.3620724720462545 |
+| 5% | 2 | 0.316673 | 0.3097574619321163 | 2 | 2.249686546199905 |
+
+All six close at the final sample for the 1 m3/s test criterion. None closes at
+100 m3/s. The last 50 m3/s case has two distinct periods and longest duration
+0.1689267905326357 h. These are test thresholds, not adopted trafficability policy.
+
+Added a six-case regression exercising the maintained BaseProcessor, processed
+PO adapter, legacy sampled calculation and interpolated intervals at all three
+thresholds, with source values checked against CSV and expected durations fixed
+from the independent calculation. The files are genuine model results, but
+not a full stochastic TP population or an independent engineering road policy.
+The current hosted Python 3.11 execution is a separate gate; no test pass
+is claimed before checking its result.
+
+Prior #377 exact head fcbc053a: all seven CI jobs passed. Prior #379 exact head
+2804f4d5: hosted tests and six of seven CI jobs passed; Policy failed at the
+untyped csv.reader empty-default argument. Replaced that default by None and
+explicitly reject an absent header.

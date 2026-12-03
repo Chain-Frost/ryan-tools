@@ -23,8 +23,8 @@ def _read_columns(path: Path, requested: list[str], no_data_values: tuple[float,
     data: dict[str, list[float]] = {name: [] for name in requested}
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.reader(stream, strict=True)
-        header = next(reader, [])
-        if len(header) != len(set(header)) or not set(requested).issubset(header):
+        header = next(reader, None)
+        if header is None or len(header) != len(set(header)) or not set(requested).issubset(header):
             msg = "Duplicate header or missing CSV columns"
             raise ValueError(msg)
         positions = {name: header.index(name) for name in requested}
