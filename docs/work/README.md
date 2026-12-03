@@ -9,6 +9,7 @@ Current script inventory scope with #118, #145, #350, #351, the DXF cleanup and 
 
 | Work front / status record | Status | Owner | Updated | Next review | Next action / dependency |
 | --- | --- | --- | --- | --- | --- |
+| [Core utilities, archive and dashboard reliability](2026-11-29-core-dashboard-reliability.md) | #363 PO terminal cleanup repaired; final verification tracked on PR | RT2-C / coordinator | 2026-12-03 | 2026-12-06 | Retain formal #308/#354 ancestry and native log-summary receipt. Check corrected native PO run, exact-head CI and independent review before integration. |
 | [DXF overlapping TIN cleanup](2026-11-30-dxf-overlap-cleanup.md) | #362 merged; representative native CAD/UNC acceptance outstanding | Maintainer / contributor | 2026-12-01 | 2026-12-07 | Preserve main `4ae2b9d9` and existing source-only lifecycle; #361 remains separate. |
 | [TUFLOW rainfall and loss input audit](2026-11-18-tuflow-rainfall-audit.md) | Bounded source/installed acceptance complete; integration qualification pending | WP-C / coordinator | 2026-12-01 | 2026-12-06 | #326/#355 accepted heads; preserve read-only unresolved outcomes. #323 second owner context, #324 production SGS and #319 native timing/pruning remain open. |
 | [TUFLOW rainfall to RORB STM](2026-11-28-rorb-storm-conversion.md) | Canonical producer accepted; combined integration pending | WP-D / coordinator | 2026-12-01 | 2026-12-05 | #352/#364 current-release consumer receipt retained; #349 matched project reference and recession remain open. |
