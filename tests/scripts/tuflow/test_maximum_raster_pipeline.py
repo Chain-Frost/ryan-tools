@@ -129,6 +129,18 @@ def test_custom_non_fg_composite_discovery(tmp_path: Path) -> None:
     assert jobs[0].discovery_error is None
 
 
+def test_default_vrt_mosaic_retains_last_source_precedence(tmp_path: Path) -> None:
+    first, second = tmp_path / "a.tif", tmp_path / "b.tif"
+    make_raster(first, np.array([[2, -9999], [5, 7]]), origin_x=0)
+    make_raster(second, np.array([[9, 3], [1, 10]]), origin_x=1)
+    result = tmp_path / "mosaic.vrt"
+    build_vrt([first, second], result, source_nodata=-9999.0, vrt_nodata=-9999.0)
+    dataset = gdal.Open(str(result))
+    assert dataset is not None
+    np.testing.assert_array_equal(dataset.ReadAsArray(), np.array([[2, 9, 3], [5, 1, 10]], dtype=np.float32))
+    dataset = None
+
+
 def test_pixel_function_is_maximum_not_last_source_mosaic(tmp_path: Path) -> None:
     if int(gdal.VersionInfo("VERSION_NUM")) < 3120000:
         pytest.skip("GDAL 3.12+ required")

@@ -382,13 +382,13 @@ def build_vrt(
         outputSRS=output_srs,
         srcNodata=source_nodata,
         VRTNodata=vrt_nodata,
-        pixelFunction=pixel_function,
         resolution=resolution,
         xRes=x_res,
         yRes=y_res,
         targetAlignedPixels=target_aligned_pixels,
         resampleAlg=resample_alg,
         strict=strict,
+        **({"pixelFunction": pixel_function} if pixel_function is not None else {}),
     )
     with gdal.ExceptionMgr():
         dataset = gdal.BuildVRT(output_text, [str(path.absolute()) for path in input_files], options=options)

@@ -41,7 +41,7 @@ import os
 import tempfile
 
 from loguru import logger
-from osgeo import gdal  # type: ignore
+from osgeo import gdal
 
 # Enable GDAL exceptions so errors are raised as Python exceptions
 gdal.UseExceptions()
@@ -55,18 +55,18 @@ from ryan_library.functions.wrapper_utils import change_working_directory, pause
 def select_cutline_layer(cutline_path: Path) -> str | None:
     """Select an unambiguous layer from a vector cutline datasource."""
     try:
-        dataset = gdal.OpenEx(str(cutline_path), gdal.OF_VECTOR | gdal.OF_READONLY)  # type: ignore
+        dataset = gdal.OpenEx(str(cutline_path), gdal.OF_VECTOR | gdal.OF_READONLY)
         if dataset is None:
             msg = "GDAL could not open the cutline datasource"
             raise RuntimeError(msg)
 
         layer_names: list[str] = []
-        for layer_index in range(dataset.GetLayerCount()):  # type: ignore
-            layer = dataset.GetLayer(layer_index)  # type: ignore
+        for layer_index in range(dataset.GetLayerCount()):
+            layer = dataset.GetLayer(layer_index)
             if layer is None:
                 msg = f"GDAL could not read cutline layer at index {layer_index}"
                 raise RuntimeError(msg)
-            layer_names.append(layer.GetName())  # type: ignore
+            layer_names.append(layer.GetName())
         dataset = None
     except Exception:
         logger.exception("Could not inspect cutline datasource {}", cutline_path)
@@ -147,15 +147,15 @@ def run_gdalwarp(
         _reject_links(input_file)
         _reject_links(cutline_path)
         _validate_destination(output_file, protected, overwrite=overwrite)
-        with gdal.Open(str(input_file)) as source:  # type: ignore
+        with gdal.Open(str(input_file)) as source:
             # GCP-georeferenced rasters can have no ordinary projection but a valid
             # ground-control-point CRS; let GDAL infer either metadata form.
-            has_source_crs = source is not None and bool(source.GetProjectionRef() or source.GetGCPProjection())  # type: ignore
+            has_source_crs = source is not None and bool(source.GetProjectionRef() or source.GetGCPProjection())
             if source is None or (source_crs is None and not has_source_crs):
                 msg = "Source raster needs CRS metadata or an explicit --source-crs correction"
                 raise ValueError(msg)
         output_file.parent.mkdir(parents=True, exist_ok=True)
-        warp_options = gdal.WarpOptions(  # type: ignore
+        warp_options = gdal.WarpOptions(
             format="GTiff",
             srcSRS=source_crs,
             dstSRS=crs,
@@ -167,16 +167,16 @@ def run_gdalwarp(
         )
         with tempfile.TemporaryDirectory(prefix=f".{output_file.name}.staging-", dir=output_file.parent) as stage:
             temporary_output = Path(stage) / output_file.name
-            ds = gdal.Warp(str(temporary_output), str(input_file), options=warp_options)  # type: ignore
+            ds = gdal.Warp(str(temporary_output), str(input_file), options=warp_options)
             if ds is None:
                 msg = "GDAL did not create an output dataset"
                 raise RuntimeError(msg)
             try:
-                ds.FlushCache()  # type: ignore
+                ds.FlushCache()
             finally:
                 ds = None
-            with gdal.Open(str(temporary_output)) as verified:  # type: ignore
-                if verified is None or verified.RasterXSize < 1 or verified.RasterYSize < 1:  # type: ignore
+            with gdal.Open(str(temporary_output)) as verified:
+                if verified is None or verified.RasterXSize < 1 or verified.RasterYSize < 1:
                     msg = "GDAL output is empty or unreadable"
                     raise RuntimeError(msg)
             if set(Path(stage).iterdir()) != {temporary_output}:
