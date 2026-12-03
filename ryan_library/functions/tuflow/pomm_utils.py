@@ -139,7 +139,9 @@ def _mean_coverage_findings(
         )
     result = peak_rows.merge(DataFrame(findings), on=keys, how="left", validate="one_to_one")
     boundary_warnings: list[str] = []
-    peak_durations = result.get("mean_Duration", result.get("duration_text", Series(index=result.index, dtype="object")))
+    peak_durations = result.get(
+        "mean_Duration", result.get("duration_text", Series(index=result.index, dtype="object"))
+    )
     for duration, minimum, maximum in zip(
         peak_durations, result["min_duration_tested_minutes"], result["max_duration_tested_minutes"], strict=True
     ):
