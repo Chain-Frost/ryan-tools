@@ -35,7 +35,7 @@ def test_native_module09_closure_replay(
         reader = csv.reader(stream)
         assert next(reader)[2] == "Flow"
         assert next(reader)[2] == "Loc1_L"
-        raw = [(float(row[1]), float(row[2])) for row in reader]
+        raw = [(float(row[1]), float(row[2])) for row in reader if row]
     processor = BaseProcessor.from_file(path)
     processor.process()
     assert processor.processed
@@ -47,18 +47,19 @@ def test_native_module09_closure_replay(
     assert series.discharge is not None
     assert series.identity.location == "Loc1_L"
     assert len(series.times_hours) == len(raw) == 181
-    assert series.times_hours == pytest.approx([time for time, _ in raw], abs=1e-12)
-    assert series.discharge == pytest.approx([value for _, value in raw], abs=1e-12)
+    assert series.times_hours == pytest.approx([time for time, _ in raw], rel=0, abs=1e-12)
+    assert series.discharge == pytest.approx([value for _, value in raw], rel=0, abs=1e-12)
 
     thresholds = [1.0, 50.0, 100.0]
-    legacy = calculate_threshold_durations(processor.df, thresholds, "Flow").set_index("ThresholdFlow")
+    legacy = calculate_threshold_durations(processor.df, thresholds, "Flow")
     assert legacy["Event_Status"].eq("OK").all()
     timestep = raw[1][0] - raw[0][0]
+    sampled = dict(zip(legacy["ThresholdFlow"].tolist(), legacy["Duration_Exceeding"].tolist(), strict=True))
     for threshold in thresholds:
         expected = sum(value > threshold for _, value in raw) * timestep
-        assert float(legacy.loc[threshold, "Duration_Exceeding"]) == pytest.approx(expected, abs=1e-12)
-        assert sampled_exceedance_hours(series.discharge, threshold, timestep) == pytest.approx(expected, abs=1e-12)
-    assert float(legacy.loc[50.0, "Duration_Exceeding"]) == pytest.approx(sampled_50, abs=1e-12)
+        assert sampled[threshold] == pytest.approx(expected, rel=0, abs=1e-12)
+        assert sampled_exceedance_hours(series.discharge, threshold, timestep) == pytest.approx(expected, rel=0, abs=1e-12)
+    assert sampled[50.0] == pytest.approx(sampled_50, rel=0, abs=1e-12)
 
     def assess(threshold: float) -> ClosureResult:
         # Time tokens are rounded to six decimal places; a 0.017 h support
@@ -72,13 +73,13 @@ def test_native_module09_closure_replay(
     truncated = assess(1.0)
     assert truncated.censored
     assert truncated.final_reopening_hours is None
-    assert truncated.total_hours == pytest.approx(linear_1, abs=1e-12)
+    assert truncated.total_hours == pytest.approx(linear_1, rel=0, abs=1e-12)
     closed = assess(50.0)
     assert not closed.censored
-    assert closed.total_hours == pytest.approx(linear_50, abs=1e-12)
+    assert closed.total_hours == pytest.approx(linear_50, rel=0, abs=1e-12)
     assert closed.closure_count == periods_50
     if periods_50 == 2:
-        assert closed.longest_hours == pytest.approx(0.1689267905326357, abs=1e-12)
+        assert closed.longest_hours == pytest.approx(0.1689267905326357, rel=0, abs=1e-12)
     dry = assess(100.0)
     assert dry.closure_count == 0
     assert dry.total_hours == 0
