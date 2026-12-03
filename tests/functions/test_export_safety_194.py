@@ -1,6 +1,7 @@
 """Report publication must preserve earlier data and propagate incomplete exports."""
 
 import os
+import stat
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -77,7 +78,7 @@ def test_excel_writer_failure_removes_partial_stage(tmp_path: Path, monkeypatch:
 def test_concurrent_destination_is_retained_and_partial_publication_identified(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failed_link: int
 ) -> None:
-    original = exports.os.link
+    original = exports._publish_staged_report  # pyright: ignore[reportPrivateUsage]
     count = 0
 
     def race(source: Path, destination: Path) -> None:
@@ -87,7 +88,7 @@ def test_concurrent_destination_is_retained_and_partial_publication_identified(
             destination.write_bytes(b"concurrent owner")
         original(source, destination)
 
-    monkeypatch.setattr(exports.os, "link", race)
+    monkeypatch.setattr(exports, "_publish_staged_report", race)
     with pytest.raises(FileExistsError) as caught:
         exports.ExcelExporter().save_to_excel(
             pd.DataFrame({"value": [1]}),
@@ -171,12 +172,13 @@ def test_unsupported_batch_publication_fails_without_reports(tmp_path: Path, mon
         message = "hard links unsupported"
         raise OSError(message)
 
-    monkeypatch.setattr(exports.os, "link", fail)
+    monkeypatch.setattr(exports, "_publish_staged_report", fail)
     with pytest.raises(OSError, match="hard links unsupported"):
         exports.ExcelExporter().save_to_excel(pd.DataFrame({"v": [1]}), output_directory=tmp_path, export_mode="both")
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows supports no-replace rename without hard links")
 def test_single_excel_export_does_not_create_subdirectory_or_use_hardlinks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -230,3 +232,65 @@ def test_linked_parent_aliases_are_detected_before_writing(tmp_path: Path) -> No
                     alias.rmdir()
                 else:
                     alias.unlink()
+
+
+def test_single_excel_is_not_visible_during_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    output = tmp_path / "report.xlsx"
+    write = pd.DataFrame.to_excel
+
+    def observe(frame: pd.DataFrame, *args: object, **kwargs: object) -> None:
+        assert not output.exists()
+        assert all(path.is_file() for path in tmp_path.iterdir())
+        write(frame, *args, **kwargs)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(pd.DataFrame, "to_excel", observe)
+    exports.ExcelExporter().save_to_excel(pd.DataFrame({"v": [1]}), file_name="report", output_directory=tmp_path)
+    assert list(tmp_path.iterdir()) == [output]
+
+
+def test_single_excel_late_collision_preserves_foreign_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    output = tmp_path / "report.xlsx"
+    native_publish = exports._publish_staged_report  # pyright: ignore[reportPrivateUsage]
+
+    def collide(staged: Path, destination: Path) -> None:
+        output.write_bytes(b"foreign")
+        native_publish(staged, destination)
+
+    monkeypatch.setattr(exports, "_publish_staged_report", collide)
+    with pytest.raises(FileExistsError):
+        exports.ExcelExporter().save_to_excel(pd.DataFrame({"v": [1]}), file_name="report", output_directory=tmp_path)
+    assert output.read_bytes() == b"foreign"
+    assert list(tmp_path.iterdir()) == [output]
+
+
+def test_interrupted_publication_records_completed_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    native_publish = exports._publish_staged_report  # pyright: ignore[reportPrivateUsage]
+
+    def interrupt(staged: Path, destination: Path) -> None:
+        native_publish(staged, destination)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(exports, "_publish_staged_report", interrupt)
+    with pytest.raises(KeyboardInterrupt) as caught:
+        exports.ExcelExporter().save_to_excel(pd.DataFrame({"v": [1]}), file_name="report", output_directory=tmp_path)
+    assert (tmp_path / "report.xlsx").is_file()
+    assert "already published" in " ".join(caught.value.__notes__)
+    assert list(tmp_path.iterdir()) == [tmp_path / "report.xlsx"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX umask controls file permission bits")
+def test_published_reports_preserve_normal_file_permissions(tmp_path: Path) -> None:
+    frame = pd.DataFrame({"v": [1]})
+    previous_umask = os.umask(0o027)
+    try:
+        exports.ExcelExporter().export_dataframes(
+            {"report": {"dataframes": [frame], "sheets": ["Data"]}},
+            output_directory=tmp_path,
+            file_name="report",
+            export_mode="both",
+            raw_exports=[exports.RawTableExport("raw.csv", frame, "csv")],
+        )
+    finally:
+        os.umask(previous_umask)
+    assert len(list(tmp_path.iterdir())) == 3
+    assert {stat.S_IMODE(path.stat().st_mode) for path in tmp_path.iterdir()} == {0o640}
