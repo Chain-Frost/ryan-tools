@@ -2,10 +2,10 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Core safety merged; RT2-B hard-linked log follow-up under review |
+| Status | Core safety merged; RT2-B Office and UNC qualification passed |
 | Owner | ChatGPT |
 | Created | 2026-11-04 |
-| Updated | 2026-12-02 |
+| Updated | 2026-12-03 |
 | Next review | 2026-12-05 |
 | Baseline | PR #201 child 70ae212f69fa922f8c3770829861456c9003d03a merged into #183 as 93b59f29d70e28b9eabf42e245e038b27c37a01f |
 | Branch / base | fix/issue199-office-output-safety -> main; former child and parent merged |
@@ -23,11 +23,21 @@ The [local guide](../../ryan-scripts/misc-python/README.md) owns the user contra
 
 RT2-B verified the core implementation on main `03b50c6f`. #183 merged as
 `312c7f5186f32dfea56aa1f0f0930c558683ad66`. Retain that safety work and its tests.
-The follow-up refuses an existing hard-linked log or nonregular log before
-opening it, including a hard link to a selected workbook. Two disposable
-hard-link regressions are added. Exact-head Python 3.11 checks and independent
-review are pending; native Office and UNC acceptance remain outstanding.
-The entries below are historical receipts, not current merge status.
+RT2-B qualification for [PR #372](https://github.com/Chain-Frost/ryan-tools/pull/372)
+found that the representative SMB share reports one link for two names. The
+published baseline `caa9dd2e32008fd7e242844f1c0e73b6577f85ec` could append to a
+foreign file through its log alias. The correction verified in #372 creates new
+logs exclusively and limits existing-log append on Windows to local fixed drives.
+It writes through the handle used for the identity check.
+
+On Windows 10 with CPython 3.11.16, the focused Office suite and two promoted
+utility cases passed on NTFS and UNC. The NTFS junction test ran locally.
+Native Excel 16.0 build 20326 reopened the synthetic source and copy on both
+paths. The formula, formatting, notes, chart, named range and hidden sheet
+survived. Unrelated package parts matched byte for byte. Workbook and foreign
+file log aliases were refused and the originals kept their hashes and mtimes.
+The PR and coordinator [#240](https://github.com/Chain-Frost/ryan-tools/issues/240)
+carry the exact-head results.
 
 [PR #201](https://github.com/Chain-Frost/ryan-tools/pull/201) was merged into
 [PR #183](https://github.com/Chain-Frost/ryan-tools/pull/183) on 2026-11-07,
@@ -39,9 +49,7 @@ named commits. No main merge or release has been performed.
 
 ## Next action
 
-Review PR #183's current hosted checks and review; no further child refresh is
-needed. Native Office fidelity and live UNC acceptance remain separate, with
-no new native Office or network-share acceptance claimed here.
+Review the refreshed #372 hosted checks and coordinate integration through #240.
 
 ## Runner workflow parent refresh — 2026-11-07
 
