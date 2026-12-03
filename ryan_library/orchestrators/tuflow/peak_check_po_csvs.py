@@ -249,6 +249,7 @@ def main_processing(
         refresh_per_second=live_refresh_per_second,
         max_rows=live_max_rows,
         columns=_QA_DASHBOARD_COLUMNS,
+        clear_before_exit=True,
     )
     failure_record: Path | None = None
 
@@ -266,8 +267,11 @@ def main_processing(
         if first_failure:
             logger.error("Full PO input failure record: {}", failure_record)
 
-    with setup_logger(console_log_level=console_log_level) as log_queue:
-        with dashboard:
+    with setup_logger(
+        console_log_level=console_log_level,
+        console_in_parent=use_live_dashboard and dashboard.console.is_terminal,
+    ) as log_queue:
+        with dashboard, log_queue.drain_console_on_exit():
             try:
                 dashboard.set_phase("Discovering")
                 files: list[Path] = collect_po_csv_files(paths_to_process=paths_to_process, csv_glob=csv_glob)

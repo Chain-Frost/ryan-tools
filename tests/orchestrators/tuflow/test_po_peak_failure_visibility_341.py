@@ -93,6 +93,8 @@ def test_spawn_pool_retains_complete_failure_record_and_report_rows(
         patch("ryan_library.functions.loguru_helpers.Process", side_effect=spawn_context.Process),
         patch("ryan_library.functions.live_dashboard._DashboardConsole", return_value=console),
         patch.object(peak, "ExcelExporter") as exporter,
+        patch.object(peak, "setup_logger", wraps=peak.setup_logger) as setup_logger,
+        patch.object(peak, "LiveWorkflowDashboard", wraps=peak.LiveWorkflowDashboard) as live_dashboard,
     ):
         assert (
             peak.main_processing(
@@ -111,6 +113,8 @@ def test_spawn_pool_retains_complete_failure_record_and_report_rows(
         assert len(report) == 14
         assert report["status"].tolist().count("EMPTY_FILE") == 2
         assert report["status"].tolist().count("WARN_1H") == 12
+        assert setup_logger.call_args.kwargs["console_in_parent"] is enabled
+        assert live_dashboard.call_args.kwargs["clear_before_exit"] is True
 
     if enabled:
         assert "Full failure record:" in stream.getvalue()

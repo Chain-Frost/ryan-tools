@@ -1,5 +1,24 @@
 # Core utilities, archive and dashboard reliability
 
+## RT2-C native terminal correction
+
+On 2026-12-03 the original #363 head `0cf9ba281cbec6aaa65d5d307b9b3d858d9c1545`
+passed report and exit parity in Windows 10 VS Code 1.147.0. The live PO case
+retained pieces of its transient frame in the terminal buffer after exit.
+The log summary cleared its live frame and retained INFO, WARNING, ERROR
+and independent file logging as intended.
+
+The PO workflow now uses the existing parent console relay, drains queued
+console lines before Rich exits and clears the final transient frame.
+The 65 focused tests passed on CPython 3.11.16 and 3.14.6. Ruff, strict
+changed-file Pyright and Loguru policy passed. The rebuilt wheel is
+`ryan_tools-26.12.3.1-py3-none-any.whl` with SHA-256
+`ebf06619d94d2ef2aff03318ac9606e5756a49dd52ecb56cc7d91942cc255833`.
+The corrected native receipt, exact-head review and hosted checks are
+tracked on #363. Next review is 2026-12-06. RT2-A coordinates integration.
+
+## Original work and lineage
+
 **Status:** Active — implementation candidate; hosted and native acceptance pending.
 **Updated:** 2026-11-29. **Next review:** 2026-12-06.
 **Owner:** WP-B assignment agent / integration coordinator.
