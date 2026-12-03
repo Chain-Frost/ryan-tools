@@ -29,6 +29,7 @@ class EventIdentity:
     aep: str = ""
     duration: str = ""
     tp: str = ""
+    source_directory: str = ""
 
 
 @dataclass(frozen=True)

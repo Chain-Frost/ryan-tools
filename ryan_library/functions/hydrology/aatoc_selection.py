@@ -59,9 +59,12 @@ def _validate_events(events: Sequence[DesignEvent]) -> None:
     if not events:
         msg = "At least one design event is required"
         raise ValueError(msg)
-    scopes = {(event.identity.location, event.identity.scenario, event.policy_provenance) for event in events}
+    scopes = {
+        (event.identity.source_directory, event.identity.location, event.identity.scenario, event.policy_provenance)
+        for event in events
+    }
     if len(scopes) != 1:
-        msg = "Do not pool different locations, scenarios or policies"
+        msg = "Do not pool different source directories, locations, scenarios or policies"
         raise ValueError(msg)
     for event in events:
         if (

@@ -51,3 +51,13 @@ def test_po_invalid_event_is_not_dry(value: float) -> None:
     event = next(iter_po_closure_events(frame, measurement_type="Flow", field="discharge"))
     assert event.series is None
     assert event.error is not None
+
+
+@pytest.mark.parametrize("paths", [["a.csv", "b.csv"], ["a.csv", None]])
+def test_po_ambiguous_source_is_unusable(paths: list[str | None]) -> None:
+    frame = pd.DataFrame(
+        {"Location": ["Road", "Road"], "Type": ["Flow", "Flow"], "Time": [0, 1], "Value": [0, 2], "path": paths}
+    )
+    event = next(iter_po_closure_events(frame, measurement_type="Flow", field="discharge"))
+    assert event.series is None
+    assert event.error == "PO group contains missing or multiple source paths"

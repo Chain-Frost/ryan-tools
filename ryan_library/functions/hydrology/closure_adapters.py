@@ -63,7 +63,13 @@ def read_hydraulic_csv(
         raise ValueError(msg)
     data = _read_columns(path, requested, no_data_values)
     source = EventIdentity(
-        str(path.absolute()), identity.location, identity.scenario, identity.aep, identity.duration, identity.tp
+        str(path.absolute()),
+        identity.location,
+        identity.scenario,
+        identity.aep,
+        identity.duration,
+        identity.tp,
+        identity.source_directory,
     )
     return HydraulicSeries(
         source,

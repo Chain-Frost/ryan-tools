@@ -40,9 +40,9 @@ replace its grouping, source validity, zero-versus-unusable or export behaviour.
   annualisation method claimed to be workbook-equivalent.
 - G4: report calculated result objects and safe static figure outputs.
 - G5: generic adapter contract plus integration with existing PO ingestion.
-- Workbook source object verified from the owner's upload; exact integration
-  reconciliation complete, rare-tail formula defect identified. See 2026-12-03
-  workbook receipt below. Engineering extrapolation remains explicitly selected.
+- Workbook verified from owner upload; exact integration and the rare-tail
+  formula defect are recorded below. Explicit site-specific extrapolation
+  remains required.
 - RT2-F owns performance; RT2-C owns shared publication. Interface proposal posted
   on #240. Do not change shared closure orchestrator before agreement.
 - Coordinator to reconcile shared documentation indexes and formally merge the
@@ -96,6 +96,14 @@ Prior #377 exact head fcbc053a: all seven CI jobs passed. Prior #379 exact head
 2804f4d5: hosted tests and six of seven CI jobs passed; Policy failed at the
 untyped csv.reader empty-default argument. Replaced that default by None and
 explicitly reject an absent header.
+
+Native replay follow-up: hosted run 47113293909 reached the original CSV but the
+independent test reader failed on the trailing empty record. The new reference
+reader ignores empty CSV records, matching the maintained parser; it still
+requires all 181 observations. Replaced float-indexed pandas scalar access
+with an explicit threshold-to-duration mapping and set absolute-only numerical
+comparison tolerance. No change to the production PO processor or interval
+calculation. Re-run exact-head CI before claiming native replay acceptance.
 
 ## G3 checkpoint — annualisation
 
