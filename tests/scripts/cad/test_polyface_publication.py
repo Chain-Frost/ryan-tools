@@ -27,7 +27,7 @@ def converter() -> ModuleType:
 def inputs(tmp_path: Path) -> tuple[Path, Path]:
     vertices = tmp_path / "vertices.parquet"
     faces = tmp_path / "faces.parquet"
-    pq.write_table(
+    pq.write_table(  # pyright: ignore[reportUnknownMemberType] - upstream Parquet signature has untyped optional arguments.
         pa.table(
             {
                 "mesh_id": [1, 1, 1],
@@ -41,7 +41,7 @@ def inputs(tmp_path: Path) -> tuple[Path, Path]:
         ),
         vertices,
     )
-    pq.write_table(
+    pq.write_table(  # pyright: ignore[reportUnknownMemberType] - upstream Parquet signature has untyped optional arguments.
         pa.table(
             {
                 "mesh_id": [1],
