@@ -1,9 +1,12 @@
 """Synthetic raster presence/freshness and report publication checks (#367)."""
 
+import ctypes
 import importlib.util
 import os
+import sys
 from pathlib import Path
 from types import ModuleType
+from unittest.mock import Mock
 
 import pytest
 
@@ -106,6 +109,21 @@ def test_hardlink_alias_is_preserved(audit: ModuleType, tmp_path: Path) -> None:
         pytest.skip(f"Hard links unavailable: {exc}")
     assert audit.main(input_directories=tmp_path, output_file=report, overwrite=True) == 1
     assert source.read_bytes() == b"synthetic"
+    assert report.samefile(source)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows network drive detection")
+def test_overwrite_refuses_existing_report_when_link_counts_are_unreliable(
+    audit: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset(tmp_path)
+    report = tmp_path / "report.txt"
+    monkeypatch.setattr(ctypes.windll.kernel32, "GetDriveTypeW", Mock(return_value=4))
+    assert audit.main(input_directories=tmp_path, output_file=report) == 0
+    original = report.read_bytes()
+    assert audit.main(input_directories=tmp_path, output_file=report, overwrite=True) == 1
+    assert report.read_bytes() == original
+    assert not list(tmp_path.glob(".flt-audit-*"))
 
 
 def test_linked_output_is_preserved(audit: ModuleType, tmp_path: Path) -> None:

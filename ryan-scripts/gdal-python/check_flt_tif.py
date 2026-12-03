@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-12-02.1"
+WRAPPER_VERSION = "2026-12-03.1"
 DEFAULT_INPUT_DIR = Path()
 DEFAULT_OUTPUT_FILE = Path("missing_tifs.txt")
 DEFAULT_PRIMARY_EXT = ".flt"
@@ -30,6 +30,7 @@ PAUSE_ON_FINISH = True
 CONSOLE_LOG_LEVEL = "SUCCESS"
 
 import argparse
+import ctypes
 import os
 import stat
 from concurrent.futures import ThreadPoolExecutor
@@ -165,8 +166,13 @@ def _output_state(output: Path, *, overwrite: bool) -> tuple[int, int, int, int,
     if not overwrite:
         message = f"Report already exists: {output}; use --overwrite to replace it"
         raise FileExistsError(message)
+    # SMB may report a link count of one for multiple names. DRIVE_FIXED
+    # identifies local fixed storage, including when a drive letter is used.
+    if os.name == "nt" and ctypes.windll.kernel32.GetDriveTypeW(output.anchor) != 3:
+        message = f"Cannot verify hard links for overwrite on this drive; choose a new report path: {output}"
+        raise ValueError(message)
     metadata = output.stat()
-    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink > 1:
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
         message = f"Existing report must be a regular file without other hard links: {output}"
         raise ValueError(message)
     return metadata.st_dev, metadata.st_ino, metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns

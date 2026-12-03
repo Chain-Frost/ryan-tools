@@ -20,9 +20,10 @@ are selected. `--write`/`--no-write` (or `--preview`) and
 Preview creates neither report nor log; write runs create only the report.
 Existing reports are protected unless overwrite is explicitly selected. Report
 publication uses owned sibling staging, refuses linked/raster/hard-linked
-outputs, and rechecks the destination before publication. Keep the destination
-directory under your control: an explicit overwrite is not a filesystem-wide
-transaction against concurrent third-party replacements. Unsupported hard-link
+outputs, and rechecks the destination before publication. Windows overwrites
+require a local fixed drive because network filesystems can underreport hard
+links. Use a fresh report name on a UNC or mapped drive. Keep the destination
+directory under your control during publication. Unsupported hard-link
 publication on POSIX fails closed. Findings alone do not cause a nonzero exit;
 configuration, scan or publication failures do.
 
