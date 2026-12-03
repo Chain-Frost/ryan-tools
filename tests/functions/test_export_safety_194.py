@@ -236,7 +236,7 @@ def test_linked_parent_aliases_are_detected_before_writing(tmp_path: Path) -> No
 
 def test_single_excel_is_not_visible_during_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     output = tmp_path / "report.xlsx"
-    write = pd.DataFrame.to_excel  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+    write = pd.DataFrame.to_excel
 
     def observe(frame: pd.DataFrame, *args: object, **kwargs: object) -> None:
         assert not output.exists()

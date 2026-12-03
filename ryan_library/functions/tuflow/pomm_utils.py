@@ -107,14 +107,13 @@ def _mean_coverage_findings(
         observed_counts = finite_counts + unusable_counts
         bad_bins: list[str] = []
         unusable_bins: list[str] = []
-        for position, (_, row) in enumerate(group.iterrows()):
-            count = observed_counts.iloc[position]
+        labels = group.get("duration_text", Series("unknown", index=group.index, dtype="object"))
+        for label, count, unusable in zip(labels, observed_counts, unusable_counts, strict=True):
             if pd.isna(count) or count != expected_tp_count:
                 count_text = "unknown" if pd.isna(count) else f"{count:g}"
-                bad_bins.append(f"{row.get('duration_text', 'unknown')}: {count_text}")
-            unusable = unusable_counts.iloc[position]
+                bad_bins.append(f"{label}: {count_text}")
             if pd.notna(unusable) and unusable > 0:
-                unusable_bins.append(f"{row.get('duration_text', 'unknown')}: {unusable:g} unusable")
+                unusable_bins.append(f"{label}: {unusable:g} unusable")
         duration_notes: list[str] = []
         if missing:
             duration_notes.append("Missing intermediate durations (min): " + ", ".join(map(str, missing)))
@@ -140,12 +139,15 @@ def _mean_coverage_findings(
         )
     result = peak_rows.merge(DataFrame(findings), on=keys, how="left", validate="one_to_one")
     boundary_warnings: list[str] = []
-    for _, row in result.iterrows():
-        peak = _duration_minutes(row.get("mean_Duration", row.get("duration_text")))
+    peak_durations = result.get("mean_Duration", result.get("duration_text", Series(index=result.index, dtype="object")))
+    for duration, minimum, maximum in zip(
+        peak_durations, result["min_duration_tested_minutes"], result["max_duration_tested_minutes"], strict=True
+    ):
+        peak = _duration_minutes(duration)
         bounds: list[str] = []
-        if peak == row["min_duration_tested_minutes"]:
+        if peak == minimum:
             bounds.append("minimum")
-        if peak == row["max_duration_tested_minutes"]:
+        if peak == maximum:
             bounds.append("maximum")
         boundary_warnings.append(
             "WARNING: Peak sourced from " + " and ".join(bounds) + " tested duration"
