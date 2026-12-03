@@ -134,7 +134,9 @@ def test_reach_routing_and_exclusion_inventory(tmp_path: Path, damaged_active: b
     assert report["unassigned_exclusion_area_m2"] == pytest.approx(0.0)
 
 
-@pytest.mark.parametrize(("analyse_exclusions", "wrong_mask"), [(False, False), (True, False), (False, True), (True, True)])
+@pytest.mark.parametrize(
+    ("analyse_exclusions", "wrong_mask"), [(False, False), (True, False), (False, True), (True, True)]
+)
 def test_entry_status_requires_persisted_omission_evidence(
     tmp_path: Path, analyse_exclusions: bool, wrong_mask: bool
 ) -> None:
@@ -160,9 +162,7 @@ def test_entry_status_requires_persisted_omission_evidence(
         domain, transform=transform, analyse_exclusions=not analyse_exclusions if wrong_mask else analyse_exclusions
     )
     entries = delineate_inflows(directions, elevations, [aoi], transform=transform, analyse_cells=mask)
-    write_inflow_products(
-        gis / "inflow_catchments.gpkg", aois=[aoi], inflows=entries, transform=transform, crs_wkt=crs
-    )
+    write_inflow_products(gis / "inflow_catchments.gpkg", aois=[aoi], inflows=entries, transform=transform, crs_wkt=crs)
     if wrong_mask:
         with pytest.raises(ValueError, match="Entry exclusion status differs"):
             verify_entry_routing(tmp_path)

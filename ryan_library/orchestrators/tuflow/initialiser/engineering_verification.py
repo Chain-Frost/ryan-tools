@@ -120,7 +120,7 @@ def _read_grid(project: Path) -> RoutingGrid:
 
 
 def _rows(path: Path, grid: RoutingGrid, layer: str | None = None) -> list[fiona.model.Feature]:
-    with (fiona.open(path) if layer is None else fiona.open(path, layer=layer)) as src:
+    with fiona.open(path) if layer is None else fiona.open(path, layer=layer) as src:
         _require(bool(src.crs_wkt) and CRS.from_wkt(src.crs_wkt) == grid.crs, f"Wrong CRS: {path}, {layer}")
         return list(src)
 
