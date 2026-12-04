@@ -141,7 +141,7 @@ configures the QGIS and ryan-tools MCP servers only as needed, preserving other
 settings and backing up any changed Codex configuration. `install-from-pypi.bat` is the explicit PyPI entry point;
 `install-ryan-tools.bat` forwards to it.
 The installers select the highest installed Python 3 release through the Windows launcher; override with `RYAN_TOOLS_PYTHON` to select a particular interpreter.
-On Python 3.15, the normal installation uses binary lazrs and h5py packages, with a SHA-256-verified h5py wheel selected from the existing GIS wheel provider's release because the index does not list it. A dependency fix in a checkout does not change the PyPI installer until the corrected distribution is published. Pip enforces Python-version metadata. Python versions below 3.11 are unsupported. The PyPI installer also recognises the `openai.chatgpt` Codex extension in VS Code, even without the Codex CLI.
+On Python 3.15, the normal installation uses binary lazrs and h5py packages, with an additional h5py wheel candidate from the existing GIS wheel provider's release because the index does not list it. Pip selects the compatible version from the available candidates. A dependency fix in a checkout does not change the PyPI installer until the corrected distribution is published. Pip enforces Python-version metadata. Python versions below 3.11 are unsupported. The PyPI installer also recognises the `openai.chatgpt` Codex extension in VS Code, even without the Codex CLI.
 For developers, `build-and-install-local-wheel.bat` builds and installs a local wheel, including
 installing or updating its dependencies and the QGIS MCP bridge.
 `build-and-force-reinstall-local-wheel.bat` builds locally and forcibly reinstalls only that wheel

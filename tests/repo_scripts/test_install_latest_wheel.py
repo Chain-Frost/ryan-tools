@@ -58,7 +58,7 @@ def test_normal_commands_pin_accepted_parser_and_preserve_gis_wheels() -> None:
         ("linux", (3, 15), "linux-x86_64", False, None),
     ],
 )
-def test_python315_h5py_wheel_is_selected_for_the_interpreter(
+def test_python315_h5py_candidate_matches_the_interpreter(
     monkeypatch: pytest.MonkeyPatch,
     platform: str,
     version: tuple[int, int],
@@ -79,18 +79,21 @@ def test_python315_h5py_wheel_is_selected_for_the_interpreter(
     )
     monkeypatch.setattr(installer.sysconfig, "get_platform", lambda: platform_tag)
     monkeypatch.setattr(installer.sysconfig, "get_config_var", lambda _name: free_threaded)
-    requirements = installer.python315_h5py_requirements()
+    options = installer.python315_h5py_options()
     commands = installer.normal_install_commands("ryan-tools[mcp]", skip_qgis_mcp=True)
+    assert not any(argument.startswith("h5py @ ") for command in commands for argument in command)
     if expected_tag is None:
-        assert requirements == []
-        assert not any(argument.startswith("h5py @ ") for command in commands for argument in command)
+        assert options == []
+        assert "h5py" not in commands[0]
     else:
-        assert len(requirements) == 1
-        requirement = requirements[0]
-        assert f"h5py-3.16.0-{expected_tag}.whl#sha256=" in requirement
-        assert len(requirement.split("#sha256=")[1]) == 64
-        assert requirement in commands[0]
-        assert requirement in commands[-1]
+        assert len(options) == 1
+        option = options[0]
+        assert option.startswith("--find-links=")
+        assert f"h5py-3.16.0-{expected_tag}.whl#sha256=" in option
+        assert len(option.split("#sha256=")[1]) == 64
+        assert option in commands[0]
+        assert "h5py" in commands[0]
+        assert option in commands[-1]
         assert "--no-deps" not in commands[0]
         assert "--no-deps" not in commands[-1]
 

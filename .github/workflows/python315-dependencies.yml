@@ -79,7 +79,7 @@ jobs:
           $wheels = @(Get-ChildItem -LiteralPath dist -Filter "ryan_tools-*.whl" -File)
           if ($wheels.Count -ne 1) { throw "Expected one verified wheel." }
           $parser = (Get-Content -Raw repo-scripts/pytuflow-requirement.txt).Trim()
-          $h5py = @(python -c "import sys; sys.path.insert(0, 'repo-scripts'); from install_latest_wheel import python315_h5py_requirements; print('\n'.join(python315_h5py_requirements()))")
+          $h5py = @(python -c "import sys; sys.path.insert(0, 'repo-scripts'); from install_latest_wheel import python315_h5py_options; print('\n'.join(python315_h5py_options()))")
           if ($LASTEXITCODE -ne 0 -or $h5py.Count -ne 1) { throw "Expected one matching h5py wheel." }
           python -m pip install --only-binary=:all: --extra-index-url https://gisidx.github.io/gwi --report installed-dependencies.json "$($wheels[0].FullName)[mcp]" $parser gdal pytest @h5py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

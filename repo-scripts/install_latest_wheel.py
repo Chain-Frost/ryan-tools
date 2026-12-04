@@ -63,8 +63,8 @@ def _pip_install_command(*, disable_bytecode: bool = False) -> list[str]:
     ]
 
 
-def python315_h5py_requirements() -> list[str]:
-    """Supply the matching, hash-verified Windows wheel to pip's resolver."""
+def python315_h5py_options() -> list[str]:
+    """Offer the matching published wheel as an additional pip candidate."""
     if sys.platform != "win32" or sys.version_info[:2] != (3, 15) or sys.implementation.name != "cpython":
         return []
     platform_tag = sysconfig.get_platform().replace("-", "_")
@@ -73,11 +73,12 @@ def python315_h5py_requirements() -> list[str]:
     if digest is None:
         return []
     filename = f"h5py-3.16.0-cp315-{abi}-{platform_tag}.whl"
-    return [f"h5py @ {H5PY_WHEEL_RELEASE}/{filename}#sha256={digest}"]
+    return [f"--find-links={H5PY_WHEEL_RELEASE}/{filename}#sha256={digest}"]
 
 
 def _gis_dependency_command(*, disable_bytecode: bool = False) -> list[str]:
     """Build the binary-only GIS dependency installation command."""
+    h5py_options = python315_h5py_options()
     return [
         *_pip_install_command(disable_bytecode=disable_bytecode),
         "--extra-index-url",
@@ -86,7 +87,8 @@ def _gis_dependency_command(*, disable_bytecode: bool = False) -> list[str]:
         "fiona",
         "rasterio",
         "gdal",
-        *python315_h5py_requirements(),
+        *h5py_options,
+        *(["h5py"] if h5py_options else []),
     ]
 
 
@@ -122,7 +124,7 @@ def normal_install_commands(
             "--only-binary=gdal",
             "--only-binary=lazrs",
             "--only-binary=h5py",
-            *python315_h5py_requirements(),
+            *python315_h5py_options(),
             package,
             pinned_parser,
         ]
