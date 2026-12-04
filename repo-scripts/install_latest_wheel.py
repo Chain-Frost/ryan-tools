@@ -95,6 +95,8 @@ def normal_install_commands(
             "--only-binary=fiona",
             "--only-binary=rasterio",
             "--only-binary=gdal",
+            "--only-binary=lazrs",
+            "--only-binary=h5py",
             package,
             pinned_parser,
         ]

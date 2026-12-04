@@ -45,6 +45,8 @@ def test_normal_commands_pin_accepted_parser_and_preserve_gis_wheels() -> None:
     assert "--only-binary=fiona" in commands[-1]
     assert "--only-binary=rasterio" in commands[-1]
     assert "--only-binary=gdal" in commands[-1]
+    assert "--only-binary=lazrs" in commands[-1]
+    assert "--only-binary=h5py" in commands[-1]
 
 
 def test_legacy_migration_still_reinstalls_the_package_after_parser_replacement(

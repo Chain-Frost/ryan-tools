@@ -1,6 +1,6 @@
 # Development and execution environments
 
-`ryan-tools` officially supports Python 3.11–3.14 in the user's normal Python installation. Python 3.14 is the developer/CI baseline. Python 3.14 remains preferred for development; installers enforce dependency Python metadata. Users are not expected to create, understand
+`ryan-tools` targets Python 3.11–3.15 in the user's normal Python installation. Python 3.14 remains the established upper routine CI baseline and preferred development interpreter; focused Windows Python 3.15 dependency qualification is separate. Installers enforce dependency Python metadata. Users are not expected to create, understand
 or activate a virtual environment. Wrappers copied into project folders use the same installed `ryan-tools` package.
 
 Some QGIS, OSGeo4W and GDAL workflows use their application's Python or command environment instead. An operation working
@@ -57,7 +57,7 @@ This installs the current published `ryan-tools[mcp]` package from PyPI,
 the upstream QGIS MCP Python bridge and the [verified, local PyTuflow wheel](../repo-scripts/pytuflow-requirement.txt),
 built from exact contributor commit `0121101650fd` for upstream PR #17,
 using the highest installed Python 3 by default (overrideable with `RYAN_TOOLS_PYTHON`). Pip enforces Python-version metadata; Python versions below 3.11 are unsupported.
-Both normal installers bootstrap binary Fiona, Rasterio and GDAL, explicitly
+Both normal installers bootstrap binary Fiona, Rasterio and GDAL, require binary lazrs and h5py during the final dependency resolution, and explicitly
 reinstall only the accepted PyTuflow wheel, then resolve `ryan-tools` and the
 pinned parser together with their dependencies. This replaces an incompatible
 official parser even when its package version matches, without forcing a
@@ -69,7 +69,7 @@ the script safely configures its QGIS and ryan-tools MCP entries in the shared u
 it leaves Codex configuration untouched. Pass `--skip-codex` to disable automatic
 registration, `--skip-qgis-mcp` for headless/offline installation, or
 `--qgis-mcp-source <path>` to install the bridge from a local source.
-After updating Codex configuration, restart Codex or reload the Codex extension in VS Code. Python 3.11–3.14 remains the supported runtime for `ryan-tools`; `ryan-culverts` remains an independent dependency. The QGIS desktop plugin
+After updating Codex configuration, restart Codex or reload the Codex extension in VS Code. Python 3.11–3.15 is the supported runtime target for `ryan-tools`; `ryan-culverts` remains an independent dependency. The QGIS desktop plugin
 must still be installed and started through QGIS Plugin Manager.
 
 For developers working from the checkout, keep the local verified-wheel workflow:
@@ -382,8 +382,8 @@ The optional repository MCP server has separate installation and client configur
 
 ## Python compatibility validation
 
-Python 3.11–3.14 is supported; Python 3.14 remains preferred for development.
-The hosted test matrix exercises every supported minor version. The required Hosted tests aggregate
+Python 3.11–3.15 is the supported runtime target; Python 3.14 remains preferred for development.
+The routine hosted test matrix retains its Python 3.11/3.14 policy; dependency-related changes have a focused Python 3.15 Windows workflow. A complete Python 3.15 engineering and native application qualification is separate. The required Hosted tests aggregate
 fails if any matrix lane or its MCP contracts fail. Publishing controls are unchanged.
 The CI Policy dependency profile uses [typing constraints](../repo-scripts/ci-typing-constraints.txt)
 to check the 3.11 API surface; runtime/test dependency groups remain complete and unconstrained by that file.
