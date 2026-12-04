@@ -14,6 +14,7 @@ on:
       - tests/functions/test_lidar_processing.py
       - tests/functions/test_lazrs_roundtrip.py
       - tests/repo_scripts/test_install_latest_wheel.py
+      - tests/repo_scripts/test_install_from_pypi.py
       - .github/workflows/python315-dependencies.yml
   workflow_dispatch:
 
@@ -85,7 +86,7 @@ jobs:
           python -m pip check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run installer command regressions
-        run: python -m pytest --noconftest -q -ra tests/repo_scripts/test_install_latest_wheel.py
+        run: python -m pytest --noconftest -q -ra tests/repo_scripts/test_install_latest_wheel.py tests/repo_scripts/test_install_from_pypi.py
       - name: Verify native GIS and HDF5 coexist and installed parser is usable
         shell: pwsh
         run: |

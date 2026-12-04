@@ -194,6 +194,8 @@ def test_pinned_parser_replaces_same_version_before_full_dependency_resolution(
     commands = installer.pip_commands(skip_qgis_mcp=True)
     parser_command, package_command = commands[-2:]
     parser_command[-1] = str(accepted)
+    # Replace the Windows 3.15 provider wheel input as well: this test is offline.
+    package_command = [argument for argument in package_command if not argument.startswith("h5py @ ")]
     package_command[-2:] = [str(consumer), str(accepted)]
     options = [
         "--prefix",

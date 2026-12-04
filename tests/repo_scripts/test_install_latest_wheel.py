@@ -78,7 +78,7 @@ def test_python315_h5py_wheel_is_selected_for_the_interpreter(
         ),
     )
     monkeypatch.setattr(installer.sysconfig, "get_platform", lambda: platform_tag)
-    monkeypatch.setattr(installer.sysconfig, "get_config_var", lambda name: free_threaded)
+    monkeypatch.setattr(installer.sysconfig, "get_config_var", lambda _name: free_threaded)
     requirements = installer.python315_h5py_requirements()
     commands = installer.normal_install_commands("ryan-tools[mcp]", skip_qgis_mcp=True)
     if expected_tag is None:
@@ -89,8 +89,10 @@ def test_python315_h5py_wheel_is_selected_for_the_interpreter(
         requirement = requirements[0]
         assert f"h5py-3.16.0-{expected_tag}.whl#sha256=" in requirement
         assert len(requirement.split("#sha256=")[1]) == 64
-        assert requirement in commands[0] and requirement in commands[-1]
-        assert "--no-deps" not in commands[0] and "--no-deps" not in commands[-1]
+        assert requirement in commands[0]
+        assert requirement in commands[-1]
+        assert "--no-deps" not in commands[0]
+        assert "--no-deps" not in commands[-1]
 
 
 def test_legacy_migration_still_reinstalls_the_package_after_parser_replacement(
