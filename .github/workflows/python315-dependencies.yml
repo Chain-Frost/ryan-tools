@@ -13,6 +13,7 @@ on:
       - ryan_library/functions/lidar_processing.py
       - tests/functions/test_lidar_processing.py
       - tests/functions/test_lazrs_roundtrip.py
+      - tests/repo_scripts/test_install_latest_wheel.py
       - .github/workflows/python315-dependencies.yml
   workflow_dispatch:
 
@@ -37,6 +38,8 @@ jobs:
           python -m pip install --only-binary=:all: --report laz-install.json @requirements loguru pytest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "import json; rows = json.load(open('laz-install.json'))['install']; urls = [r['download_info']['url'] for r in rows if r['metadata']['name'].lower() == 'lazrs']; print(urls); assert len(urls) == 1 and urls[0].endswith('.whl')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from importlib.metadata import requires; print('Published laspy dependencies:', requires('laspy'))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -75,10 +78,14 @@ jobs:
           $wheels = @(Get-ChildItem -LiteralPath dist -Filter "ryan_tools-*.whl" -File)
           if ($wheels.Count -ne 1) { throw "Expected one verified wheel." }
           $parser = (Get-Content -Raw repo-scripts/pytuflow-requirement.txt).Trim()
-          python -m pip install --only-binary=:all: --extra-index-url https://gisidx.github.io/gwi --report installed-dependencies.json "$($wheels[0].FullName)[mcp]" $parser gdal
+          $h5py = @(python -c "import sys; sys.path.insert(0, 'repo-scripts'); from install_latest_wheel import python315_h5py_requirements; print('\n'.join(python315_h5py_requirements()))")
+          if ($LASTEXITCODE -ne 0 -or $h5py.Count -ne 1) { throw "Expected one matching h5py wheel." }
+          python -m pip install --only-binary=:all: --extra-index-url https://gisidx.github.io/gwi --report installed-dependencies.json "$($wheels[0].FullName)[mcp]" $parser gdal pytest @h5py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run installer command regressions
+        run: python -m pytest --noconftest -q -ra tests/repo_scripts/test_install_latest_wheel.py
       - name: Verify native GIS and HDF5 coexist and installed parser is usable
         shell: pwsh
         run: |

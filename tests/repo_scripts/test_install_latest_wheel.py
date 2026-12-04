@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -47,6 +47,50 @@ def test_normal_commands_pin_accepted_parser_and_preserve_gis_wheels() -> None:
     assert "--only-binary=gdal" in commands[-1]
     assert "--only-binary=lazrs" in commands[-1]
     assert "--only-binary=h5py" in commands[-1]
+
+
+@pytest.mark.parametrize(
+    ("platform", "version", "platform_tag", "free_threaded", "expected_tag"),
+    [
+        ("win32", (3, 15), "win-amd64", False, "cp315-cp315-win_amd64"),
+        ("win32", (3, 15), "win-arm64", True, "cp315-cp315t-win_arm64"),
+        ("win32", (3, 14), "win-amd64", False, None),
+        ("linux", (3, 15), "linux-x86_64", False, None),
+    ],
+)
+def test_python315_h5py_wheel_is_selected_for_the_interpreter(
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    version: tuple[int, int],
+    platform_tag: str,
+    free_threaded: bool,
+    expected_tag: str | None,
+) -> None:
+    installer = _installer()
+    monkeypatch.setattr(
+        installer,
+        "sys",
+        SimpleNamespace(
+            platform=platform,
+            version_info=version,
+            implementation=SimpleNamespace(name="cpython"),
+            executable=sys.executable,
+        ),
+    )
+    monkeypatch.setattr(installer.sysconfig, "get_platform", lambda: platform_tag)
+    monkeypatch.setattr(installer.sysconfig, "get_config_var", lambda name: free_threaded)
+    requirements = installer.python315_h5py_requirements()
+    commands = installer.normal_install_commands("ryan-tools[mcp]", skip_qgis_mcp=True)
+    if expected_tag is None:
+        assert requirements == []
+        assert not any(argument.startswith("h5py @ ") for command in commands for argument in command)
+    else:
+        assert len(requirements) == 1
+        requirement = requirements[0]
+        assert f"h5py-3.16.0-{expected_tag}.whl#sha256=" in requirement
+        assert len(requirement.split("#sha256=")[1]) == 64
+        assert requirement in commands[0] and requirement in commands[-1]
+        assert "--no-deps" not in commands[0] and "--no-deps" not in commands[-1]
 
 
 def test_legacy_migration_still_reinstalls_the_package_after_parser_replacement(

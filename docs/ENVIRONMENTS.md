@@ -57,6 +57,8 @@ This installs the current published `ryan-tools[mcp]` package from PyPI,
 the upstream QGIS MCP Python bridge and the [verified, local PyTuflow wheel](../repo-scripts/pytuflow-requirement.txt),
 built from exact contributor commit `0121101650fd` for upstream PR #17,
 using the highest installed Python 3 by default (overrideable with `RYAN_TOOLS_PYTHON`). Pip enforces Python-version metadata; Python versions below 3.11 are unsupported.
+On Windows CPython 3.15, the GIS bootstrap and normal package resolution also supply a SHA-256-verified h5py 3.16.0 wheel from the existing GIS wheel provider's release. Its index does not expose that wheel. The resolver still enforces all package metadata; Windows Python 3.11–3.14 retains its established h5py bound.
+
 Both normal installers bootstrap binary Fiona, Rasterio and GDAL, require binary lazrs and h5py during the final dependency resolution, and explicitly
 reinstall only the accepted PyTuflow wheel, then resolve `ryan-tools` and the
 pinned parser together with their dependencies. This replaces an incompatible

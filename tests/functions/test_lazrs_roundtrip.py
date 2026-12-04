@@ -17,9 +17,11 @@ from ryan_library.functions.lidar_processing import convert_laz_to_las
 def test_lazrs_roundtrip(tmp_path: Path, point_format: int, version: str, parallel: bool) -> None:
     backend = laspy.LazBackend.LazrsParallel if parallel else laspy.LazBackend.Lazrs
     assert backend.is_available()
-    original = laspy.create(point_format=point_format, file_version=version)
-    original.header.scales = np.array([0.25, 0.5, 0.125])
-    original.header.offsets = np.array([1000.0, -2000.0, 10.0])
+    header = laspy.LasHeader(point_format=point_format, version=version)
+    header.scales = np.array([0.25, 0.5, 0.125])
+    header.offsets = np.array([1000.0, -2000.0, 10.0])
+    # Construct the scale-aware point record with the same scaling as its header.
+    original = laspy.LasData(header)
     original.X = np.array([-13, 0, 1, 42], dtype=np.int32)
     original.Y = np.array([8, -19, 22, 0], dtype=np.int32)
     original.Z = np.array([100, 101, -3, 0], dtype=np.int32)
@@ -30,6 +32,11 @@ def test_lazrs_roundtrip(tmp_path: Path, point_format: int, version: str, parall
     original.gps_time = np.array([1.0, 2.5, 3.0, 4.25])
     original.red = np.array([0, 123, 456, 65535], dtype=np.uint16)
     original.header.vlrs.append(laspy.VLR(user_id="ryan-tools", record_id=42, record_data=b"synthetic LAZ"))
+
+    expected_xyz = np.array(
+        [[996.75, -1996.0, 22.5], [1000.0, -2009.5, 22.625], [1000.25, -1989.0, 9.625], [1010.5, -2000.0, 10.0]]
+    )
+    np.testing.assert_array_equal(original.xyz, expected_xyz)
 
     compressed_path = tmp_path / "source.laz"
     original.write(compressed_path, laz_backend=backend)
@@ -48,11 +55,10 @@ def test_lazrs_roundtrip(tmp_path: Path, point_format: int, version: str, parall
         assert actual.header.point_count == 4
         np.testing.assert_array_equal(actual.header.scales, original.header.scales)
         np.testing.assert_array_equal(actual.header.offsets, original.header.offsets)
-        np.testing.assert_array_equal(actual.header.mins, original.xyz.min(axis=0))
-        np.testing.assert_array_equal(actual.header.maxs, original.xyz.max(axis=0))
+        np.testing.assert_array_equal(actual.xyz, expected_xyz)
+        np.testing.assert_array_equal(actual.header.mins, expected_xyz.min(axis=0))
+        np.testing.assert_array_equal(actual.header.maxs, expected_xyz.max(axis=0))
         np.testing.assert_array_equal(actual.header.number_of_points_by_return[:2], [2, 2])
         assert [
-            (vlr.user_id, vlr.record_id, vlr.record_data)
-            for vlr in actual.header.vlrs
-            if vlr.user_id == "ryan-tools"
+            (vlr.user_id, vlr.record_id, vlr.record_data) for vlr in actual.header.vlrs if vlr.user_id == "ryan-tools"
         ] == [("ryan-tools", 42, b"synthetic LAZ")]
