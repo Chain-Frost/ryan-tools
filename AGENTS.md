@@ -33,8 +33,10 @@ are removed alongside their `.gitmodules` entries; do not reintroduce them or lo
 ## Coding conventions
 
 - Support Python 3.11–3.15 using Python 3.11-compatible syntax; prefer Python 3.14 for development.
-  Ordinary PR CI uses Python 3.11 only. Main-push CI uses Python 3.11 and 3.14 before release.
-  Python 3.12 and 3.13 remain supported but are not routine CI lanes. Dependency changes also require the focused Windows Python 3.15 compatibility check; broader 3.15 qualification remains separate.
+  Ordinary PR runtime CI uses Python 3.11 only; changes to the main CI workflow exercise both runtime endpoints.
+  Main-push CI uses Python 3.11 and 3.15 before release. Python 3.12–3.14 remain supported and can be selected
+  in the full manual matrix. Dependency changes also require the focused Windows Python 3.15 check.
+  The separate strict typing profile retains Python 3.14 and targets Python 3.11.
 - Within `ryan_library`, prefer explicit relative imports for intra-package dependencies. Wrappers and other code outside
   the package should import `ryan_library` absolutely; import vendored packages through their public package paths.
 - Format Python with `ruff format` using the 120-character line length configured in `ruff.toml`.
@@ -117,7 +119,7 @@ Use the change-type matrix in [`docs/DEVELOPMENT_GUIDE.md`](docs/DEVELOPMENT_GUI
   forwarding or warning checks.
 - Use synthetic fixtures where proprietary project data cannot be shared.
 - For documentation-only changes, verify links, commands, paths and behavioural claims against the current repository.
-- Windows with Python 3.14 is the primary acceptance environment. Use Ubuntu for inexpensive portable checks or a
+- Windows with Python 3.15 is the latest runtime and installed-package acceptance environment. Use Ubuntu for inexpensive portable checks or a
   specific POSIX compatibility contract when it reduces cost or latency; Linux success does not replace Windows,
   installed-wheel or native application acceptance.
 - CI may use task-specific dependency profiles. Preserve the declared user/developer environment in `pyproject.toml`

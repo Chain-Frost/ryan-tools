@@ -1,6 +1,6 @@
 # Development and execution environments
 
-`ryan-tools` targets Python 3.11–3.15 in the user's normal Python installation. Python 3.14 remains the established upper routine CI baseline and preferred development interpreter; focused Windows Python 3.15 dependency qualification is separate. Installers enforce dependency Python metadata. Users are not expected to create, understand
+`ryan-tools` targets Python 3.11–3.15 in the user's normal Python installation. Python 3.14 remains preferred for development and the strict typing environment; Python 3.11/3.15 are the runtime CI endpoints. Installers enforce dependency Python metadata. Users are not expected to create, understand
 or activate a virtual environment. Wrappers copied into project folders use the same installed `ryan-tools` package.
 
 Some QGIS, OSGeo4W and GDAL workflows use their application's Python or command environment instead. An operation working
@@ -167,7 +167,7 @@ py -3.14 repo-scripts\verify_wheel.py
 
 ## GitHub Actions CI
 
-Windows/Python 3.14 is the primary runtime, typing and installed-package acceptance environment. Ubuntu runs
+Windows/Python 3.11 and 3.15 are the minimum/latest runtime acceptance environments. Windows/Python 3.14 remains the strict typing environment. Ubuntu runs
 inexpensive portable checks and the existing focused POSIX filesystem-security regressions. Linux success is not
 substitute evidence for Windows, QGIS, OSGeo4W or other native applications.
 
@@ -179,12 +179,12 @@ from starting. The required `Policy` check also explicitly fails if preflight fa
 
 | Check | Environment and responsibility |
 | --- | --- |
-| Ruff and whitespace | Ubuntu/Python 3.14; complete-PR file scope, patch whitespace, pinned Ruff, actionlint, documentation and logging checks |
+| Ruff and whitespace | Ubuntu/Python 3.11 (PR) or 3.15 (main/manual); complete-PR file scope, patch whitespace, pinned Ruff, actionlint, documentation and logging checks |
 | Policy | Windows/Python 3.14 strict typing when Python inputs changed; inexpensive Ubuntu status reporting otherwise |
-| Hosted tests | Windows/Python 3.14; early CI-scope contracts, full hosted selection, explicit MCP profiling, compilation and export checks |
+| Hosted tests | Windows/Python 3.11 on ordinary PRs; 3.11 and 3.15 on CI workflow changes and main; optional full manual matrix; early CI-scope contracts, full hosted selection, explicit MCP profiling, compilation and export checks |
 | MCP smoke | Inexpensive status gate requiring successful Windows Hosted tests and explicit MCP acceptance output |
-| Package | Windows/Python 3.14; real wheel construction, verification and isolated installed-package/copied-wrapper acceptance |
-| POSIX wrapper security | Small Ubuntu/Python 3.14 static inventory, SQLite locking and descriptor-safety checks |
+| Package | Windows/Python 3.11 on ordinary PRs or 3.15 on CI workflow changes/main/manual; real wheel construction, verification and isolated installed-package/copied-wrapper acceptance |
+| POSIX wrapper security | Small Ubuntu/Python 3.11 (ordinary PR) or 3.15 (CI changes/main/manual) static inventory, SQLite locking and descriptor-safety checks |
 
 The scope helper compares the complete PR base-to-head diff with rename detection disabled. Moving Python code to a
 Markdown filename still requires full runtime validation. Only a known, nonempty, entirely Markdown PR diff can skip
@@ -385,8 +385,14 @@ The optional repository MCP server has separate installation and client configur
 ## Python compatibility validation
 
 Python 3.11–3.15 is the supported runtime target; Python 3.14 remains preferred for development.
-The routine hosted test matrix retains its Python 3.11/3.14 policy; dependency-related changes have a focused Python 3.15 Windows workflow. A complete Python 3.15 engineering and native application qualification is separate. The required Hosted tests aggregate
-fails if any matrix lane or its MCP contracts fail. Publishing controls are unchanged.
-The CI Policy dependency profile uses [typing constraints](../repo-scripts/ci-typing-constraints.txt)
-to check the 3.11 API surface; runtime/test dependency groups remain complete and unconstrained by that file.
+The routine hosted test matrix runs Python 3.11 for ordinary PRs, and Python 3.11 and 3.15 on changes to the main
+CI workflow and on every main push. Manual Python CI dispatch defaults to the endpoints; select `all_versions`
+to test all supported minor versions (3.11–3.15). Dependency-related PRs also run the focused Windows Python 3.15
+dependency workflow. The pandas 2.3.3 compatibility regression runs on the compatible older lanes, not on 3.15,
+because that release has no 3.15 wheel. The required Hosted tests aggregate fails if any matrix lane or its MCP
+contracts fail. The release builder uses Python 3.15; publication controls are unchanged. Native application
+qualification remains separate.
+The CI Policy dependency profile retains Python 3.14 and uses [typing constraints](../repo-scripts/ci-typing-constraints.txt)
+to check the 3.11 API surface. The previously passing NumPy and stub revisions have compatible wheels and annotations;
+runtime/test dependency groups remain complete and unconstrained by that file.
 See the [migration record](work/2026-11-24-python311-compatibility.md) for exact environments and limitations.

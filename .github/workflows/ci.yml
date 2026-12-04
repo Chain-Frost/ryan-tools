@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      all_versions:
+        description: Run all supported Windows Python runtime versions (3.11–3.15)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,6 +29,7 @@ jobs:
     outputs:
       full: ${{ steps.scope.outputs.full }}
       has_types: ${{ steps.scope.outputs.type_files != '[]' }}
+      runtime_versions: ${{ steps.runtime-matrix.outputs.versions }}
     steps:
       - name: Checkout repository with comparison history
         uses: actions/checkout@v6
@@ -33,7 +39,7 @@ jobs:
       - name: Set up selected Python for inexpensive checks
         uses: actions/setup-python@v6
         with:
-          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.14' }}
+          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.15' }}
           cache: pip
           cache-dependency-path: pyproject.toml
 
@@ -51,6 +57,23 @@ jobs:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || format('{0}^', github.sha) }}
           CI_SCOPE_PATH: ${{ runner.temp }}/ci-scope.json
         run: python repo-scripts/ci_scope.py
+
+      - name: Select supported runtime qualification matrix
+        id: runtime-matrix
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || format('{0}^', github.sha) }}
+          ALL_VERSIONS: ${{ inputs.all_versions }}
+        run: |
+          if [[ "$EVENT_NAME" == workflow_dispatch && "$ALL_VERSIONS" == true ]]; then
+            echo 'versions=["3.11","3.12","3.13","3.14","3.15"]' >> "$GITHUB_OUTPUT"
+          elif [[ "$EVENT_NAME" != pull_request ]] || ! git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- .github/workflows/ci.yml; then
+            # Exercise a changed CI workflow at both endpoints before main/release.
+            echo 'versions=["3.11","3.15"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'versions=["3.11"]' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Check patch whitespace
         if: steps.scope.outputs.comparison_available == 'true'
@@ -128,7 +151,7 @@ jobs:
       - name: Set up selected Python
         uses: actions/setup-python@v6
         with:
-          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.14' }}
+          python-version: ${{ contains(fromJSON(needs.fast-checks.outputs.runtime_versions), '3.15') && '3.15' || '3.11' }}
 
       - name: Install focused test dependency
         run: python -m pip install pytest
@@ -183,8 +206,8 @@ jobs:
         if: needs.fast-checks.outputs.has_types == 'true'
         uses: actions/setup-python@v6
         with:
-          # Static tooling needs Python >=3.12 for Rasterio stubs; Pyright still targets 3.11.
-          # The separate hosted-test lane executes the minimum Python 3.11 runtime.
+          # The accepted NumPy 2.3.5 typing profile has wheels through Python 3.14.
+          # Keep strict Pyright targeting 3.11; this is tooling, not a runtime lane.
           python-version: '3.14'
           cache: pip
           cache-dependency-path: |
@@ -276,8 +299,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Minimum on PRs; minimum and latest on main/manual qualification.
-        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11"]' || '["3.11","3.14"]') }}
+        # Minimum on ordinary PRs; qualify changed CI and main at both endpoints.
+        python-version: ${{ fromJSON(needs.fast-checks.outputs.runtime_versions) }}
 
     steps:
       - name: Checkout repository
@@ -340,7 +363,10 @@ jobs:
       - name: Install runtime, MCP and hosted-test dependencies
         shell: pwsh
         run: |
-          python -m pip install -r repo-scripts/ci-test-requirements.txt
+          $h5pyOptions = @(python -c "import sys; sys.path.insert(0, 'repo-scripts'); from install_latest_wheel import python315_h5py_options; print('\n'.join(python315_h5py_options()))")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $h5pyOptions = @($h5pyOptions | Where-Object { $_ })
+          python -m pip install --only-binary=h5py --only-binary=lazrs @h5pyOptions -r repo-scripts/ci-test-requirements.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify installed parser wheel origin and SHA-256
@@ -399,6 +425,9 @@ jobs:
       # numeric values, representative-event identity and XLSX schemas.
       # Keep the default-environment suite and MCP acceptance above as the primary gates.
       - name: Run focused POMM compatibility tests with pandas 2.3.3
+        # pandas 2.3.3 has no CPython 3.15 wheel. The 3.11 lane still runs
+        # this regression on every full PR/main run; 3.15 runs the default suite.
+        if: matrix.python-version != '3.15'
         shell: pwsh
         run: |
           python -m pip install --only-binary=:all: "pandas==2.3.3"
@@ -465,7 +494,7 @@ jobs:
       - name: Set up selected Python
         uses: actions/setup-python@v6
         with:
-          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.14' }}
+          python-version: ${{ contains(fromJSON(needs.fast-checks.outputs.runtime_versions), '3.15') && '3.15' || '3.11' }}
           cache: pip
           cache-dependency-path: |
             pyproject.toml

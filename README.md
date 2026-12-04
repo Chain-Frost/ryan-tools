@@ -17,7 +17,7 @@ on 18 October 2026. Import maintained modules directly instead (breaking change)
 
 ## Project status
 
-Python 3.11–3.15 is the supported runtime target. Python 3.14 remains the preferred development interpreter and the established upper routine CI baseline; Python 3.15 installation and dependency compatibility have a separate focused Windows check. Maintained library code, orchestrators and unversioned wrappers follow the current
+Python 3.11–3.15 is the supported runtime target. Python 3.14 remains the preferred development interpreter. Routine PR runtime CI uses 3.11; main and release validation use the 3.11/3.15 endpoints, and dependency changes have a focused Windows 3.15 check. Maintained library code, orchestrators and unversioned wrappers follow the current
 repository standards; older standalone, versioned and compatibility files remain where they still support migration or
 narrow workflows.
 
