@@ -244,6 +244,18 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def _report_destination(args: argparse.Namespace, run_started: datetime) -> Path | None:
+    if args.no_report:
+        return None
+    path = args.report or args.output_root.absolute() / REPORT_TEMPLATE.format(
+        stamp=run_started.strftime("%Y%m%d_%H%M%S")
+    )
+    if path.exists() or path.is_symlink():
+        msg = f"Report already exists: {path}; choose a new path or --no-report."
+        raise FileExistsError(msg)
+    return path
+
+
 def main(args: argparse.Namespace | None = None) -> int:
     """Run the configured maximum-raster workflow with installed-package identity."""
     if args is None:
@@ -253,11 +265,6 @@ def main(args: argparse.Namespace | None = None) -> int:
     ogr.UseExceptions()
 
     run_started = datetime.now()
-    report_path = None
-    if not args.no_report:
-        report_path = args.report or args.output_root.absolute() / REPORT_TEMPLATE.format(
-            stamp=run_started.strftime("%Y%m%d_%H%M%S")
-        )
     versions = tuple(args.version or VERSION_NAMES)
     aeps = tuple(dict.fromkeys(args.aep or DEFAULT_AEPS))
     grid_types = tuple(args.grid or GRID_TYPES)
@@ -265,9 +272,7 @@ def main(args: argparse.Namespace | None = None) -> int:
     build_overviews = not args.no_overviews
 
     try:
-        if report_path is not None and (report_path.exists() or report_path.is_symlink()):
-            msg = f"Report already exists: {report_path}; choose a new path or --no-report."
-            raise FileExistsError(msg)
+        report_path = _report_destination(args, run_started)
         groups = tuple(parse_source_group(value) for value in args.group) if args.group is not None else DEFAULT_GROUPS
         main_zones = load_zone_catalog(args.main_zones.absolute(), args.zone_field)
         fg_zones = (

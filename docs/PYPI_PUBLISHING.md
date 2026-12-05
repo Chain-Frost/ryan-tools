@@ -69,6 +69,8 @@ The publisher checks the source SHA, project metadata, GitHub Release and
 OIDC. The separate wheel-asset workflow attaches the byte-for-byte verified
 PyPI wheel to GitHub Releases. No wheels should be committed into `dist/`.
 
+Main runtime validation must pass on Windows Python 3.11 and 3.15. The release builder and publication tooling use Python 3.15.
+
 **No periodic or manually dispatched publication actions exist.**
 The chain is a successful post-merge CI run, a release-decision workflow,
 the separately trusted PyPI publisher and optional wheel asset attachment.

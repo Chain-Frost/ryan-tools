@@ -1124,7 +1124,9 @@ def write_report(
     info_sheet.column_dimensions["B"].width = 110
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(prefix=f".{path.stem}_building_", suffix=".xlsx", dir=path.parent, delete=False) as handle:
+    with tempfile.NamedTemporaryFile(
+        prefix=f".{path.stem}_building_", suffix=".xlsx", dir=path.parent, delete=False
+    ) as handle:
         temporary = Path(handle.name)
     try:
         workbook.save(temporary)
