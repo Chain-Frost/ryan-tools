@@ -503,7 +503,9 @@ def test_dry_run_refuses_existing_report_before_discovery(tmp_path: Path, monkey
     pipeline = load_pipeline()
     report = tmp_path / "summary.xlsx"
     report.write_bytes(b"previous report")
-    monkeypatch.setattr(sys, "argv", ["tuflow_maximum_pipeline.py", "--dry-run", "--report", str(report), "--overwrite"])
+    monkeypatch.setattr(
+        sys, "argv", ["tuflow_maximum_pipeline.py", "--dry-run", "--report", str(report), "--overwrite"]
+    )
 
     def unexpected_discovery(*_args: object, **_kwargs: object) -> None:
         pytest.fail("Report collision must be rejected before discovery.")
