@@ -305,6 +305,42 @@ def test_publish_failure_restores_previous_raster_overview_pair(
     assert temporary_overview.read_bytes() == b"replacement-overview"
 
 
+@pytest.mark.parametrize("mask_owner", ["destination", "temporary"])
+def test_publish_refuses_external_mask_without_mutation(tmp_path: Path, mask_owner: str) -> None:
+    destination = tmp_path / "result.tif"
+    temporary = tmp_path / "new.tif"
+    files = {
+        destination: b"previous raster",
+        maximum_rasters.overview_path(destination): b"previous overview",
+        temporary: b"new raster",
+        maximum_rasters.overview_path(temporary): b"new overview",
+        Path(f"{destination if mask_owner == 'destination' else temporary}.msk"): b"external mask",
+    }
+    for path, data in files.items():
+        path.write_bytes(data)
+    with pytest.raises(RuntimeError, match="External mask sidecar"):
+        maximum_rasters.publish_output(temporary, destination, build_overviews=True)
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == files
+
+
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_existing_output_mask_refuses_incremental_processing(tmp_path: Path, overwrite: bool) -> None:
+    source = tmp_path / "source.tif"
+    zone = tmp_path / "zones.gpkg"
+    output = tmp_path / "result.tif"
+    source.write_bytes(b"source")
+    zone.write_bytes(b"zone")
+    output.write_bytes(b"existing raster")
+    mask = Path(f"{output}.msk")
+    mask.write_bytes(b"existing mask")
+    catalog = maximum_rasters.ZoneCatalog(zone, "zones", "Model", {"gd01": "GD01"})
+    job = maximum_rasters.Job("v06", "GD01", "01.0p", "V_Max", (source,), output, catalog)
+    with pytest.raises(RuntimeError, match="External mask sidecar"):
+        maximum_rasters.determine_action(job, "tuflow", False, overwrite)
+    assert output.read_bytes() == b"existing raster"
+    assert mask.read_bytes() == b"existing mask"
+
+
 def test_colliding_output_template_is_rejected_before_any_writes(tmp_path: Path) -> None:
     pipeline = load_pipeline()
     root = tmp_path / "results"

@@ -495,6 +495,13 @@ def overview_path(raster: Path) -> Path:
     return Path(f"{raster}.ovr")
 
 
+def _refuse_external_output_mask(raster: Path) -> None:
+    mask = Path(f"{raster}.msk")
+    if mask.exists() or mask.is_symlink():
+        msg = f"External mask sidecar requires manual review before using this output: {mask}"
+        raise RuntimeError(msg)
+
+
 def overviews_are_current(raster: Path) -> bool:
     sidecar = overview_path(raster)
     if not sidecar.is_file() or sidecar.stat().st_mtime_ns < raster.stat().st_mtime_ns:
@@ -513,6 +520,7 @@ def determine_action(
     build_overviews: bool,
     overwrite: bool,
 ) -> tuple[str, str, str, str]:
+    _refuse_external_output_mask(job.output)
     sources_hash = source_signature(job.sources)
     zones_hash = zone_signature(job.zones.path)
 
@@ -917,6 +925,8 @@ def publish_output(temporary: Path, destination: Path, build_overviews: bool) ->
     previous consistent generation rather than leave a new TIFF with an old
     overview. Hard power loss still needs manual recovery.
     """
+    _refuse_external_output_mask(destination)
+    _refuse_external_output_mask(temporary)
     temporary_overview = overview_path(temporary)
     destination_overview = overview_path(destination)
     if not temporary.is_file():
@@ -969,6 +979,7 @@ def run_build(
     sources_hash: str,
     zones_hash: str,
 ) -> tuple[float, float]:
+    _refuse_external_output_mask(job.output)
     started = time.perf_counter()
     temporary = temporary_tif(job.output)
     virtual_path = ""
@@ -1000,6 +1011,7 @@ def run_build(
             gdal.Unlink(virtual_path)
         temporary.unlink(missing_ok=True)
         overview_path(temporary).unlink(missing_ok=True)
+        Path(f"{temporary}.msk").unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------

@@ -72,3 +72,7 @@ The previously submitted settings/NaN NoData fixes remain intact. Hosted run 474
 Authorized original v06/v07 inputs, both original zone GeoPackages and independent reference outputs were unavailable. Production acceptance and the representative legacy alignment policy remain open. See [PR #119](https://github.com/Chain-Frost/ryan-tools/pull/119) and [coordinator #240](https://github.com/Chain-Frost/ryan-tools/issues/240) for delivery and hosted review.
 
 A subsequent review reproduced destination aliasing. The physical-path and file-ID preflight now refuses the input alias. The copied wrapper refused a real NTFS directory junction before writing, and focused tests refused a hard link to an unselected source on NTFS and UNC. Source bytes were unchanged.
+
+## External output mask review — 2026-12-06
+
+Final-head review reproduced stale `.msk` validity attached to a replacement TIFF. Refuse existing destination masks before any incremental decision or build and recheck both staged and destination masks before moving any output. Do not delete the existing mask or imply multi-file atomicity. Clean up owned temporary masks on failure. Added four focused refusal cases covering existing and staged masks, overwrite and normal incremental decisions, and unchanged bytes. Native source-mask acceptance and RTIO production-data limits are unchanged; fresh hosted review and CI required.
