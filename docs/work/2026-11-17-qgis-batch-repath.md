@@ -2,10 +2,10 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Needs review; local checks pass, hosted and native resource acceptance pending |
+| Status | Native resource checks passed in bounded scope; final published pins pending |
 | Owner | Unassigned |
 | Created | 2026-11-17 |
-| Updated | 2026-12-01 |
+| Updated | 2026-12-05 |
 | Next review | 2026-12-08 |
 | Branch | `feat/qgis-batch-repath` |
 | Parent PR | [ryan-tools #371](https://github.com/Chain-Frost/ryan-tools/pull/371) |
@@ -87,3 +87,41 @@ QGIS and Excel acceptance before treating those resource workflows as qualified.
 selection/recursion, source preservation and QGS/QGZ/QGD checks. That earlier
 record also noted a 279-replacement preview of the supplied P: project. These
 are historical receipts, not rerun or expanded during this delivery.
+
+## Native resource acceptance — 2026-12-05
+
+- Parent `5a88202152c1c71e7ea05f671158809fd7d0bf96` had all seven hosted checks
+  green. The previous disposable repather acceptance was retained.
+- QGIS 4.4.0-Auckland, GDAL 3.13.3 and Python 3.12.16 on Windows 10 build 19045
+  passed native NTFS/mapped SMB/UNC checks for the active and loaded FLT tools
+  from [qgis-resources #8](https://github.com/Chain-Frost/qgis-resources/pull/8)
+  `5579228613ded10592cb4b12dc2d588bb9b3b8b2`. Both tested script blobs match the
+  ones on stacked #9. These tools deliberately assign EPSG:28350 to a disposable
+  EPSG:32750 FLT via its PRJ, while each 600×600 FLT/HDR stayed byte-identical.
+  Both workflows preserved affine, values, mask, renderer, layer ID and order
+  through explicit QGZ save/reopen. Resulting LZW COGs each had an internal
+  overview. Active converted one of two layers and loaded converted both. The
+  input FLT hashes were
+  `f5466c79fea3ea2bc7f00064af60ccd6a7b89cd56cddfe14d2916492a01ca75c` and
+  `bc8f09b815c7737b462ce3f1cb311506f6a03a6c48aaa684d2d718bd9de3edb9`.
+  The selected converter retained its separate read-only preview and
+  source-preserving contract in #368 and resource #9. Both active and loaded
+  also passed on NTFS and mapped SMB inside isolated QGIS Desktop with Qt
+  offscreen. The active desktop fixture gave the unconverted layer the project
+  CRS to avoid a mixed-datum transformation prompt during reopen.
+- Excel 16.0 build 20326 recalculated the original 67,445-byte workbook.
+  No adjustment returned 522 errors/mismatches across 540 adjusted outputs.
+  [Excel resource #1](https://github.com/Chain-Frost/excel-resources/pull/1)
+  correction `ca91c227d61c8fa93fd7318bf82fcc83e30df8b2` sizes the unity-factor
+  array from ten headers in `CCF!B8`. Corrected LFS SHA-256
+  `bdf44cb7f377cc62a7df2d156ae40765e249e443a1a7432c14d21807e421e9d6`.
+  Two ARR SSP/year selections and No adjustment each matched all 540 independent
+  raw-depth × duration-factor comparisons and 96 formatted depth comparisons.
+  Scope is the workbook's embedded example inputs and formula behavior.
+- Existing gitlinks remain QGIS `5579228613ded10592cb4b12dc2d588bb9b3b8b2`,
+  Excel `f03af8154050feb9ce987861a9034a1e99f737c6` and
+  QGIS-TUFLOW-Plugin `bef11d6b194e26af8dc3f4fccbb806a1c3da3c92`. The Excel
+  gitlink is still the failed original and remains a delivery blocker.
+  The plugin pin was verified; prior contributor evidence was retained without
+  claiming a fresh ARR extraction. Record final GitHub integration and exact
+  accepted resource pins after owner-authorized resource merges.
