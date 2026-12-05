@@ -3,12 +3,13 @@
 Read this at the start of repository work. Follow [work tracking](../WORK_TRACKING.md) for status meanings, review rules
 and the handoff template. The linked record owns detailed progress; this table is the compact discovery summary.
 
-Current script inventory scope with #118, #145, #350, #351, the DXF cleanup and #326: 169-file lifecycle audit (85 selected, 84 excluded). The two RORB scripts, their shared guide, the nested storm generator, the spatial IFD generator and the DXF TIN cleanup tool are repository-only. The experimental rainfall/loss audit wrapper is selected for the wheel but not exposed as an MCP tool.
+Current script inventory scope with #118, #145, #350, #351, the DXF cleanup and #326: 170-file lifecycle audit (85 selected, 85 excluded). The two RORB scripts, their shared guide, the nested storm generator, the spatial IFD generator and the DXF TIN cleanup tool are repository-only. The maximum raster pipeline wrapper remains repository-only pending native and installed-wheel qualification. The experimental rainfall/loss audit wrapper is selected for the wheel but not exposed as an MCP tool.
 
 ## Open work
 
 | Work front / status record | Status | Owner | Updated | Next review | Next action / dependency |
 | --- | --- | --- | --- | --- | --- |
+| [TUFLOW maximum raster pipeline](2026-10-15-tuflow-maximum-raster-119.md) | Windows NTFS/SMB synthetic acceptance passed; project evidence pending | RT2-A / contributor | 2026-12-05 | 2026-12-08 | Verify final hosted CI and review; obtain authorized RTIO v06/v07, original GeoPackages and references. |
 | [DXF overlapping TIN cleanup](2026-11-30-dxf-overlap-cleanup.md) | #362 merged; representative native CAD/UNC acceptance outstanding | Maintainer / contributor | 2026-12-01 | 2026-12-07 | Preserve main `4ae2b9d9` and existing source-only lifecycle; #361 remains separate. |
 | [TUFLOW rainfall and loss input audit](2026-11-18-tuflow-rainfall-audit.md) | Bounded source/installed acceptance complete; integration qualification pending | WP-C / coordinator | 2026-12-01 | 2026-12-06 | #326/#355 accepted heads; preserve read-only unresolved outcomes. #323 second owner context, #324 production SGS and #319 native timing/pruning remain open. |
 | [TUFLOW rainfall to RORB STM](2026-11-28-rorb-storm-conversion.md) | Canonical producer accepted; combined integration pending | WP-D / coordinator | 2026-12-01 | 2026-12-05 | #352/#364 current-release consumer receipt retained; #349 matched project reference and recession remain open. |
