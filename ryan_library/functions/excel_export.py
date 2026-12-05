@@ -445,7 +445,7 @@ class ExcelExporter:
             writer.book.create_sheet(sheets[0])
             writer.book.properties.creator = f"ryan-tools {get_tools_version()}"
             for frame, sheet in zip(frames, sheets, strict=True):
-                frame.to_excel(excel_writer=writer, sheet_name=sheet, merge_cells=False, index=False)
+                frame.to_excel(excel_writer=writer, sheet_name=sheet, merge_cells=False, index=False)  # pyright: ignore[reportUnknownMemberType]
                 worksheet: Worksheet = writer.sheets[sheet]
                 if auto_adjust_width:
                     self.auto_adjust_column_widths(worksheet, self.calculate_column_widths(frame))
