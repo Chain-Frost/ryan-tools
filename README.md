@@ -1,5 +1,7 @@
 # ryan-tools
 
+The [TUFLOW maximum pipeline](docs/TUFLOW_MAXIMUM_PIPELINE.md) retains its original RTIO project defaults and configurable output groups; see its [GDAL runtime requirements](docs/GDAL_SUPPORT.md).
+
 > **TUFLOW initialiser:** The [maintained initialiser](docs/work/tuflow-initialiser/README.md) is incorporated into `ryan-tools`, retaining `tuflow-initialiser init|build|catchments`. [#312](https://github.com/Chain-Frost/ryan-tools/issues/312) coordinates development and engineering acceptance; [#247](https://github.com/Chain-Frost/ryan-tools/issues/247) tracks the authorised archive/private closeout. The [separate July 2027 review](https://github.com/Chain-Frost/ryan-tools/issues/314) tracks conditional deletion readiness.
 
 `ryan-tools` is a collection of Python utilities for TUFLOW, RORB, 12D, GDAL, QGIS and general data-processing
