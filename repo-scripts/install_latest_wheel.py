@@ -5,12 +5,23 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+import sysconfig
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 
 from vendor_pytuflow_wheel import SOURCE_COMMIT, WHEEL_NAME, WHEEL_PATH, verify_wheel
 
 GIS_WHEEL_INDEX: str = "https://gisidx.github.io/gwi"
+# The GIS index does not expose these published CPython 3.15 wheels.
+H5PY_WHEEL_RELEASE = "https://github.com/cgohlke/geospatial-wheels/releases/download/v2026.11.14"
+H5PY_WHEEL_SHA256 = {
+    ("cp315", "win32"): "437644b48d401acd096539d0721c7153fd3e2d67b8d8c997ec181b9342bff8e4",
+    ("cp315", "win_amd64"): "7e5d4d8c61e56d6ccd0ef64fcf7f412365e93c73c90ae82d4a0ce3db31a01beb",
+    ("cp315", "win_arm64"): "829761c998514be57aff954b5f8c97ba37a7bfac9c29ed7d0a68884bb4fe7ce7",
+    ("cp315t", "win32"): "f2e08343a1f58b74b26138789a8261800ce7a781a615ed7c2914613267080150",
+    ("cp315t", "win_amd64"): "8fff86d8cf6d892f9d2eed9b95a5b591e1e95b6cc1bccfd68d2493f1bb8bced9",
+    ("cp315t", "win_arm64"): "152e56e3f103e1daf4a7270a2514e130180fe4a529650ab287cec7a81b8cf06f",
+}
 WHEEL_PATTERN: str = "ryan_tools-*.whl"
 # Install the current upstream bridge when the wheel-based developer path is used.
 QGIS_MCP_ARCHIVE: str = "https://github.com/nkarasiak/qgis-mcp/archive/refs/heads/main.zip"
@@ -52,8 +63,22 @@ def _pip_install_command(*, disable_bytecode: bool = False) -> list[str]:
     ]
 
 
+def python315_h5py_options() -> list[str]:
+    """Offer the matching published wheel as an additional pip candidate."""
+    if sys.platform != "win32" or sys.version_info[:2] != (3, 15) or sys.implementation.name != "cpython":
+        return []
+    platform_tag = sysconfig.get_platform().replace("-", "_")
+    abi = "cp315t" if sysconfig.get_config_var("Py_GIL_DISABLED") else "cp315"
+    digest = H5PY_WHEEL_SHA256.get((abi, platform_tag))
+    if digest is None:
+        return []
+    filename = f"h5py-3.16.0-cp315-{abi}-{platform_tag}.whl"
+    return [f"--find-links={H5PY_WHEEL_RELEASE}/{filename}#sha256={digest}"]
+
+
 def _gis_dependency_command(*, disable_bytecode: bool = False) -> list[str]:
     """Build the binary-only GIS dependency installation command."""
+    h5py_options = python315_h5py_options()
     return [
         *_pip_install_command(disable_bytecode=disable_bytecode),
         "--extra-index-url",
@@ -62,6 +87,8 @@ def _gis_dependency_command(*, disable_bytecode: bool = False) -> list[str]:
         "fiona",
         "rasterio",
         "gdal",
+        *h5py_options,
+        *(["h5py"] if h5py_options else []),
     ]
 
 
@@ -95,6 +122,9 @@ def normal_install_commands(
             "--only-binary=fiona",
             "--only-binary=rasterio",
             "--only-binary=gdal",
+            "--only-binary=lazrs",
+            "--only-binary=h5py",
+            *python315_h5py_options(),
             package,
             pinned_parser,
         ]
