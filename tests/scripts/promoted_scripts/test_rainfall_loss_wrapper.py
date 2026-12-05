@@ -973,7 +973,12 @@ def test_prepared_wrapper_refuses_unsupported_or_mixed_sources(tmp_path: Path) -
         )
     with pytest.raises(ValueError, match="no mixed CSV"):
         m._validate_local_sources(
-            source="bom", offline=False, response_path=None, point_tp_path=point, areal_tp_path=areal, fetch_bom_tps=True
+            source="bom",
+            offline=False,
+            response_path=None,
+            point_tp_path=point,
+            areal_tp_path=areal,
+            fetch_bom_tps=True,
         )
 
 

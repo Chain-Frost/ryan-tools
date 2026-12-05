@@ -19,7 +19,9 @@ WORKING_DIR: Path = Path(__file__).absolute().parent
 SOURCE = "arr"  # "arr" downloads ARR Data Hub 2026; "bom" uses the original BoM IFD CSV.
 IFD_CSV: Path | None = None
 ARR_RESPONSE_JSON: Path | None = None  # Saved ARR Data Hub JSON overrides online API retrieval when set.
-POINT_TP_CSV: Path | None = None  # Point increments CSV or explicit prepared JSON (BoM only); local TP overrides API download.
+POINT_TP_CSV: Path | None = (
+    None  # Point increments CSV or explicit prepared JSON (BoM only); local TP overrides API download.
+)
 AREAL_TP_CSV: Path | None = None  # Areal increments CSV or explicit prepared JSON (BoM only).
 OFFLINE = False  # True: disallow ALL Data Hub/API/TP downloads; require files needed for the chosen mode.
 LATITUDE: float | None = None  # E.g. -23.08632
@@ -336,8 +338,11 @@ def _validate_prepared_tp_sources(source: str, point_tp_path: Path | None, areal
             or point_tp_path.suffix.lower() != ".json"
             or (areal_tp_path is not None and areal_tp_path.suffix.lower() != ".json")
         ):
-            message = "Prepared TP input requires a point JSON reference and optional areal JSON reference; no mixed CSV."
+            message = (
+                "Prepared TP input requires a point JSON reference and optional areal JSON reference; no mixed CSV."
+            )
             raise _error(message)
+
 
 def _validate_local_sources(
     *,
@@ -1105,8 +1110,12 @@ def _arguments() -> argparse.Namespace:
         default=None,
         help="Never access the network; require all necessary local ARR JSON and TP CSV files.",
     )
-    parser.add_argument("--point-tp", type=Path, help="Local point TP increments CSV or prepared JSON reference (BoM only).")
-    parser.add_argument("--areal-tp", type=Path, help="Local areal TP increments CSV or prepared JSON reference (BoM only).")
+    parser.add_argument(
+        "--point-tp", type=Path, help="Local point TP increments CSV or prepared JSON reference (BoM only)."
+    )
+    parser.add_argument(
+        "--areal-tp", type=Path, help="Local areal TP increments CSV or prepared JSON reference (BoM only)."
+    )
     parser.add_argument("--fetch-tps", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument(
         "--point-tp-fallback",
