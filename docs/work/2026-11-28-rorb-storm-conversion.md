@@ -2,11 +2,28 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Published codec adoption implemented; exact-head consumer checks and matched project reference pending. |
+| Status | Canonical converter handoff merged/released; matched RORBwin 6.52 reference and recession remain open (#349) |
 | Owner | #118 maintainer |
-| Updated | 2026-11-29 |
+| Updated | 2026-12-03 |
 | Next review | 2026-12-05 |
 | Delivery | [PR #118](https://github.com/Chain-Frost/ryan-tools/pull/118), branch `fix/rorb-stm-rainfall-and-library-integration`. Merged into main as `5a237cb94841dfff250b30a376451c26680440c8`. Public conversion evidence uses reconciled implementation `97122284`. |
+
+## 2026-12-03 delivery reconciliation
+
+The canonical producer integration [#365](https://github.com/Chain-Frost/ryan-tools/pull/365) merged on
+1 December and the current [ryan-tools v26.12.2.1](https://github.com/Chain-Frost/ryan-tools/releases/tag/v26.12.2.1)
+tags reviewed main `575409ad2a3f0be69ebdd052b54b8fd4aeec2480`. The prior #364 installed-consumer evidence
+covers PyRORB 26.12.1.1; subsequent PyRORB v26.12.2.1 is published, not freshly replayed in this review.
+No second STM writer or repeat of the checked public conversion is needed. The single uniform rainfall
+direct-depth DESIGN scope remains bounded.
+
+[#349](https://github.com/Chain-Frost/ryan-tools/issues/349) is still open: choose a matching approved
+export/catchment and actual RORBwin 6.52 reference, compare single/batch output and every intended interval,
+then compare native site hydrographs, peak/time, gross depth, clock and full recession at the same effective
+parameters. The default horizon is not proof of recession; keep limited or unavailable evidence unverified.
+Do not substitute CMD/PyRORB for the matched 6.52 reference or repeat previously accepted archive tests.
+See the [RORB generation/validation handoff](2026-11-05-rorb-readers-mcp.md#2026-12-03-model-generation-and-validation-handoff).
+This is a documentation-only issue/PR/release review, not fresh native acceptance.
 
 ## Public producer data
 

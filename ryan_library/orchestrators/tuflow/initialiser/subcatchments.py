@@ -94,7 +94,7 @@ def _terrain_slope(terrain: NDArray[np.floating], transform: rasterio.Affine) ->
     return values
 
 
-def _upstream_sizes(directions: NDArray[np.integer], contributing: NDArray[np.bool_]) -> NDArray[np.int64]:
+def upstream_sizes(directions: NDArray[np.integer], contributing: NDArray[np.bool_]) -> NDArray[np.int64]:
     """Count cumulative D8 cells independently of stream and AOI thresholds."""
     degree = np.zeros(directions.shape, dtype=np.uint8)
     sizes = contributing.astype(np.int64)
@@ -378,7 +378,7 @@ def delineate_reach_subcatchments(
     stream_owners, paths = _stream_reach_owners(directions, stream)
     reach_count = len(paths)
     owners = _assign_owners(directions, contributing, stream_owners, aois, transform, reach_count)
-    cumulative = _upstream_sizes(directions, contributing)
+    cumulative = upstream_sizes(directions, contributing)
     slope_grid = _terrain_slope(terrain, transform)
     labels = np.where(detailed, owners, 0).astype(np.int32)
     polygons: dict[int, list[BaseGeometry]] = {}
