@@ -68,9 +68,7 @@ def _pytuflow_input_table(source: PatternSet) -> pd.DataFrame:
     return pd.DataFrame.from_records(rows)
 
 
-def build_screening_temporal_patterns(
-    point: PatternSet, areal: PatternSet | None, *, area_km2: float
-) -> Any:
+def build_screening_temporal_patterns(point: PatternSet, areal: PatternSet | None, *, area_km2: float) -> Any:
     """Use PyTUFLOW's in-memory TP input without replacing its selector."""
     from pytuflow.arr.temporal_patterns import TemporalPatternSet
 
@@ -95,9 +93,7 @@ def load_prepared_bom_patterns(
     """
     from pyrorb.arr_patterns import read_pattern_file
 
-    if point_path.suffix.lower() != ".json" or (
-        areal_path is not None and areal_path.suffix.lower() != ".json"
-    ):
+    if point_path.suffix.lower() != ".json" or (areal_path is not None and areal_path.suffix.lower() != ".json"):
         msg = "Prepared TP screening requires explicit JSON references for both supplied families"
         raise ValueError(msg)
     point = read_pattern_file(point_path, kind="point")
@@ -125,9 +121,7 @@ def load_prepared_bom_patterns(
                 reference.archive_code,
             )
         )
-        audits.append(
-            {"family": source.kind, "reference_sha256": source.source_sha256, "reference": reference.audit()}
-        )
+        audits.append({"family": source.kind, "reference_sha256": source.source_sha256, "reference": reference.audit()})
     if len(identities) != 1 or (
         areal is not None and {p.region for p in areal.patterns} - {p.region for p in point.patterns}
     ):
