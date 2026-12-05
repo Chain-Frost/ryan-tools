@@ -2,10 +2,10 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Needs review - native Linux QGIS/GDAL acceptance passed; Windows acceptance pending |
+| Status | Windows QGIS 4 local and SMB acceptance passed; owning resource integration pending |
 | Owner | Unassigned |
 | Created | 2026-12-01 |
-| Updated | 2026-12-01 |
+| Updated | 2026-12-05 |
 | Next review | 2026-12-08 |
 | Baseline | main 03b50c6f; source-only checkout |
 
@@ -55,3 +55,30 @@ representative Windows QGIS Desktop on disposable local and mapped/UNC datasets.
 Confirm source hashes, actual renderer and saved project paths, COG integrity,
 late-creator refusal, and unchanged original files. Keep the script source-only
 and interactive; no wheel/MCP promotion is required.
+
+## Windows native acceptance — 2026-12-05
+
+Windows 10 build 19045, OSGeo4W QGIS 4.4.0-Auckland, GDAL 3.13.3 and
+Python 3.12.16. Tested the implementation at
+`4519817b89a8e49942485a4ba86a05c869a3bfe2` and its owning
+[qgis-resources #9](https://github.com/Chain-Frost/qgis-resources/pull/9)
+candidate `e432cd5647e19e30d24a70ffebb4b55c19c45b18`.
+Focused suites passed 9/10 and 19/20 respectively, with one symlink privilege
+skip each. Layer relink, rollback, preview and collision cases ran.
+
+Independent 600×600 synthetic FLT comparisons passed on NTFS, a mapped SMB drive
+and the same share via UNC using native QGIS/GDAL objects. Preview preserved
+disk/project bytes and selected-layer state. The selected conversion retained
+source FLT/HDR/PRJ bytes, left the unselected layer alone, and preserved source
+EPSG:32750. The new LZW COG matched all 360,000 cells, including NoData and the
+validity mask. Affine, renderer type and opacity, layer ID and tree position
+matched after an explicit QGZ save/reopen. The FLT SHA-256 was
+`f5466c79fea3ea2bc7f00064af60ccd6a7b89cd56cddfe14d2916492a01ca75c`.
+Both selected versions passed preview, conversion and explicit QGS
+save/reopen in isolated QGIS Desktop with its actual layer-tree interface on
+NTFS and mapped SMB. Desktop ran with Qt offscreen.
+
+Retain the selected workflow and its source-preservation contract in the owning
+resource stack. Wait for authorized resource integration and an exact merged
+pin before pinning in the parent. Keep this PR available for formal provenance
+delivery. No code change was needed in this branch.
