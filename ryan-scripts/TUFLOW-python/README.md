@@ -569,6 +569,11 @@ records delivery and current validation.
 
 ## Maintained wrappers
 
+[`raster_processing/create_hourly_dt_hotspots.py`](raster_processing/create_hourly_dt_hotspots.py) analyses hourly HPC
+GeoTIFF quartets or optional temporal XMDF mesh-vertex results. Its [interpretation and safety guide](raster_processing/HOURLY_DT_HOTSPOTS.md)
+explains retained dt minima, spatial support, thresholds and validation limits. Prior GeoTIFF native evidence is retained;
+XMDF native acceptance remains outstanding.
+
 The maintained wrappers delegate processing to `ryan_library` orchestrators and
 keep editable project paths, globs, filters, output modes and thresholds near
 the top of each file. This includes the log-summary, POMM/PO combination,
