@@ -958,7 +958,10 @@ def test_prepared_screening_table_adapter_matches_pytuflow_csv(tmp_path: Path, a
         read_pattern_file(point, kind="point"), read_pattern_file(areal, kind="areal"), area_km2=area
     )
     for duration in (60, 120):
-        assert actual.patterns(duration, "1%", "aep") == expected.patterns(duration, "1%", "aep")
+        # PyTUFLOW does not parameterise the return type of patterns().
+        assert actual.patterns(duration, "1%", "aep") == expected.patterns(  # pyright: ignore[reportUnknownMemberType]
+            duration, "1%", "aep"
+        )
 
 
 def test_prepared_wrapper_refuses_unsupported_or_mixed_sources(tmp_path: Path) -> None:
