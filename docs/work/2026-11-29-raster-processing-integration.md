@@ -1,0 +1,51 @@
+# Raster processing integration (WP-A)
+
+| Field | Value |
+| --- | --- |
+| Status | Implementation candidate; acceptance pending |
+| Owner | WP-A / integration coordinator |
+| Created | 2026-11-29 |
+| Updated | 2026-11-29 |
+| Next review | 2026-12-06 |
+| Baseline | main `500feb7eca4389b3a32cbfda1cf90a1029b70a5c` |
+| Integration branch | `integration/raster-processing-wp-a` |
+
+## Delivery
+
+- PR #325 exact original head `3d1d3858b07ec35593510c4026ca6af9440204eb` is retained as a merge parent of `8c0f6f4f2dcb81de2dbb003b8e3ab4126812a1e1`. Preserve performance, source output, current metadata and Python 3.11 type aliases.
+- PR #207 exact original head `c7d063502e43391560fdd877e117cc6bcd064faf` is retained as a merge parent of `21bf0383b5fbd86626542dc9943e10af9cab8846`. Integrate raster-only changes. Do not revert POMM from WP03/#267/#251, official Rasterio typing or current NoData semantics.
+- #333: opt-in canonical north-up view via bounded row-reversed value and mask reads; preserve exact affine matching, TP and duration provenance. Implementation commit `3da25ed4b27068300cdc750b376e6bd89f1efd27`.
+- #343: separate roots, explicit policy, five-result-type original-run preset, shared raster engine, read-only dry-run and selection manifest, catalogue discovery. Implementation commit `f1970735b25b3259196405ec24dba75b0a6af9a4`.
+- #328 stays deferred; no automatic input staging, copying, conversion or extensive new SMB optimisation.
+- #119 remains separate: shared GDAL/helper/package reconciliation on its own branch after WP-A integration; existing contributor/RTIO project gates remain mandatory.
+
+## Validation
+
+Historical evidence: #325 143 focused tests, installed wheel, independent review and successful hosted CI at its original head; #207 successful hosted CI, source/legend and real-raster evidence at its original head. These are not tests of the integrated candidate. New synthetic fixture regressions are supplied for mixed orientation, masks, COG, multiwindow TP/duration provenance, direct zero policy, all five result types, discovery and dry-run. Full final-head Python 3.11 tests, Ruff, strict Pyright, build and installed-wrapper tests require a repository checkout or hosted runner. Python 3.14 is required before release.
+
+The execution container could not resolve github.com for git access. The authenticated GitHub connector was used to create commits and advance the integration branch; no main merge or release is authorised. A standalone south-up COG fixture check using available Rasterio is not integrated numerical acceptance.
+
+## Integrated CI progress
+
+At `b4ce18b0`, [run 46275523772](https://github.com/Chain-Frost/ryan-tools/actions/runs/46275523772) passed
+Ruff, whitespace, POSIX wrapper security and the Windows package/isolated-wheel lane. Strict Pyright reported nine
+findings in the affine coefficient validation and NumPy sum overload typing. The hosted Python 3.11 suite stopped
+at the first stale MCP count assertion after 1,407 passes; remaining tests did not run. The following corrective
+batch explicitly constructs the same north-up affine, narrows the sum types without changing the reductions, and
+updates the catalogue-count and direct-wrapper identity contracts. This batch requires fresh exact-head checks.
+
+## Acceptance and integration
+
+1. Qualify the combined candidate at exact SHA (Python 3.11 CI, focused real-GDAL tests, Ruff, strict typing, isolated wheel and copied-wrapper checks); resolve review findings. Retain original evidence.
+2. Local Windows project acceptance: #333 mixed 120-input ensemble, independently compare values, masks, canonical transforms, exact source IDs and counts, including 12 TP groups and six maxima. Replace the project-local reader override with the maintained flag only in a separate test wrapper. #207 real incomplete-bin control and opt-in results; #343 15 runs / 75 grids, five maximum rasters in a NEW destination, masks and cellwise references. No writes to reference outputs or inputs.
+3. Obtain integration-coordinator approval; use a history-preserving merge commit for the parent rather than squash/rebase if repository settings permit. Original contributing PRs must be formally merged into this integration PR, not independently into main or administratively closed. Keep #328 and #119 outside the candidate. Python 3.14 and release acceptance follow repository policy.
+
+## Formal source PR merge receipts (2026-12-01)
+
+### PR #207
+
+The owner requires actual GitHub merges for contributing PRs. [#207](https://github.com/Chain-Frost/ryan-tools/pull/207) at original head `c7d063502e43391560fdd877e117cc6bcd064faf` is an ancestor of qualified [#356](https://github.com/Chain-Frost/ryan-tools/pull/356) at `152ce4902f1ab356ab737b856afcdc590f1cd3b2` (behind=0). Its raster-only incomplete-bin and source-provenance changes are retained; newer main POMM changes are not reverted. Original CI run [42178811961](https://github.com/Chain-Frost/ryan-tools/actions/runs/42178811961) and combined [46276115355](https://github.com/Chain-Frost/ryan-tools/actions/runs/46276115355) / [46287322125](https://github.com/Chain-Frost/ryan-tools/actions/runs/46287322125) qualification remain applicable to unchanged runtime and test blobs. This receipt permits a formal squash merge to `integration/raster-processing-wp-a`; it does not satisfy the original project-data replay or approve main merge/release. Keep #328 and #119 separate.
+
+### PR #325
+
+Owner-directed formal GitHub merge of [#325](https://github.com/Chain-Frost/ryan-tools/pull/325) into [#356](https://github.com/Chain-Frost/ryan-tools/pull/356). Original qualified source `3d1d3858b07ec35593510c4026ca6af9440204eb` is already an actual ancestor of the integration head `7c9f5c3c631b611eb288bfa44de8ad11971835c0` (behind=0). The original performance implementation, bounded resource planning, exact provenance and source-enabled defaults are retained in #356. Original [CI 44146688822](https://github.com/Chain-Frost/ryan-tools/actions/runs/44146688822), 143 focused tests and [combined CI 46276115355](https://github.com/Chain-Frost/ryan-tools/actions/runs/46276115355) / [3.14 qualification 46287322125](https://github.com/Chain-Frost/ryan-tools/actions/runs/46287322125) remain recorded; #328 remains deferred. Project data acceptance and main reconciliation are separate. This documentation-only lineage receipt enables the formal squash merge; it is not a waiver of acceptance or authorization for main merge or release.
