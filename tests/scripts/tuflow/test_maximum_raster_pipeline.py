@@ -36,9 +36,7 @@ def load_pipeline():
     return module
 
 
-def make_raster(
-    path: Path, values: np.ndarray, *, origin_x: float, epsg: int = 28350, nodata: float = -9999.0
-) -> None:
+def make_raster(path: Path, values: np.ndarray, *, origin_x: float, epsg: int = 28350, nodata: float = -9999.0) -> None:
     driver = gdal.GetDriverByName("GTiff")
     rows, columns = values.shape
     dataset = driver.Create(str(path), columns, rows, 1, gdal.GDT_Float32)
