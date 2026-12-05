@@ -18,7 +18,7 @@ import os
 import tempfile
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -262,6 +262,7 @@ def discover_jobs(
     """
     jobs: list[Job] = []
     notes: list[str] = []
+    discovered_sources: set[Path] = set()
     group_models: set[str] = set()
     for group in groups:
         key = group.model.casefold()
@@ -280,6 +281,10 @@ def discover_jobs(
             if not extents:
                 notes.append(f"{version} {aep}: no extent folders containing {aep}\\grids")
                 continue
+
+            discovered_sources.update(
+                path for _, _, inputs in extents.values() for paths in inputs.values() for path in paths
+            )
 
             handled: set[str] = set()
             # Direct models using the main output-zone GeoPackage.
@@ -384,24 +389,52 @@ def discover_jobs(
             job.grid_type.casefold(),
         )
     )
-    validate_unique_outputs(jobs)
+    validate_unique_outputs(jobs, discovered_sources=discovered_sources)
     return jobs, notes
 
 
-def validate_unique_outputs(jobs: list[Job]) -> None:
-    """Refuse ambiguous output templates before any raster can be overwritten."""
+def _physical_path_key(path: Path) -> str:
+    # Follow links for identity comparisons only. Job paths retain the user's spelling.
+    return str(path.resolve()).casefold()
+
+
+def _file_identity(path: Path) -> tuple[int, int] | None:
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    return (stat.st_dev, stat.st_ino) if stat.st_ino else None
+
+
+def validate_unique_outputs(jobs: list[Job], *, discovered_sources: Iterable[Path] = ()) -> None:
+    """Refuse destination collisions and aliases of inputs before writing."""
+    sources = {source for job in jobs for source in job.sources}
+    sources.update(discovered_sources)
+    sources.update(job.zones.path for job in jobs)
+    protected = sources | {overview_path(path) for path in sources}
+    protected_paths = {_physical_path_key(path) for path in protected}
+    protected_ids = {identity for path in protected if (identity := _file_identity(path)) is not None}
     occupied: dict[str, Job] = {}
+    occupied_ids: dict[tuple[int, int], Job] = {}
     for job in jobs:
-        key = str(job.output.absolute()).casefold()
-        if previous := occupied.get(key):
-            msg = (
-                f"Multiple maximum-raster jobs target {job.output}: "
-                f"{previous.version}/{previous.model}/{previous.aep}/{previous.grid_type} "
-                f"and {job.version}/{job.model}/{job.aep}/{job.grid_type}. "
-                "Include distinguishing placeholders in the output template."
-            )
-            raise ValueError(msg)
-        occupied[key] = job
+        for destination in (job.output, overview_path(job.output)):
+            key = _physical_path_key(destination)
+            identity = _file_identity(destination)
+            if key in protected_paths or identity in protected_ids:
+                msg = f"Maximum-raster destination aliases an input file: {destination}"
+                raise ValueError(msg)
+            previous = occupied.get(key) or (occupied_ids.get(identity) if identity is not None else None)
+            if previous is not None:
+                msg = (
+                    f"Multiple maximum-raster jobs target {destination}: "
+                    f"{previous.version}/{previous.model}/{previous.aep}/{previous.grid_type} "
+                    f"and {job.version}/{job.model}/{job.aep}/{job.grid_type}. "
+                    "Include distinguishing placeholders in the output template."
+                )
+                raise ValueError(msg)
+            occupied[key] = job
+            if identity is not None:
+                occupied_ids[identity] = job
 
 
 # ---------------------------------------------------------------------------
@@ -957,6 +990,7 @@ def run_build(
         virtual_path = ""
         if build_overviews:
             build_external_overviews(temporary, profile)
+        validate_unique_outputs([job])
         publish_output(temporary, job.output, build_overviews)
         elapsed = time.perf_counter() - started
         return elapsed, job.output.stat().st_size / 1e6

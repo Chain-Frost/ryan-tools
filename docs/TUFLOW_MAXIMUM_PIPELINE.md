@@ -63,6 +63,7 @@ python tuflow_maximum_pipeline.py `
 - The wrapper prints its own version and the installed `ryan-tools` version at startup and completion; `--no-pause` disables the interactive completion pause.
 - Normal publication errors trigger rollback of the previous GeoTIFF and external overview together. Two-file replacement is not a single atomic filesystem operation and sudden power loss may still leave backup files requiring recovery.
 - Output filename collisions are rejected across the entire job list before writes; omitting distinguishing placeholders from a custom output template is an error.
+- Destinations that alias a discovered input or its external overview through their physical path or a hard link are refused before processing.
 - Summary workbooks, including dry-run reports, are staged before exclusive publication. Existing report paths are refused even with `--overwrite`; choose a new `--report` path or disable reporting. A concurrent destination creation is refused without deleting that destination. Filesystems that cannot provide exclusive publication fail closed.
 
 ## Validation status

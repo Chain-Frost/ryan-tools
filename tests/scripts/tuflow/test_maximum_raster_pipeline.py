@@ -332,6 +332,38 @@ def test_colliding_output_template_is_rejected_before_any_writes(tmp_path: Path)
     assert not (tmp_path / "out").exists()
 
 
+def test_destination_hard_link_to_unselected_source_is_refused(tmp_path: Path) -> None:
+    root = tmp_path / "results"
+    own_folder = root / "v06" / "A" / "01.0p" / "grids"
+    other_folder = root / "v06" / "B" / "01.0p" / "grids"
+    own_folder.mkdir(parents=True)
+    other_folder.mkdir(parents=True)
+    (own_folder / "A_V_Max.tif").write_bytes(b"selected source")
+    other = other_folder / "B_V_Max.tif"
+    other.write_bytes(b"unselected source")
+    output_root = tmp_path / "out"
+    output = output_root / "01.0p" / "A_V_Max.tif"
+    output.parent.mkdir(parents=True)
+    try:
+        output.hardlink_to(other)
+    except OSError as error:
+        pytest.skip(f"Hard links unavailable on this filesystem: {error}")
+    catalog = maximum_rasters.ZoneCatalog(tmp_path / "zones.gpkg", "zones", "Model", {"a": "A"})
+    with pytest.raises(ValueError, match="destination aliases an input"):
+        maximum_rasters.discover_jobs(
+            ("v06",),
+            ("01.0p",),
+            ("V_Max",),
+            None,
+            catalog,
+            None,
+            input_root=root,
+            output_root=output_root,
+            output_template="{model}_{grid}.tif",
+        )
+    assert other.read_bytes() == output.read_bytes() == b"unselected source"
+
+
 def test_shared_vrt_builder_preserves_vsimem_identifier(tmp_path: Path) -> None:
     if int(gdal.VersionInfo("VERSION_NUM")) < 3120000:
         pytest.skip("GDAL 3.12+ required")
