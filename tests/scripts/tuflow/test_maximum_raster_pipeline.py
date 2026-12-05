@@ -240,6 +240,8 @@ def test_pixel_function_is_maximum_not_last_source_mosaic(tmp_path: Path) -> Non
 
 @pytest.mark.parametrize(("nodata", "byte"), [(-9999.0, False), (float("nan"), False), (255.0, True)])
 def test_maximum_excludes_explicitly_masked_pixels(tmp_path: Path, nodata: float, byte: bool) -> None:
+    if int(gdal.VersionInfo("VERSION_NUM")) < 3120000:
+        pytest.skip("GDAL 3.12+ required")
     sources = (tmp_path / "a.tif", tmp_path / "b.tif")
     data_type = gdal.GDT_Byte if byte else gdal.GDT_Float32
     make_raster(sources[0], np.array([[99, 3, 99, nodata]]), origin_x=0, nodata=nodata, data_type=data_type)
