@@ -1,7 +1,7 @@
 # Per-file installed-script inventory — evidence ledger (2026-10-19)
 
-**Status: incomplete review.** This ledger originated with 146 files at `1ac42c6` and now covers all **169** Git-tracked source files under `ryan-scripts/`. PRs #118 and #145 add separate repository-only scripts and share one guide. The ledger covers repository-owned scripts and resources outside submodules.
-There are **85 selected wheel files**, **84 excluded source files** and
+**Status: incomplete review.** This ledger originated with 146 files at `1ac42c6` and now covers all **170** Git-tracked source files under `ryan-scripts/`. PRs #118 and #145 add separate repository-only scripts and share one guide. The ledger covers repository-owned scripts and resources outside submodules.
+There are **85 selected wheel files**, **85 excluded source files** and
 **33 distinct existing MCP script paths**. These counts are inventory evidence,
 **not proof** that every source file is maintained, safe to import, or correctly excluded.
 
@@ -18,6 +18,7 @@ available in the repository but excluded from the wheel. MCP “Yes” denotes a
 
 | Source path relative to `ryan-scripts/` | In wheel | MCP target | Owner/lifecycle & import audit | CLI/headless/exit audit | Dependencies/mutation/external evidence | Bounded recheck at 50cf9c6e (historical) |
 | --- | --- | --- | --- | --- | --- | --- |
+| `other/replace_qgis_project_paths.py` | No | No | Maintained standalone; guarded import; optional installed-package banner | Editable defaults, folder/selection/recursion, preview and write, no-pause, 0/1/2 exits | New-copy only; all XML drive-prefix replacement; QGD and ZIP preservation; no data opens | Windows disposable smoke and real-project read-only preview pass; static tools blocked |
 | `file-management-python/archive_compress_multiple_folders.py` | No | No | Maintained standalone archive utility; guarded import; repository-only pending broader acceptance | Argparse help, dry-run, editable options and noninteractive exit codes; focused synthetic checks | 7-Zip required; volume publication refuses collisions and checks physical containment; mapped/UNC acceptance remains open | Newer main entry; earlier recheck does not apply |
 | `powershell/windows_restart_history.bat` | No | No | Windows-only launcher; repository-only, interactive utility excluded from MCP | Forwards arguments and exit status; pauses after report; piped-input smoke passed | Invokes sibling PowerShell report; does not alter event logs | Newer main entry; earlier recheck does not apply |
 | `powershell/windows_restart_history.ps1` | No | No | Read-only Windows diagnostic; repository-only; executes when invoked | Bounded date/startup selection, help and optional CSV; live no-events and uptime smoke passed | Windows System logs and CIM; CSV requires explicit path and Force to replace; classification acceptance remains bounded by recorded evidence | Newer main entry; earlier recheck does not apply |

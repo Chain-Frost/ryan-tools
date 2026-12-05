@@ -48,6 +48,7 @@ ryan-tools/
 |   `-- test_data/             # Required synthetic test-data submodule
 |-- excel-resources/           # Excel workbook resources submodule
 |-- qgis-resources/            # QGIS resources submodule
+|-- QGIS-TUFLOW-Plugin/        # Optional TUFLOW QGIS plugin source submodule
 |-- unsorted/                  # Separate holding-area submodule
 |-- pyproject.toml             # Package metadata and tool configuration
 `-- setup.py                   # Setuptools hook that stages QGIS styles into wheels
@@ -69,7 +70,10 @@ selected test or build needs them. The hosted test suite uses:
 git submodule update --init tests/test_data qgis-resources
 ```
 
-Initialise `excel-resources` separately when working with its workbook resources. For source-only automation where Git
+Initialise `excel-resources` separately when working with its workbook resources.
+Initialise `QGIS-TUFLOW-Plugin` separately only when working on the optional TUFLOW plugin;
+its pinned source tracks [the ARR2019 dialog feature branch](https://github.com/Chain-Frost/QGIS-TUFLOW-Plugin/pull/1)
+and is not installed through pip or included in the ryan-tools wheel. For source-only automation where Git
 LFS is installed, set `GIT_LFS_SKIP_SMUDGE=1` for checkout and submodule commands, then restore the prior environment
 setting afterwards. This leaves LFS pointers available without downloading optional binaries.
 
