@@ -260,7 +260,11 @@ def main(args: argparse.Namespace | None = None) -> int:
     """Run the configured maximum-raster workflow with installed-package identity."""
     if args is None:
         args = parse_args()
-    print_wrapper_banner(wrapper_file=Path(__file__), wrapper_version=WRAPPER_VERSION)
+    print_wrapper_banner(
+        wrapper_file=Path(__file__),
+        wrapper_version=WRAPPER_VERSION,
+        wrapper_source="TUFLOW-python/raster_processing/tuflow_maximum_pipeline.py",
+    )
     gdal.UseExceptions()
     ogr.UseExceptions()
 
@@ -366,6 +370,7 @@ if __name__ == "__main__":
     print_wrapper_banner(
         wrapper_file=Path(__file__),
         wrapper_version=WRAPPER_VERSION,
+        wrapper_source="TUFLOW-python/raster_processing/tuflow_maximum_pipeline.py",
         leading_blank_line=True,
     )
     if not arguments.no_pause:

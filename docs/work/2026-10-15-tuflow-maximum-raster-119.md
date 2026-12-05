@@ -1,9 +1,9 @@
 # TUFLOW maximum raster pipeline (PR #119)
 
-**Status:** Implementation in progress; not ready to merge or deploy.
+**Status:** Windows synthetic acceptance passed; final hosted review and RTIO evidence pending.
 **Owner:** ChatGPT / maintainer review
-**Updated:** 2026-10-18
-**Next review:** After hosted CI and GDAL testing
+**Updated:** 2026-12-05
+**Next review:** 2026-12-08
 **Delivery:** [PR #119](https://github.com/Chain-Frost/ryan-tools/pull/119); original [PR #112](https://github.com/Chain-Frost/ryan-tools/pull/112) closed without merging as superseded.
 
 ## Scope and decisions
@@ -42,7 +42,7 @@
 - Initial CI runs highlighted imported/format and architecture issues; subsequent commits addressed those and extracted the orchestrator.
 - The Python GDAL environment and proprietary RTIO project data are unavailable in this connected session. No claim of production pixel parity or packaged-wheel readiness is made.
 
-**Next action:** Verify CI on the reconciled branch; inspect focused test execution (not just skip counts), build/install the wheel, and complete independent RTIO raster validation before merge.
+**Next action:** Verify hosted CI and review for the mask correction. Obtain authorized original inputs and reference outputs for production qualification.
 
 ## Phase 2 coordination — 2026-12-02
 
@@ -51,3 +51,22 @@ Reconciled the original #119 head `198f04f93bf8397ab343c30e1840e8620f43b8a3` ont
 ## Phase 2 review follow-up — 2026-12-05
 
 The previously submitted settings/NaN NoData fixes remain intact. Hosted run 47489437943 passed six jobs, including lint, tests and package, but failed Policy on 45 strict-typing diagnostics. Replace dynamic SWIG option typing and test module assignments without changing raster processing intent. Protect summary workbooks with same-directory staged, exclusive publication, refuse existing report destinations before discovery (including dry-run/overwrite), and report failures with a nonzero exit code. Add collision, late-arrival and partial-write regression tests. No report replacement option is introduced. Fresh exact-head hosted review and CI are required; native GDAL 3.12+/RTIO and installed copied-wrapper acceptance remain open.
+
+## Windows native acceptance — 2026-12-05
+
+- Checkpoint `0b84656f4673c5598d777a447e7957c02f14ac02` passed [hosted CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/47498243152) and 21 native focused tests with zero skips. A copied-wrapper run exposed a stale banner warning. Explicit source masks independently reproduced a numerical defect: three masked values of 999 won the maximum. The correction applies masks before the maximum, uses the result's NoData for its validity, fingerprints external mask/PAM sidecars, invalidates prior output signatures, and corrects the banner.
+- Windows 10 build 19045, QGIS 4.4.0-Auckland, OSGeo4W CPython 3.12.16, GDAL 3.13.3, NumPy 2.5.4 and openpyxl 3.1.5. The corrected focused suite passed 24/24 with zero skips on NTFS and actual SMB UNC, including TIFF/overview rollback and finite, NaN and byte NoData with explicit masks. Strict Pyright, Ruff, Loguru and Markdown checks passed.
+- The no-bump build verified wheel `ryan_tools-26.12.4.1-py3-none-any.whl`, SHA-256 `dfabcbafbe7dbc99742fe1d4c58b14df178f37a457ce40c1dd04b7289d51c9f9`. The copied wrapper ran from a directory outside the repository and imported the wheel from an isolated installation under QGIS Python.
+- Four 60×60 outputs per filesystem matched independent NumPy maxima and polygon-hole/NoData expectations (14,400 cells, 0 mask differences, maximum absolute error 0; 3,499 valid per WEST raster and 3,599 per FG raster). EPSG:28350, affine `(400008, 4, 0, 6499992, 0, -4)` and five external overview widths of 30/15/8/4/2 matched. Explicit overlap read back as `[5, 3, -9999]` with validity `[255, 255, 0]`.
+- On both filesystems, unchanged inputs skipped, missing overviews triggered one overview-only rebuild, a source fingerprint change rebuilt its two outputs and an FG zone fingerprint change rebuilt only the two FG outputs. Dry-run created a new four-sheet report and no rasters. Existing report bytes survived a dry-run/overwrite collision. A separate process won a late-destination race. Injected staging-write and publication failures left no partial workbook or staging file.
+
+| Synthetic inputs before explicit-mask modification | SHA-256 |
+| --- | --- |
+| A finite NoData TIFF | `8ca3b41367736326b6d3f22e63b588e3aaaea22653cdd37e7cf33c5c98755f88` |
+| A NaN NoData TIFF | `972f84b02c640f91709d0047fcf0334dc5fdc0e1e79ac94032567c6a4cf15f58` |
+| B finite NoData TIFF | `e4207afeb12856b625e2eb5abba327b2fdd5a23bfc86faa0d0d057278ff2de52` |
+| B NaN NoData TIFF | `4beb5a017208873d47f9aa3b9f99ebc1e8eb556041c478e261215e0205a04da4` |
+| NTFS main and FG zones | `2768899e2e38593b43d2005adfde406f6c32ef1575d2a413d03afe6cae4782e6`, `338a9a42407d554cc97450ef9b6aba0d6c18c0e79fef5eea00b5c5fca6a80f88` |
+| UNC main and FG zones | `e33d4cd586ab47e07f8d575eb78da6de90a4afcb6f53166370a2dda3a0efe6ae`, `f52ca55452da1bd9ddd41fe951d843b7b3330b2912e50556f7ffe337faf252ed` |
+
+Authorized original v06/v07 inputs, both original zone GeoPackages and independent reference outputs were unavailable. Production acceptance and the representative legacy alignment policy remain open. See [PR #119](https://github.com/Chain-Frost/ryan-tools/pull/119) and [coordinator #240](https://github.com/Chain-Frost/ryan-tools/issues/240) for delivery and hosted review.

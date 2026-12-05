@@ -7,6 +7,7 @@ import math
 import sys
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -36,10 +37,18 @@ def load_pipeline():
     return module
 
 
-def make_raster(path: Path, values: np.ndarray, *, origin_x: float, epsg: int = 28350, nodata: float = -9999.0) -> None:
+def make_raster(
+    path: Path,
+    values: np.ndarray,
+    *,
+    origin_x: float,
+    epsg: int = 28350,
+    nodata: float = -9999.0,
+    data_type: int | None = None,
+) -> None:
     driver = gdal.GetDriverByName("GTiff")
     rows, columns = values.shape
-    dataset = driver.Create(str(path), columns, rows, 1, gdal.GDT_Float32)
+    dataset = driver.Create(str(path), columns, rows, 1, gdal.GDT_Float32 if data_type is None else data_type)
     assert dataset is not None
     dataset.SetGeoTransform((origin_x, 1.0, 0.0, 2.0, 0.0, -1.0))
     spatial_reference = osr.SpatialReference()
@@ -227,6 +236,34 @@ def test_pixel_function_is_maximum_not_last_source_mosaic(tmp_path: Path) -> Non
     np.testing.assert_array_equal(dataset.ReadAsArray(), np.array([[2, 9, 3], [5, 7, 10]], dtype=np.float32))
     assert dataset.GetGeoTransform() == (0.0, 1.0, 0.0, 2.0, 0.0, -1.0)
     dataset = None
+
+
+@pytest.mark.parametrize(("nodata", "byte"), [(-9999.0, False), (float("nan"), False), (255.0, True)])
+def test_maximum_excludes_explicitly_masked_pixels(tmp_path: Path, nodata: float, byte: bool) -> None:
+    sources = (tmp_path / "a.tif", tmp_path / "b.tif")
+    data_type = gdal.GDT_Byte if byte else gdal.GDT_Float32
+    make_raster(sources[0], np.array([[99, 3, 99, nodata]]), origin_x=0, nodata=nodata, data_type=data_type)
+    make_raster(sources[1], np.array([[5, 99, 99, 7]]), origin_x=0, nodata=nodata, data_type=data_type)
+    signature_before_masks = maximum_rasters.source_signature(sources)
+    with gdal.config_option("GDAL_TIFF_INTERNAL_MASK", "NO"):
+        for source, flags in zip(sources, [[0, 255, 0, 255], [255, 0, 0, 255]], strict=True):
+            dataset = gdal.Open(str(source), gdal.GA_Update)
+            dataset.CreateMaskBand(gdal.GMF_PER_DATASET)
+            dataset.GetRasterBand(1).GetMaskBand().WriteArray(np.array([flags], dtype=np.uint8))
+            dataset = None
+    assert all(source.with_suffix(".tif.msk").is_file() for source in sources)
+    assert maximum_rasters.source_signature(sources) != signature_before_masks
+
+    zones = maximum_rasters.ZoneCatalog(tmp_path / "zones.gpkg", "zones", "Model", {})
+    job = maximum_rasters.Job("v06", "FG", "01.0p", "h_HR_Max", sources, tmp_path / "out.tif", zones)
+    maximum, vrt_path = maximum_rasters.create_maximum_vrt(job, maximum_rasters.inspect_sources(sources))
+    try:
+        band = cast(Any, maximum.GetRasterBand(1))  # pyright: ignore[reportUnknownMemberType] - GDAL SWIG signatures
+        np.testing.assert_array_equal(band.ReadAsArray(), [[5, 3, nodata, 7]])
+        np.testing.assert_array_equal(band.GetMaskBand().ReadAsArray(), [[255, 255, 0, 255]])
+    finally:
+        maximum = None
+        gdal.Unlink(vrt_path)
 
 
 def test_reject_known_different_source_crs(tmp_path: Path) -> None:

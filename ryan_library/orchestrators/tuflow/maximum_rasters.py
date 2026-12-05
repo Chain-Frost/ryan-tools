@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Literal, TypeAlias
+from xml.etree import ElementTree as ET
 
 from loguru import logger
 from osgeo import gdal, ogr, osr
@@ -40,7 +41,7 @@ from ...functions.tuflow.tuflow_result_naming import format_user_template, valid
 
 MODEL_FIELD = "Model"
 DEFAULT_LEGACY_LOCAL_CRS = "EPSG:28350"
-ALGORITHM_ID = "gdal-vrt-max-clip-v3"
+ALGORITHM_ID = "gdal-vrt-max-clip-v4"
 OVERVIEW_LEVELS = DEFAULT_OVERVIEW_LEVELS
 OVERVIEW_RESAMPLING = "NEAREST"
 
@@ -94,6 +95,7 @@ class SourceInfo:
     y_resolution: float
     nodata: float
     data_type: int
+    has_explicit_mask: bool = False
 
 
 @dataclass(frozen=True)
@@ -432,7 +434,8 @@ def digest(value: object) -> str:
 
 
 def source_signature(paths: tuple[Path, ...]) -> str:
-    return digest(file_inventory(paths))
+    sidecars = (path.with_name(path.name + suffix) for path in paths for suffix in (".msk", ".aux.xml"))
+    return digest(file_inventory((*paths, *(path for path in sidecars if path.is_file()))))
 
 
 def zone_signature(path: Path) -> str:
@@ -538,6 +541,7 @@ def inspect_sources(paths: tuple[Path, ...], *, strict_alignment: bool = False) 
     y_resolutions: list[float] = []
     nodata_values: list[float | None] = []
     data_types: list[int] = []
+    mask_flags: list[int] = []
     reference_transform: tuple[float, ...] | None = None
     unaligned: list[Path] = []
 
@@ -568,6 +572,7 @@ def inspect_sources(paths: tuple[Path, ...], *, strict_alignment: bool = False) 
             y_resolutions.append(abs(transform[5]))
             nodata_values.append(band.GetNoDataValue())
             data_types.append(band.DataType)
+            mask_flags.append(band.GetMaskFlags())
 
         first_srs = datasets[0].GetSpatialRef()
         if first_srs is None:
@@ -606,6 +611,7 @@ def inspect_sources(paths: tuple[Path, ...], *, strict_alignment: bool = False) 
             y_resolution=min(y_resolutions),
             nodata=nodata,
             data_type=data_types[0],
+            has_explicit_mask=any(not flags & (gdal.GMF_ALL_VALID | gdal.GMF_NODATA) for flags in mask_flags),
         )
     finally:
         datasets.clear()
@@ -647,10 +653,37 @@ def create_maximum_vrt(job: Job, source_info: SourceInfo) -> tuple[gdal.Dataset,
         if maximum is None:
             msg = "GDAL failed to reopen the maximum VRT."
             raise RuntimeError(msg)
+        if source_info.has_explicit_mask:
+            maximum = _apply_source_masks(maximum)
         return maximum, virtual_path
     except Exception:
         gdal.Unlink(virtual_path)
         raise
+
+
+def _apply_source_masks(maximum: gdal.Dataset) -> gdal.Dataset:
+    # BuildVRT cannot combine its mask threshold option with a pixel function.
+    # Normalize masked source cells to NoData before max reads each source.
+    vrt = ET.fromstring(maximum.GetMetadata("xml:VRT")[0])  # noqa: S314 -- GDAL-generated VRT
+    for source in vrt.findall("./VRTRasterBand/ComplexSource"):
+        source.tag = "NoDataFromMaskSource"
+        use_mask = source.find("UseMaskBand")
+        if use_mask is not None:
+            source.remove(use_mask)
+        ET.SubElement(source, "MaskValueThreshold").text = "0"
+        # Preserve the source NoData value, including for byte rasters where
+        # the driver's default remapping would otherwise turn it into data.
+        ET.SubElement(source, "RemappedValue").text = source.findtext("NODATA")
+    # Let the maximum's own NoData values define validity. A mosaicked
+    # dataset mask can hide valid values from a different contributing band.
+    mask = vrt.find("MaskBand")
+    if mask is not None:
+        vrt.remove(mask)
+    masked = gdal.Open(ET.tostring(vrt, encoding="unicode"), gdal.GA_ReadOnly)
+    if masked is None:
+        msg = "GDAL failed to reopen the mask-aware maximum VRT."
+        raise RuntimeError(msg)
+    return masked
 
 
 def temporary_tif(destination: Path) -> Path:
