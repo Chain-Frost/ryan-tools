@@ -94,6 +94,41 @@ rainfall multiplier (`RAINFALL_FACTOR` / `--rainfall-factor 1.15`)
 applies to rainfall depth **before IL/CL**; this is not a substitute
 for the ARR 2026 recommended climate-change dataset.
 
+### Installed Datapack temporal patterns (BoM screening)
+
+The prepared route accepts a point JSON reference and, when supplied, an
+areal JSON reference from the verified PyRORB prepared-resource interface
+([PyRORB #409](https://github.com/Chain-Frost/pyrorb/pull/409)). It requires a
+PyRORB build containing that interface; an older release cannot read these
+references. Use the exact installed Datapack profile, resource IDs/schema
+IDs and independently verified hashes. Follow the PyRORB reference example
+rather than creating another canonical dataset.
+
+```powershell
+py -3.14 ryan-scripts/hydrology-python/screen_rainfall_losses.py --source bom --storm-mode main-burst-only --ifd site.csv --point-tp point.json --areal-tp areal.json --catchment-area 100 --arf-override 0.9 --il 30 --cl 5 --offline --no-pause
+```
+
+Here the BoM IFD file remains the rainfall-depth input. The explicit ARF
+override is illustrative, not a scientifically adopted factor. The selected
+point/areal TP descriptors must identify the same verified pack and archive;
+select a single original component per family, including an explicitly chosen
+component of a combined archive. No automatic geographic assignment or mixed
+CSV/prepared input. All TP selection (including existing point fallback) remains
+with PyTUFLOW. The wrapper reports resource-reference and descriptor hashes and
+opens the prepared sources once per screening run; it never downloads or
+reconstructs provider CSVs for prepared TP input. If the areal reference is
+omitted, the existing explicit point-fallback policy applies.
+
+The `--source arr` route uses PyTUFLOW's ARR2026 engine, which does not yet
+expose a public in-memory TP injection interface. It refuses prepared
+references rather than silently using provider downloads or private engine
+state. CSV/API inputs continue unchanged. This restriction is separate from
+PMP design temporal patterns and ARR climate-loss factors.
+
+Acceptance of the new prepared route requires the joint installed-wheel and
+sealed-profile replay in [#389](https://github.com/Chain-Frost/ryan-tools/issues/389);
+the earlier PyRORB verification-adapter receipt does not qualify this route.
+
 ### Climate-adjusted user losses (ARR SSP)
 
 For ARR events, configure the climate scenarios near the baseline-year inputs,

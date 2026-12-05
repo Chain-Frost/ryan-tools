@@ -932,3 +932,62 @@ def test_loss_reference_year_cli_is_independent_of_ifd_baseline(monkeypatch: pyt
     args = m._arguments()
     assert args.baseline_year == 2030
     assert args.loss_reference_year == 1990
+
+
+@pytest.mark.parametrize("area", [0.0, 100.0, 350.0])
+def test_prepared_screening_table_adapter_matches_pytuflow_csv(tmp_path: Path, area: float) -> None:
+    from pyrorb.arr_patterns import read_pattern_file
+    from pytuflow.arr.temporal_patterns import TemporalPatternSet
+
+    from ryan_library.orchestrators.hydrology.rainfall_loss_workflow import build_screening_temporal_patterns
+
+    point = tmp_path / "point.csv"
+    areal = tmp_path / "areal.csv"
+    point.write_text(
+        "EventID,Duration,TimeStep,Region,AEP,Increments\n"
+        + "".join(f"{d * 100 + n},{d},{d // 2},Component,rare,25,75\n" for d in (60, 120) for n in range(1, 11)),
+        encoding="utf-8",
+    )
+    areal.write_text(
+        "EventID,Duration,TimeStep,Region,Area,Increments\n"
+        + "".join(f"{n},120,60,Component,100,40,60\n" for n in range(1, 11)),
+        encoding="utf-8",
+    )
+    expected = TemporalPatternSet.from_files(str(point), str(areal), catchment_area=area)
+    actual = build_screening_temporal_patterns(
+        read_pattern_file(point, kind="point"), read_pattern_file(areal, kind="areal"), area_km2=area
+    )
+    for duration in (60, 120):
+        assert actual.patterns(duration, "1%", "aep") == expected.patterns(duration, "1%", "aep")
+
+
+def test_prepared_wrapper_refuses_unsupported_or_mixed_sources(tmp_path: Path) -> None:
+    m = _wrapper()
+    point = tmp_path / "point.json"
+    areal = tmp_path / "areal.csv"
+    point.write_text("{}", encoding="utf-8")
+    areal.write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="require --source bom"):
+        m._validate_local_sources(
+            source="arr", offline=False, response_path=None, point_tp_path=point, areal_tp_path=None, fetch_bom_tps=True
+        )
+    with pytest.raises(ValueError, match="no mixed CSV"):
+        m._validate_local_sources(
+            source="bom", offline=False, response_path=None, point_tp_path=point, areal_tp_path=areal, fetch_bom_tps=True
+        )
+
+
+def test_prepared_bom_wrapper_dispatches_without_download(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    m = _wrapper()
+    point = tmp_path / "point.json"
+    areal = tmp_path / "areal.json"
+    expected = object()
+
+    def load(point_path: Path, areal_path: Path | None, *, area_km2: float) -> tuple[object, tuple[()]]:
+        assert point_path == point
+        assert areal_path == areal
+        assert area_km2 == 100.0
+        return expected, ()
+
+    monkeypatch.setattr(m, "load_prepared_bom_patterns", load)
+    assert m._bom_patterns(object(), None, None, 100.0, True, point, areal, tmp_path) is expected
