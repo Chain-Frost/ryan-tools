@@ -43,7 +43,7 @@ jobs:
           submodules: false
       - uses: actions/setup-python@v6
         with:
-          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.14' }}
+          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.15' }}
           cache: pip
           cache-dependency-path: |
             pyproject.toml
@@ -55,9 +55,15 @@ jobs:
         run: git submodule update --init tests/test_data
       - name: Verify immutable accepted PyTuflow wheel
         run: python repo-scripts/vendor_pytuflow_wheel.py
+      - name: Supply binary dependencies for the latest-runtime manual check
+        if: github.event_name != 'pull_request'
+        run: |
+          python repo-scripts/ci_gis_bootstrap.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install accepted local PyTuflow wheel
         run: |
-          python -m pip install -r repo-scripts/pytuflow-requirement.txt
+          python -m pip install --only-binary=h5py -r repo-scripts/pytuflow-requirement.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install consumer without optional full GIS project extras
         # Normal GIS-wheel bootstrap is exercised separately by install_latest_wheel.
         run: |
@@ -92,7 +98,7 @@ jobs:
           submodules: false
       - uses: actions/setup-python@v6
         with:
-          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.14' }}
+          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.15' }}
           cache: pip
           cache-dependency-path: |
             pyproject.toml
@@ -110,7 +116,7 @@ jobs:
         run: |
           python repo-scripts/ci_gis_bootstrap.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m pip install -r repo-scripts/pytuflow-requirement.txt
+          python -m pip install --only-binary=h5py -r repo-scripts/pytuflow-requirement.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip install -e . --no-deps
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -145,14 +151,20 @@ jobs:
           submodules: false
       - uses: actions/setup-python@v6
         with:
-          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.14' }}
+          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.15' }}
           cache: pip
           cache-dependency-path: |
             pyproject.toml
             .github/workflows/tuflow-input-validation.yml
+      - name: Supply binary dependencies for the latest-runtime manual check
+        if: github.event_name != 'pull_request'
+        run: |
+          python repo-scripts/ci_gis_bootstrap.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install immutable official 1.2.7 build lacking batch validation
         run: |
-          python -m pip install "pytuflow @ https://github.com/TUFLOW-Support/PyTuflow/archive/8012b8a530616a8e10dfe96a53189f8585ec2805.zip"
+          python -m pip install --only-binary=h5py "pytuflow @ https://github.com/TUFLOW-Support/PyTuflow/archive/8012b8a530616a8e10dfe96a53189f8585ec2805.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip install -e . --no-deps
       - name: Require capability failure even when the version matches accepted source
         run: >
