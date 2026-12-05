@@ -78,7 +78,11 @@ def test_python315_h5py_candidate_matches_the_interpreter(
         ),
     )
     monkeypatch.setattr(installer.sysconfig, "get_platform", lambda: platform_tag)
-    monkeypatch.setattr(installer.sysconfig, "get_config_var", lambda _name: free_threaded)
+
+    def get_config_var(_name: str) -> bool:
+        return free_threaded
+
+    monkeypatch.setattr(installer.sysconfig, "get_config_var", get_config_var)
     options = installer.python315_h5py_options()
     commands = installer.normal_install_commands("ryan-tools[mcp]", skip_qgis_mcp=True)
     assert not any(argument.startswith("h5py @ ") for command in commands for argument in command)

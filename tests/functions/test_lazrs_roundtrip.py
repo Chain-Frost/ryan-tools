@@ -1,8 +1,5 @@
 """Exercise real LAZ compression and the maintained streaming converter."""
 
-# laspy does not publish complete typing information for the optional backends.
-# pyright: reportMissingTypeStubs=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false
-
 from pathlib import Path
 
 import laspy
@@ -60,5 +57,7 @@ def test_lazrs_roundtrip(tmp_path: Path, point_format: int, version: str, parall
         np.testing.assert_array_equal(actual.header.maxs, expected_xyz.max(axis=0))
         np.testing.assert_array_equal(actual.header.number_of_points_by_return[:2], [2, 2])
         assert [
-            (vlr.user_id, vlr.record_id, vlr.record_data) for vlr in actual.header.vlrs if vlr.user_id == "ryan-tools"
+            (vlr.user_id, vlr.record_id, vlr.record_data_bytes())
+            for vlr in actual.header.vlrs
+            if vlr.user_id == "ryan-tools"
         ] == [("ryan-tools", 42, b"synthetic LAZ")]
