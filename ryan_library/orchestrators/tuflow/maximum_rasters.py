@@ -667,7 +667,8 @@ def temporary_tif(destination: Path) -> Path:
     return path
 
 
-def selected_zone_geometry(job: Job) -> tuple[ogr.DataSource, ogr.Layer, ogr.Geometry]:
+def selected_zone_geometry(job: Job) -> tuple[object, ogr.Layer, ogr.Geometry]:
+    # Retain the native datasource reference to keep the layer alive.
     vector_dataset = ogr.Open(str(job.zones.path), 0)
     if vector_dataset is None:
         msg = f"OGR could not open output zones: {job.zones.path}"
@@ -796,29 +797,27 @@ def materialize_clipped_maximum(
     transform = maximum.GetGeoTransform()
     escaped = job.model.replace("'", "''")
 
-    warp_options: dict[str, object] = {
-        "format": "GTiff",
-        "outputBounds": bounds,
-        "xRes": abs(transform[1]),
-        "yRes": abs(transform[5]),
-        "resampleAlg": gdal.GRA_NearestNeighbour,
-        "cutlineDSName": str(job.zones.path),
-        "cutlineLayer": job.zones.layer_name,
-        "cutlineWhere": f"\"{job.zones.field_name}\" = '{escaped}'",
-        "cropToCutline": False,
-        "srcNodata": source_info.nodata,
-        "dstNodata": source_info.nodata,
-        "multithread": True,
-        "creationOptions": geotiff_creation_options(profile, threads="ALL_CPUS"),
-        "warpOptions": ["NUM_THREADS=ALL_CPUS", "UNIFIED_SRC_NODATA=YES"],
-    }
-    if source_srs_override is not None:
-        warp_options.update(srcSRS=source_srs_override, dstSRS=source_srs_override)
-
     output = gdal.Warp(
         str(destination),
         maximum,
-        options=gdal.WarpOptions(**warp_options),
+        options=gdal.WarpOptions(
+            format="GTiff",
+            outputBounds=bounds,
+            xRes=abs(transform[1]),
+            yRes=abs(transform[5]),
+            resampleAlg=gdal.GRA_NearestNeighbour,
+            cutlineDSName=str(job.zones.path),
+            cutlineLayer=job.zones.layer_name,
+            cutlineWhere=f"\"{job.zones.field_name}\" = '{escaped}'",
+            cropToCutline=False,
+            srcNodata=source_info.nodata,
+            dstNodata=source_info.nodata,
+            multithread=True,
+            creationOptions=geotiff_creation_options(profile, threads="ALL_CPUS"),
+            warpOptions=["NUM_THREADS=ALL_CPUS", "UNIFIED_SRC_NODATA=YES"],
+            srcSRS=source_srs_override,
+            dstSRS=source_srs_override,
+        ),
     )
     if output is None:
         raise RuntimeError(gdal.GetLastErrorMsg() or "GDAL did not create clipped output.")
@@ -947,6 +946,10 @@ def write_report(
     jobs: list[Job],
     run_info: list[tuple[str, str]],
 ) -> bool:
+    """Stage a complete workbook and publish without replacing an existing report."""
+    if path.exists() or path.is_symlink():
+        msg = f"Report already exists: {path}"
+        raise FileExistsError(msg)
     try:
         from openpyxl import Workbook
         from openpyxl.styles import Alignment, Font, PatternFill
@@ -1121,7 +1124,19 @@ def write_report(
     info_sheet.column_dimensions["B"].width = 110
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    workbook.save(path)
+    with tempfile.NamedTemporaryFile(prefix=f".{path.stem}_building_", suffix=".xlsx", dir=path.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+    try:
+        workbook.save(temporary)
+        # Windows rename refuses existing targets; POSIX rename would overwrite.
+        # A POSIX hard link publishes exclusively, including against late arrivals.
+        if os.name == "nt":
+            temporary.rename(path)
+        else:
+            path.hardlink_to(temporary)
+    finally:
+        workbook.close()
+        temporary.unlink(missing_ok=True)
     return True
 
 

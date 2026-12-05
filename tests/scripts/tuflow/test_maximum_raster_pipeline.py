@@ -69,15 +69,15 @@ def test_original_defaults_produce_original_output_locations(tmp_path: Path) -> 
 
 def test_editable_settings_and_explicit_cli_overrides(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     pipeline = load_pipeline()
-    pipeline.DEFAULT_MODELS = ("GD02",)
-    pipeline.PROFILE = "efficient"
-    pipeline.STRICT_GRID_ALIGNMENT = True
-    pipeline.OVERWRITE = True
-    pipeline.DRY_RUN = True
-    pipeline.BUILD_OVERVIEWS = False
-    pipeline.WRITE_REPORT = False
-    pipeline.PAUSE_ON_EXIT = False
-    pipeline.REPORT_PATH = tmp_path / "selected.xlsx"
+    monkeypatch.setattr(pipeline, "DEFAULT_MODELS", ("GD02",))
+    monkeypatch.setattr(pipeline, "PROFILE", "efficient")
+    monkeypatch.setattr(pipeline, "STRICT_GRID_ALIGNMENT", True)
+    monkeypatch.setattr(pipeline, "OVERWRITE", True)
+    monkeypatch.setattr(pipeline, "DRY_RUN", True)
+    monkeypatch.setattr(pipeline, "BUILD_OVERVIEWS", False)
+    monkeypatch.setattr(pipeline, "WRITE_REPORT", False)
+    monkeypatch.setattr(pipeline, "PAUSE_ON_EXIT", False)
+    monkeypatch.setattr(pipeline, "REPORT_PATH", tmp_path / "selected.xlsx")
     monkeypatch.setattr(sys, "argv", ["tuflow_maximum_pipeline.py"])
     settings = pipeline.parse_args()
     assert settings.models == ("GD02",)
@@ -315,7 +315,7 @@ def test_shared_vrt_builder_preserves_vsimem_identifier(tmp_path: Path) -> None:
 
 
 def test_local_crs_assumption_is_not_copied_from_zone_crs(tmp_path: Path) -> None:
-    from osgeo import ogr
+    ogr = pytest.importorskip("osgeo.ogr")
 
     maximum = gdal.GetDriverByName("MEM").Create("", 2, 2, 1, gdal.GDT_Float32)
     assert maximum is not None
@@ -453,6 +453,64 @@ def test_incremental_signature_tracks_legacy_crs_and_zone_field(
     )
     assert changed_zone_field[0] == "rebuild"
     assert "TUFLOW_ZONE_FIELD" in changed_zone_field[1]
+
+
+def test_report_publication_refuses_replacement(tmp_path: Path) -> None:
+    report = tmp_path / "summary.xlsx"
+    assert maximum_rasters.write_report(report, [], [], [])
+    original = report.read_bytes()
+    assert original.startswith(b"PK")
+    with pytest.raises(FileExistsError, match="Report already exists"):
+        maximum_rasters.write_report(report, [], [], [])
+    assert report.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [report]
+
+
+def test_report_publication_preserves_late_arrival(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from openpyxl import Workbook
+
+    report = tmp_path / "summary.xlsx"
+    original_save = Workbook.save
+
+    def save_then_create(workbook: Workbook, path: Path) -> None:
+        original_save(workbook, path)
+        report.write_bytes(b"concurrent report")
+
+    monkeypatch.setattr(Workbook, "save", save_then_create)
+    with pytest.raises(FileExistsError):
+        maximum_rasters.write_report(report, [], [], [])
+    assert report.read_bytes() == b"concurrent report"
+    assert list(tmp_path.iterdir()) == [report]
+
+
+def test_report_save_failure_leaves_no_partial_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from openpyxl import Workbook
+
+    report = tmp_path / "summary.xlsx"
+
+    def fail_save(_workbook: Workbook, path: Path) -> None:
+        path.write_bytes(b"partial")
+        msg = "simulated workbook write failure"
+        raise OSError(msg)
+
+    monkeypatch.setattr(Workbook, "save", fail_save)
+    with pytest.raises(OSError, match="simulated workbook write failure"):
+        maximum_rasters.write_report(report, [], [], [])
+    assert not list(tmp_path.iterdir())
+
+
+def test_dry_run_refuses_existing_report_before_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pipeline = load_pipeline()
+    report = tmp_path / "summary.xlsx"
+    report.write_bytes(b"previous report")
+    monkeypatch.setattr(sys, "argv", ["tuflow_maximum_pipeline.py", "--dry-run", "--report", str(report), "--overwrite"])
+
+    def unexpected_discovery(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Report collision must be rejected before discovery.")
+
+    monkeypatch.setattr(pipeline, "load_zone_catalog", unexpected_discovery)
+    assert pipeline.main(pipeline.parse_args()) == 1
+    assert report.read_bytes() == b"previous report"
 
 
 def test_wrapper_supports_automation_no_pause(

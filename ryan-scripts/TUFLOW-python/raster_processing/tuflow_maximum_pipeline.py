@@ -253,6 +253,11 @@ def main(args: argparse.Namespace | None = None) -> int:
     ogr.UseExceptions()
 
     run_started = datetime.now()
+    report_path = None
+    if not args.no_report:
+        report_path = args.report or args.output_root.absolute() / REPORT_TEMPLATE.format(
+            stamp=run_started.strftime("%Y%m%d_%H%M%S")
+        )
     versions = tuple(args.version or VERSION_NAMES)
     aeps = tuple(dict.fromkeys(args.aep or DEFAULT_AEPS))
     grid_types = tuple(args.grid or GRID_TYPES)
@@ -260,6 +265,9 @@ def main(args: argparse.Namespace | None = None) -> int:
     build_overviews = not args.no_overviews
 
     try:
+        if report_path is not None and (report_path.exists() or report_path.is_symlink()):
+            msg = f"Report already exists: {report_path}; choose a new path or --no-report."
+            raise FileExistsError(msg)
         groups = tuple(parse_source_group(value) for value in args.group) if args.group is not None else DEFAULT_GROUPS
         main_zones = load_zone_catalog(args.main_zones.absolute(), args.zone_field)
         fg_zones = (
@@ -314,10 +322,7 @@ def main(args: argparse.Namespace | None = None) -> int:
         counts[result.status] = counts.get(result.status, 0) + 1
     print("\nFinished: " + ", ".join(f"{status}={count}" for status, count in sorted(counts.items())))
 
-    if not args.no_report:
-        report_path = args.report or args.output_root.absolute() / REPORT_TEMPLATE.format(
-            stamp=run_started.strftime("%Y%m%d_%H%M%S")
-        )
+    if report_path is not None:
         run_info = [
             ("Run started", run_started.strftime("%Y-%m-%d %H:%M:%S")),
             ("Run finished", datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
@@ -340,12 +345,12 @@ def main(args: argparse.Namespace | None = None) -> int:
             ("Results", ", ".join(f"{key}={value}" for key, value in sorted(counts.items()))),
         ]
         try:
-            if write_report(report_path, results, jobs, run_info):
-                print(f"Summary written to: {report_path}")
-        except PermissionError:
-            print(f"! Could not write summary; is it open in Excel? {report_path}")
+            if not write_report(report_path, results, jobs, run_info):
+                return 1
+            print(f"Summary written to: {report_path}")
         except Exception as error:
-            print(f"! Could not write summary: {error}")
+            print(f"! Could not write summary: {error}", file=sys.stderr)
+            return 1
 
     return 1 if counts.get("FAILED", 0) else 0
 

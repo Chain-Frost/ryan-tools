@@ -49,7 +49,7 @@ python tuflow_maximum_pipeline.py `
 - `--zone-field` selects the attribute used for polygon name matching; `--main-zones` and `--fg-zones` select the two supported single-layer GeoPackages.
 - `--legacy-local-crs` explicitly overrides the default `EPSG:28350` assumption when input rasters declare the legacy local name `GDA94_MG`. This assigns the declared raster coordinate system; it does **not** copy the zone polygon CRS.
 - When no FG groups are configured, the FG GeoPackage is not required.
-- `--profile efficient` enables tiled ZSTD compression. `--no-overviews` disables pyramids; `--no-report` skips the Excel report. `--overwrite` and `--dry-run` retain their original meaning.
+- `--profile efficient` enables tiled ZSTD compression. `--no-overviews` disables pyramids; `--no-report` skips the Excel report. `--overwrite` rebuilds rasters, not Excel reports. `--dry-run` previews raster operations and may create a new summary workbook unless `--no-report` is selected.
 
 ## Safety and numerical semantics
 
@@ -62,6 +62,7 @@ python tuflow_maximum_pipeline.py `
 - The wrapper prints its own version and the installed `ryan-tools` version at startup and completion; `--no-pause` disables the interactive completion pause.
 - Normal publication errors trigger rollback of the previous GeoTIFF and external overview together. Two-file replacement is not a single atomic filesystem operation and sudden power loss may still leave backup files requiring recovery.
 - Output filename collisions are rejected across the entire job list before writes; omitting distinguishing placeholders from a custom output template is an error.
+- Summary workbooks, including dry-run reports, are staged before exclusive publication. Existing report paths are refused even with `--overwrite`; choose a new `--report` path or disable reporting. A concurrent destination creation is refused without deleting that destination. Filesystems that cannot provide exclusive publication fail closed.
 
 ## Validation status
 

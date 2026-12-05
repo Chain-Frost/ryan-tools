@@ -47,3 +47,7 @@
 ## Phase 2 coordination — 2026-12-02
 
 Reconciled the original #119 head `198f04f93bf8397ab343c30e1840e8620f43b8a3` onto main `575409ad2a3f0be69ebdd052b54b8fd4aeec2480`. Eight non-documentation implementation/test/typing blobs are preserved exactly; only shared documentation/policy and inventory were reconciled, including current package name and Python 3.11 policy. The wrapper remains repository-only rather than silently extending the installed manifest. No native evidence inferred from historical green CI. See #119 and #240 for exact integrated qualification and contributor project-data gates.
+
+## Phase 2 review follow-up — 2026-12-05
+
+The previously submitted settings/NaN NoData fixes remain intact. Hosted run 47489437943 passed six jobs, including lint, tests and package, but failed Policy on 45 strict-typing diagnostics. Replace dynamic SWIG option typing and test module assignments without changing raster processing intent. Protect summary workbooks with same-directory staged, exclusive publication, refuse existing report destinations before discovery (including dry-run/overwrite), and report failures with a nonzero exit code. Add collision, late-arrival and partial-write regression tests. No report replacement option is introduced. Fresh exact-head hosted review and CI are required; native GDAL 3.12+/RTIO and installed copied-wrapper acceptance remain open.
