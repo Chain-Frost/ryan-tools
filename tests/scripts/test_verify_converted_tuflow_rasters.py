@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import csv
+import importlib
 import importlib.util
 import os
 import sys
@@ -212,6 +213,10 @@ def decline_delete(_prompt: str) -> str:
 
 def approve_delete(_prompt: str) -> str:
     return "DELETE"
+
+
+def unexpected_delete_confirmation(_prompt: str) -> str:
+    pytest.fail("A failed or mismatched conversion must not prompt for deletion.")
 
 
 def test_delete_requires_explicit_confirmation(
@@ -661,6 +666,10 @@ def test_missing_gdal_reports_conversion_failure(
     """Missing optional bindings still produce reports and preserve the source."""
     src, tif = make_pair(tmp_path)
     tif.unlink()
+    # Python 3.15 can register a lazily imported module before its GDAL import
+    # fails. Restore both module-cache and parent-package bindings on teardown.
+    gdal_package = importlib.import_module("ryan_library.functions.gdal")
+    monkeypatch.setattr(gdal_package, "raster_processing", None, raising=False)
     monkeypatch.delitem(sys.modules, "ryan_library.functions.gdal.raster_processing", raising=False)
     monkeypatch.setitem(sys.modules, "osgeo", None)
 
@@ -681,7 +690,8 @@ def test_failed_conversion_leaves_source_and_no_partial_output(
     tool: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pytest.importorskip("osgeo")
-    from ryan_library.functions.gdal import raster_processing
+    # Patch the canonical module used by the wrapper, not a cached package attribute.
+    raster_processing = importlib.import_module("ryan_library.functions.gdal.raster_processing")
 
     src, tif = make_pair(tmp_path, suffix=".flt")
     tif.unlink()
@@ -693,6 +703,7 @@ def test_failed_conversion_leaves_source_and_no_partial_output(
         raise RuntimeError(message)
 
     monkeypatch.setattr(raster_processing, "translate_to_geotiff", fail_after_partial_write)
+    monkeypatch.setattr("builtins.input", unexpected_delete_confirmation)
     assert tool.main(["--root", str(tmp_path), "--convert-missing", "--delete", "--no-progress"]) == 1
 
     assert src.exists()
@@ -707,7 +718,8 @@ def test_generated_tif_mismatch_never_deletes_source(
     tool: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pytest.importorskip("osgeo")
-    from ryan_library.functions.gdal import raster_processing
+    # Patch the canonical module used by the wrapper, not a cached package attribute.
+    raster_processing = importlib.import_module("ryan_library.functions.gdal.raster_processing")
 
     src, tif = make_pair(tmp_path, suffix=".flt")
     tif.unlink()
@@ -722,6 +734,7 @@ def test_generated_tif_mismatch_never_deletes_source(
         return converted
 
     monkeypatch.setattr(raster_processing, "translate_to_geotiff", deliberately_corrupt)
+    monkeypatch.setattr("builtins.input", unexpected_delete_confirmation)
     assert tool.main(["--root", str(tmp_path), "--convert-missing", "--delete", "--no-progress"]) == 1
 
     assert tif.exists()
