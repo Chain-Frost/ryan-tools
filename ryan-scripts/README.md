@@ -118,6 +118,58 @@ applies to **both** standalone scripts and wrappers.
 Do not demote a maintained script to "legacy" merely because it remains
 self-contained. Validation is proportional to what the script actually does.
 
+## Independent single-gauge flood-frequency fitting
+
+[run_flike_model.py](hydrology-python/run_flike_model.py) is an experimental,
+repository-only standalone launcher for independent flood-frequency analysis.
+It does not implement or invoke native Flike and does not establish agreement
+with it. No fit is launched by default. Edit the settings at the top of the
+script or override them at the CLI; all relative paths use the working directory.
+The launcher itself needs Python 3.11-3.14 and the standard library; the selected
+external calculation backend and its own dependencies must be available separately.
+
+- Supply a UTF-8 `Year,AMS` annual maximum series CSV (discharge in m3/s),
+  named e.g. `AMS_123456_ExampleGauge.csv`. LP3 additionally accepts an optional
+  `Exclude` column. Duplicate years, malformed rows, missing/negative/nonfinite
+  flows and insufficient included positive observations are refused.
+- `bayesian_lp3` requires a trusted copy of the research
+  *run_flood_frequency_analysis.py* CLI via `--lp3-script`. It uses the
+  research sampler's supported return-period grid. A zero-mixture assumption
+  requires explicit `--allow-research-zero-mixture`; it is not verified Flike behaviour.
+  The reported point is the quantile at posterior expected parameters, not the
+  posterior mean quantile; the backend supplies the 90% quantile limits.
+- `gev_lmoments` (H=0) and `gev_lh_fixed` (H=1-4) require the
+  independently installed `ffa_methods` package with the fixed-H CLI.
+  Use `--assert-gev-complete-positive` only for a complete series of strictly
+  positive, exact annual maxima and document the actual annual-period definition
+  with `--year-definition`. No exclusions, gaps or zero flows are allowed.
+  GEV reports deterministic fitted quantiles; uncertainty bounds are blank.
+- `--aep` accepts increasing 1-in-N-year return periods; the default is
+  2, 5, 10, 20, 50 and 100 years. Review the backend diagnostics and signed
+  mathematical GEV estimates before any engineering use.
+- `--dry-run` (default) validates the input and output destination without
+  launching a backend or writing files. `--run` explicitly permits the
+  external Python CLI to execute. The selected backend receives a temporary
+  snapshot of the original CSV. Outputs are published only after a successful
+  calculation and validated summary, under
+  `<output-dir>/<station_name>/<method>` (fixed LH includes `_Hn`).
+  Each new bundle contains the original input bytes, backend outputs,
+  `aep_summary.csv` and *run_configuration.json* (generated manifest, written last as the completion
+  marker). Existing bundles are refused; choose another output root for a rerun.
+  If output I/O fails, an incomplete new directory can remain without a complete
+  manifest; inspect it and choose a fresh output root. No existing outputs are
+  deliberately altered or deleted.
+- No combined multi-gauge report is updated. The tool is not selected for the
+  wheel or MCP catalogue pending real-backend and representative Windows
+  acceptance. Synthetic tests validate launcher behaviour, not hydrological
+  accuracy or native Flike parity.
+
+```powershell
+python .\ryan-scripts\hydrology-python\run_flike_model.py --ams "D:\FFA\AMS_123456_ExampleGauge.csv"
+python .\ryan-scripts\hydrology-python\run_flike_model.py --ams "D:\FFA\AMS_123456_ExampleGauge.csv" --lp3-script "D:\FFA\run_flood_frequency_analysis.py" --run
+python .\ryan-scripts\hydrology-python\run_flike_model.py --ams "D:\FFA\AMS_123456_ExampleGauge.csv" --method gev_lh_fixed --gev-h 2 --assert-gev-complete-positive --year-definition "calendar year" --run
+```
+
 ## CAD drawing to GeoPackage
 
 `cad-python/cad_to_gpkg.py` converts each DXF or DWG to a same-named GeoPackage
