@@ -720,3 +720,16 @@ The merged fixture pin remains `b7fca6986abb870564452c6ed8f886461e2e8a10`.
 Only documentation disposition changes in this final batch. Final integrated-head review,
 required checks and authorized main merge remain to be verified. Main-push/release gates
 are not waived. No additional point acquisition or native numerical replay is required.
+
+
+## WA acquisition ownership (2026-12-05)
+
+The WA-wide acquisition plan in [#370](https://github.com/Chain-Frost/ryan-tools/pull/370) is complete.
+[PMP Datapack #17](https://github.com/Chain-Frost/pmp-datapack/issues/17) is the authoritative record for
+further acquisition, preparation, provenance and distribution. The existing
+[historical acquisition evidence](https://github.com/Chain-Frost/ryan-tools/tree/29e526f6e133885ebead8ced5420b65ff167ac6a/docs/work/evidence/wa-ifd)
+remains commit-pinned in that issue; do not duplicate it in Ryan Tools.
+National ARR temporal-pattern preparation and the coverage audit are recorded in Datapack.
+WA-wide BoM rainfall data have not been acquired; provider conventions and permitted access remain under
+[#369](https://github.com/Chain-Frost/ryan-tools/issues/369). Ryan Tools owns consumer software, not the production
+data inventory. This handoff does not admit or publish any dataset.
