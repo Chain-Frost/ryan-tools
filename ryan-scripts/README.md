@@ -295,6 +295,12 @@ Broader project packaging, diff, QA, templates and cartography are tracked in
 [issue #169](https://github.com/Chain-Frost/ryan-tools/issues/169),
 deferred until PR #137 merges; TUFLOW TLF-run discovery is independent.
 
+## Batch nested-frequency rainfall storms
+
+The [batch nested storm wrapper](hydrology-python/generate_nested_storms_batch.py) is a maintained review candidate
+for multiple TUFLOW active 2d_code polygon footprints. For configuration, safe offline replay, output conventions
+and engineering acceptance limits, see [the worked example and status record](../docs/work/2026-12-07-nested-storm-batch.md).
+
 ## Installed copies
 
 The wheel currently installs **selected scripts**, not the entire repository script tree, beside `ryan_library`
