@@ -66,7 +66,12 @@ def build_max_searches(
     return tuple(searches)
 
 
-def discover_max_jobs(*, search_root: Path, searches: Sequence[MaxSearch]) -> list[RasterOperationJob]:
+def discover_max_jobs(
+    *,
+    search_root: Path,
+    searches: Sequence[MaxSearch],
+    write_source: bool = False,
+) -> list[RasterOperationJob]:
     """Resolve each configured glob into an independent maximum job."""
     if not search_root.is_dir():
         msg = f"Search root was not found: {search_root}"
@@ -105,6 +110,7 @@ def discover_max_jobs(*, search_root: Path, searches: Sequence[MaxSearch]) -> li
                 operation="-statMax",
                 input_files=input_files,
                 output_file=output_file,
+                write_source=write_source,
             )
         )
     return jobs
@@ -116,6 +122,7 @@ def run_max_workflow(
     searches: Sequence[MaxSearch],
     workers: int | None = None,
     dry_run: bool = False,
+    write_source: bool = False,
     use_live_dashboard: bool = True,
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
@@ -129,13 +136,19 @@ def run_max_workflow(
         print("ERROR: dashboard refresh and row values must be greater than zero")
         return 1
     try:
-        jobs: list[RasterOperationJob] = discover_max_jobs(search_root=search_root, searches=searches)
+        jobs: list[RasterOperationJob] = discover_max_jobs(
+            search_root=search_root,
+            searches=searches,
+            write_source=write_source,
+        )
     except (FileNotFoundError, ValueError) as error:
         print(f"ERROR: {error}")
         return 1
 
     for job in jobs:
         print(f"{job.label}: {len(job.input_files)} rasters; output = {job.output_file.name}")
+        if job.write_source:
+            print(f"{job.label}: source raster and legend will also be exported")
     if dry_run:
         print(f"Dry run complete: {len(jobs)} maximum jobs resolved.")
         return 0

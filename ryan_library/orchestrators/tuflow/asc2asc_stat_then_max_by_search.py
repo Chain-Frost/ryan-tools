@@ -10,6 +10,7 @@ flattened to identify the original temporal-pattern rasters directly.
 
 from __future__ import annotations
 
+import os
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -31,6 +32,9 @@ from ryan_library.orchestrators.tuflow.asc_to_asc_batch import (
     StageExecutionSummary,
     run_raster_operation_stage,
 )
+
+from ...functions.tuflow.asc_to_asc_raster_operations import source_output_paths
+from ...functions.tuflow.source_duration_style import write_source_duration_style
 
 FirstStageStatistic: TypeAlias = Literal["mean", "median"]
 
@@ -346,6 +350,8 @@ def run_stat_then_max_workflow(
     dry_run: bool = False,
     strict: bool = False,
     write_source: bool = False,
+    style_source: bool = False,
+    style_seed: int = 21304,
     use_live_dashboard: bool = True,
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
@@ -370,6 +376,9 @@ def run_stat_then_max_workflow(
         return 1
     if live_refresh_per_second <= 0 or live_max_rows < 1:
         print("ERROR: dashboard refresh and row values must be greater than zero")
+        return 1
+    if style_source and not write_source:
+        print("ERROR: duration styling requires source raster output")
         return 1
     logger.disable("ryan_library")
     try:
@@ -396,6 +405,19 @@ def run_stat_then_max_workflow(
     except (FileNotFoundError, ValueError) as error:
         print(f"ERROR: {error}")
         return 1
+
+    source_rasters = (
+        [
+            Path(source_output_paths(str(job.output_file))[0])
+            for job in [*(details.job for details in stat_jobs), *(job for job, _ in max_job_data)]
+        ]
+        if style_source
+        else []
+    )
+    for source_raster in source_rasters:
+        if os.path.lexists(source_raster.with_suffix(".qml")):
+            print(f"ERROR: existing QGIS style will not be replaced: {source_raster.with_suffix('.qml')}")
+            return 1
 
     incomplete_count = len(incomplete_groups)
     incomplete_text = f" (excluded {incomplete_count} incomplete groups)" if incomplete_count else ""
@@ -457,5 +479,12 @@ def run_stat_then_max_workflow(
             print(f"  - {label} failed: {error}")
         return 1
 
+    for source_raster in source_rasters:
+        try:
+            style_path = write_source_duration_style(source_raster, seed=style_seed)
+            print(f"Created QGIS source style: {style_path}")
+        except (OSError, ValueError) as error:
+            print(f"ERROR: could not style {source_raster}: {error}")
+            return 1
     print(f"Finished. Outputs are under {output_root}")
     return 0
