@@ -119,4 +119,29 @@ so that CI-only status updates do not require another source push.
   adding a parent gitlink downgrade or a new test-data commit.
 - On return to parent main, the resource checkout is returned to main's recorded
   `1f3bd8b`; the PR's updated pin stays on the published PR branch. Both saved
-  stashes remain available. `unsorted` and `excel-resources` are not traversed.
+  stashes remain available. `unsorted` is not traversed. Excel resources are included below.
+
+
+### Excel resource receipt and final PR
+
+[PR #392](https://github.com/Chain-Frost/ryan-tools/pull/392) includes the
+published QGIS resource pin and the Excel resource pin `ca91c227d61c8fa93fd7318bf82fcc83e30df8b2`
+([published workbook branch](https://github.com/Chain-Frost/excel-resources/tree/feat/ifd-datahub-2026-workbook)).
+The final submodule check found the original untracked IFD/Data Hub workbook.
+Its older bytes are saved in the Excel submodule's separate
+`sync-backup-20261207-before-parent-pr` stash. The existing published branch
+already contains the workbook and the newer no-adjustment unity-factor fix;
+that version is retained instead of reintroducing the older local workbook.
+Only this exact LFS asset was retrieved. Its 58,592 bytes match the published
+LFS SHA-256 `bdf44cb7f377cc62a7df2d156ae40765e249e443a1a7432c14d21807e421e9d6`;
+ZIP integrity and six-sheet readback pass. The `CCF!B8` no-adjustment formula
+uses the factor headers to size its unity array. No formulas or cached values
+were rewritten locally. Native Excel recalculation recorded by that branch is
+historical evidence, not a newly performed acceptance check.
+
+The complete parent focus set passes **70 tests** against the refreshed
+`b7fca69` test-data checkout. All three original stashes are retained. On return
+to main, Excel resources are returned to its recorded `6cb86e7` and QGIS
+resources to `1f3bd8b`; both included updates remain available through the PR's
+published pins. The separate QGIS plugin directory remains locally excluded.
+Hosted checks are tracked on the final PR head in its description. No merge.
