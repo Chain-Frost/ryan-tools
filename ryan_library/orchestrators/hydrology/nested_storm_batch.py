@@ -6,6 +6,7 @@ import csv
 import json
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
+from importlib import import_module
 from itertools import product
 from math import fsum, isfinite
 from pathlib import Path
@@ -350,15 +351,14 @@ def _write_rows(path: Path, rows: Sequence[Row], empty_fields: Sequence[str]) ->
 
 
 def _plot(path: Path, storm: StormResult) -> None:
-    from matplotlib import pyplot as plt
-
-    fig, ax = plt.subplots()  # type: ignore[reportUnknownVariableType]
+    # Optional plotting via the public object-oriented API; no GUI or pyplot state.
+    figure = import_module("matplotlib.figure").Figure()
+    axes = figure.subplots()
     times = [i * storm.timestep_min / 60 for i in range(len(storm.gross_mm))]
-    ax.bar(times, storm.gross_mm, width=storm.timestep_min / 60, align="edge")  # type: ignore[reportUnknownMemberType]
-    ax.set(xlabel="Hours", ylabel="Gross mm per interval")
+    axes.bar(times, storm.gross_mm, width=storm.timestep_min / 60, align="edge")
+    axes.set(xlabel="Hours", ylabel="Gross mm per interval")
     with path.open("xb") as stream:
-        fig.savefig(stream, format="png")  # type: ignore[reportUnknownMemberType]
-    plt.close(fig)
+        figure.savefig(stream, format="png")
 
 
 def run_batch(plan: BatchPlan) -> bool:  # noqa: C901

@@ -3,6 +3,7 @@
 **Status:** review candidate, issue [#391](https://github.com/Chain-Frost/ryan-tools/issues/391).
 **Owner:** contributor / maintainer.
 **Updated:** 2026-12-07. **Next review:** 2026-12-14.
+**Draft PR:** [#393](https://github.com/Chain-Frost/ryan-tools/pull/393).
 **Branch:** `feat/nested-storm-batch-catchments`; base `3090d040f2a4c10159080039d49069bb7ebb6c1a`.
 No merge, release or native model modification authorised.
 
@@ -192,8 +193,7 @@ set. Existing paths/cache entries are never replaced. Choose a fresh directory a
   or a project rainfall recommendation. 4,320 requested/generated; 30 mocked calls; 288 event columns/site;
   workbook, expected series count and CSV-to-QA rainfall mass checks passed. Initial benchmark 16.36 s wall including process startup,
   762,596 KiB peak child RSS, approximately 37 MiB output and 360 KiB receipts. No multiprocessing.
-- Focused source verification: 42 passed in the combined suite, then eight passed in a targeted rerun
-  with three additional cases (45 distinct tests across the five files). Used
+- Focused source verification: 46 passed in the final corrected combined suite across the five files. Used
   `python -m pytest --noconftest -q tests/functions/hydrology/test_nested_storms.py
   tests/functions/hydrology/test_nested_storm_sources.py tests/functions/hydrology/test_nested_storm_pytuflow.py
   tests/functions/hydrology/test_nested_storm_batch.py tests/scripts/test_nested_storm_wrapper.py`.
@@ -208,10 +208,10 @@ set. Existing paths/cache entries are never replaced. Choose a fresh directory a
 - Verified exact PyTUFLOW wheel SHA-256 `b223a803d5c900b85c50855fc18128855dde016ac60e191de63043b440538fc3`.
   Initial no-bump build required the QGIS resource submodule; after initialising only that dependency,
   `python repo-scripts/build_library.py --no-bump --skip-pip` passed. Candidate wheel version 26.12.4.1,
-  SHA-256 `837f05e47b84b8117360483294d4ab60e4ea36d69c907d31ec0fec68abfc7b95`.
+  SHA-256 `18b7fb09bd0b478081c2d1bdb47c05e8a11c463307dcdb834d0045d10389541c` (corrected build).
   Installed into an isolated target using `pip install --no-deps --target`, confirmed imports originate
   there, and ran the copied wrapper outside the source tree with explicit CLI settings, preview and
-  offline combined gross/excess export (12 series); selected CSVs byte-identical to source outputs.
+  offline combined gross/excess export (12 series); selected CSVs byte-identical to source outputs; 12 optional headless plots also produced.
   The wheel is a local verification artifact, not a release.
 - Existing JSON wrapper remains compatible. Existing native evidence is single-boundary #350; new combined
   controls have parser evidence only. `native_qualified` stays false. Test on licensed native TUFLOW with
@@ -222,6 +222,12 @@ set. Existing paths/cache entries are never replaced. Choose a fresh directory a
 - **Lifecycle:** maintained candidate wrapper, repository-only, not listed as a supported installed-wrapper/MCP
   workflow until owner review, real provider and native combined-control gates. The copied wrapper uses the
   installed package (no repository path injection); MCP catalogue promotion is a separate review decision.
+
+**Hosted first checkpoint:** [run 47743839181](https://github.com/Chain-Frost/ryan-tools/actions/runs/47743839181)
+on `bb7f9741e0de83014e369f5ea58d99b0634ff1a9`: Ruff, package and POSIX checks passed;
+Windows Policy found one unnecessary Matplotlib type-ignore annotation. Replaced the version-sensitive
+pyplot call with the public object-oriented headless figure API, tested optional plots and rebuilt/replayed
+the package. No numerical engine or provider change. Corrected head must pass fresh hosted CI.
 
 Next action: review PR, check exact-head CI, complete Windows installed and copied-script acceptance and
 permission-cleared single-point provider replay; then bounded native combined RF acceptance. No merge/release

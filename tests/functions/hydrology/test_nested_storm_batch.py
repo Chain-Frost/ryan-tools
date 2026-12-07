@@ -345,3 +345,20 @@ def test_loss_and_arf_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     climate = next(row for row in rows if row["Scenario"] == "2050_SSP2")
     assert float(climate["IL mm"]) == pytest.approx(12 * 1.03)
     assert float(climate["CL mm/h"]) == pytest.approx(2 * 1.06)
+
+
+def test_optional_plot_is_headless(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = replace(
+        _config(tmp_path, (_site(tmp_path / "A.gpkg"),)),
+        durations=(60,),
+        loadings=("FL",),
+        kinds=("gross",),
+        plots=True,
+        workbook=False,
+    )
+    _mock_arr(monkeypatch)
+    plan = prepare_batch(config)
+    assert run_batch(plan)
+    plots = list((config.output / "plots").glob("*.png"))
+    assert len(plots) == 1
+    assert plots[0].read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
