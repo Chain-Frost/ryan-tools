@@ -508,6 +508,7 @@ def run_batch(plan: BatchPlan) -> bool:  # noqa: C901
         "requested_events": len(plan.events) * len(plan.catchments),
         "generated_events": sum(map(len, storms.values())),
         "export_mode": config.mode,
+        "arf_override": None if config.apply_arf else 1.0,
         "configuration": asdict(config),
         "ryan_tools": get_tools_version(),
         "pytuflow": get_tools_version("pytuflow"),

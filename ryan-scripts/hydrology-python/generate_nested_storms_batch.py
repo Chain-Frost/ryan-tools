@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-WRAPPER_VERSION = "2026.12.07.1"
+WRAPPER_VERSION = "2026.12.08.1"
 
 # Explicit input rows can specify path, layer, catchment_id, group_by, code_field,
 # and accept_mixed_codes. A plain path uses the sole layer and filename stem.
@@ -29,7 +29,7 @@ LOADING_PATTERNS = ["FL", "ML", "BL"]
 IFD_BASELINE_YEAR = 2030
 INCLUDE_BASELINE = True
 CLIMATE_SCENARIOS: list[str] = []  # e.g. ["2050:SSP2"]
-APPLY_ARF = True
+APPLY_ARF = False  # Unity at every duration; opt in to calculated ARR factors.
 
 # Specify project values, e.g. {"spec": {"initial_loss_mm": 15,
 # "continuing_loss_mm_per_hour": 2}, "mode": "burst"}. Zero is valid.
@@ -81,7 +81,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--ifd-baseline-year", type=int, default=IFD_BASELINE_YEAR)
     parser.add_argument("--include-baseline", action=argparse.BooleanOptionalAction, default=INCLUDE_BASELINE)
     parser.add_argument("--climate-scenarios", nargs="*", default=CLIMATE_SCENARIOS)
-    parser.add_argument("--apply-arf", action=argparse.BooleanOptionalAction, default=APPLY_ARF)
+    parser.add_argument(
+        "--apply-arf",
+        action=argparse.BooleanOptionalAction,
+        default=APPLY_ARF,
+        help="Apply duration-specific ARR areal reduction factors (shipped default: ARF = 1.0)",
+    )
     parser.add_argument("--losses", type=json.loads, default=LOSSES)
     parser.add_argument("--catchment-overrides", type=json.loads, default=CATCHMENT_OVERRIDES)
     parser.add_argument("--event-loss-overrides", type=json.loads, default=EVENT_LOSS_OVERRIDES)

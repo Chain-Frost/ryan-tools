@@ -2,7 +2,7 @@
 
 **Status:** review candidate, issue [#391](https://github.com/Chain-Frost/ryan-tools/issues/391).
 **Owner:** contributor / maintainer.
-**Updated:** 2026-12-07. **Next review:** 2026-12-14.
+**Updated:** 2026-12-08. **Next review:** 2026-12-14.
 **Draft PR:** [#393](https://github.com/Chain-Frost/ryan-tools/pull/393).
 **Branch:** `feat/nested-storm-batch-catchments`; base `3090d040f2a4c10159080039d49069bb7ebb6c1a`.
 No merge, release or native model modification authorised.
@@ -11,10 +11,13 @@ No merge, release or native model modification authorised.
 
 The [original #350 storm engine](2026-11-28-nested-frequency-storms.md) is unchanged.
 The batch wrapper uses the same curve, loading-order, loss and ARR adapters; the original JSON wrapper remains usable.
-This workflow uses **one nominated active footprint per catchment**, geometric centroid point IFD rainfall and the
-existing duration-specific ARF adapter, not spatial IFD averaging. It does not establish the hydrological catchment
-or reconstruct the order of TUFLOW activation/deactivation commands. Review the inventory before accepting the
-area and centroid. The provider request datum/cadence remain subject to [#369](https://github.com/Chain-Frost/ryan-tools/issues/369).
+This workflow uses **one nominated active footprint per catchment** and geometric centroid point IFD rainfall.
+The batch defaults to **ARF = 1.0 at every duration**. Use `--apply-arf` or set `APPLY_ARF = True` to calculate
+duration-specific ARR factors. Applying these factors before deriving the increments changes both the total and
+the shape of a nested-frequency hyetograph. Assigning a joint frequency to the resulting areal storm requires
+separate evidence. Check the hydrological catchment and the order of TUFLOW activation and deactivation commands
+before accepting the area and centroid in the inventory. The provider request datum and cadence remain subject to
+[#369](https://github.com/Chain-Frost/ryan-tools/issues/369).
 
 ## Worked example: 15 separate catchments
 
@@ -42,7 +45,7 @@ LOADING_PATTERNS = ["FL", "ML", "BL"]
 IFD_BASELINE_YEAR = 2030
 INCLUDE_BASELINE = True
 CLIMATE_SCENARIOS = ["2050:SSP2"]
-APPLY_ARF = True
+APPLY_ARF = False  # Unity at every duration; opt in to calculated ARR factors.
 LOSSES = {"spec": {"initial_loss_mm": 15, "continuing_loss_mm_per_hour": 2}, "mode": "burst"}
 CATCHMENT_OVERRIDES = {
     "C01": {"area_km2": 5.4, "losses": {"spec": {"initial_loss_mm": 18, "continuing_loss_mm_per_hour": 2}}},
@@ -175,7 +178,9 @@ project-specific GIS assignment. In excess mode both generated model losses are 
 any duplicate material/soil rainfall loss yourself. Binned Python excess and native TUFLOW within-interval
 IL exhaustion are not hydraulically interchangeable without qualification.
 
-Read the workbook and manifest before using any rainfall. The manifest is written last, with a success/failure
+Read the workbook and manifest before using any rainfall. The `arf_override` field is `1.0` for unity and `null`
+when the run uses calculated factors. The event summaries report the resulting target-duration factors.
+The manifest is written last, with a success/failure
 status; an interrupted run without a manifest is incomplete. Source failures and unsupported events are
 enumerated; a failed calculation or incompatible bundle writes QA only rather than an incomplete rainfall
 set. Existing paths/cache entries are never replaced. Choose a fresh directory after a failed/interrupted run.

@@ -8,6 +8,7 @@ from dataclasses import replace
 from importlib import import_module
 from math import fsum
 from pathlib import Path
+from runpy import run_path
 from typing import Any
 
 import fiona
@@ -27,6 +28,7 @@ from ryan_library.functions.hydrology.rainfall_loss_screening import LossSpec
 from ryan_library.orchestrators.hydrology.nested_storm_batch import BatchConfig, prepare_batch, run_batch
 
 FIXTURES = Path(__file__).parent / "fixtures" / "arr_cached"
+WRAPPER = Path(__file__).parents[3] / "ryan-scripts/hydrology-python/generate_nested_storms_batch.py"
 
 
 def _write_layer(
@@ -171,6 +173,7 @@ def test_batch_offline_replay_equivalence_and_no_clobber(tmp_path: Path, monkeyp
     assert len(list(config.cache.glob("*.json"))) == 2
     manifest = json.loads((config.output / "qa/manifest.json").read_text(encoding="utf-8"))
     assert manifest["requested_events"] == manifest["generated_events"] == 12
+    assert manifest["arf_override"] is None
     csv_path = config.output / "rainfall_gross/A/A.csv"
     curve = curve_from_arr_response(
         read_arr_response(FIXTURES / "baseline.json"), "1%", source="retained", area_km2=plan.areas["A"]
@@ -335,6 +338,8 @@ def test_loss_and_arf_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     plan = prepare_batch(config)
     assert plan.areas["A"] == 8
     assert run_batch(plan)
+    manifest = json.loads((config.output / "qa/manifest.json").read_text(encoding="utf-8"))
+    assert manifest["arf_override"] == 1.0
     with (config.output / "qa/event_summary.csv").open(newline="", encoding="utf-8") as stream:
         rows = list(csv.DictReader(stream))
     assert len(rows) == 12
@@ -345,6 +350,12 @@ def test_loss_and_arf_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     climate = next(row for row in rows if row["Scenario"] == "2050_SSP2")
     assert float(climate["IL mm"]) == pytest.approx(12 * 1.03)
     assert float(climate["CL mm/h"]) == pytest.approx(2 * 1.06)
+
+
+@pytest.mark.parametrize(("flags", "apply_arf"), [((), False), (("--apply-arf",), True), (("--no-apply-arf",), False)])
+def test_batch_wrapper_arf_options(flags: tuple[str, ...], apply_arf: bool) -> None:
+    parser = run_path(str(WRAPPER))["_parser"]()
+    assert parser.parse_args(flags).apply_arf is apply_arf
 
 
 def test_optional_plot_is_headless(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
