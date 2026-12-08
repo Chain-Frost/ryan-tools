@@ -2298,10 +2298,12 @@ def test_multiple_tcf_panels_preserve_launch_order_and_one_global_row_cap(
 
 def test_shared_flags_use_full_proposed_selection_per_tcf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = tmp_path / "runs.txt"
-    first = tmp_path / "first.tcf"
+    first = tmp_path / "first" / "model.tcf"
     second = tmp_path / "second.tcf"
     third = tmp_path / "single.tcf"
+    same_name = tmp_path / "other" / first.name
     source.write_text(
+        f'TUFLOW.exe -e1 Skipped "{same_name}"\n'
         f'TUFLOW.exe -e1 A -e2 FixedA -s2 Other "{first}"\n'
         f'TUFLOW.exe -e1 B -e2 FixedA -s1 EXG -s2 Base "{first}"\n'
         f'TUFLOW.exe -e1 C -e2 FixedA -s1 EXG -s2 Base "{first}"\n'
@@ -2318,7 +2320,7 @@ def test_shared_flags_use_full_proposed_selection_per_tcf(tmp_path: Path, monkey
         use_live_dashboard=True,
     )
     full = runner.prepare_plan(config)
-    pending = replace(full, runs=full.runs[1:])
+    pending = replace(full, runs=full.runs[2:])
     displays = _capture_dashboards(monkeypatch)
     arguments: list[list[str]] = []
 
@@ -2328,6 +2330,7 @@ def test_shared_flags_use_full_proposed_selection_per_tcf(tmp_path: Path, monkey
 
     assert runner.launch_plan(pending, config, popen=popen, proposed_plan=full).successful
     rendered = _render_dashboard(displays[0])
+    assert str(first.relative_to(tmp_path)) in rendered
     assert "Common: e2=FixedA" in rendered
     assert "Common: e2=FixedB | s1=FUT" in rendered
     # The skipped run lacked s1 and differed in s2. Neither is constant for

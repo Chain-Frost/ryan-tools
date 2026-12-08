@@ -1195,10 +1195,12 @@ def _dashboard_shared_flags(runs: Sequence[PlannedRun]) -> dict[str, dict[str, s
     }
 
 
-def _dashboard_metadata(plan: CommandPlan, settings: RunnerSettings) -> list[dict[str, object]]:
-    """Group by lexical TCF identity, disambiguating repeated basenames."""
+def _dashboard_metadata(
+    plan: CommandPlan, settings: RunnerSettings, *, proposed_runs: Sequence[PlannedRun]
+) -> list[dict[str, object]]:
+    """Group launch rows using TCF labels from the complete selection."""
     name_paths: dict[str, set[str]] = {}
-    for run in plan.runs:
+    for run in proposed_runs:
         key = _dashboard_tcf_key(run)
         name_paths.setdefault(run.tcf.name.casefold(), set()).add(key)
     rows: list[dict[str, object]] = []
@@ -1566,7 +1568,7 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
         )
         dashboard.set_tasks(
             labels=[" ".join(f"{key} {value}" for key, value in run.flag_pairs) or "(no flags)" for run in plan.runs],
-            metadata=_dashboard_metadata(plan, settings),
+            metadata=_dashboard_metadata(plan, settings, proposed_runs=dashboard_runs),
         )
     with dashboard if dashboard is not None else nullcontext():
         try:
