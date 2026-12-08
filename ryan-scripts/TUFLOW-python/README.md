@@ -299,6 +299,9 @@ present with exactly the same value in every proposed run move to the
 `Common:` line (for example, `e4=PMP | s1=EXG`). Other present flags retain
 their columns in event-then-scenario order, with missing values blank. The
 layout stays fixed throughout the batch, even when only one pending run remains.
+If two TCFs in the proposed plan share a filename, their headings include a
+directory qualifier. The remaining heading keeps its qualifier when Resume
+skips every run of the other TCF.
 Very narrow terminals may ellipsize the common line; the full run selections
 remain in the startup plan preview, exported commands and execution history.
 Launch arguments, ordering and Resume identity are unchanged.
