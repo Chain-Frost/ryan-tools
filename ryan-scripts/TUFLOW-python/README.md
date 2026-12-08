@@ -51,9 +51,11 @@ runtime as `HH:MM:SS` and the last observed model clock in hours. Unknown model
 time is `Model --`; launch failures without a process show `Runtime --`.
 Delayed completion messages retain the recorded finish time and that run's
 own log observation. The process exit code still determines success.
-The dashboard shows event/scenario values in separate `e1`...`e9` and `s1`...`s9`
-columns alongside the original run number. The TCF appears once as the heading
-of its own boxed run list, with no repeated `Model` column. Batches using multiple
+The dashboard shows varying event/scenario values in separate `e1`...`e9` and
+`s1`...`s9` columns alongside the original run number. Values shared by all
+proposed runs of a TCF appear once on a `Common:` line below its heading instead
+of in repeated columns. The TCF appears once as the heading of its own boxed
+run list, with no repeated `Model` column. Batches using multiple
 TCFs have separate boxes; repeated basenames include their relative/full paths
 to distinguish them. This is presentation grouping only: launch order is unchanged.
 `LIVE_MAX_ROWS` remains a global task-row limit across all boxes, and short terminals
@@ -291,10 +293,15 @@ multiple `INPUT_FILES` are consumed in the listed order. Duplicate effective
 selections retain only their first occurrence. In `BOTH` mode, imported
 selections precede generated combinations.
 
-The dashboard computes separate `e1` through `e9` and `s1` through `s9` columns
-from the flags present anywhere in the proposed plan, before Resume filtering.
-Only present flags get columns, in event-then-scenario order. Missing values are
-blank and the column layout stays fixed throughout the batch.
+The dashboard computes its event/scenario layout once from the complete proposed
+plan, before Resume filtering. Within each TCF containing multiple runs, flags
+present with exactly the same value in every proposed run move to the
+`Common:` line (for example, `e4=PMP | s1=EXG`). Other present flags retain
+their columns in event-then-scenario order, with missing values blank. The
+layout stays fixed throughout the batch, even when only one pending run remains.
+Very narrow terminals may ellipsize the common line; the full run selections
+remain in the startup plan preview, exported commands and execution history.
+Launch arguments, ordering and Resume identity are unchanged.
 
 The shipped `OPERATION = params.OP.RUN` runs pending simulations using
 the licensed solver and may overwrite existing model outputs. The default
