@@ -622,10 +622,7 @@ class LiveWorkflowDashboard:
 
         for task in rows:
             table.add_row(
-                *(
-                    _table_cell(value=self._column_value(task=task, column=column), column=column)
-                    for column in columns
-                )
+                *(_table_cell(value=self._column_value(task=task, column=column), column=column) for column in columns)
             )
         return table
 

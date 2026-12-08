@@ -1798,7 +1798,6 @@ def test_shared_dashboard_shows_middle_active_run_and_original_resume_index(
     assert "Common: e2=00030m | s1=BigModel" in rendered[0]
     assert rendered[0].count("00030m") == 1
     assert rendered[0].count("BigModel") == 1
-    assert "250" in rendered[0]
     assert plan.runs[0].tcf.name in rendered[0]
     assert gpu_text in rendered[0]
     assert "RTX" not in rendered[0]

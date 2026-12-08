@@ -1191,9 +1191,7 @@ def _dashboard_shared_flags(runs: Sequence[PlannedRun]) -> dict[str, dict[str, s
         else:
             shared[identity] = {key: value for key, value in shared[identity].items() if flags.get(key) == value}
     return {
-        identity: dict(sorted(flags.items()))
-        for identity, flags in shared.items()
-        if counts[identity] > 1 and flags
+        identity: dict(sorted(flags.items())) for identity, flags in shared.items() if counts[identity] > 1 and flags
     }
 
 
