@@ -113,6 +113,8 @@ def normal_install_commands(
     commands.append([*pip, "--force-reinstall", "--no-deps", pinned_parser])
     # Keep the package installation last: the retired-distribution migration
     # validates and reinstalls this command after removing its old file owner.
+    # Request PyRORB directly so pip --upgrade replaces older releases whose
+    # distribution was named pyrorb but whose import package was runoff_routing.
     commands.append(
         [
             *pip,
@@ -125,6 +127,7 @@ def normal_install_commands(
             "--only-binary=lazrs",
             "--only-binary=h5py",
             *python315_h5py_options(),
+            "pyrorb",
             package,
             pinned_parser,
         ]
@@ -133,15 +136,17 @@ def normal_install_commands(
 
 
 def installation_verification_commands(*, disable_bytecode: bool = False) -> list[list[str]]:
-    """Check installed dependency consistency and the public PyTUFLOW API."""
+    """Check installed dependency consistency and the PyTUFLOW and PyRORB APIs."""
     python = [sys.executable, *(["-B"] if disable_bytecode else [])]
     return [
         [*python, "-m", "pip", "check"],
         [*python, str(Path(__file__).absolute().with_name("vendor_pytuflow_wheel.py")), "--installed"],
         [
             *python,
+            "-P",
             "-c",
             (
+                "import pyrorb.rorb_readers.associations; "
                 "from ryan_library.functions.tuflow.pytuflow_compatibility "
                 "import require_validation_api; print(require_validation_api().diagnostic.message)"
             ),
@@ -249,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.dependencies_only or args.force_reinstall:
         print("Requested recovery installation completed; full PyTUFLOW compatibility was not verified.")
     else:
-        print("Installation completed; pip check and public PyTUFLOW capabilities verified.")
+        print("Installation completed; pip check, the public PyTUFLOW API and PyRORB readers verified.")
     return 0
 
 

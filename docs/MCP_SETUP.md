@@ -184,10 +184,13 @@ or that its CLI works; verify those in the real application environment before r
 The recommended end-user launcher (`install-from-pypi.bat`, also available through
 the `install-ryan-tools.bat` alias) installs the newest published
 `ryan-tools[mcp]` release **from PyPI**, without requiring a local wheel.
+It upgrades PyRORB explicitly so installations with the former `runoff_routing`
+import name pick up the current `pyrorb` readers.
 It also installs the external QGIS MCP Python bridge from upstream `main`.
 If Codex is detected (CLI, existing user configuration, or the OpenAI `openai.chatgpt` VS Code extension), it automatically
 adds/refreshes the QGIS and ryan-tools MCP registrations, preserving unrelated
-settings and backing up changed configuration. If Codex is absent, no Codex
+settings and backing up changed configuration after both servers import
+successfully. If Codex is absent, no Codex
 configuration is created.
 
 `build-and-install-local-wheel.bat` and `install-local-wheel.bat` retain the

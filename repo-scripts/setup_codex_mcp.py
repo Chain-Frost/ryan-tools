@@ -336,10 +336,10 @@ def main(argv: list[str] | None = None) -> int:
             _run([*pip, source], dry_run=args.dry_run)
             _run([*pip, "-e", f"{root}[mcp]"], dry_run=args.dry_run)
 
-        _write(config, rendered, dry_run=args.dry_run, expected_original=original_bytes)
         if not args.dry_run and not args.skip_import_checks:
             for module in SERVER_MODULES.values():
-                _run([str(python), *python_flags, "-c", f"import {module}"], dry_run=False)
+                _run([str(python), *python_flags, "-P", "-c", f"import {module}"], dry_run=False)
+        _write(config, rendered, dry_run=args.dry_run, expected_original=original_bytes)
 
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, tomllib.TOMLDecodeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

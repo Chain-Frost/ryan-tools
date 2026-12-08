@@ -159,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         print("PyPI installation dry run complete: no packages or validation capabilities were checked.")
     else:
-        print("PyPI installation complete; pip check and public PyTUFLOW capabilities verified.")
+        print("PyPI installation complete; pip check, the public PyTUFLOW API and PyRORB readers verified.")
     return 0
 
 

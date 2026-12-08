@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import runpy
 import shutil
+import subprocess
 import sys
 import tomllib
 from collections.abc import Callable
@@ -292,6 +293,30 @@ def test_codex_writer_rejects_edits_after_read(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="changed since setup read"):
         write(config, 'model = "stale"\n', dry_run=False, expected_original=initially_read)
     assert config.read_text(encoding="utf-8") == 'model = "newer"\n'
+    assert not list(tmp_path.glob("*.bak.*"))
+
+
+def test_codex_setup_keeps_existing_config_when_mcp_import_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / "config.toml"
+    original = b'[mcp_servers.ryan-tools]\ncommand = "old"\n'
+    config.write_bytes(original)
+    imports: list[str] = []
+
+    def run(command: list[str], *, check: bool) -> subprocess.CompletedProcess[bytes]:
+        assert check
+        assert command[-3:-1] == ["-P", "-c"]
+        imports.append(command[-1])
+        if command[-1] == "import ryan_library.mcp.server":
+            raise subprocess.CalledProcessError(1, command)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    main = cast(Callable[[list[str]], int], codex["main"])
+    assert main(["--config", str(config)]) == 1
+    assert imports == ["import qgis_mcp.server", "import ryan_library.mcp.server"]
+    assert config.read_bytes() == original
     assert not list(tmp_path.glob("*.bak.*"))
 
 

@@ -77,7 +77,10 @@ def test_pypi_route_verifies_before_codex_setup(
     requirement = Path(installer.__file__).with_name("pytuflow-requirement.txt").read_text(encoding="utf-8").strip()
     wheel_path = str((Path(installer.__file__).absolute().parents[1] / requirement).absolute())
     assert calls[1][-3:] == ["--force-reinstall", "--no-deps", wheel_path]
+    assert "--upgrade" in calls[2]
+    assert "pyrorb" in calls[2]
     assert calls[2][-2:] == ["ryan-tools[mcp]", wheel_path]
+    assert "pyrorb.rorb_readers.associations" in calls[5][-1]
     assert wheel_path.endswith("pytuflow-1.3.1-py3-none-any.whl")
     # The PyPI route may use the explicitly accepted parser wheel, never a local ryan-tools wheel.
     assert not any(
@@ -85,7 +88,7 @@ def test_pypi_route_verifies_before_codex_setup(
         for command in calls
         for arg in command
     )
-    assert "public PyTUFLOW capabilities verified" in capsys.readouterr().out
+    assert "the public PyTUFLOW API and PyRORB readers verified" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -196,7 +199,7 @@ def test_pinned_parser_replaces_same_version_before_full_dependency_resolution(
     parser_command[-1] = str(accepted)
     # Remove the remote wheel candidate from this offline resolver test.
     package_command = [argument for argument in package_command if not argument.startswith("--find-links=")]
-    package_command[-2:] = [str(consumer), str(accepted)]
+    package_command[-3:] = [dependency_name, str(consumer), str(accepted)]
     options = [
         "--prefix",
         str(prefix),
