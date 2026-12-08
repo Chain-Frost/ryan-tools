@@ -1,0 +1,70 @@
+name: PyTUFLOW PR 77 paired Ryan Tools integration
+
+on:
+  push:
+    branches: [ci-validation/pytuflow-77-consumer]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  paired:
+    name: Windows Python ${{ matrix.python }} paired consumer acceptance
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.15']
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: consumer
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: harness
+          persist-credentials: false
+          submodules: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 3090d040f2a4c10159080039d49069bb7ebb6c1a
+          path: consumer
+          persist-credentials: false
+          submodules: false
+      - uses: actions/checkout@v6
+        with:
+          repository: Chain-Frost/PyTuflow
+          ref: 61a732196c7ee55c582e00f6a8948bfff7c63497
+          path: pytuflow-candidate
+          persist-credentials: false
+          submodules: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Initialize only maintained test fixtures
+        run: |
+          git submodule update --init tests/test_data
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $actual = git -C tests/test_data rev-parse HEAD
+          if ($actual -ne "b7fca6986abb870564452c6ed8f886461e2e8a10") { throw "Incorrect fixture revision: $actual" }
+      - name: Verify current accepted parser artifact
+        run: python repo-scripts/vendor_pytuflow_wheel.py
+      - name: Install GIS binaries with the existing Ryan Tools bootstrap
+        run: python repo-scripts/ci_gis_bootstrap.py
+      - name: Install current accepted parser and test tooling
+        run: |
+          python -m pip install --only-binary=h5py -r repo-scripts/pytuflow-requirement.txt pytest hatchling==1.29.0 loguru
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install -e . --no-deps
+      - name: Run baseline and candidate with identical dependency environment
+        run: python ../harness/repo-scripts/ci_pytuflow_77_consumer.py
+      - name: Retain paired results and exact wheel provenance
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: pytuflow-77-ryan-tools-py${{ matrix.python }}
+          retention-days: 14
+          path: ${{ runner.temp }}/pytuflow-consumer
+          if-no-files-found: warn
