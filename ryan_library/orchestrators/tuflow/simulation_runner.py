@@ -1174,11 +1174,34 @@ def _stop_children(active: list[_OwnedChild]) -> None:
             logger.warning("Could not confirm termination of PID {}: {}", child.process.pid, exc)
 
 
+def _dashboard_tcf_key(run: PlannedRun) -> str:
+    return os.path.normcase(str(normalize_plan_path(run.tcf)))
+
+
+def _dashboard_shared_flags(runs: Sequence[PlannedRun]) -> dict[str, dict[str, str]]:
+    """Find exact event/scenario values shared by every proposed run of each TCF."""
+    shared: dict[str, dict[str, str]] = {}
+    counts: dict[str, int] = {}
+    for run in runs:
+        identity = _dashboard_tcf_key(run)
+        flags = run.flags
+        counts[identity] = counts.get(identity, 0) + 1
+        if identity not in shared:
+            shared[identity] = flags
+        else:
+            shared[identity] = {key: value for key, value in shared[identity].items() if flags.get(key) == value}
+    return {
+        identity: dict(sorted(flags.items()))
+        for identity, flags in shared.items()
+        if counts[identity] > 1 and flags
+    }
+
+
 def _dashboard_metadata(plan: CommandPlan, settings: RunnerSettings) -> list[dict[str, object]]:
     """Group by lexical TCF identity, disambiguating repeated basenames."""
     name_paths: dict[str, set[str]] = {}
     for run in plan.runs:
-        key = os.path.normcase(str(normalize_plan_path(run.tcf)))
+        key = _dashboard_tcf_key(run)
         name_paths.setdefault(run.tcf.name.casefold(), set()).add(key)
     rows: list[dict[str, object]] = []
     for run in plan.runs:
@@ -1188,7 +1211,7 @@ def _dashboard_metadata(plan: CommandPlan, settings: RunnerSettings) -> list[dic
         rows.append(
             {
                 "run_index": run.index,
-                "tcf_key": os.path.normcase(str(normalize_plan_path(run.tcf))),
+                "tcf_key": _dashboard_tcf_key(run),
                 "tcf_label": label,
                 "gpu": "Pending",
                 "end_hours": "--",
@@ -1305,8 +1328,9 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
     The prelaunch hook is called before Popen; the completion hook is called
     immediately when poll observes exit, *before* ordered console output.
     The hooks provide scope 04's append-only START/FINISH integration point.
-    proposed_plan supplies the complete pre-Resume selection for dashboard columns;
-    only plan is launched. Omit it when plan already contains all proposed runs.
+    proposed_plan supplies the complete pre-Resume selection for dashboard columns
+    and per-TCF shared flags; only plan is launched. Omit it when plan already
+    contains all proposed runs.
     """
     if not plan.runs:
         message = "No selected simulations to launch"
@@ -1510,7 +1534,12 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
     if settings.use_live_dashboard:
         from ...functions.live_dashboard import LiveWorkflowDashboard, WorkflowColumn
 
-        flag_keys = sorted({key for run in (proposed_plan or plan).runs + plan.runs for key, _ in run.flag_pairs})
+        # Include any actual launch selection not supplied by the caller's
+        # proposed plan, without counting the same immutable run twice.
+        proposed_runs = (proposed_plan or plan).runs
+        proposed_set = set(proposed_runs)
+        dashboard_runs = proposed_runs + tuple(run for run in plan.runs if run not in proposed_set)
+        flag_keys = sorted({key for run in dashboard_runs for key, _ in run.flag_pairs})
         dashboard = LiveWorkflowDashboard(
             title="TUFLOW simulations",
             subtitle="Batch: "
@@ -1521,6 +1550,7 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
             group_by="tcf_key",
             group_label_key="tcf_label",
             newest_first=True,
+            group_shared_metadata=_dashboard_shared_flags(dashboard_runs),
             columns=(
                 WorkflowColumn("Run", "metadata", metadata_key="run_index", justify="right", no_wrap=True, min_width=3),
                 *(

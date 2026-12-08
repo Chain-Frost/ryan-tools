@@ -201,6 +201,10 @@ class LiveWorkflowDashboard:
     Each visible group gets a separate table panel under the shared summary.
     ``group_label_key`` supplies its human-readable title; the identity key is
     used when no label is supplied. Row limits apply across all groups.
+    ``group_shared_metadata`` optionally maps each group identity to metadata
+    values known to be constant across the caller's complete selection. These
+    values are displayed once below the group title instead of in row columns.
+    The caller must establish constancy before creating the dashboard.
     ``newest_first`` displays selected started tasks in descending registration
     order without changing active-task selection or the initial queued preview.
     """
@@ -219,6 +223,7 @@ class LiveWorkflowDashboard:
         group_by: str | None = None,
         group_label_key: str | None = None,
         newest_first: bool = False,
+        group_shared_metadata: Mapping[str, Mapping[str, str]] | None = None,
     ) -> None:
         validate_dashboard_settings(refresh_per_second=refresh_per_second, max_rows=max_rows)
         if enabled:
@@ -240,6 +245,9 @@ class LiveWorkflowDashboard:
         self.group_by: str | None = group_by
         self.group_label_key: str | None = group_label_key
         self.newest_first: bool = newest_first
+        self._group_shared_metadata = {
+            identity: dict(values) for identity, values in (group_shared_metadata or {}).items()
+        }
         self.console: Console = _DashboardConsole()
         self._live: Live | None = None
         self._last_refresh: float = 0.0
@@ -574,9 +582,21 @@ class LiveWorkflowDashboard:
         values.extend(metric.display() for metric in self._metrics)
         return " | ".join(values)
 
-    def _build_task_table(self, rows: Sequence[WorkflowTask] | None = None) -> Table:
-        table = Table(box=box.SIMPLE_HEAVY, expand=True)
-        for column in self.columns:
+    def _build_task_table(
+        self,
+        rows: Sequence[WorkflowTask] | None = None,
+        *,
+        shared_metadata: Mapping[str, str] | None = None,
+    ) -> Table:
+        columns = tuple(
+            column
+            for column in self.columns
+            if not (shared_metadata and column.source == "metadata" and column.metadata_key in shared_metadata)
+        )
+        # A shared summary replaces the otherwise blank top/bottom table edges,
+        # so the extra line does not consume any of the existing task-row budget.
+        table = Table(box=box.SIMPLE_HEAVY, expand=True, show_edge=not shared_metadata)
+        for column in columns:
             shrinkable = column.no_wrap and column.overflow == "ellipsis"
             header = Text(column.header, no_wrap=True, overflow="ellipsis") if shrinkable else column.header
             table.add_column(
@@ -593,9 +613,9 @@ class LiveWorkflowDashboard:
         if rows is None:
             rows = self._visible_tasks()
         if not rows:
-            values = _empty_row_values(columns=self.columns, message="Waiting for work")
+            values = _empty_row_values(columns=columns, message="Waiting for work")
             table.add_row(
-                *(_table_cell(value=value, column=column) for column, value in zip(self.columns, values, strict=True)),
+                *(_table_cell(value=value, column=column) for column, value in zip(columns, values, strict=True)),
                 style="dim",
             )
             return table
@@ -604,7 +624,7 @@ class LiveWorkflowDashboard:
             table.add_row(
                 *(
                     _table_cell(value=self._column_value(task=task, column=column), column=column)
-                    for column in self.columns
+                    for column in columns
                 )
             )
         return table
@@ -624,9 +644,14 @@ class LiveWorkflowDashboard:
             title = identity
             if self.group_label_key is not None:
                 title = grouped_rows[0].metadata.get(self.group_label_key, "") or identity
+            shared = self._group_shared_metadata.get(identity)
+            content: RenderableType = self._build_task_table(grouped_rows, shared_metadata=shared)
+            if shared:
+                summary = "Common: " + " | ".join(f"{key}={value}" for key, value in shared.items())
+                content = Group(Text(summary, no_wrap=True, overflow="ellipsis"), content)
             panels.append(
                 Panel(
-                    self._build_task_table(grouped_rows),
+                    content,
                     title=Text(title or "Unspecified", no_wrap=True, overflow="ellipsis"),
                     border_style="cyan",
                 )

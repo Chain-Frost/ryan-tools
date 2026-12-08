@@ -1681,7 +1681,7 @@ def test_shared_dashboard_shows_middle_active_run_and_original_resume_index(
     gpu_devices: tuple[tuple[str, ...], ...],
     gpu_text: str,
 ) -> None:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     monkeypatch.setattr(runner, "local_cuda_device_names", lambda: {0: "RTX 3090", 1: "RTX 3080"})
 
@@ -1727,12 +1727,14 @@ def test_shared_dashboard_shows_middle_active_run_and_original_resume_index(
         group_by: str,
         group_label_key: str,
         newest_first: bool,
+        group_shared_metadata: Mapping[str, Mapping[str, str]],
     ) -> live_dashboard.LiveWorkflowDashboard:
         assert transient is False
         assert max_rows == config.live_max_rows == 10
         assert group_by == "tcf_key"
         assert group_label_key == "tcf_label"
         assert newest_first is True
+        assert list(group_shared_metadata.values()) == [{"e2": "00030m", "s1": "BigModel"}]
         assert [column.header for column in columns] == [
             "Run",
             "e1",
@@ -1759,6 +1761,7 @@ def test_shared_dashboard_shows_middle_active_run_and_original_resume_index(
             group_by=group_by,
             group_label_key=group_label_key,
             newest_first=newest_first,
+            group_shared_metadata=group_shared_metadata,
         )
         result.console = Console(file=StringIO(), record=True, width=160, height=25, color_system=None)
         displays.append(result)
@@ -1792,9 +1795,10 @@ def test_shared_dashboard_shows_middle_active_run_and_original_resume_index(
     assert "250" in rendered[0]
     assert "RUNNING" in rendered[0]
     assert "e1" in rendered[0]
-    assert "e2" in rendered[0]
-    assert "s1" in rendered[0]
-    assert "250 00030m BigModel" in " ".join(rendered[0].split())
+    assert "Common: e2=00030m | s1=BigModel" in rendered[0]
+    assert rendered[0].count("00030m") == 1
+    assert rendered[0].count("BigModel") == 1
+    assert "250" in rendered[0]
     assert plan.runs[0].tcf.name in rendered[0]
     assert gpu_text in rendered[0]
     assert "RTX" not in rendered[0]
@@ -1812,7 +1816,10 @@ def test_shared_dashboard_shows_middle_active_run_and_original_resume_index(
     render = cast(Callable[[], RenderableType], getattr(dashboard, "_render"))  # noqa: B009
     dashboard.console.print(render())
     completed = dashboard.console.export_text()
-    assert "400 00030m TP10 BigModel" in " ".join(completed.split())
+    assert "Common: e2=00030m | s1=BigModel" in completed
+    assert "400 TP10" in " ".join(completed.split())
+    assert completed.count("00030m") == 1
+    assert completed.count("BigModel") == 1
     assert "Skipped" not in completed
     assert "OK" in completed
     assert gpu_text in completed
@@ -2290,6 +2297,55 @@ def test_multiple_tcf_panels_preserve_launch_order_and_one_global_row_cap(
     assert [task.index for task in visible()] == [3, 2]
 
 
+def test_shared_flags_use_full_proposed_selection_per_tcf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "runs.txt"
+    first = tmp_path / "first.tcf"
+    second = tmp_path / "second.tcf"
+    third = tmp_path / "single.tcf"
+    source.write_text(
+        f'TUFLOW.exe -e1 A -e2 FixedA -s2 Other "{first}"\n'
+        f'TUFLOW.exe -e1 B -e2 FixedA -s1 EXG -s2 Base "{first}"\n'
+        f'TUFLOW.exe -e1 C -e2 FixedA -s1 EXG -s2 Base "{first}"\n'
+        f'TUFLOW.exe -e1 D -e2 FixedB -s1 FUT "{second}"\n'
+        f'TUFLOW.exe -e1 E -e2 FixedB -s1 FUT "{second}"\n'
+        f'TUFLOW.exe -e1 F -e2 Single "{third}"\n',
+        encoding="utf-8",
+    )
+    config = settings(
+        tmp_path,
+        mode="textfiles",
+        tcf=None,
+        input_files=(source,),
+        use_live_dashboard=True,
+    )
+    full = runner.prepare_plan(config)
+    pending = replace(full, runs=full.runs[1:])
+    displays = _capture_dashboards(monkeypatch)
+    arguments: list[list[str]] = []
+
+    def popen(**options: object) -> FakeProcess:
+        arguments.append(cast(list[str], options["args"]))
+        return FakeProcess(500 + len(arguments))
+
+    assert runner.launch_plan(pending, config, popen=popen, proposed_plan=full).successful
+    rendered = _render_dashboard(displays[0])
+    assert "Common: e2=FixedA" in rendered
+    assert "Common: e2=FixedB | s1=FUT" in rendered
+    # The skipped run lacked s1 and differed in s2. Neither is constant for
+    # the first TCF, even though both now repeat in the pending rows.
+    assert "s1=EXG" not in rendered
+    assert "s2=Base" not in rendered
+    assert rendered.count("EXG") == 2
+    assert rendered.count("Base") == 2
+    assert rendered.count("FixedA") == 1
+    assert rendered.count("FixedB") == 1
+    assert rendered.count("FUT") == 1
+    assert "e2=Single" not in rendered
+    assert "Single" in rendered
+    assert arguments[0][arguments[0].index("-e2") + 1] == "FixedA"
+    assert arguments[0][arguments[0].index("-s1") + 1] == "EXG"
+
+
 @pytest.mark.parametrize("width", [100, 120])
 def test_narrow_grouped_runner_keeps_selected_active_rows_in_terminal_height(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, width: int
@@ -2355,6 +2411,8 @@ def test_narrow_grouped_runner_keeps_selected_active_rows_in_terminal_height(
         # Selection/detail fields may shorten, but row identity and status must
         # remain readable and both panels must fit inside the live region.
         assert frame.count("RUNNING") == 4
+        assert frame.count("Common: e2=00720m") == 2
+        assert frame.count("s4=08M") == 2
         for gpu in ("-pu0", "-pu1", "-pu2", "-pu3"):
             assert frame.count(gpu) == 1
         run_rows = [line for line in frame.splitlines() if "RUNNING" in line]

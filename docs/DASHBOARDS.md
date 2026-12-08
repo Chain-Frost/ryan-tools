@@ -40,6 +40,10 @@ The constructor takes `title: str`, optional `subtitle: str = ""`, `enabled: boo
 `columns: Sequence[WorkflowColumn] | None`, `transient: bool = True` and `screen: bool = False`.
 Optional `group_by` and `group_label_key` metadata keys place related tasks in separate
 panels while retaining a shared row limit and summary, as used by the TUFLOW runner.
+Optional `group_shared_metadata` maps group identities to caller-established constant
+metadata values. Matching metadata columns are replaced by one literal `Common:`
+line below each group title, without changing the stored task metadata or row budget.
+Callers must compute the values from the complete selection before creating the dashboard.
 Supported workflow entry points default to `use_live_dashboard=True` and ten
 visible rows. Explicit `False` and `--no-live-dashboard` disable the display;
 redirected/non-terminal output remains plain text. File logging defaults to
