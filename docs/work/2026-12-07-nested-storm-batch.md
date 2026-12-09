@@ -1,0 +1,239 @@
+# Batch nested-frequency storms from active TUFLOW polygons
+
+**Status:** review candidate, issue [#391](https://github.com/Chain-Frost/ryan-tools/issues/391).
+**Owner:** contributor / maintainer.
+**Updated:** 2026-12-08. **Next review:** 2026-12-14.
+**Draft PR:** [#393](https://github.com/Chain-Frost/ryan-tools/pull/393).
+**Branch:** `feat/nested-storm-batch-catchments`; base `3090d040f2a4c10159080039d49069bb7ebb6c1a`.
+No merge, release or native model modification authorised.
+
+## Scope and methodology
+
+The [original #350 storm engine](2026-11-28-nested-frequency-storms.md) is unchanged.
+The batch wrapper uses the same curve, loading-order, loss and ARR adapters; the original JSON wrapper remains usable.
+This workflow uses **one nominated active footprint per catchment** and geometric centroid point IFD rainfall.
+The batch defaults to **ARF = 1.0 at every duration**. Use `--apply-arf` or set `APPLY_ARF = True` to calculate
+duration-specific ARR factors. Applying these factors before deriving the increments changes both the total and
+the shape of a nested-frequency hyetograph. Assigning a joint frequency to the resulting areal storm requires
+separate evidence. Check the hydrological catchment and the order of TUFLOW activation and deactivation commands
+before accepting the area and centroid in the inventory. The provider request datum and cadence remain subject to
+[#369](https://github.com/Chain-Frost/ryan-tools/issues/369).
+
+## Worked example: 15 separate catchments
+
+Copy [generate_nested_storms_batch.py](../../ryan-scripts/hydrology-python/generate_nested_storms_batch.py) to your
+project folder. Install the matching candidate package and the repository-approved PyTUFLOW wheel (see
+[environments](../ENVIRONMENTS.md)). This wrapper is maintained as a review candidate, repository-only until the
+acceptance gates below are satisfied. Run it with ordinary Python; no QGIS or TUFLOW process is started.
+
+Edit the top settings. The following project values are illustrative, **not recommended design losses or storm selections**.
+
+```python
+CATCHMENT_FILES = [
+    {"path": r"C:\Project\gis\2d_code_C01.gpkg", "layer": "code", "catchment_id": "C01"},
+    {"path": r"C:\Project\gis\2d_code_C02.shp", "catchment_id": "C02"},
+]
+# Alternatively set CATCHMENT_FILES = [] and discover all 15:
+SEARCH_DIRECTORIES = [r"C:\Project\catchment_codes"]
+FILE_PATTERNS = ["2d_code*.gpkg", "2d_code*.shp"]
+RECURSIVE = False
+ARR_REQUEST_CRS = "EPSG:4326"  # select explicitly after agreeing the provider convention
+AEPS = ["50%", "20%", "10%", "5%", "2%", "1%", "0.5%", "0.2%"]
+DURATIONS_MIN = [60, 180, 360, 720, 1440, 4320]
+TIMESTEP_MIN = 5
+LOADING_PATTERNS = ["FL", "ML", "BL"]
+IFD_BASELINE_YEAR = 2030
+INCLUDE_BASELINE = True
+CLIMATE_SCENARIOS = ["2050:SSP2"]
+APPLY_ARF = False  # Unity at every duration; opt in to calculated ARR factors.
+LOSSES = {"spec": {"initial_loss_mm": 15, "continuing_loss_mm_per_hour": 2}, "mode": "burst"}
+CATCHMENT_OVERRIDES = {
+    "C01": {"area_km2": 5.4, "losses": {"spec": {"initial_loss_mm": 18, "continuing_loss_mm_per_hour": 2}}},
+}
+EVENT_LOSS_OVERRIDES = [
+    {"catchment": "C01", "aep": "1%", "duration": 60, "scenario": "BASE",
+     "losses": {"spec": {"initial_loss_mm": 12, "continuing_loss_mm_per_hour": 2}}},
+]
+EXPORT_GROSS = True
+EXPORT_EXCESS = True
+EXPORT_MODE = "independent"
+OUTPUT = Path("nested_storms")
+ARR_CACHE = Path("nested_storm_arr_cache")
+WRITE_QA_WORKBOOK = True
+WRITE_PLOTS = False
+WRITE = False
+ALLOW_NETWORK = False
+MAX_REQUESTS = 0
+```
+
+Use either explicit input or directory discovery (or both with disjoint files). For discovered files, use the
+filename stem as the ID in overrides, e.g. `2d_code_C01` rather than `C01`. Remove or adapt the illustrative
+overrides when their IDs do not match. A GeoPackage with more than one layer requires explicit layer selection.
+To split one layer by a field use e.g. `{"path": "codes.gpkg", "layer": "codes", "catchment_id": "Site",
+"group_by": "Catchment"}`. The ID becomes `Site_<attribute>`. IDs must be unique safe ASCII letters, digits
+or underscores. Code must be numeric 1; configure `code_field` if needed. Mixed codes are refused by default;
+use `accept_mixed_codes=True` only after verifying that selecting and dissolving Code 1 is the intended footprint.
+The workflow validates every geometry, unions polygon features without overlapping area double-counting, retains
+holes and multipart areas, projects to a local WGS84 Lambert azimuthal equal-area CRS (densified source edges),
+calculates physical area and area-weighted centroid, and transforms coordinates to the selected request datum.
+A centroid outside the geometry is retained and warned, including centroids inside holes.
+
+Preview (no request, no writes):
+
+```powershell
+py -3.14 generate_nested_storms_batch.py --no-pause
+```
+
+The preview gives the catchment inventory and requested matrix count. Apply project-specific changes first.
+For 15 catchments, 8 AEPs, 6 durations, 3 patterns, baseline plus one scenario: 4,320 series and at most
+30 unique point/layer requests. Enable network **only with an appropriate provider-approved request plan**.
+The cap is a user-supplied upper bound, not a provider quota. The pinned client performs serial requests
+with zero retries; a failed request, including 403/429, prevents further requests. No TP archives are downloaded.
+The public client requests its standard ARR layers, including TP link metadata, but not the TP archives.
+The public `build_params` establishes that the AEP, duration and individual climate scenario do not change the
+layer-set request. Climate-enabled and baseline requests have separate keys.
+
+```powershell
+py -3.14 generate_nested_storms_batch.py --write --allow-network --max-requests 30 --no-pause
+```
+
+Replay with the exact same geometry, datum and cache snapshot, no live access, and a **new** output directory:
+
+```powershell
+py -3.14 generate_nested_storms_batch.py --write --no-allow-network --output nested_storms_replay --no-pause
+```
+
+The cache is separate from run outputs to make replay convenient. Each immutable receipt contains the exact
+request parameter map, endpoint, user-declared datum and snapshot, retrieval UTC, source version if supplied,
+complete parsed response as exposed by PyTUFLOW's public `raw` property and SHA-256 of canonical JSON. This is
+not a hash of the original HTTP response bytes; the public reader does not provide those bytes. Request identity
+and echoed coordinates must match exactly; a mismatch or missing data fails closed. The snapshot is a local
+namespace, not a source version. A deliberate refresh uses a different snapshot and request budget.
+The existing spatial IFD cache keys explicitly selected native-grid data and does not accept RecIFD; do not
+share its entries with this recommended point IFD workflow. A cache miss with network disabled/budget exceeded
+is a preflight failure; no production directory is created.
+
+All operational settings have CLI equivalents; use `--help`. For structured values the JSON argument
+(`--catchment-json`, `--losses`, `--catchment-overrides`, `--event-loss-overrides`) replaces that setting,
+not an individual storm configuration. Paths are relative to the terminal working directory. For common
+configuration use editable numbers in the `LOSSES` spec; zero explicitly selects zero loss. Loss overrides
+are applied common → catchment → ordered matching event rules (later rule wins for a duplicate option).
+A `spec` override supplies the **entire** spec, not just one field. Event selectors may omit catchment, AEP,
+duration or scenario to match all values of that axis. Unknown IDs and unmatched rules fail preflight.
+
+### Loss options and climate basis
+
+- `burst`: supplied IL has already been reduced for preburst; no further PB subtraction.
+- `storm_reduce`: full storm IL, with `arr_preburst_percentile: "recommended"` (or an explicit supported
+  percentile, `preburst_depth_mm` or `preburst_ratio`). A preburst larger than available IL is rejected.
+- `complete`: full storm IL and explicit `preburst_increments_mm`; alternatively ARR percentile plus
+  explicit `preburst_duration_min` divisible by timestep. Constant prefix is deliberately selected by the
+  user; no ensemble pattern download or inferred prefix shape.
+- Explicit `arr_regional_losses: True` instead of a user spec uses the shared regional adapter and requires
+  full storm loss semantics. Missing user losses never silently use regional losses.
+- Manual values default to **no** climate loss adjustment, even for a future scenario (the rainfall still
+  uses the existing historical IFD × SSP factor method). Use event override(s) with
+  `"scenario": "2050_SSP2", "losses": {"arr_climate_loss_factors": True}` only when user losses are
+  on the historical reference basis of the existing #350 absolute-factor adapter. Already adjusted values
+  or other reference years need explicit scenario-specific specifications. Regional future losses use the
+  existing absolute factors by default. Never multiply an already adjusted loss a second time.
+- Proportional losses are supported for precomputed excess only. Gross native IL/CL controls cannot
+  represent this convention or a runoff coefficient; select `EXPORT_GROSS=False`, `EXPORT_EXCESS=True`.
+- A source must have an exact target-duration anchor and coverage at or below the requested timestep.
+  A 1-minute timestep is not implied by a 5-minute minimum source. No short-duration rainfall extrapolation.
+  The existing rolling-depth discrepancy calculation is preserved; review nonzero departures, not a changed pattern.
+
+### Output and TUFLOW use
+
+Independent mode is default. For each selected kind, a separate folder for each catchment contains a
+column-oriented rainfall CSV, BC database, TEF and TRD with unique event names. Time is hours, increments
+are mm, with leading/trailing zeros and blank tails for shorter storms.
+
+```text
+nested_storms/
+  catchment_inventory.gpkg
+  catchment_inventory.csv
+  rainfall_gross/C01/C01.csv
+  rainfall_gross/C01/bc_dbase.csv
+  rainfall_gross/C01/Event_File.tef
+  rainfall_gross/C01/rainfall_losses.trd
+  rainfall_excess/C01/...
+  qa/event_summary.csv
+  qa/rolling_depth_checks.csv
+  qa/failed_events.csv
+  qa/nested_storm_summary.xlsx
+  qa/manifest.json
+```
+
+Combined mode is explicit (`--export-mode combined`): one rainfall CSV per uniquely named boundary in the
+kind directory, one BC database and one TEF for all boundaries, and one TRD. The shared event axis is
+identical across sites. It supports only the global event IL/CL mechanism: if any adopted gross IL/CL
+differs across catchments for the same event, **no combined gross export is produced**. Select independent
+output or explicitly reviewed precomputed excess, or design a separate qualified material/soil loss workflow.
+TRD variables include common `IL_RF` and `CL_RF` and corresponding equal per-boundary variables.
+Explicitly connect the proper variables to your model's intended rainfall losses; the script does **not**
+modify TCF/TBC, materials, soil files or GIS. For example a single global rainfall boundary uses the
+generated BC database name and the two global rainfall loss variables. Polygon RF boundaries still require
+project-specific GIS assignment. In excess mode both generated model losses are zero; review and disable
+any duplicate material/soil rainfall loss yourself. Binned Python excess and native TUFLOW within-interval
+IL exhaustion are not hydraulically interchangeable without qualification.
+
+Read the workbook and manifest before using any rainfall. The `arf_override` field is `1.0` for unity and `null`
+when the run uses calculated factors. The event summaries report the resulting target-duration factors.
+The manifest is written last, with a success/failure
+status; an interrupted run without a manifest is incomplete. Source failures and unsupported events are
+enumerated; a failed calculation or incompatible bundle writes QA only rather than an incomplete rainfall
+set. Existing paths/cache entries are never replaced. Choose a fresh directory after a failed/interrupted run.
+
+## Validation and remaining acceptance
+
+- Reused the existing #350 numerical engine; no new rainfall/ARF equations, no repeat of the 450/324-storm campaigns.
+- Portable Linux Python 3.12 with repository-pinned PyTUFLOW 1.3.1
+  (`0121101650fd8e931af8d09cadb23bd43f6fefbd`): synthetic GIS (including overlap, holes, multipart, mixed Code,
+  explicit layer selection, geographic/projected CRS and invalid/missing geometry cases), request-key and
+  429-stop, offline replay and no-clobber, direct-engine rainfall comparison and 2-boundary parser checks passed.
+- The 15-catchment synthetic acceptance uses genuine retained baseline numerical tables and a distinct
+  genuine retained climate-table extract, deliberately combined **only in a mocked source** with coordinate
+  echoes. This is not a genuine response for the synthetic catchments, real combined climate acceptance
+  or a project rainfall recommendation. 4,320 requested/generated; 30 mocked calls; 288 event columns/site;
+  workbook, expected series count and CSV-to-QA rainfall mass checks passed. Initial benchmark 16.36 s wall including process startup,
+  762,596 KiB peak child RSS, approximately 37 MiB output and 360 KiB receipts. No multiprocessing.
+- Focused source verification: 46 passed in the final corrected combined suite across the five files. Used
+  `python -m pytest --noconftest -q tests/functions/hydrology/test_nested_storms.py
+  tests/functions/hydrology/test_nested_storm_sources.py tests/functions/hydrology/test_nested_storm_pytuflow.py
+  tests/functions/hydrology/test_nested_storm_batch.py tests/scripts/test_nested_storm_wrapper.py`.
+  The selected files are self-contained; the unrelated test-data submodule/root fixture check was not
+  initialised locally. Hosted CI retains its normal fixture and runtime policy. Ruff 0.16.6 format/lint,
+  strict Pyright 1.1.414 on all modified Python, Loguru policy, documentation links and inventory check passed.
+- Pinned public `validate_batch_inputs` resolved every one of the 4,320 independent gross BC/TEF
+  event references (15 disposable minimal TCFs, 288 runs each, 101.15 s wall). Each used
+  `ValidationOptions(check_bc_csv_headers=True, check_raster_metadata=False, check_crs=False)`.
+  This is parser/header acceptance, not solver or projection acceptance; small dual-boundary gross/excess
+  tests also read the selected rainfall columns through the public TCF context.
+- Verified exact PyTUFLOW wheel SHA-256 `b223a803d5c900b85c50855fc18128855dde016ac60e191de63043b440538fc3`.
+  Initial no-bump build required the QGIS resource submodule; after initialising only that dependency,
+  `python repo-scripts/build_library.py --no-bump --skip-pip` passed. Candidate wheel version 26.12.4.1,
+  SHA-256 `18b7fb09bd0b478081c2d1bdb47c05e8a11c463307dcdb834d0045d10389541c` (corrected build).
+  Installed into an isolated target using `pip install --no-deps --target`, confirmed imports originate
+  there, and ran the copied wrapper outside the source tree with explicit CLI settings, preview and
+  offline combined gross/excess export (12 series); selected CSVs byte-identical to source outputs; 12 optional headless plots also produced.
+  The wheel is a local verification artifact, not a release.
+- Existing JSON wrapper remains compatible. Existing native evidence is single-boundary #350; new combined
+  controls have parser evidence only. `native_qualified` stays false. Test on licensed native TUFLOW with
+  at least two polygon rainfall boundaries; verify total rainfall, selected columns, loss handling and
+  within-interval timing. Do not infer hydraulic parity from parser readback.
+- Linux checks are not Windows Python 3.11/3.15, mapped-drive, native TUFLOW or provider live-request acceptance.
+  Owner-local testing and current exact-head GitHub CI are required. No live ARR data requested in development.
+- **Lifecycle:** maintained candidate wrapper, repository-only, not listed as a supported installed-wrapper/MCP
+  workflow until owner review, real provider and native combined-control gates. The copied wrapper uses the
+  installed package (no repository path injection); MCP catalogue promotion is a separate review decision.
+
+**Hosted first checkpoint:** [run 47743839181](https://github.com/Chain-Frost/ryan-tools/actions/runs/47743839181)
+on `bb7f9741e0de83014e369f5ea58d99b0634ff1a9`: Ruff, package and POSIX checks passed;
+Windows Policy found one unnecessary Matplotlib type-ignore annotation. Replaced the version-sensitive
+pyplot call with the public object-oriented headless figure API, tested optional plots and rebuilt/replayed
+the package. No numerical engine or provider change. Corrected head must pass fresh hosted CI.
+
+Next action: review PR, check exact-head CI, complete Windows installed and copied-script acceptance and
+permission-cleared single-point provider replay; then bounded native combined RF acceptance. No merge/release
+without owner approval.

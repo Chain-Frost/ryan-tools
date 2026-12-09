@@ -42,25 +42,31 @@ def read_arr_response(path: Path) -> ArrResponse:
     return constructor(cast("dict[str, Any]", raw))
 
 
-class _ArrClient(Protocol):
+class ArrClient(Protocol):
     def fetch(self, config: object) -> ArrResponse: ...
 
+    def build_params(self, config: object) -> dict[str, Any]: ...
 
-def _validate_climate(climate: tuple[int, str]) -> None:
+    base_url: str
+
+
+def validate_arr_climate(climate: tuple[int, str]) -> None:
     year, ssp = climate
     if type(year) is not int or year not in range(2030, 2101, 10) or ssp not in ("SSP1", "SSP2", "SSP3", "SSP5"):
         msg = "ARR climate requires a decade from 2030 to 2100 and an exact SSP1, SSP2, SSP3 or SSP5"
         raise ValueError(msg)
 
 
-def fetch_arr_response(
-    latitude: float, longitude: float, *, aep: str, duration_min: int, climate: tuple[int, str] | None = None
-) -> ArrResponse:
-    """Explicit live point request through PyTUFLOW; no temporal pattern downloads.
-
-    Configured event fields are required by ArrConfig, not additional API
-    filtering. No files are written. Prefer a saved response for repeatable runs.
-    """
+def arr_point_request(
+    latitude: float,
+    longitude: float,
+    *,
+    aep: str,
+    duration_min: int,
+    climate: tuple[int, str] | None = None,
+    max_retries: int | None = None,
+) -> tuple[ArrClient, object]:
+    """Build the existing PyTUFLOW point request without executing it."""
     if not isfinite(latitude) or not -90 <= latitude <= 90 or not isfinite(longitude) or not -180 <= longitude <= 180:
         msg = "Invalid ARR latitude/longitude"
         raise ValueError(msg)
@@ -76,11 +82,21 @@ def fetch_arr_response(
         "output": {"path": "."},
     }
     if climate is not None:
-        _validate_climate(climate)
+        validate_arr_climate(climate)
         year, ssp = climate
         settings["climate_change"] = {"enabled": True, "scenarios": [{"baseline_year": year, "ssp": ssp}]}
-    client = cast("_ArrClient", import_module("pytuflow.arr.api_client").ArrApiClient())
-    return client.fetch(config_factory(settings))
+    if max_retries is not None:
+        settings["max_retries"] = max_retries
+    client = cast("ArrClient", import_module("pytuflow.arr.api_client").ArrApiClient())
+    return client, config_factory(settings)
+
+
+def fetch_arr_response(
+    latitude: float, longitude: float, *, aep: str, duration_min: int, climate: tuple[int, str] | None = None
+) -> ArrResponse:
+    """Explicit live point request through PyTUFLOW; no temporal pattern downloads."""
+    client, config = arr_point_request(latitude, longitude, aep=aep, duration_min=duration_min, climate=climate)
+    return client.fetch(config)
 
 
 def read_bom_source(path: Path) -> BomDepthSource:
@@ -102,7 +118,7 @@ def _arr_probability_label(aep: str) -> str:
     return label
 
 
-def _exact_aep_percentage(aep: str) -> float:
+def arr_aep_percentage(aep: str) -> float:
     """Admit explicit percentages and exact one-in-N probability semantics only."""
     label = _arr_probability_label(aep)
     if label.endswith("%"):
@@ -124,7 +140,7 @@ def _exact_aep_percentage(aep: str) -> float:
 
 def _exact_column(table: Mapping[str, Any], aep: str) -> dict[int, float]:
     """Select an exact numerical AEP column; never round or clamp probabilities."""
-    probability = _exact_aep_percentage(aep)
+    probability = arr_aep_percentage(aep)
     columns = cast("Sequence[object]", table["columns"])
     indices = cast("Sequence[object]", table["index"])
     rows = cast("Sequence[Sequence[object]]", table["data"])
@@ -164,7 +180,7 @@ def _interpolate_factor(value: float, axes: tuple[float, ...], factors: tuple[fl
 
 def _rainfall_factors(response: ArrResponse, durations: Sequence[int], climate: tuple[int, str]) -> dict[int, float]:
     """Match ArrEngine's log-duration interpolation of public source factors."""
-    _validate_climate(climate)
+    validate_arr_climate(climate)
     hours, factors = response.climate_change_rainfall_factors(*climate)
     pairs = sorted(zip(hours, factors, strict=True))
     if not pairs or any(
@@ -304,7 +320,7 @@ def regional_storm_losses(
     """
     current = response.layer("NewStormLosses")
     if current is not None:
-        probability = _exact_aep_percentage(aep)
+        probability = arr_aep_percentage(aep)
         rows = cast("Sequence[Mapping[str, object]]", current["losses"])
         matches = [row for row in rows if float(str(row["AEP"]).strip().removesuffix("%")) == probability]
         if len(matches) != 1:
@@ -394,7 +410,7 @@ def constant_preburst_increments(
 
 def apply_arr_loss_factors(response: ArrResponse, losses: EventLosses, climate: tuple[int, str]) -> EventLosses:
     """Apply source factors to baseline user-supplied IL/CL before PB reduction."""
-    _validate_climate(climate)
+    validate_arr_climate(climate)
     if (
         losses.climate_factors_source is not None
         or losses.initial_loss_factor != 1
@@ -409,3 +425,88 @@ def apply_arr_loss_factors(response: ArrResponse, losses: EventLosses, climate: 
         continuing_loss_factor=cl_factor,
         climate_factors_source=f"ARR ClimateChange {climate[0]}_{climate[1]}",
     )
+
+
+def _select_loss_spec(data: dict[str, Any], response: ArrResponse | None, aep: str, *, regional: bool) -> None:
+    if regional:
+        if response is None or "spec" in data:
+            msg = "Regional losses require ARR data and no user spec"
+            raise ValueError(msg)
+        timing = data.pop("continuing_loss_timing", "fractional")
+        spec, source = regional_storm_losses(response, aep, continuing_loss_timing=timing)
+        data["spec"], data["source"] = spec, source
+        data.setdefault("mode", "storm_reduce")
+        if data["mode"] == "burst":
+            msg = "Regional losses are full-storm losses; choose storm_reduce or complete"
+            raise ValueError(msg)
+        if data["mode"] == "storm_reduce" and not any(
+            key in data for key in ("arr_preburst_percentile", "preburst_ratio", "preburst_depth_mm")
+        ):
+            data["arr_preburst_percentile"] = "recommended"
+    else:
+        if "spec" not in data:
+            msg = "Supply user loss spec or explicitly opt in to arr_regional_losses"
+            raise ValueError(msg)
+        data["spec"] = LossSpec(**data["spec"])
+
+
+def _select_preburst(
+    data: dict[str, Any], response: ArrResponse | None, curve: RainfallCurve, duration: int, timestep: int
+) -> None:
+    if "preburst_increments_mm" in data:
+        data["preburst_increments_mm"] = tuple(data["preburst_increments_mm"])
+    percentile = data.pop("arr_preburst_percentile", None)
+    prefix_duration = data.pop("preburst_duration_min", None)
+    if percentile is None:
+        if prefix_duration is not None:
+            msg = "Constant preburst duration requires an ARR preburst percentile"
+            raise ValueError(msg)
+        return
+    if response is None or any(
+        key in data for key in ("preburst_ratio", "preburst_depth_mm", "preburst_increments_mm")
+    ):
+        msg = "ARR percentile requires a response and no additional PB depth, ratio or increments"
+        raise ValueError(msg)
+    ratio, layer = selected_preburst_ratio(response, curve.aep, duration, percentile=percentile)
+    data["preburst_source"] = f"ARR {layer}"
+    if data.get("mode") == "complete":
+        if prefix_duration is None:
+            msg = "Complete storm with ARR percentile requires explicit preburst_duration_min"
+            raise ValueError(msg)
+        data["preburst_increments_mm"] = constant_preburst_increments(
+            curve, duration, timestep_min=timestep, preburst_duration_min=prefix_duration, ratio=ratio
+        )
+    elif prefix_duration is not None:
+        msg = "Preburst duration is only applicable to complete storms"
+        raise ValueError(msg)
+    else:
+        data["preburst_ratio"] = ratio
+
+
+def arr_event_losses(
+    data: dict[str, Any],
+    response: ArrResponse | None,
+    climate: tuple[int, str] | None,
+    curve: RainfallCurve,
+    duration: int,
+    timestep: int,
+) -> EventLosses:
+    """Resolve the same explicit loss configuration for single and batch workflows."""
+    data = dict(data)
+    regional = data.pop("arr_regional_losses", False)
+    if not isinstance(regional, bool):
+        msg = "arr_regional_losses must be a boolean"
+        raise ValueError(msg)
+    _select_loss_spec(data, response, curve.aep, regional=regional)
+    _select_preburst(data, response, curve, duration, timestep)
+    adjust = data.pop("arr_climate_loss_factors", regional and climate is not None)
+    if not isinstance(adjust, bool):
+        msg = "arr_climate_loss_factors must be a boolean"
+        raise ValueError(msg)
+    losses = EventLosses(**data)
+    if adjust:
+        if response is None or climate is None:
+            msg = "ARR climate loss factors require ARR response and selected scenario"
+            raise ValueError(msg)
+        losses = apply_arr_loss_factors(response, losses, climate)
+    return losses

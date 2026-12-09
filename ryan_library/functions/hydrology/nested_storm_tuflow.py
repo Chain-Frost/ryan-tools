@@ -130,3 +130,55 @@ def write_tuflow_bundle(folder: Path, storms: Mapping[str, StormResult], *, boun
     _write_controls(folder, storms, boundary_name, kind)
     with (folder / "manifest.json").open("x", encoding="utf-8") as stream:
         stream.write(encoded)
+
+
+def validate_column_bundle(boundaries: Mapping[str, Mapping[str, StormResult]], *, kind: RainKind) -> None:
+    """Check common event axis and representability by global event IL/CL."""
+    if not boundaries or len({name.casefold() for name in boundaries}) != len(boundaries):
+        msg = "Unique nonempty rainfall boundary names required"
+        raise ValueError(msg)
+    first = next(iter(boundaries.values()))
+    for boundary, storms in boundaries.items():
+        _validate_bundle(storms, boundary, kind)
+        if tuple(storms) != tuple(first):
+            msg = "Combined rainfall boundaries must share an identical ordered event axis"
+            raise ValueError(msg)
+        for event, storm in storms.items():
+            if _loss_values(storm, kind) != _loss_values(first[event], kind):
+                msg = f"Combined global rainfall losses differ for {event}; use independent or excess export"
+                raise ValueError(msg)
+
+
+def write_column_bundle(folder: Path, boundaries: Mapping[str, Mapping[str, StormResult]], *, kind: RainKind) -> None:
+    """Write one column-oriented CSV per site and shared BC/TEF candidate controls.
+
+    The caller must explicitly connect the TRD variables to global rainfall
+    losses; differing gross loss values are rejected, not mapped to materials.
+    """
+    validate_column_bundle(boundaries, kind=kind)
+    folder.mkdir(exist_ok=False)
+    first = next(iter(boundaries.values()))
+    for boundary, storms in boundaries.items():
+        write_tuflow_csv(folder / f"{boundary}.csv", storms, kind=kind)
+    with (folder / "bc_dbase.csv").open("x", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["Name", "Source", "Column 1", "Column 2"])
+        for boundary in boundaries:
+            writer.writerow([boundary, f"{boundary}.csv", "Time", "~NSTORM~"])
+    with (folder / "Event_File.tef").open("x", encoding="utf-8") as stream:
+        for event in first:
+            stream.write(f"Define Event == {event}\n    BC Event Source == ~NSTORM~ | {event}\nEnd Define\n\n")
+    with (folder / "rainfall_losses.trd").open("x", encoding="utf-8") as stream:
+        stream.write("! Candidate global rainfall loss variables; connect explicitly and review materials/soils.\n")
+        if kind == "excess":
+            stream.write("! Already binned excess: do not apply rainfall losses again. Review soil infiltration.\n")
+        else:
+            stream.write("! Native within-interval IL exhaustion differs from Python binned excess.\n")
+        for index, (event, storm) in enumerate(first.items()):
+            il, cl = _loss_values(storm, kind)
+            stream.write(f"{'If' if index == 0 else 'Else If'} Event == {event}\n")
+            stream.write(f"    Set Variable IL_RF == {il}\n    Set Variable CL_RF == {cl}\n")
+            for boundary in boundaries:
+                if boundary.casefold() != "rf":
+                    stream.write(f"    Set Variable IL_{boundary} == {il}\n    Set Variable CL_{boundary} == {cl}\n")
+        stream.write("Else\n    Pause == Nested Storm Event Not Recognised\nEnd If\n")
