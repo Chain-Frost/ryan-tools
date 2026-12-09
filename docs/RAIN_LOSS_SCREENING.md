@@ -94,6 +94,61 @@ rainfall multiplier (`RAINFALL_FACTOR` / `--rainfall-factor 1.15`)
 applies to rainfall depth **before IL/CL**; this is not a substitute
 for the ARR 2026 recommended climate-change dataset.
 
+### Installed Datapack temporal patterns (BoM screening)
+
+The prepared route accepts a point JSON reference and, when supplied, an
+areal JSON reference from the verified PyRORB prepared-resource interface
+([PyRORB #409](https://github.com/Chain-Frost/pyrorb/pull/409)). It requires a
+PyRORB build containing that interface; an older release cannot read these
+references. Use the exact installed Datapack profile, resource IDs/schema
+IDs and independently verified hashes. Follow the PyRORB reference example
+rather than creating another canonical dataset.
+
+```powershell
+py -3.14 ryan-scripts/hydrology-python/screen_rainfall_losses.py --source bom --storm-mode main-burst-only --ifd site.csv --point-tp point.json --areal-tp areal.json --catchment-area 100 --arf-override 0.9 --il 30 --cl 5 --offline --no-pause
+```
+
+Here the BoM IFD file remains the rainfall-depth input. The explicit ARF
+override is illustrative, not a scientifically adopted factor. The selected
+point/areal TP descriptors must identify the same verified pack and archive;
+select a single original component per family, including an explicitly chosen
+component of a combined archive. No automatic geographic assignment or mixed
+CSV/prepared input. All TP selection (including existing point fallback) remains
+with PyTUFLOW. The wrapper reports resource-reference and descriptor hashes and
+opens the prepared sources once per screening run; it never downloads or
+reconstructs provider CSVs for prepared TP input. If the areal reference is
+omitted, the existing explicit point-fallback policy applies.
+
+The `--source arr` route uses PyTUFLOW's ARR2026 engine, which does not yet
+expose a public in-memory TP injection interface. It refuses prepared
+references rather than silently using provider downloads or private engine
+state. CSV/API inputs continue unchanged. This restriction is separate from
+PMP design temporal patterns and ARR climate-loss factors.
+
+Acceptance of the new prepared route requires the joint installed-wheel and
+sealed-profile replay in [#389](https://github.com/Chain-Frost/ryan-tools/issues/389);
+the earlier PyRORB verification-adapter receipt does not qualify this route.
+The [v2 transport smoke receipt](https://github.com/Chain-Frost/hydrology-datapack/issues/20#issuecomment-7450349781)
+confirms installed Rwest point-only and paired prepared input construction,
+not full screening parity.
+
+For the independent installed comparison, run the existing checked wheels
+with the same verified point/areal component references and their original
+hash-pinned member CSVs. The repository's offline comparison entry point is:
+
+```text
+python repo-scripts/check_prepared_arr_screening.py --point-reference POINT_JSON --areal-reference AREAL_JSON --point-csv ORIGINAL_POINT_CSV --areal-csv ORIGINAL_AREAL_CSV --point-csv-sha256 POINT_MEMBER_SHA256 --areal-csv-sha256 AREAL_MEMBER_SHA256 --ifd BOM_IFD_CSV --receipt NEW_RECEIPT_JSON
+```
+
+Use an IFD fixture covering both point and areal durations (for example 60 and
+720 minutes), and independently verify the selected profile's exact v2 index
+and manifest pins before constructing the references. Rwest and an explicitly
+chosen component of WT_ECnorth are representative comparison cases. The runner
+checks the point-only and paired paths at 2, 100 and 350 km², both fallback
+policies, selected pattern identities/values, complete screening outcomes and
+loading/screening timings. The comparison losses are synthetic test settings,
+not adopted engineering losses. No production source is regenerated or uploaded.
+
 ### Climate-adjusted user losses (ARR SSP)
 
 For ARR events, configure the climate scenarios near the baseline-year inputs,

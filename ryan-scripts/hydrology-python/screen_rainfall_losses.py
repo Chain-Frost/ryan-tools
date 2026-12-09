@@ -13,14 +13,16 @@ Examples:
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-30.1"
+WRAPPER_VERSION = "2026-12-06.1"
 
 WORKING_DIR: Path = Path(__file__).absolute().parent
 SOURCE = "arr"  # "arr" downloads ARR Data Hub 2026; "bom" uses the original BoM IFD CSV.
 IFD_CSV: Path | None = None
 ARR_RESPONSE_JSON: Path | None = None  # Saved ARR Data Hub JSON overrides online API retrieval when set.
-POINT_TP_CSV: Path | None = None  # PyTUFLOW ARR point *_Increments.csv; local TP overrides API download.
-AREAL_TP_CSV: Path | None = None  # PyTUFLOW ARR areal *_Increments.csv; required offline if response has ArealTP URL.
+POINT_TP_CSV: Path | None = (
+    None  # Point increments CSV or explicit prepared JSON (BoM only); local TP overrides API download.
+)
+AREAL_TP_CSV: Path | None = None  # Areal increments CSV or explicit prepared JSON (BoM only).
 OFFLINE = False  # True: disallow ALL Data Hub/API/TP downloads; require files needed for the chosen mode.
 LATITUDE: float | None = None  # E.g. -23.08632
 LONGITUDE: float | None = None  # E.g. 119.2755
@@ -101,6 +103,7 @@ from ryan_library.orchestrators.hydrology.rainfall_loss_workflow import (
     TemporalPatternAdmission,
     assemble_arr_events,
     assemble_bom_events,
+    load_prepared_bom_patterns,
     preflight_temporal_pattern_durations,
 )
 
@@ -320,6 +323,27 @@ def _arr_config(
     return getattr(ArrConfig, method_name)(data)
 
 
+def _prepared_tp_paths(point: Path | None, areal: Path | None) -> bool:
+    """Identify an explicit prepared-data route; never infer missing inputs."""
+    return any(path is not None and path.suffix.lower() == ".json" for path in (point, areal))
+
+
+def _validate_prepared_tp_sources(source: str, point_tp_path: Path | None, areal_tp_path: Path | None) -> None:
+    if _prepared_tp_paths(point_tp_path, areal_tp_path):
+        if source != "bom":
+            message = "Prepared TP JSON references currently require --source bom; ARR engine injection is unavailable."
+            raise _error(message)
+        if (
+            point_tp_path is None
+            or point_tp_path.suffix.lower() != ".json"
+            or (areal_tp_path is not None and areal_tp_path.suffix.lower() != ".json")
+        ):
+            message = (
+                "Prepared TP input requires a point JSON reference and optional areal JSON reference; no mixed CSV."
+            )
+            raise _error(message)
+
+
 def _validate_local_sources(
     *,
     source: str,
@@ -338,6 +362,7 @@ def _validate_local_sources(
         if path is not None and not path.is_file():
             message = f"{label} requires an existing readable file: {path}"
             raise _error(message)
+    _validate_prepared_tp_sources(source, point_tp_path, areal_tp_path)
     if not offline:
         return
     if source == "arr":
@@ -661,6 +686,21 @@ def _show_matrix(screens: Sequence[PatternScreen], *, enabled: bool) -> None:
     console.print("Matrix: [green]DROP[/green] = zero excess; [yellow]KEEP[/yellow] = positive excess; ? = unresolved.")
 
 
+def _prepared_bom_patterns(
+    point_csv: Path | None, areal_csv: Path | None, *, area: float, allow_point_fallback: bool
+) -> Any:
+    if point_csv is None:
+        message = "Prepared TP input requires an explicit point JSON reference."
+        raise _error(message)
+    if area >= 75 and areal_csv is None and not allow_point_fallback:
+        message = "No prepared areal TP reference and point TP fallback disabled."
+        raise _error(message)
+    provider, audits = load_prepared_bom_patterns(point_csv, areal_csv, area_km2=area)
+    for audit in audits:
+        Console().print("Prepared TP provenance: " + json.dumps(audit, sort_keys=True), markup=False)
+    return provider
+
+
 def _bom_patterns(
     source: Any,
     latitude: float | None,
@@ -675,6 +715,8 @@ def _bom_patterns(
 ) -> Any:
     from pytuflow.arr.temporal_patterns import TemporalPatternSet
 
+    if _prepared_tp_paths(point_csv, areal_csv):
+        return _prepared_bom_patterns(point_csv, areal_csv, area=area, allow_point_fallback=allow_point_fallback)
     if point_csv is not None:
         if area >= 75 and areal_csv is None and not allow_point_fallback:
             message = "No local areal TP increments CSV and point TP fallback disabled."
@@ -1068,8 +1110,12 @@ def _arguments() -> argparse.Namespace:
         default=None,
         help="Never access the network; require all necessary local ARR JSON and TP CSV files.",
     )
-    parser.add_argument("--point-tp", type=Path, help="Local ARR point temporal pattern increments CSV.")
-    parser.add_argument("--areal-tp", type=Path, help="Local ARR areal temporal pattern increments CSV.")
+    parser.add_argument(
+        "--point-tp", type=Path, help="Local point TP increments CSV or prepared JSON reference (BoM only)."
+    )
+    parser.add_argument(
+        "--areal-tp", type=Path, help="Local areal TP increments CSV or prepared JSON reference (BoM only)."
+    )
     parser.add_argument("--fetch-tps", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument(
         "--point-tp-fallback",
