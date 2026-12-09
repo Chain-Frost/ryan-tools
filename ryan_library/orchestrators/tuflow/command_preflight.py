@@ -6,7 +6,7 @@ import csv
 import json
 import os
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePath, PureWindowsPath
 from typing import TYPE_CHECKING
 
@@ -33,11 +33,11 @@ class CommandPreflightIssueGroup:
 
 
 def group_preflight_issues(issues: Sequence[CommandPreflightIssue]) -> tuple[CommandPreflightIssueGroup, ...]:
-    """Combine identical run/source/status/type keys without resolving or folding paths.
+    """Group repeated sources per run, then combine matching findings across runs.
 
     A BC database may request one missing CSV many times. The exact findings
     remain in the report and CSV, including the requested boundaries/columns.
-    Never group across distinct runs or statuses, or infer physical identity.
+    Compare path spellings without resolving physical file identities.
     """
     groups: dict[tuple[int, str, str, str], list[CommandPreflightIssue]] = {}
     for issue in issues:
@@ -51,7 +51,17 @@ def group_preflight_issues(issues: Sequence[CommandPreflightIssue]) -> tuple[Com
         )
         key = (issue.run.index, finding.status, finding.kind or finding.origin, source)
         groups.setdefault(key, []).append(issue)
-    return tuple(CommandPreflightIssueGroup(tuple(entries), key[3]) for key, entries in groups.items())
+    shared: dict[tuple[str, str, str, str, tuple[PreflightIssue, ...]], list[CommandPreflightIssue]] = {}
+    for (_, _, _, source), entries in groups.items():
+        run = entries[0].run
+        # Run attribution and generated parser identifiers vary between instances
+        # of the same finding. Retain control-file lines, commands and selectors.
+        findings = tuple(
+            replace(issue.finding, run_index=0, flags="", input_uuid="", command_index=-1) for issue in entries
+        )
+        shared_key = (source, str(run.tcf), str(run.working_directory), str(run.source), findings)
+        shared.setdefault(shared_key, []).extend(entries)
+    return tuple(CommandPreflightIssueGroup(tuple(entries), key[0]) for key, entries in shared.items())
 
 
 @dataclass(slots=True)
