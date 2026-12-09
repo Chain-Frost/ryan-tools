@@ -33,7 +33,7 @@ from ...functions.loguru_helpers import log_settings
 if TYPE_CHECKING:
     from ...functions.live_dashboard import LiveWorkflowDashboard, WorkflowAlert
     from ...functions.tuflow.run_progress import LogProgressSnapshot
-    from .command_preflight import CommandPreflightIssue, CommandPreflightIssueGroup, CommandPreflightReport
+    from .command_preflight import CommandPreflightIssueGroup, CommandPreflightReport
 
 from ...functions.tuflow.command_plan import (
     CommandPlan,
@@ -950,16 +950,36 @@ def display_runner_path(value: str | PurePath, base: Path) -> str:
     return f"{shown}{separator}{layer}"
 
 
-def _input_issue_message(issue: CommandPreflightIssue, *, advisory: bool = False) -> str:
-    """Describe an attributed error or advisory without changing launch policy."""
+def _input_issue_run_label(indices: Sequence[int]) -> str:
+    """Compact consecutive affected run indices into ranges."""
+    ranges: list[str] = []
+    for _, group in itertools.groupby(enumerate(indices), key=lambda pair: pair[1] - pair[0]):
+        consecutive = [index for _, index in group]
+        first, last = consecutive[0], consecutive[-1]
+        ranges.append(str(first) if first == last else f"{first}-{last}")
+    return ", ".join(ranges)
+
+
+def _input_issue_group_message(group: CommandPreflightIssueGroup, *, advisory: bool = False) -> str:
+    """Show the diagnostics once and identify every affected run."""
+    issue = group.issues[0]
     run, finding = issue.run, issue.finding
     base = Path(run.working_directory).absolute()
 
     def display(value: str | PurePath) -> str:
         return display_runner_path(value, base)
 
-    flags = " ".join(f"-{key} {value}" for key, value in run.flag_pairs)
-    selection = f" {flags}" if flags else ""
+    indices = sorted({entry.run.index for entry in group.issues})
+    source = display(run.source)
+    selection = ""
+    if len(indices) == 1:
+        run_label = f"run {run.index}"
+        selection = "".join(f" -{key} {value}" for key, value in run.flag_pairs)
+        source = f"{source}:{run.line_start}"
+        if run.line_end != run.line_start:
+            source = f"{source}-{run.line_end}"
+    else:
+        run_label = f"runs {_input_issue_run_label(indices)}"
     owner = (
         display(finding.owner_control_file) if finding.owner_control_file is not None else "Not provided by validator"
     )
@@ -969,29 +989,23 @@ def _input_issue_message(issue: CommandPreflightIssue, *, advisory: bool = False
     if finding.csv_columns:
         columns = ", ".join(repr(column) for column in finding.csv_columns)
         detail = f"{detail.rstrip('. ')}. Required CSV columns: {columns}."
-    return (
-        f"{'Input advisory' if advisory else 'Input check'} run {run.index}: "
+    message = (
+        f"{'Input advisory' if advisory else 'Input check'} {run_label}: "
         f"{'WARNING' if advisory else finding.status.upper()} — {display(run.tcf)}{selection} "
         f"({finding.kind or finding.origin or 'input'})\n"
-        f"  Source      : {display(run.source)}:{run.line_start}"
-        f"{f'-{run.line_end}' if run.line_end != run.line_start else ''}\n"
+        f"  Source      : {source}\n"
         f"  Control file: {owner}\n"
         f"  Command     : {finding.command_text or 'Full command not provided by validator'}\n"
         f"  Reference   : {display(finding.reference)}\n"
         f"  Detail      : {detail}"
     )
-
-
-def _input_issue_group_message(group: CommandPreflightIssueGroup, *, advisory: bool = False) -> str:
-    """Display one source/run group, while acknowledging every original finding."""
-    message = _input_issue_message(group.issues[0], advisory=advisory)
-    if len(group.issues) == 1:
+    if len(group.issues) == len(indices):
         return message
     details = len({issue.finding.detail for issue in group.issues})
     columns = len({issue.finding.csv_columns for issue in group.issues})
     return (
         f"{message}\n"
-        f"  Repeated references: {len(group.issues):,} findings for this run and source "
+        f"  Repeated references: {len(group.issues):,} findings "
         f"({details:,} distinct details; {columns:,} column selections).\n"
         "  All individual BC/boundary references are retained in the issue report; "
         "use check_tuflow_inputs.py --report for a full CSV."
