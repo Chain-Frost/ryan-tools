@@ -66,6 +66,7 @@ class POProcessor(BaseProcessor):
         logger.info(f"Starting processing of PO file: {self.log_path}")
         self.reset_processing_state()
         self._selected_source_present = False
+        self._source_row_count = 0
         self.source_locations = frozenset()
         self.usable_source_locations = frozenset()
 
@@ -75,7 +76,8 @@ class POProcessor(BaseProcessor):
                 self.input_health = "INVALID"
                 logger.warning("{}: CSV record widths are inconsistent; processing failed.", self.file_name)
                 return
-            self.raw_df = raw_df.copy()
+            # Parsing does not mutate the input table. Retain it once for diagnostics.
+            self.raw_df = raw_df
         except Exception as exc:  # pragma: no cover - IO errors handled here
             logger.exception(f"{self.file_name}: Failed to read CSV file: {exc}")
             self.input_health = "IO_FAILURE"
@@ -85,6 +87,19 @@ class POProcessor(BaseProcessor):
         tidy_df: DataFrame = self._parse_point_output(raw_df=raw_df)
         if tidy_df.empty:
             self.df = tidy_df
+            if self._source_row_count and self.entity_filter:
+                # Valid source rows existed but none survived selection. Keep
+                # the same empty derived schema and failure/skip distinction
+                # as filtering the original fully expanded table.
+                self.df["AbsValue"] = self.df["Value"].abs()
+                self.applied_entity_filter = self.normalize_locations(self.entity_filter)
+                if self._selected_source_present:
+                    self.input_health = "INVALID"
+                    logger.warning("{}: Selected PO locations contain no usable samples.", self.file_name)
+                else:
+                    self.filtered_empty = True
+                    logger.info("{}: No requested PO locations found; skipping file.", self.file_name)
+                return
             # An all-rejected but structurally readable file can still have
             # a genuinely absent selection. Malformed inputs have no source IDs.
             if (
@@ -105,14 +120,17 @@ class POProcessor(BaseProcessor):
         self.df["AbsValue"] = self.df["Value"].abs()
         # Preserve raw TUFLOW level values and row counts for source/split parity,
         # but prevent the -99999 dry marker from contributing to derived extrema.
-        levels = self.df["Type"].astype("string").map(lambda name: is_water_level_measurement(str(name)))
+        level_types: set[str] = {
+            str(name) for name in self.df["Type"].unique() if is_water_level_measurement(str(name))
+        }
+        levels = self.df["Type"].isin(level_types)
         dry = levels & self.df["Value"].eq(-99999).fillna(False)
         self.df.loc[dry, "AbsValue"] = float("nan")
 
         # Determine usability before direct/collection selection. A valid
         # location removed by an earlier filter is not rejected source data.
-        usable_labels: list[object] = self.df.loc[self.df["AbsValue"].notna(), "Location"].tolist()
-        self.usable_source_locations = frozenset(str(label).strip() for label in usable_labels if str(label).strip())
+        usable_labels: list[object] = self.df.loc[self.df["AbsValue"].notna(), "Location"].unique().tolist()
+        self.usable_source_locations |= frozenset(str(label).strip() for label in usable_labels if str(label).strip())
 
         self.apply_entity_filter()
         if self.applied_entity_filter and self.df.empty:
@@ -142,7 +160,9 @@ class POProcessor(BaseProcessor):
             logger.info("Completed processing of PO file: {}", self.log_path)
 
     def _parse_point_output(self, raw_df: pd.DataFrame) -> pd.DataFrame:
-        """Convert the raw PO CSV structure into a long-form DataFrame."""
+        """Convert source columns to long rows, retaining whole-file health evidence."""
+        self._source_row_count = 0
+        self._selected_source_present = False
         if raw_df.empty:
             logger.error(f"{self.file_name}: CSV file is empty.")
             return pd.DataFrame(columns=self.VALUE_COLUMNS)
@@ -151,7 +171,7 @@ class POProcessor(BaseProcessor):
             logger.error(f"{self.file_name}: CSV file does not contain the expected header or data rows.")
             return pd.DataFrame(columns=self.VALUE_COLUMNS)
 
-        trimmed: DataFrame = raw_df.drop(columns=0)
+        trimmed: DataFrame = raw_df.iloc[:, 1:]
         measurement_row: Series = trimmed.iloc[0].fillna("")
         location_row: Series = trimmed.iloc[1].fillna("")
         data_rows: DataFrame = trimmed.iloc[2:]
@@ -160,7 +180,8 @@ class POProcessor(BaseProcessor):
             logger.error(f"{self.file_name}: Missing measurement or location headers.")
             return pd.DataFrame(columns=self.VALUE_COLUMNS)
 
-        data_rows = data_rows.reset_index(drop=True)
+        data_rows = data_rows.copy(deep=False)
+        data_rows.index = pd.RangeIndex(len(data_rows))
 
         time_idx: int | None = self._locate_time_column(measurement_row=measurement_row, location_row=location_row)
         if time_idx is None:
@@ -178,6 +199,12 @@ class POProcessor(BaseProcessor):
 
         tidy_frames: list[pd.DataFrame] = []
         source_locations: set[str] = set()
+        usable_locations: set[str] = set()
+        selection = self.normalize_locations(self.entity_filter)
+        omitted_counts: dict[str, int] = {}
+        # A one-value sample per nonempty source column preserves the original
+        # pandas concat dtype promotion without retaining excluded time series.
+        dtype_samples: list[Series] = []
         for idx, (measurement, location) in enumerate(zip(measurement_row, location_row, strict=True)):
             measurement_text: str = str(measurement).strip()
             location_text: str = str(location).strip()
@@ -188,52 +215,71 @@ class POProcessor(BaseProcessor):
                 continue
 
             source_locations.add(location_text)
-            if self.entity_filter and location_text in self.entity_filter:
+            if location_text in selection:
                 self._selected_source_present = True
 
             values, rejected = clean_hydraulic_samples(data_rows.iloc[:, idx], measurement=measurement_text)
-            if is_water_level_measurement(measurement_text):
+            is_level = is_water_level_measurement(measurement_text)
+            if is_level and rejected.get("no_data"):
                 source_values = pd.to_numeric(data_rows.iloc[:, idx], errors="coerce")
                 # A dry-level sentinel remains in the raw Value column for
                 # exact source provenance; derived AbsValue is masked later.
                 values = values.mask(source_values.eq(-99999).fillna(False), -99999)
             self.record_rejections(rejected)
-            if values.isna().all():
-                logger.debug(
-                    "Skipping column '%s'/'%s' because it contains only NaN values.",
-                    measurement,
-                    location,
-                )
+            valid = values.dropna()
+            if valid.empty:
+                logger.debug("Skipping column '{}'/'{}' because it contains only NaN values.", measurement, location)
                 continue
 
-            frame: DataFrame = pd.DataFrame(
-                {
-                    "Time": time_values,
-                    "Location": location_text,
-                    "Type": measurement_text,
-                    "Value": values,
-                }
-            ).dropna(subset=["Value"])
+            self._source_row_count += len(valid)
+            if not is_level or valid.ne(-99999).any():
+                usable_locations.add(location_text)
+            if selection:
+                dtype_samples.append(valid.iloc[:1])
+                if location_text not in selection:
+                    omitted_counts[location_text] = omitted_counts.get(location_text, 0) + len(valid)
+                    continue
 
-            if frame.empty:
-                logger.debug(
-                    "Skipping column '%s'/'%s' because it produced no valid rows after cleaning.",
-                    measurement_text,
-                    location_text,
+            tidy_frames.append(
+                pd.DataFrame(
+                    {
+                        "Time": time_values.loc[valid.index],
+                        "Location": location_text,
+                        "Type": measurement_text,
+                        "Value": valid,
+                    }
                 )
-                continue
-
-            tidy_frames.append(frame)
+            )
 
         self.source_locations = frozenset(source_locations)
+        self.usable_source_locations = frozenset(usable_locations)
         if not tidy_frames:
-            logger.warning(f"{self.file_name}: No measurement columns were parsed from the CSV.")
+            if omitted_counts:
+                # Match the dtypes of a fully parsed but subsequently empty
+                # selection, including pandas' inferred text dtype.
+                sample_values = pd.concat(dtype_samples, ignore_index=True)
+                return pd.DataFrame(
+                    {"Time": [0.0], "Location": [""], "Type": [""], "Value": sample_values.iloc[:1]}
+                ).iloc[:0]
+            logger.warning("{}: No measurement columns were parsed from the CSV.", self.file_name)
             return pd.DataFrame(columns=self.VALUE_COLUMNS)
 
         combined: DataFrame = pd.concat(tidy_frames, ignore_index=True)
         combined = combined[self.VALUE_COLUMNS]
-        combined = combined.sort_values(by=["Location", "Type", "Time"])
-        combined = combined.reset_index(drop=True)
+        combined = combined.sort_values(by=["Location", "Type", "Time"]).reset_index(drop=True)
+        if omitted_counts:
+            combined["Value"] = combined["Value"].astype(pd.concat(dtype_samples, ignore_index=True).dtype)
+            # The public filtered processor historically retains the row
+            # positions of the fully sorted table. Every omitted location is
+            # a complete sort-key block, so recover its offset without rows.
+            offset = 0
+            offsets: dict[str, int] = {}
+            for location in sorted(source_locations):
+                offsets[location] = offset
+                offset += omitted_counts.get(location, 0)
+            combined.index = pd.Index(
+                combined.index.to_numpy(dtype="int64") + combined["Location"].map(offsets).to_numpy(dtype="int64")
+            )
         return combined
 
     @staticmethod

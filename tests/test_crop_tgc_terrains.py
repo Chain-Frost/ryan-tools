@@ -17,6 +17,8 @@ from affine import Affine
 from numpy.typing import NDArray
 from rasterio.transform import from_origin
 
+from ryan_library.functions.gdal.terrain_crop import allocate_retained_coverage, build_plan
+
 SCRIPT = Path(__file__).parents[1] / "ryan-scripts" / "TUFLOW-python" / "crop_tgc_terrains.py"
 SPEC = importlib.util.spec_from_file_location("crop_tgc_terrains", SCRIPT)
 assert SPEC is not None
@@ -106,7 +108,7 @@ def test_retained_coverage_includes_requested_seam_buffer() -> None:
     higher = np.zeros((15, 15), dtype=bool)
     higher[4:11, 4:11] = True
 
-    allocated = MODULE.allocate_retained_coverage((lower, higher), buffer_cells=2)
+    allocated = allocate_retained_coverage((lower, higher), buffer_cells=2)
     retained_lower, lower_responsibility = allocated[0]
     retained_higher, higher_responsibility = allocated[1]
 
@@ -259,7 +261,7 @@ def test_partially_clipped_higher_source_does_not_replace_whole_base_cell(tmp_pa
         "Read Grid Zpts == lower.tif\nRead Grid Zpts == higher.tif | strip.gpkg\n",
         encoding="utf-8",
     )
-    grid, planned = MODULE.build_plan(
+    grid, planned = build_plan(
         MODULE.resolve_terrain_layers(tgc, "EXG"),
         tmp_path / "cropped",
         MODULE.AnalysisBounds(0, 0, 100, 100),
@@ -279,14 +281,14 @@ def test_detected_coverage_loss_fails_before_patched_tgc_is_published(
     _write_raster(tmp_path / "lower.tif", np.ones((10, 10), dtype="float32"))
     tgc = tmp_path / "geometry.tgc"
     tgc.write_text("Read Grid Zpts == lower.tif\n", encoding="utf-8")
-    writer = MODULE._write_coverage_qa
+    writer = MODULE.write_coverage_qa
 
     def report_loss(*args: Any, **kwargs: Any) -> dict[str, Any]:
         report = writer(*args, **kwargs)
         report["lost_original_planning_cells"] = 1
         return report
 
-    monkeypatch.setattr(MODULE, "_write_coverage_qa", report_loss)
+    monkeypatch.setattr(MODULE, "write_coverage_qa", report_loss)
     output_dir = tmp_path / "cropped"
     with pytest.raises(ValueError, match="Unsafe terrain crop"):
         MODULE.run(
