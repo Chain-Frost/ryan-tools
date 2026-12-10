@@ -57,7 +57,7 @@ license = "SUL-1.0"
 name = "ryan-tools"
 readme = "README.md"
 requires-python = ">=3.11"
-version = "26.12.4.1"
+version = "26.12.7.1"
 
 [project.optional-dependencies]
 dev = [

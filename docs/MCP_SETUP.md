@@ -104,6 +104,19 @@ Samples are capped at 20 rows and collection calls at 50 files. For richer group
 combines or domain-specific queries, the agent should read the processor guidance resource and compose the maintained
 `BaseProcessor.from_file` and `ProcessorCollection` APIs in Python. The inspection tools themselves do not write files.
 
+### Raster provenance and whole-project drive replacement
+
+The maintained maximum-search wrapper supports optional source rasters; the
+median wrapper supports opt-in QGIS duration styles. Their bounded Python
+interfaces are described in the [native raster guide](ASC_TO_ASC_NATIVE_OPERATIONS.md).
+The repository-only [whole-project drive replacement utility](../ryan-scripts/other/README.md)
+also changes labels and custom properties; source-only repair remains a distinct
+operation. These additions were assessed for MCP discovery. They are documented
+for composed/manual use rather than added as new catalogue workflows: whole-XML
+replacement requires an explicit scope choice, and duration styling is an
+optional part of the existing raster workflow. Existing read-only QGIS audit
+catalogue semantics remain unchanged.
+
 ## Capability profiles
 
 Profiles are cumulative and control catalogue visibility rather than creating one MCP endpoint for every script:

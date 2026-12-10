@@ -13,6 +13,16 @@ The `gis_processing/apply_qgis_styles_to_results.py` wrapper leaves `1d_ccA`
 layers, including those inside `Results1D.gpkg`, to the built-in styling in
 the TUFLOW QGIS plugin. It does not style these layers by default.
 
+## Raster source provenance
+
+The configurable maximum wrapper accepts `--source` / `--no-source`; its
+editable `WRITE_SOURCE_RASTERS` default is false. The maintained median wrapper
+also accepts `--style-source` to create adjacent QGIS duration styles from the
+original-input legends. Styling is opt-in, refuses existing QML files and only
+uses outputs planned by that run. See the
+[native raster operation guide](../../docs/ASC_TO_ASC_NATIVE_OPERATIONS.md)
+for source selection, NoData and partial-failure behaviour.
+
 ## Input checker reports
 
 The simulation runner reports input findings with the run number, TCF and

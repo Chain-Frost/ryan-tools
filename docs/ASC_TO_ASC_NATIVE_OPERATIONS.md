@@ -77,12 +77,30 @@ disables them, while `--source` explicitly enables them. Explicit
 library API. ASC_to_ASC's counter-intuitive `-src` switch suppresses source
 output rather than enabling it.
 
+The configurable maximum-search wrapper also supports `--source`,
+`--no-source`, and the editable `WRITE_SOURCE_RASTERS` setting. Source output
+is disabled in the maintained generic wrapper by default and can be enabled in
+project copies that require per-cell maximum provenance.
+
 For the mean-then-maximum and median-then-maximum workflows, source output is
 propagated through both stages. Per-duration statistic source rasters identify
 the original temporal-pattern rasters. The maximum stage composes its
 intermediate selection with those source rasters, so the final source IDs and
 CSV legend point directly to the original temporal-pattern rasters rather than
 the generated mean or median files.
+
+The median wrapper optionally writes QGIS duration styles with `--style-source`
+(or `STYLE_SOURCE_RASTERS = True`). Source output must remain enabled. Each
+adjacent QML groups contiguous original-source IDs by storm duration, hides
+NoData ID 0 and uses repeatable colours controlled by `--style-seed` /
+`SOURCE_STYLE_RANDOM_SEED`. Styling is disabled by default. Only the planned
+median and maximum source outputs are styled after both raster stages succeed;
+no output-directory scan is performed. Existing QML files, including links, are
+refused before raster processing; exclusive creation also protects against a
+file appearing later. A dry run creates no styles. A styling failure returns
+status 1 and may leave completed rasters and earlier new styles for inspection.
+QML structure is checked synthetically; visual readback in QGIS remains a
+separate application acceptance step.
 
 Both workflows currently recalculate their prepared outputs when run; they do
 not yet expose a force/rebuild switch or validate existing outputs for an
