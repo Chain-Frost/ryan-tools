@@ -3,7 +3,7 @@
 Read this at the start of repository work. Follow [work tracking](../WORK_TRACKING.md) for status meanings, review rules
 and the handoff template. The linked record owns detailed progress; this table is the compact discovery summary.
 
-Current script inventory scope with #118, #145, #350, #351, the DXF cleanup and #326: 169-file lifecycle audit (85 selected, 84 excluded). The two RORB scripts, their shared guide, the nested storm generator, the spatial IFD generator and the DXF TIN cleanup tool are repository-only. The experimental rainfall/loss audit wrapper is selected for the wheel but not exposed as an MCP tool.
+Current script inventory scope with #118, #145, #350, #351, the DXF cleanup and #326: 171-file lifecycle audit (85 selected, 86 excluded). The two RORB scripts, their shared guide, the nested storm generator, the spatial IFD generator the DXF TIN cleanup tool, and HPC hotspot wrapper and guide are repository-only. The experimental rainfall/loss audit wrapper is selected for the wheel but not exposed as an MCP tool.
 
 ## Open work
 
@@ -11,6 +11,7 @@ Current script inventory scope with #118, #145, #350, #351, the DXF cleanup and 
 | --- | --- | --- | --- | --- | --- |
 | [DXF overlapping TIN cleanup](2026-11-30-dxf-overlap-cleanup.md) | #362 merged; representative native CAD/UNC acceptance outstanding | Maintainer / contributor | 2026-12-01 | 2026-12-07 | Preserve main `4ae2b9d9` and existing source-only lifecycle; #361 remains separate. |
 | [TUFLOW rainfall and loss input audit](2026-11-18-tuflow-rainfall-audit.md) | Bounded source/installed acceptance complete; integration qualification pending | WP-C / coordinator | 2026-12-01 | 2026-12-06 | #326/#355 accepted heads; preserve read-only unresolved outcomes. #323 second owner context, #324 production SGS and #319 native timing/pruning remain open. |
+| [TUFLOW HPC hourly dt/Nu/Nc/Nd hotspots](2026-10-28-hourly-hpc-dt-hotspots.md) | Native controls pass at tutorial scale; temporal dt blocked | #167 maintainer | 2026-11-30 | 2026-12-06 | Confirm exact-head CI and independent review; coordinate the PyTUFLOW temporal dt fix and obtain native irregular and project-scale fixtures. |
 | [TUFLOW rainfall to RORB STM](2026-11-28-rorb-storm-conversion.md) | Canonical producer accepted; combined integration pending | WP-D / coordinator | 2026-12-01 | 2026-12-05 | #352/#364 current-release consumer receipt retained; #349 matched project reference and recession remain open. |
 | [RORB readers and MCP cross-repo adoption](2026-11-05-rorb-readers-mcp.md) | Canonical producer/reader stack qualified; integration pending | WP-D / coordinator | 2026-12-01 | 2026-12-05 | #352/#353/#364 verified against published canonical PyRORB, including 26.12.1.1; bare dependency, no aliases; #346/#240 retain final integrated qualification. |
 | [Nested frequency storms](2026-11-28-nested-frequency-storms.md) | Active; original BoM, Windows, live ARR and scoped native acceptance complete | PR #350 maintainer | 2026-11-29 | 2026-12-12 | Confirm refreshed integrated-head CI and obtain owner review. Retain experimental status and documented native loss-timing qualification. |
