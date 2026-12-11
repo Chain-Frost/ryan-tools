@@ -1,0 +1,54 @@
+Reusable project prompt: Australian design rainfall for TUFLOW
+
+Use ryan-tools, pyTUFLOW and the current PyPI PyRORB package to prepare reproducible TUFLOW rainfall inputs for the project below. Inspect current installed APIs and package versions; an old repository checkout may not contain current PyPI functionality. Use project-local package installation if an update is necessary. Do not modify active models until the proposed inputs and loss schedule are reviewable.
+
+PROJECT INPUTS
+Project root: [path]
+Existing rainfall setup: [path]
+Catchment polygons/layers and IDs: [paths or screenshot/list]
+Catchment/model associations to confirm: [list]
+ARR request CRS: [explicit CRS]
+Local hydrology-datapack: [path]
+Reference repository: https://github.com/Chain-Frost/hydrology-datapack
+Climate horizon/scenario: [2030 / SSP3-7.0]
+AEPs: [50%, 20%, 10%, 5%, 2%, 1%]
+Required burst durations: [list or all supported source durations]
+Temporal patterns: POINT for all catchments unless instructed otherwise
+Preburst: median ARR depth/ratio, RORB standard Jordan/GSAM durations and shapes
+Long-duration GSAM zone: [inland/coastal; verify applicability]
+Losses: entire-storm initial and continuing loss, applied once through TUFLOW soils
+Recession allowance: [6 hours]
+Output folder: [new versioned path]
+
+WORKFLOW
+1. Read project instructions and discover ryan-tools workflows. Inventory existing rainfall datasets, model event controls, soil/material losses, start/end times and catchment geometry. Identify the exact sites requested. Distinguish model footprints from actual hydrological catchments; report provisional areas, centroids, coordinate systems and any invalid geometry. Check nested/shared model associations spatially without assuming overlap proves a shared catchment.
+
+2. Inspect the local datapack manifest and IFD NetCDF before downloading data. Reuse auditable ARR cache responses where appropriate. Record source versions, request coordinates/CRS, retrieval times, package versions and hashes. Compare cached ARR historical IFD values with local grid samples for the requested events. Explain spatial sampling differences rather than silently declaring sources equivalent. Retrieve fresh data for unresolved or suspect values with a bounded request plan.
+
+3. Extract Data Hub entire-storm IL (mm) and CL (mm/h) per catchment. Reject negative/sentinel/nonfinite values as missing; never treat them as zero or borrow a neighbouring value silently. Prepare a user confirmation table with baseline rates, reference year, climate factors and proposed adjusted rates. Keep missing rates explicitly unresolved. Climate loss multipliers must respect source year: historical losses use the historical-to-scenario factors; already climate-adjusted/current losses require relative factors to avoid double adjustment. Save full precision.
+
+4. Use the requested point temporal pattern region and AEP frequency bands. Inventory actual available durations and ten-pattern completeness. Keep point versus areal temporal patterns distinct from ARFs and spatial rainfall depth distributions. Apply ARFs only against a declared catchment-area basis; list the difference from any existing ARF=1 setup. Do not force catchment area to zero merely to select point patterns if that would inadvertently remove intended ARFs.
+
+5. Assemble the climate-adjusted design burst using pyTUFLOW. Apply climate factors once to the appropriate baseline. Prepend explicit preburst using current PyRORB standard RORBwin Jordan/GSAM table selection and compatible grids. Inspect supported durations and area-dependent 12-hour selection. Do not substitute pyTUFLOW's generic preburst option, an arbitrary constant prefix, or the nearest available duration for RORB defaults without explicitly recording the change and obtaining the required project decision. Retain positive preburst rather than silently dropping small ratios. Record depth basis, percentile, shape, timestep, active preburst duration and source table per event. Report unsupported durations as gaps; these can prevent a completed critical-duration search for small catchments.
+
+6. Export GROSS rainfall only when full-storm losses will be applied in soils. Apply full storm IL once across preburst and burst; do not subtract preburst from IL a second time. Preserve infiltration state across the boundary. Provide proposed per-catchment soil files and an explicit soil-ID mapping; keep material losses zero to prevent double loss application. Unknown rates must not become runnable zero-loss defaults. Do not mix this method with old precomputed rainfall-excess files.
+
+7. Audit every event's actual forcing clock. Required minimum run end = start + preburst + burst + recession allowance. Account for zero prefixes, true source timesteps, final rainfall intervals and terminating zero records. Prepare a reviewable run-time control file with explicit unsupported-event handling. Preserve longer existing runs. State that six hours is an initial tail allowance and simulation recession still needs checking.
+
+8. Screen local native-grid IFD depth variation across each real catchment, using the project AEPs and durations, correct CRS and NoData handling. Report valid-cell count, minimum/maximum, centroid/area-weighted depth where available, and spatial spread. Identify candidate catchments for spatial-depth sensitivity and distinguish project screening thresholds from ARR requirements. Spatially varying depths can retain point temporal patterns. Do not infer spatial rainfall necessity solely from catchment area.
+
+9. Compare new inputs against the existing setup for matching catchment/AEP/duration combinations. Separate point burst depth, ARF, areal burst, preburst and total storm depth; keep old gross and old excess rainfall distinct. Compare temporal intensity summaries without claiming rainfall peaks are runoff peaks. Explain changes in climate factors, losses, preburst, temporal construction, timestep and event naming. Do not claim hydraulic equivalence without running the hydraulic model.
+
+10. Validate file counts, ten-pattern completeness, nonnegative rainfall, strictly increasing times, depth conservation and climate-scenario labels. Resolve every BC database source and column selector against the event file and rainfall CSV. Verify soil variables, precision, IDs and runtime sufficiency. Record limitations and checks performed. Preserve existing outputs and active model controls; do not overwrite unrelated work.
+
+DELIVERABLES
+- Versioned TUFLOW rainfall CSVs, event definitions and climate-aware BC database.
+- Full-storm loss confirmation CSV, proposed soils and catchment-to-soil mapping.
+- Duration/temporal-pattern/preburst coverage table with explicit exclusions.
+- Event audit, provenance, hashes, package versions and replay instructions/script.
+- Existing-versus-new numerical comparison and spatial IFD review.
+- Runtime audit and proposed control file covering complete storm plus recession.
+- Concise review with concrete remaining decisions: site scope/model associations, missing/selected loss rates and reference years, catchment areas/ARFs, preburst zone and unsupported durations.
+
+Finish with links to the review, outputs and confirmation table. Clearly distinguish generated rainfall from model-ready adopted inputs. Ask only for the specific project decisions still necessary after completing independent work.
+
