@@ -119,6 +119,9 @@ but they are not current architectural policy when they conflict with the canoni
 | [Integration #365: PR #353 provenance](audits/integration-365/pr-353.md) | Qualified rainfall exporter contribution; retained acceptance and source commit lineage |
 | [Integration #365: PR #364 provenance](audits/integration-365/pr-364.md) | Qualified canonical PyRORB producer, calibration and core integration; retained acceptance and source commit lineage |
 | [Integration #365: PR #360 provenance](audits/integration-365/pr-360.md) | Qualified core integration of archive, runner and climate-loss changes; retained acceptance and source commit lineage |
+| [Raster ensemble performance](work/2026-11-18-raster-ensemble-performance.md) | Cache, block-aware reads, source-preserving statistics and provenance, concurrency, profiling and bounded performance acceptance |
+| [Raster source output and incomplete TP bins](work/2026-11-05-raster-source-pr207.md) | PR #207 historical validation and incomplete TP-bin controls |
+| [Raster processing integration](work/2026-11-29-raster-processing-integration.md) | WP-A integrated #207/#325, #333 row normalization, #343 direct maximum and separate acceptance gates |
 | [Nested frequency storms](work/2026-11-28-nested-frequency-storms.md) | Depth-curve API, ARF/preburst/climate-loss design and experimental TUFLOW CSV workflow |
 | [Spatial IFD rainfall grids](work/2026-11-28-spatial-ifd-grids.md) | Owner-accepted bounded native-grid/catchment delivery; 11,700 comparisons; provider and live-request follow-up #369 non-blocking |
 | [Rainfall-loss screening development](work/2026-11-16-rainfall-loss-screening.md) | Draft #317/#318 wrapper, BoM/ARR 2026 adapters, outstanding genuine-data and engine-acceptance gates |

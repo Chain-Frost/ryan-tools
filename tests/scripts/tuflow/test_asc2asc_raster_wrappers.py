@@ -47,6 +47,94 @@ def test_stat_then_max_source_defaults_and_cli_overrides(
     assert module._parse_cli_arguments().write_source is expected
 
 
+@pytest.mark.parametrize("statistic", ["mean", "median"])
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [((), True), (("--source",), True), (("--no-source",), False)],
+)
+def test_source_output_default_and_cli_override(
+    statistic: str,
+    flags: tuple[str, ...],
+    expected: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_script(f"run_asc_to_asc_{statistic}_then_maximum.py")
+    captured: dict[str, object] = {}
+
+    def workflow(**kwargs: object) -> int:
+        captured.update(kwargs)
+        return 0
+
+    monkeypatch.setattr(module, "run_stat_then_max_workflow", workflow)
+    monkeypatch.setattr(sys, "argv", ["wrapper", *flags, "--no-pause"])
+    monkeypatch.chdir(tmp_path)
+    options = module._parse_cli_arguments()
+    assert module.WRITE_SOURCE_RASTERS is True
+    assert module.main(working_directory=tmp_path, write_source=options.write_source) == 0
+    assert captured["write_source"] is expected
+
+
+@pytest.mark.parametrize("statistic", ["mean", "median"])
+def test_source_cli_can_override_edited_false_default(
+    statistic: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_script(f"run_asc_to_asc_{statistic}_then_maximum.py")
+    captured: dict[str, object] = {}
+
+    def workflow(**kwargs: object) -> int:
+        captured.update(kwargs)
+        return 0
+
+    monkeypatch.setattr(module, "run_stat_then_max_workflow", workflow)
+    monkeypatch.setattr(module, "WRITE_SOURCE_RASTERS", False)
+    monkeypatch.chdir(tmp_path)
+    for flags, expected in [((), False), (("--source",), True)]:
+        monkeypatch.setattr(sys, "argv", ["wrapper", *flags, "--no-pause"])
+        options = module._parse_cli_arguments()
+        assert module.main(working_directory=tmp_path, write_source=options.write_source) == 0
+        assert captured["write_source"] is expected
+
+
+@pytest.mark.parametrize("statistic", ["mean", "median"])
+@pytest.mark.parametrize(
+    ("edited_default", "flags", "expected"),
+    [
+        (False, (), False),
+        (False, ("--allow-incomplete-tp-bins",), True),
+        (False, ("--no-allow-incomplete-tp-bins",), False),
+        (True, (), True),
+        (True, ("--no-allow-incomplete-tp-bins",), False),
+    ],
+)
+def test_incomplete_tp_override_defaults_and_cli_precedence(
+    statistic: str,
+    edited_default: bool,
+    flags: tuple[str, ...],
+    expected: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_script(f"run_asc_to_asc_{statistic}_then_maximum.py")
+    assert module.ALLOW_INCOMPLETE_TP_BINS is False
+    captured: dict[str, object] = {}
+
+    def workflow(**kwargs: object) -> int:
+        captured.update(kwargs)
+        return 0
+
+    monkeypatch.setattr(module, "run_stat_then_max_workflow", workflow)
+    monkeypatch.setattr(module, "ALLOW_INCOMPLETE_TP_BINS", edited_default)
+    monkeypatch.setattr(sys, "argv", ["wrapper", *flags, "--no-pause"])
+    monkeypatch.chdir(tmp_path)
+    options = module._parse_cli_arguments()
+
+    assert module.main(working_directory=tmp_path, allow_incomplete_tp_bins=options.allow_incomplete_tp_bins) == 0
+    assert captured["allow_incomplete_tp_bins"] is expected
+
+
 def test_max_search_wrapper_dry_run_uses_configured_fixture_layout(
     raster_test_data: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -102,3 +190,98 @@ def test_median_then_max_wrapper_dry_run_supports_nested_plus_names(
     )
 
     assert result == 0
+
+
+@pytest.mark.parametrize("wrapper", ["run_asc_to_asc_mean_then_maximum.py", "run_asc_to_asc_median_then_maximum.py"])
+def test_performance_cli_preserves_zero_and_false_overrides(
+    wrapper: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    module = _load_script(wrapper)
+    assert module.WRITE_SOURCE_RASTERS is True
+    monkeypatch.setattr(module, "VSI_CACHE_MB", 16)
+    monkeypatch.setattr(module, "REPORT_PHASE_TIMINGS", True)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            wrapper,
+            "--workers",
+            "12",
+            "--cache-mb",
+            "64",
+            "--chunk-mb",
+            "128",
+            "--memory-budget-mb",
+            "2048",
+            "--gdal-threads",
+            "2",
+            "--vsi-cache-mb",
+            "0",
+            "--no-report-phases",
+        ],
+    )
+    options = module._parse_cli_arguments()
+    assert (options.workers, options.cache_mb, options.chunk_mb) == (12, 64, 128)
+    assert (options.memory_budget_mb, options.gdal_threads, options.vsi_cache_mb) == (2048, 2, 0)
+    assert options.report_phases is False
+    received: dict[str, object] = {}
+
+    def capture_workflow(**kwargs: object) -> int:
+        received.update(kwargs)
+        return 0
+
+    monkeypatch.setattr(module, "run_stat_then_max_workflow", capture_workflow)
+    monkeypatch.chdir(tmp_path)
+    assert (
+        module.main(
+            working_directory=tmp_path,
+            workers=options.workers,
+            cache_mb=options.cache_mb,
+            chunk_mb=options.chunk_mb,
+            memory_budget_mb=options.memory_budget_mb,
+            gdal_threads=options.gdal_threads,
+            vsi_cache_mb=options.vsi_cache_mb,
+            report_phases=options.report_phases,
+        )
+        == 0
+    )
+    assert received["write_source"] is True
+    assert received["vsi_cache_mb"] == 0
+    assert received["report_phases"] is False
+    assert received["workers"] == 12
+    assert received["cache_mb"] == 64
+    assert received["chunk_mb"] == 128
+    assert received["memory_budget_mb"] == 2048
+    assert received["gdal_threads"] == 2
+
+
+@pytest.mark.parametrize("statistic", ["mean", "median"])
+@pytest.mark.parametrize(
+    ("edited", "flag", "expected"),
+    [
+        (False, None, False),
+        (False, "--normalize-raster-row-direction", True),
+        (True, "--no-normalize-raster-row-direction", False),
+    ],
+)
+def test_row_direction_cli_precedence(
+    statistic: str, edited: bool, flag: str | None, expected: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _load_script(f"run_asc_to_asc_{statistic}_then_maximum.py")
+    received: dict[str, object] = {}
+
+    def workflow(**kwargs: object) -> int:
+        received.update(kwargs)
+        return 0
+
+    assert module.NORMALIZE_RASTER_ROW_DIRECTION is False
+    monkeypatch.setattr(module, "NORMALIZE_RASTER_ROW_DIRECTION", edited)
+    monkeypatch.setattr(module, "run_stat_then_max_workflow", workflow)
+    monkeypatch.setattr(sys, "argv", ["wrapper", *([flag] if flag else [])])
+    monkeypatch.chdir(tmp_path)
+    options = module._parse_cli_arguments()
+    assert (
+        module.main(working_directory=tmp_path, normalize_raster_row_direction=options.normalize_raster_row_direction)
+        == 0
+    )
+    assert received["normalize_raster_row_direction"] is expected

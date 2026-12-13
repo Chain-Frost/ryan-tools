@@ -23,12 +23,18 @@ For ``d_HR_Max`` and ``V_Max``, NoData contributes zero where some
 other input has a valid cell; all-NoData locations remain NoData in both
 stages. For elevation results ``h_Max`` and ``h_HR_Max``, NoData is
 excluded from the statistic.
+
+Incomplete TP bins normally withhold their affected final maximum. Set
+``ALLOW_INCOMPLETE_TP_BINS = True`` or use ``--allow-incomplete-tp-bins`` to
+proceed using available non-empty rasters, with missing-TP warnings. Missing
+files are not zero-valued contributors. This override cannot be combined with
+``STRICT_INCOMPLETE_GROUPS`` / ``--strict``.
 """
 
 from pathlib import Path
 from typing import Literal
 
-WRAPPER_VERSION = "2026-11-09.1"
+WRAPPER_VERSION = "2026-11-29.1"
 
 WORKING_DIR: Path = Path(__file__).absolute().parent
 OUTPUT_DIRECTORY_NAME = "ensemble_statistics"
@@ -38,7 +44,18 @@ SCENARIOS: list[str] = ["EXG", "DEV"]
 RESULT_TYPES: list[str] = ["d_HR_Max", "h_HR_Max", "V_Max"]
 MEAN_VALUE_METHOD: Literal["asc_to_asc", "closest_source", "arithmetic"] = "asc_to_asc"
 WORKERS: int | None = None
+# Memory settings use MiB. None selects 75% of available RAM and shares CPU threads.
+GDAL_CACHE_MB = 128
+CHUNK_MEMORY_MB = 256
+TOTAL_MEMORY_BUDGET_MB: int | None = None
+GDAL_THREADS: int | None = None
+VSI_CACHE_MB = 0
+REPORT_PHASE_TIMINGS = True
 STRICT_INCOMPLETE_GROUPS = False
+# Opt in to statistics from fewer TPs; outputs will not represent the full ensemble.
+ALLOW_INCOMPLETE_TP_BINS = False
+# Opt in to lossless north-up output for matching grids with differing row directions.
+NORMALIZE_RASTER_ROW_DIRECTION = False
 WRITE_SOURCE_RASTERS = True
 USE_LIVE_DASHBOARD = True
 LIVE_REFRESH_PER_SECOND = 2.0
@@ -67,7 +84,15 @@ class CliOptions:
     workers: int | None
     dry_run: bool
     strict: bool | None
+    allow_incomplete_tp_bins: bool | None
+    normalize_raster_row_direction: bool | None
     write_source: bool | None
+    cache_mb: int | None
+    chunk_mb: int | None
+    memory_budget_mb: int | None
+    gdal_threads: int | None
+    vsi_cache_mb: int | None
+    report_phases: bool | None
 
 
 def main(
@@ -77,7 +102,15 @@ def main(
     workers: int | None = None,
     dry_run: bool = False,
     strict: bool | None = None,
+    allow_incomplete_tp_bins: bool | None = None,
+    normalize_raster_row_direction: bool | None = None,
     write_source: bool | None = None,
+    cache_mb: int | None = None,
+    chunk_mb: int | None = None,
+    memory_budget_mb: int | None = None,
+    gdal_threads: int | None = None,
+    vsi_cache_mb: int | None = None,
+    report_phases: bool | None = None,
     use_live_dashboard: bool | None = None,
     live_refresh_per_second: float | None = None,
     live_max_rows: int | None = None,
@@ -105,7 +138,19 @@ def main(
         workers=workers if workers is not None else WORKERS,
         dry_run=dry_run,
         strict=STRICT_INCOMPLETE_GROUPS if strict is None else strict,
+        allow_incomplete_tp_bins=(
+            ALLOW_INCOMPLETE_TP_BINS if allow_incomplete_tp_bins is None else allow_incomplete_tp_bins
+        ),
+        normalize_raster_row_direction=(
+            NORMALIZE_RASTER_ROW_DIRECTION if normalize_raster_row_direction is None else normalize_raster_row_direction
+        ),
         write_source=WRITE_SOURCE_RASTERS if write_source is None else write_source,
+        cache_mb=GDAL_CACHE_MB if cache_mb is None else cache_mb,
+        chunk_mb=CHUNK_MEMORY_MB if chunk_mb is None else chunk_mb,
+        memory_budget_mb=TOTAL_MEMORY_BUDGET_MB if memory_budget_mb is None else memory_budget_mb,
+        gdal_threads=GDAL_THREADS if gdal_threads is None else gdal_threads,
+        vsi_cache_mb=VSI_CACHE_MB if vsi_cache_mb is None else vsi_cache_mb,
+        report_phases=REPORT_PHASE_TIMINGS if report_phases is None else report_phases,
         use_live_dashboard=USE_LIVE_DASHBOARD if use_live_dashboard is None else use_live_dashboard,
         live_refresh_per_second=(
             LIVE_REFRESH_PER_SECOND if live_refresh_per_second is None else live_refresh_per_second
@@ -133,10 +178,47 @@ def _parse_cli_arguments() -> CliOptions:
         ),
     )
     parser.add_argument("--workers", type=int, help="Parallel native raster processes.")
+    parser.add_argument("--cache-mb", type=int, help="Decoded GDAL cache per worker, in MiB (default 128).")
+    parser.add_argument(
+        "--chunk-mb", type=int, help="NumPy chunk working-memory target per worker, in MiB (default 256)."
+    )
+    parser.add_argument(
+        "--memory-budget-mb",
+        type=int,
+        help="Total raster-worker memory budget in MiB; automatic default is 75%% of available RAM.",
+    )
+    parser.add_argument(
+        "--gdal-threads", type=int, help="GDAL threads per worker; default shares logical CPUs across active workers."
+    )
+    parser.add_argument("--vsi-cache-mb", type=int, help="Additional raw-file cache per input, in MiB (default 0).")
+    phase_group = parser.add_mutually_exclusive_group()
+    phase_group.add_argument(
+        "--report-phases",
+        dest="report_phases",
+        action="store_true",
+        default=None,
+        help="Report per-job and stage timings, including final close/flush (default).",
+    )
+    phase_group.add_argument("--no-report-phases", dest="report_phases", action="store_false")
     parser.add_argument("--dry-run", action="store_true", help="Validate groups without creating rasters.")
     strict_group = parser.add_mutually_exclusive_group()
     strict_group.add_argument("--strict", dest="strict", action="store_true", default=None)
     strict_group.add_argument("--no-strict", dest="strict", action="store_false")
+    parser.add_argument(
+        "--allow-incomplete-tp-bins",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "Use available non-empty TPs in incomplete bins and create duration maxima with warnings "
+            "(default off; incompatible with --strict)."
+        ),
+    )
+    parser.add_argument(
+        "--normalize-raster-row-direction",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Read compatible south-up rasters as north-up, reversing data and masks without resampling (default off).",
+    )
     source_group = parser.add_mutually_exclusive_group()
     source_group.add_argument(
         "--source",
@@ -159,7 +241,15 @@ def _parse_cli_arguments() -> CliOptions:
         workers=args.workers,
         dry_run=args.dry_run,
         strict=args.strict,
+        allow_incomplete_tp_bins=args.allow_incomplete_tp_bins,
+        normalize_raster_row_direction=args.normalize_raster_row_direction,
         write_source=args.write_source,
+        cache_mb=args.cache_mb,
+        chunk_mb=args.chunk_mb,
+        memory_budget_mb=args.memory_budget_mb,
+        gdal_threads=args.gdal_threads,
+        vsi_cache_mb=args.vsi_cache_mb,
+        report_phases=args.report_phases,
     )
 
 
@@ -171,7 +261,15 @@ if __name__ == "__main__":
         workers=cli_options.workers,
         dry_run=cli_options.dry_run,
         strict=cli_options.strict,
+        allow_incomplete_tp_bins=cli_options.allow_incomplete_tp_bins,
+        normalize_raster_row_direction=cli_options.normalize_raster_row_direction,
         write_source=cli_options.write_source,
+        cache_mb=cli_options.cache_mb,
+        chunk_mb=cli_options.chunk_mb,
+        memory_budget_mb=cli_options.memory_budget_mb,
+        gdal_threads=cli_options.gdal_threads,
+        vsi_cache_mb=cli_options.vsi_cache_mb,
+        report_phases=cli_options.report_phases,
         use_live_dashboard=cli_options.common.use_live_dashboard,
         live_refresh_per_second=cli_options.common.live_refresh_per_second,
         live_max_rows=cli_options.common.live_max_rows,

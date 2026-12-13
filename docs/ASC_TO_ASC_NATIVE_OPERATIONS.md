@@ -13,6 +13,7 @@ Operation names and source-output terminology follow the
 | --- | --- |
 | `ryan_library/functions/tuflow/asc_to_asc_raster_operations.py` | Windowed Rasterio calculations, alignment validation, NoData policies and safe output replacement |
 | `ryan_library/functions/tuflow/asc_to_asc_runner.py` | Execute one native job or explicitly launch one ASC_to_ASC comparison job |
+| `ryan_library/functions/tuflow/raster_performance.py` | Per-process cache/chunk/thread settings, memory admission estimates and phase timings |
 | `ryan_library/functions/tuflow/tuflow_result_naming.py` | Parse, replace, format and validate TUFLOW result filename components |
 | `ryan_library/orchestrators/tuflow/asc_to_asc_batch.py` | Coordinate native jobs in a bounded process pool and report dashboard progress |
 
@@ -50,6 +51,116 @@ mean-then-maximum workflow defaults to `asc_to_asc` and exposes
 `MEAN_VALUE_METHOD` wrapper setting provides the same choice without CLI
 arguments.
 
+## Incomplete temporal-pattern bins
+
+The mean-then-maximum and median-then-maximum wrappers require the configured
+`EXPECTED_TPS` (TP01–TP10 by default) in each discovered model/scenario/AEP/
+duration/result-type bin. Zero-byte files are ignored as missing TP inputs,
+including when every file in a discovered bin is empty. Duplicate TP IDs and
+TP IDs outside `EXPECTED_TPS` are errors in every mode.
+
+`ALLOW_INCOMPLETE_TP_BINS = False` is the shipped setting. Complete bins can
+still produce their mean or median, but any incomplete bin withholds its
+model/scenario/AEP/result-type maximum. Unaffected maximum groups can finish;
+the overall run returns exit code 1 to report the incomplete result. With
+`STRICT_INCOMPLETE_GROUPS = True` or `--strict`, incompleteness stops the run
+before either processing stage.
+
+To deliberately process incomplete bins, edit the setting in **either** wrapper:
+
+```python
+ALLOW_INCOMPLETE_TP_BINS = True
+```
+
+Or override it for one run:
+
+```powershell
+python run_asc_to_asc_mean_then_maximum.py --allow-incomplete-tp-bins --no-pause
+python run_asc_to_asc_median_then_maximum.py --allow-incomplete-tp-bins --no-pause
+```
+
+`--no-allow-incomplete-tp-bins` overrides an edited `True` setting. The override
+cannot be combined with strict mode; use `--no-strict` when a copied wrapper
+has strict mode enabled. `--dry-run` previews the same grouping and warnings
+without writing rasters, and returns a nonzero status when the selected mode
+cannot produce the requested complete results.
+
+Under the override, each nonempty bin uses only its available inputs. For
+example, TP values 2, 4 and 12 produce a mean of 6 and an upper median of 4;
+the seven missing TP files are not seven zero-valued inputs. Existing NoData
+cell policies still apply inside the available rasters. Warnings identify
+the model, directory, AEP, duration, result type, available/missing TPs and
+zero-byte paths. Source legends contain only the original rasters actually
+used, and source IDs and cell counts remain valid for unequal bin sizes.
+
+A bin with no nonempty inputs is omitted with an explicit warning even under
+the override; if no usable statistic jobs remain, the run fails. Corrupt
+nonempty rasters, grid-alignment errors and processing failures still stop the
+maximum stage. Missing durations with no discovered files cannot be inferred
+from `EXPECTED_TPS`: this option checks discovered TP bins, not an expected
+duration schedule. The override does not change output filenames or rebuild
+behaviour, so use a separate `OUTPUT_DIRECTORY_NAME` to retain earlier outputs.
+Withheld maxima from a previous run are not deleted or treated as new results.
+
+## Lossless row-direction normalization
+
+Strict transform matching remains the default. The mean/median wrappers expose
+`NORMALIZE_RASTER_ROW_DIRECTION = False` and
+`--normalize-raster-row-direction` / `--no-normalize-raster-row-direction`.
+Opting in presents compatible axis-aligned north-up and south-up inputs in a
+canonical north-up orientation, including value and source output rasters.
+The native library accepts `normalize_raster_row_direction=True` in
+`compute_stat()`, `compute_max()` and `RasterOperationJob`.
+
+The transform, data rows and independent mask rows are reversed together.
+Each processing window maps to its corresponding original source window, so
+no whole-raster read, resampling, or input modification is required. The
+canonical transforms must match exactly, and incompatible dimensions, CRS,
+rotation, shifted grids or resolutions remain errors. Original TP source IDs,
+legend paths and cell counts are unchanged. Both TP statistics and duration
+maxima receive the same setting through their job records, including spawned
+workers and COG inputs.
+
+## Direct maximum of all original runs
+
+The maintained `run_asc_to_asc_maximum_searches.py` wrapper retains its
+editable scenario/event/result templates and default `require_all` policy.
+For #343, opt into the result-type-only preset and explicitly select zero:
+
+```powershell
+python run_asc_to_asc_maximum_searches.py --all-original-runs --input-root "C:\data\grids" --output-root "C:\data\maximum_candidate" --nodata-policy zero --dry-run --no-pause
+```
+
+Review the exact paths and counts, then omit `--dry-run` to execute. The
+wrapper can run from a different drive from either root. It never stages,
+copies or synchronizes input files. Editable settings are `WORKING_DIR`,
+`OUTPUT_ROOT`, `ALL_ORIGINAL_RUNS`, `NODATA_POLICY` and the
+`DIRECT_*_TEMPLATE` / `DIRECT_RESULT_TYPES` constants. The original-run preset
+requires a distinct destination, defaults to recursive matching for
+`d_Max`, `h_Max`, `d_HR_Max`, `h_HR_Max`, `V_Max`, and uses the shared
+TUFLOW parser to require original AEP, duration and TP components.
+It excludes the separate destination subtree, every configured output, and
+non-original ensemble statistics/check/DEM files. An empty matched original
+raster is an error. Select a root containing only the intended runs and check
+the manifest; filename discovery does not establish simulation completion.
+
+The five jobs use the same explicitly chosen policy, not elevation-specific
+TP statistics defaults. Under zero, invalid cells contribute zero only when
+at least one input is valid; all-invalid cells remain NoData. Output NoData is
+NaN for maximum-search jobs with this policy, avoiding collisions with any
+finite valid value, including zero and negative values. This does not change
+the library or TP workflow default output sentinel. The workflow applies no
+TP/duration grouping or implicit resampling. Row normalization is independently
+opt-in, and all resource options from the ensemble wrappers are available.
+
+Dry-run prints a complete selection and resource manifest without creating
+a destination or other files. A real original-run execution writes a uniquely
+named JSON selection manifest before starting the process pool; it describes
+planned jobs, not a completion receipt. Existing output files may be replaced
+by the normal safe raster publication mechanism: use a new output root for
+acceptance runs. Discovery is exposed in the MCP workflow catalogue as
+`tuflow_raster_direct_maximum`.
+
 ## Source rasters and legends
 
 Every supported `compute_stat()` operation can write a source raster by passing
@@ -63,12 +174,16 @@ ID `0` (NoData), and their sum equals the number of valid source-ID cells.
 Counts are accumulated per raster window, without loading entire grids into
 memory. Per-result legend names avoid races and overwrites.
 
-For minimum, maximum and median, the source identifies the input supplying the
-value. Duplicate values select the first matching input. For either mean-value
-method, it identifies the closest contributing value; an equal-distance tie
-selects the higher value and then the first matching input. Cells that are
-NoData in the value raster receive source ID `0`, which is the source raster's
-NoData value.
+For minimum and maximum, the source identifies the first input supplying the
+selected value, with the valid-zero preference described below. Median uses a
+stable sort and selects the input at the upper-middle rank; duplicates retain
+their input order, so the selected rank can identify a later equal contributor.
+For `closest_source` and `arithmetic` means, provenance identifies the closest
+policy-adjusted contributing value; an equal-distance tie selects the higher
+value and then the first matching input. For `asc_to_asc` means, provenance
+identifies the lowest contributing value at or above the arithmetic mean, then
+the first matching input. Cells that are NoData in the value raster receive
+source ID `0`, which is the source raster's NoData value.
 
 The maintained mean-then-maximum and median-then-maximum wrappers enable source
 rasters/legends by default; `--no-source` or `WRITE_SOURCE_RASTERS = False`
@@ -82,7 +197,11 @@ propagated through both stages. Per-duration statistic source rasters identify
 the original temporal-pattern rasters. The maximum stage composes its
 intermediate selection with those source rasters, so the final source IDs and
 CSV legend point directly to the original temporal-pattern rasters rather than
-the generated mean or median files.
+the generated mean or median files. It reads each selected duration's source
+IDs alongside its value window and writes the final original-input IDs
+directly. A separate full-raster source rewrite is no longer required. The
+stored mean/median values and their precision still determine the maximum;
+this optimisation does not bypass the intermediate value rasters.
 
 Both workflows currently recalculate their prepared outputs when run; they do
 not yet expose a force/rebuild switch or validate existing outputs for an
@@ -92,7 +211,10 @@ incremental skip.
 
 Native GeoTIFF value rasters and auxiliary source rasters use the repository's
 shared TUFLOW creation profile by default: `COMPRESS=DEFLATE`, `PREDICTOR=2`,
-`BIGTIFF=IF_SAFER`, and `NUM_THREADS=ALL_CPUS`. This also applies when
+and `BIGTIFF=IF_SAFER`. Native operations use an explicit `NUM_THREADS`
+allowance from their execution options rather than each worker requesting all
+CPUs. A direct library call defaults to one thread; the maintained ensemble
+workflows divide the detected logical CPU budget across workers. This also applies when
 flattening the final maximum-of-means/medians source IDs: the input raster's
 `meta` does not include its compression creation options, so these are applied
 again explicitly rather than silently writing a large uncompressed source TIFF.
@@ -102,6 +224,58 @@ the integer width and enabling lossless compression changes storage only, not
 source selection, georeferencing, IDs, or legend `cell_count` values.
 Explicit `-co NAME=VALUE` creation options override value-raster defaults
 when another lossless profile is required.
+
+## Performance controls and diagnosis
+
+The maintained mean/median-then-maximum wrappers expose the following editable
+settings and matching CLI flags. Memory quantities are MiB (1,048,576 bytes).
+Source rasters and legends remain enabled by default.
+
+| Editable setting | CLI flag | Default and meaning |
+| --- | --- | --- |
+| `GDAL_CACHE_MB` | `--cache-mb` | `128`: decoded GDAL block cache per worker; passed to Rasterio in bytes |
+| `CHUNK_MEMORY_MB` | `--chunk-mb` | `256`: estimated NumPy working memory per processing window |
+| `TOTAL_MEMORY_BUDGET_MB` | `--memory-budget-mb` | `None`: use 75% of currently available RAM to admit workers |
+| `GDAL_THREADS` | `--gdal-threads` | `None`: divide available logical CPUs across active workers, subject to the memory estimate |
+| `VSI_CACHE_MB` | `--vsi-cache-mb` | `0`: additional raw per-input file caching disabled; account for every input when enabled |
+| `REPORT_PHASE_TIMINGS` | `--report-phases` / `--no-report-phases` | `True`: log phase times and the effective resource plan |
+
+`--workers` remains a requested upper limit. Each stage limits its worker count
+using job count, CPU availability and the memory estimate. The estimate includes
+the decoded cache, chunk workspace, optional per-input file caches, 128 MiB
+process overhead and 8 MiB per GDAL thread. Nested source rasters count as inputs
+in the maximum stage. This is an admission estimate, **not an OS-enforced RSS
+limit**: library/driver buffers and actual workload memory can vary. A budget
+that cannot fit one worker fails before the workflow starts producing outputs.
+
+For a twelve-worker run, start with the defaults and collect the phase report:
+
+```powershell
+python run_asc_to_asc_mean_then_maximum.py --workers 12 --report-phases --no-pause
+```
+
+The initial report records effective workers, cache/chunk budgets and threads.
+Each completed job reports dimensions, input block shape, window count and time
+spent reading values, reading independent masks, calculating values, selecting
+and counting sources, composing original-input provenance, writing, and closing
+the rasters. Close time includes deferred output compression/flush. Stage phase
+totals are **summed worker wall times**, which can exceed elapsed batch time when
+jobs overlap; the elapsed stage duration is reported separately. These
+workflows print their progress and timing reports to the console; redirect or
+capture console output to retain the report.
+
+Windows follow input blocks where the memory budget permits; striped input
+retains full-width row windows when possible. Values and necessary masks are
+read together. Only GDAL all-valid and NoData-only masks are skipped because
+their validity can be derived from the values; independent masks remain in use.
+Mean and median reuse a preallocated Float64 stack, while extrema stream through
+inputs. Output compression, source IDs, NoData rules and reduction semantics are
+preserved. With `--no-source`, arithmetic and ASC_to_ASC means also skip source
+selection; `closest_source` still needs that selection to calculate its value.
+
+For reproducible synthetic comparisons, see the
+[source-enabled raster benchmark](../repo-scripts/benchmarks/README.md#source-enabled-raster-statistics)
+and the [implementation work record](work/2026-11-18-raster-ensemble-performance.md).
 
 ## NoData policies
 

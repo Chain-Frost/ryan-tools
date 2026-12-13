@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "catalogue_updated": "2026-10-07",
+  "catalogue_updated": "2026-11-29",
   "workflows": [
     {
       "id": "check_tuflow_inputs",
@@ -493,6 +493,42 @@
       "requires_explicit_approval": true,
       "headless_arguments": [
         "--no-pause"
+      ]
+    },
+    {
+      "id": "tuflow_raster_direct_maximum",
+      "title": "TUFLOW direct raster maximum",
+      "domain": "tuflow",
+      "purpose": "Aggregate original TUFLOW run grids directly into one maximum per result type using an explicit NoData policy and separate output root.",
+      "script": "ryan-scripts/TUFLOW-python/raster_processing/run_asc_to_asc_maximum_searches.py",
+      "profile": "create",
+      "mutation": "creates_or_replaces",
+      "keywords": [
+        "raster",
+        "maximum",
+        "ensemble",
+        "nodata"
+      ],
+      "headless_arguments": [
+        "--all-original-runs",
+        "--no-live-dashboard",
+        "--no-pause"
+      ],
+      "scenarios": [
+        {
+          "name": "direct_maximum_dry_run",
+          "arguments": [
+            "--all-original-runs",
+            "--input-root",
+            "{input_root}",
+            "--output-root",
+            "{output_root}",
+            "--nodata-policy",
+            "zero",
+            "--dry-run"
+          ],
+          "note": "Lists all five jobs and exact inputs without writing outputs."
+        }
       ]
     }
   ]
