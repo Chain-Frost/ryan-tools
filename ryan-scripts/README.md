@@ -245,6 +245,37 @@ irrespective of any edited defaults in a copied wrapper.
 
 ## QGIS project path repair (separate script)
 
+For a batch **drive-prefix replacement throughout project XML**, use the maintained
+standalone [other/replace_qgis_project_paths.py](other/replace_qgis_project_paths.py).
+It defaults to previewing `Q:` to `W:` and never changes the process working
+directory, so it can run from an allowed location against another folder:
+
+```powershell
+python .\ryan-scripts\other\replace_qgis_project_paths.py --working-directory "P:\Project\GIS" --no-pause
+python .\ryan-scripts\other\replace_qgis_project_paths.py --working-directory "P:\Project\GIS" --project A.qgs B.qgz --write --no-pause
+```
+
+Omit `--project` to select all QGS/QGZ files in the target folder; add
+`--recursive` to include subfolders. Repeated `--project` options are supported.
+Absolute selections work independently of the working directory. Every option
+has an editable setting at the top of the script. `--old-drive` and `--new-drive`
+override the default mapping; slash style and case outside the drive letter are
+preserved, including file URLs and encoded drive separators.
+
+`--write` creates `<project>_repathed.qgs/.qgz` beside each input, preserving
+XML formatting, QGZ member contents and archive comments, and copying external
+QGD companions. Existing outputs are refused; automatic scans exclude generated
+copies. Close QGIS first; visible auxiliary SQLite journals are refused. An I/O
+failure can leave a partial copy for inspection. Originals are never overwritten.
+Replacement applies to **all matching XML text**, including labels, comments and
+custom properties. Relative references and binary QGD contents are unchanged;
+referenced data files are never opened or moved. Only UTF-8 project XML up to
+64 MiB is supported. QGIS reopening and destination-data availability are separate
+checks. Exit codes are 0 success, 1 processing/validation failure, 2 invalid CLI.
+The script is repository-only; bulk XML mutation is deliberately kept outside
+the MCP catalogue. Use the provider-aware repair below when relocation/rebasing
+of layer sources is needed instead.
+
 [`other/repair_qgis_project_paths.py`](other/repair_qgis_project_paths.py)
 creates a **new QGS/QGZ copy by default** when source-path changes are needed,
 without altering the input project or referenced datasets. It is separately

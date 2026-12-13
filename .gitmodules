@@ -11,3 +11,6 @@
 [submodule "excel-resources"]
 	path = excel-resources
 	url = https://github.com/Chain-Frost/excel-resources.git
+[submodule "QGIS-TUFLOW-Plugin"]
+	path = QGIS-TUFLOW-Plugin
+	url = https://github.com/Chain-Frost/QGIS-TUFLOW-Plugin.git
