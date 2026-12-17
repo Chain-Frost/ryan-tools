@@ -31,9 +31,9 @@ Both directories default to the folder containing this script. Supplying an
 input directory does not change the default output directory, so specify both
 when the files should remain together::
 
-    python RFFE_Only.py --input-dir "C:\RFFE\input" --output-dir "C:\RFFE\output"
+    python RFFE_batch_calc.py --input-dir "C:\RFFE\input" --output-dir "C:\RFFE\output"
 
-Use ``python RFFE_Only.py --help`` for all options. ``--log-level`` accepts
+Use ``python RFFE_batch_calc.py --help`` for all options. ``--log-level`` accepts
 ``DEBUG``, ``INFO``, ``WARNING``, or ``ERROR``.
 
 Outputs
@@ -56,7 +56,7 @@ Existing results require a fresh output directory. Empty or malformed results fa
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-12-17.2"
+WRAPPER_VERSION = "2026-12-17.3"
 # Read input_catchments.csv beside this script unless overridden.
 DEFAULT_INPUT_DIR = Path(__file__).absolute().parent
 # Choose a fresh destination for each run.
@@ -75,7 +75,9 @@ def main(args: argparse.Namespace | None = None) -> int:
     if args is None:
         args = _arguments()
     print_wrapper_banner(
-        wrapper_file=Path(__file__), wrapper_version=WRAPPER_VERSION, wrapper_source="hydrology-python/RFFE_Only.py"
+        wrapper_file=Path(__file__),
+        wrapper_version=WRAPPER_VERSION,
+        wrapper_source="hydrology-python/RFFE_batch_calc.py",
     )
     setup_logger(console_log_level=args.log_level, log_file=None)
 
