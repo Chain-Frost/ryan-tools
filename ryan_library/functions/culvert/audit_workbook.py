@@ -48,6 +48,40 @@ def _frame(rows: list[dict[str, object]], columns: Sequence[str]) -> pd.DataFram
     return pd.DataFrame([{key: _safe_cell(row.get(key)) for key in columns} for row in rows], columns=pd.Index(columns))
 
 
+def _metadata_rows(source: Path, payload: bytes) -> list[dict[str, object]]:
+    digest = hashlib.sha256(payload).hexdigest()
+    rows: list[dict[str, object]] = [
+        {"field": "saved_results_file", "value": str(source)},
+        {"field": "saved_results_sha256", "value": digest},
+    ]
+    manifest_path = source.with_name("scenario_manifest.json")
+    if not manifest_path.is_file():
+        return rows
+    raw = manifest_path.read_bytes()
+    decoded: object = json.loads(raw)
+    if not isinstance(decoded, dict):
+        msg = "Scenario manifest must be an object."
+        raise ValueError(msg)
+    manifest = cast("dict[str, object]", decoded)
+    raw_outputs = manifest.get("output_sha256")
+    if not isinstance(raw_outputs, dict):
+        msg = "Scenario manifest is missing output checksums."
+        raise ValueError(msg)
+    outputs = cast("dict[str, object]", raw_outputs)
+    if outputs.get(source.name) != digest:
+        msg = "Saved scenario results do not match the run manifest."
+        raise ValueError(msg)
+    rows.append({"field": "run_manifest_sha256", "value": hashlib.sha256(raw).hexdigest()})
+    rows.append({"field": "effective_project_sha256", "value": manifest.get("effective_project_sha256")})
+    raw_software = manifest.get("software", {})
+    if not isinstance(raw_software, dict):
+        msg = "Scenario manifest software metadata must be an object."
+        raise ValueError(msg)
+    for name, version in cast("dict[str, object]", raw_software).items():
+        rows.append({"field": name, "value": version})
+    return rows
+
+
 def export_scenario_audit_workbook(source: Path, target: Path) -> Path:
     """Export summary, trace, references and data dictionary from one saved JSON file.
 
@@ -77,13 +111,35 @@ def export_scenario_audit_workbook(source: Path, target: Path) -> Path:
     )
     summary: list[dict[str, object]] = []
     trace: list[dict[str, object]] = []
+    parameters: list[dict[str, object]] = []
+    inputs: list[dict[str, object]] = []
+    notices: list[dict[str, object]] = []
     references: list[dict[str, object]] = []
     links: list[dict[str, object]] = []
     identifiers: dict[str, int] = {}
     for result_id, record in enumerate(cast("list[dict[str, object]]", records), 1):
         summary.append({"result_id": result_id, **{key: record.get(key) for key in summary_columns}})
         for field, value in _walk(record):
-            trace.append({"result_id": result_id, "field": field, "value": value})
+            row = {"result_id": result_id, "field": field, "value": value}
+            trace.append(row)
+            if field.startswith("crossing_definition.") or field in {
+                "scenario_source",
+                "scenario_notes",
+                "aep_percent",
+            }:
+                inputs.append(row)
+            if any(
+                part in field
+                for part in (
+                    "adopted_roughness_",
+                    "roughness_selection_basis",
+                    "coefficient_selection",
+                    "loss_selection",
+                )
+            ):
+                parameters.append(row)
+            if any(part in field for part in ("warnings[", "applicability_notices[", "roughness_notices[")):
+                notices.append(row)
         for field, reference in _references(record):
             canonical = json.dumps(reference, sort_keys=True)
             if canonical not in identifiers:
@@ -92,19 +148,16 @@ def export_scenario_audit_workbook(source: Path, target: Path) -> Path:
             links.append({"result_id": result_id, "field": field, "reference_id": identifiers[canonical]})
     sheets = {
         "Summary": _frame(summary, ("result_id", *summary_columns)),
+        "Inputs": _frame(inputs, ("result_id", "field", "value")),
+        "Adopted Parameters": _frame(parameters, ("result_id", "field", "value")),
+        "Warnings and Applicability": _frame(notices, ("result_id", "field", "value")),
         "Calculation Trace": _frame(trace, ("result_id", "field", "value")),
         "Reference Links": _frame(links, ("result_id", "field", "reference_id")),
         "References": _frame(
             references,
             ("reference_id", "source_id", "publication", "edition", "locator", "url", "applicability", "notes"),
         ),
-        "Run Metadata": _frame(
-            [
-                {"field": "saved_results_file", "value": str(source)},
-                {"field": "saved_results_sha256", "value": hashlib.sha256(payload).hexdigest()},
-            ],
-            ("field", "value"),
-        ),
+        "Run Metadata": _frame(_metadata_rows(source, payload), ("field", "value")),
     }
     ExcelExporter().export_dataframes(
         {"culvert_audit": {"dataframes": list(sheets.values()), "sheets": list(sheets)}},

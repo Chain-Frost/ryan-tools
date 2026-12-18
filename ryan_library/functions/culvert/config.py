@@ -138,6 +138,7 @@ def _parse_barrel(
         "inlet_invert_elevation_m",
         "outlet_invert_elevation_m",
         "roughness_manning_n",
+        "roughness_source",
         "label",
     }
     shape = _text(data, "shape")
@@ -146,7 +147,7 @@ def _parse_barrel(
     elif shape == "horizontal_ellipse":
         dimensions = {"span_mm", "rise_mm", "physical_inlet"}
     elif shape == "circular":
-        dimensions = {"diameter_mm", "roughness_source", "csp_corrugation", "allow_documented_fallback"}
+        dimensions = {"diameter_mm", "csp_corrugation", "allow_documented_fallback"}
     else:
         msg = "barrel shape must be 'rectangular', 'circular' or 'horizontal_ellipse'."
         raise ValueError(msg)
@@ -188,6 +189,7 @@ def _parse_barrel(
             inlet_invert=inlet_invert,
             outlet_invert=outlet_invert,
             roughness=roughness,
+            roughness_source=_optional_source(data, "roughness_source"),
             material=material,
             label=label,
         )
@@ -198,6 +200,7 @@ def _parse_barrel(
         inlet_invert=inlet_invert,
         outlet_invert=outlet_invert,
         roughness=roughness,
+        roughness_source=_optional_source(data, "roughness_source"),
         material=material,
         label=label,
     )
@@ -686,8 +689,6 @@ def _roadway_record(roadway: RoadwayOvertoppingDefinition) -> dict[str, object]:
 def _add_circular_roughness_record(record: dict[str, object], barrel: CircularBarrelDefinition) -> None:
     if barrel.roughness is None:
         del record["roughness_manning_n"]
-    if barrel.roughness_source is not None:
-        record["roughness_source"] = asdict(barrel.roughness_source)
     if barrel.csp_corrugation is not None:
         record["csp_corrugation"] = barrel.csp_corrugation.value
     if barrel.allow_documented_fallback:
@@ -707,6 +708,8 @@ def _crossing_record(crossing: CrossingDefinition) -> dict[str, object]:
         }
         if barrel.label:
             record["label"] = barrel.label
+        if barrel.roughness_source is not None:
+            record["roughness_source"] = asdict(barrel.roughness_source)
         if isinstance(barrel, CircularBarrelDefinition):
             record.update(shape="circular", diameter_mm=barrel.diameter_mm)
             _add_circular_roughness_record(record, barrel)

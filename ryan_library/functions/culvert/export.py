@@ -21,6 +21,7 @@ from ...classes.culvert.crossing import (
     CrossingDefinition,
     HorizontalEllipseBarrelDefinition,
     RectangularBarrelDefinition,
+    RoadwayProfileDefinition,
 )
 from ...classes.culvert.results import CandidateAssessment, CrossingRatingResult, DesignResult, ScenarioResult
 
@@ -137,6 +138,7 @@ def crossing_definition_record(crossing: CrossingDefinition) -> dict[str, object
             "inlet_invert_m": barrel.inlet_invert,
             "outlet_invert_m": barrel.outlet_invert,
             "roughness": barrel.roughness,
+            "roughness_source": _source_record(barrel.roughness_source),
             "material": barrel.material.value,
             "label": barrel.label,
         }
@@ -153,7 +155,6 @@ def crossing_definition_record(crossing: CrossingDefinition) -> dict[str, object
             barrel_record.update(
                 shape="circular",
                 diameter_mm=barrel.diameter_mm,
-                roughness_source=_source_record(barrel.roughness_source),
                 csp_corrugation=None if barrel.csp_corrugation is None else barrel.csp_corrugation.value,
                 allow_documented_fallback=barrel.allow_documented_fallback,
             )
@@ -161,6 +162,8 @@ def crossing_definition_record(crossing: CrossingDefinition) -> dict[str, object
     roadway = crossing.roadway
     return {
         "name": crossing.name,
+        "source": crossing.source,
+        "notes": crossing.notes,
         "groups": groups,
         "roadway": (
             None
@@ -170,6 +173,12 @@ def crossing_definition_record(crossing: CrossingDefinition) -> dict[str, object
                 "crest_length_m": roadway.crest_length,
                 "discharge_coefficient": roadway.discharge_coefficient,
                 "label": roadway.label,
+                "surface": None if roadway.surface is None else roadway.surface.value,
+                "profile_points": (
+                    [{"station_m": point.station, "elevation_m": point.elevation} for point in roadway.points]
+                    if isinstance(roadway, RoadwayProfileDefinition)
+                    else None
+                ),
             }
         ),
     }
@@ -259,6 +268,9 @@ def scenario_result_record(result: ScenarioResult) -> dict[str, object]:
         "scenario": result.scenario_name,
         "aep_percent": result.aep_percent,
         "scenario_source": result.source,
+        "crossing_definition": (
+            None if result.crossing_definition is None else crossing_definition_record(result.crossing_definition)
+        ),
         "scenario_notes": result.notes,
         "target_headwater_elevation_m": result.target_headwater_elevation,
         "target_headwater_residual_m": result.target_headwater_residual,

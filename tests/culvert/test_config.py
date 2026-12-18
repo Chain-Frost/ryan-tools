@@ -290,7 +290,7 @@ def test_load_project_rejects_version_and_unknown_fields(
 
 def test_csp_default_and_source_round_trip(tmp_path: Path) -> None:
     path = tmp_path / "project.json"
-    barrel = {
+    barrel: dict[str, object] = {
         "shape": "circular",
         "diameter_mm": 1200,
         "length_m": 40,
@@ -314,3 +314,21 @@ def test_csp_default_and_source_round_trip(tmp_path: Path) -> None:
     target = tmp_path / "round_trip.json"
     export_project_json(project, target)
     assert load_project_json(target) == project
+
+    barrel["roughness_manning_n"] = 0.031
+    barrel["roughness_source"] = {
+        "source_id": "manufacturer",
+        "publication": "Pipe data",
+        "edition": "1",
+        "locator": "Table 1",
+        "applicability": "Project pipe",
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    overridden = load_project_json(path)
+    definition = overridden.crossings[0].groups[0].barrel
+    assert isinstance(definition, CircularBarrelDefinition)
+    assert definition.roughness == 0.031
+    assert definition.roughness_source is not None
+    assert definition.roughness_source.source_id == "manufacturer"
+    export_project_json(overridden, target)
+    assert load_project_json(target) == overridden

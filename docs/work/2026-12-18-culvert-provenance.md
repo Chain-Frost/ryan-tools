@@ -19,16 +19,21 @@ without duplicating hydraulic calculations or material tables.
 
 ## Current state
 
-First milestone: optional circular roughness with source/corrugation/fallback settings,
-per-candidate resolution, tailwater field sources, group-level roughness notices,
-and an opt-in audit workbook from saved scenario JSON using the shared Excel exporter.
-Existing explicit values and existing report formats remain supported.
+Implemented in [PR #401](https://github.com/Chain-Frost/ryan-tools/pull/401): optional circular roughness with
+source/corrugation/fallback settings, per-candidate resolution, source references for explicit values in every
+supported shape, tailwater field sources, group-level roughness notices, crossing definitions in result JSON,
+and an opt-in audit workbook using the shared Excel exporter. Dedicated inputs, adopted parameters, warnings and
+applicability, trace, reference and metadata sheets are included. Solve/analyse/compare publish a manifest last
+with effective configuration and output digests; the workbook rejects mismatched results. Existing explicit values
+and report formats remain supported.
 
-Remaining work: extend parameter provenance to other shapes and project geometry, design
-criteria, blockage, event inputs and all output families; provide dedicated user-readable
-parameter/warning/applicability sheets, full run software/input/output manifests and
-automatically generated engineering reference/manual from authoritative core definitions.
-The workbook checksum currently identifies the saved JSON, not the full original run.
+[Ryan Culverts #47](https://github.com/Chain-Frost/ryan-culverts/pull/47) generates the engineering parameter
+manual from public records in MkDocs; no copied parameter constants.
+
+Remaining work: add field-level source reference inputs for project geometry, design criteria, blockage and event
+input datasets with original file checksums; extend the scenario manifest/report contract to design, rating and
+uncertainty output families. The present digest binds the effective project record, not the original input bytes.
+Dedicated numeric design acceptance criteria checks remain distinct from solver notices.
 No numerical solver changes, source-table changes or automatic engineering acceptance.
 
 ## Validation and delivery
@@ -36,10 +41,11 @@ No numerical solver changes, source-table changes or automatic engineering accep
 Selected files fetched at baseline and validated on Linux Python 3.12.16 over the installed
 Ryan Tools and Ryan Culverts 26.12.8.1 distributions. Full source clone failed with an SSL
 certificate-chain error; the authenticated GitHub connector remains available. The focused
-configuration, integration and workbook tests passed (14). Full repository build, Windows,
+configuration, integration, workbook and wrapper smoke tests passed (23 before the final extra explicit-source test;
+15 focused config/integration/workbook tests passed after that addition). Full repository build, Windows,
 and full installed-wrapper acceptance remain outstanding.
 
 ## Next action
 
-Review the first integration PR and its CI, obtain normal-checkout validation and continue
-the tracked reporting and run-manifest work on a separate coherent increment.
+Review both PRs and their final CI; obtain normal-checkout validation and review remaining project-input custody
+and non-scenario outputs as the next increment.

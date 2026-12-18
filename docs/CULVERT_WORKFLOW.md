@@ -72,7 +72,7 @@ is a structured publication reference (`source_id`, `publication`, `edition`, `l
 `125x25`); otherwise standard MRWA corrugation is inferred for supported diameters. Unavailable defaults fail closed
 unless `allow_documented_fallback` is explicitly true and the solver permits a documented fallback. The assumed
 roughness is resolved again for each candidate diameter. Rectangular and elliptical project definitions retain their
-explicit roughness input. The Manning-channel tailwater definition also accepts separate `roughness_source`,
+explicit roughness input and also accept `roughness_source` for that value. The Manning-channel tailwater definition also accepts separate `roughness_source`,
 `slope_source`, `geometry_source`, and `channel_invert_source` reference objects.
 
 Project JSON round-trips and crossing audit records preserve dimensions and inlet;
@@ -204,8 +204,11 @@ The maintained wrapper accepts the table through `--events-csv`. A `compare` run
 alternative/scenario matrix as `analyse` and writes deterministic comparison outputs. A later `report` command reads
 the saved `scenario_results.json` and regenerates Markdown without loading a project or rerunning hydraulics.
 With `--audit-workbook`, this also writes `scenario_audit.xlsx` using the shared Excel exporter. It includes
-summary results, the full saved calculation trace, a deduplicated reference register with result/field links,
-a source-result SHA-256 and a data dictionary. The JSON remains the authoritative result. Existing audit workbooks
+summary results, inputs, adopted parameters, warnings and applicability, the saved calculation trace, a deduplicated
+reference register with result/field links, run metadata and a data dictionary. The JSON remains the authoritative result. `solve`, `analyse` and `compare` also write `scenario_manifest.json` containing the effective parsed project
+(including materialised events), its canonical JSON SHA-256, package/interpreter versions and exact output digests.
+The audit workbook validates its source JSON against this manifest when present. The effective configuration hash
+is not a hash of the original user files. Existing audit workbooks
 are not overwritten; select a new output directory or explicitly move the old workbook before regenerating.
 
 ## Hydraulic boundary

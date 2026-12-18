@@ -97,6 +97,7 @@ from ryan_library.functions.culvert.export import (
     export_scenario_results_csv,
     export_scenario_results_json,
 )
+from ryan_library.functions.culvert.run_manifest import write_scenario_manifest
 from ryan_library.functions.culvert.uncertainty_export import (
     export_uncertainty_csv,
     export_uncertainty_json,
@@ -141,11 +142,12 @@ def _output_path(base: Path, configured: Path | None) -> Path:
     return output.absolute() if output.is_absolute() else (base / output).absolute()
 
 
-def _write_scenario_outputs(results: Sequence[ScenarioResult], output_directory: Path) -> None:
+def _write_scenario_outputs(results: Sequence[ScenarioResult], output_directory: Path, project: CulvertProject) -> None:
     output_directory.mkdir(parents=True, exist_ok=True)
     export_scenario_results_json(results, output_directory / "scenario_results.json")
     export_scenario_results_csv(results, output_directory / "scenario_results.csv")
     (output_directory / "scenario_results.md").write_text(render_scenario_markdown(results), encoding="utf-8")
+    write_scenario_manifest(project, output_directory)
 
 
 def _render_saved_report(output_directory: Path, *, audit_workbook: bool | None = None) -> None:
@@ -422,11 +424,11 @@ def main(
 
             if command == "solve":
                 results = (solve_crossing_scenario(crossing, scenario),)
-                _write_scenario_outputs(results, resolved_output)
+                _write_scenario_outputs(results, resolved_output, project)
                 print(render_scenario_markdown(results))
             elif command in {"analyse", "compare"}:
                 results = analyse_project(project)
-                _write_scenario_outputs(results, resolved_output)
+                _write_scenario_outputs(results, resolved_output, project)
                 print(render_scenario_markdown(results))
             elif command == "design":
                 _run_design(

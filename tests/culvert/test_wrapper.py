@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -84,6 +85,12 @@ def test_wrapper_analyse_writes_expected_outputs(tmp_path: Path) -> None:
     assert (tmp_path / "culvert_results" / "scenario_results.json").is_file()
     assert (tmp_path / "culvert_results" / "scenario_results.csv").is_file()
     assert (tmp_path / "culvert_results" / "scenario_results.md").is_file()
+    directory = tmp_path / "culvert_results"
+    manifest = json.loads((directory / "scenario_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["status"] == "outputs_written"
+    assert manifest["effective_project"]["name"] == "Smoke test"
+    for name, digest in manifest["output_sha256"].items():
+        assert hashlib.sha256((directory / name).read_bytes()).hexdigest() == digest
 
 
 def _add_uncertainty_study(path: Path) -> None:
@@ -214,6 +221,7 @@ def test_wrapper_report_uses_saved_results_without_project_or_solve(tmp_path: Pa
             sys.executable,
             str(WRAPPER),
             "report",
+            "--audit-workbook",
             "--directory",
             str(tmp_path),
             "--project",
@@ -228,6 +236,7 @@ def test_wrapper_report_uses_saved_results_without_project_or_solve(tmp_path: Pa
 
     assert completed.returncode == 0, completed.stderr
     assert "Saved crossing" in (output / "scenario_results.md").read_text(encoding="utf-8")
+    assert (output / "scenario_audit.xlsx").is_file()
 
 
 def test_wrapper_rejects_invalid_console_log_level_without_traceback() -> None:

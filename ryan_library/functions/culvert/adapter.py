@@ -60,6 +60,9 @@ def build_solver_barrel(definition: BarrelDefinition) -> CulvertBarrel:
             inlet_invert=definition_value.inlet_invert,
             outlet_invert=definition_value.outlet_invert,
             roughness=definition_value.roughness,
+            roughness_selection=resolve_manning_roughness(
+                CONCRETE_PIPE, override=definition_value.roughness, override_source=definition_value.roughness_source
+            ),
             material=CONCRETE_PIPE,
             inlet_coefficients=HORIZONTAL_ELLIPSE_CONCRETE_SQUARE_EDGE,
             entrance_loss_coefficient=HORIZONTAL_ELLIPSE_LOSS_SQUARE_EDGE,
@@ -87,7 +90,9 @@ def build_solver_barrel(definition: BarrelDefinition) -> CulvertBarrel:
             allow_documented_fallback=typed_definition.allow_documented_fallback,
         )
     else:
-        selection = resolve_manning_roughness(material, override=typed_definition.roughness)
+        selection = resolve_manning_roughness(
+            material, override=typed_definition.roughness, override_source=typed_definition.roughness_source
+        )
     return CulvertBarrel(
         geometry=geometry,
         length=typed_definition.length,

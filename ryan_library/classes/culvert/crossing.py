@@ -61,6 +61,7 @@ class RectangularBarrelDefinition:
     roughness: float
     material: CulvertMaterialName = CulvertMaterialName.CONCRETE_BOX
     label: str = ""
+    roughness_source: SourceReference | None = None
 
     def __post_init__(self) -> None:
         if self.material is not CulvertMaterialName.CONCRETE_BOX:
@@ -141,6 +142,7 @@ class HorizontalEllipseBarrelDefinition:
     physical_inlet: str
     material: CulvertMaterialName = CulvertMaterialName.CONCRETE_PIPE
     label: str = ""
+    roughness_source: SourceReference | None = None
 
     def __post_init__(self) -> None:
         if self.material is not CulvertMaterialName.CONCRETE_PIPE:

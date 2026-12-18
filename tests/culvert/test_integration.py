@@ -19,6 +19,8 @@ from ryan_library.classes.culvert import (
     CrossingDefinition,
     CulvertGroupDefinition,
     CulvertMaterialName,
+    HorizontalEllipseBarrelDefinition,
+    RectangularBarrelDefinition,
     Scenario,
 )
 from ryan_library.functions.culvert.adapter import build_solver_barrel, build_solver_crossing
@@ -151,3 +153,17 @@ def test_tailwater_project_sources_survive_export() -> None:
     record = cast("dict[str, Any]", scenario_result_record(result)["tailwater_resolution"])
     for key in ("roughness_source", "slope_source", "geometry_source", "channel_invert_source"):
         assert record[key]["source_id"] == "survey"
+
+
+def test_explicit_box_and_elliptical_roughness_sources_are_retained() -> None:
+    source = SourceReference("project", "Manufacturer data", "1", "Table 1", None, "Project culvert")
+    for definition in (
+        RectangularBarrelDefinition(1200, 900, 30, 10, 9.5, 0.015, roughness_source=source),
+        HorizontalEllipseBarrelDefinition(
+            1200, 900, 30, 10, 9.5, 0.015, "square_edge_headwall", roughness_source=source
+        ),
+    ):
+        barrel = build_solver_barrel(definition)
+        assert barrel.roughness == pytest.approx(0.015)
+        assert barrel.roughness_source == source
+        assert barrel.roughness_selection_basis.value == "user_override"

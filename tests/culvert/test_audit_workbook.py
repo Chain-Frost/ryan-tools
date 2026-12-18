@@ -55,6 +55,11 @@ def test_saved_scenario_workbook_references_and_no_overwrite(tmp_path: Path) -> 
         )
     finally:
         book.close()
+    manifest = source.with_name("scenario_manifest.json")
+    manifest.write_text(json.dumps({"output_sha256": {source.name: "invalid"}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="do not match"):
+        export_scenario_audit_workbook(source, tmp_path / "mismatch.xlsx")
+    manifest.unlink()
     before = target.read_bytes()
     with pytest.raises(FileExistsError):
         export_scenario_audit_workbook(source, target)
