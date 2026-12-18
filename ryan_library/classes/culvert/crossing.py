@@ -123,7 +123,7 @@ class CircularBarrelDefinition:
             raise ValueError(msg)
         if self.csp_corrugation is not None:
             object.__setattr__(self, "csp_corrugation", CspCorrugation(self.csp_corrugation))
-        if not isinstance(self.allow_documented_fallback, bool):
+        if type(self.allow_documented_fallback) is not bool:
             msg = "allow_documented_fallback must be a boolean."
             raise ValueError(msg)
         object.__setattr__(self, "label", self.label.strip())

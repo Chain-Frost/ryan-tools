@@ -41,8 +41,9 @@ No numerical solver changes, source-table changes or automatic engineering accep
 Selected files fetched at baseline and validated on Linux Python 3.12.16 over the installed
 Ryan Tools and Ryan Culverts 26.12.8.1 distributions. Full source clone failed with an SSL
 certificate-chain error; the authenticated GitHub connector remains available. The focused
-configuration, integration, workbook and wrapper smoke tests passed (23 before the final extra explicit-source test;
-15 focused config/integration/workbook tests passed after that addition). Full repository build, Windows,
+configuration, integration, workbook and wrapper smoke tests passed (24). Ruff 0.16.6 and strict Pyright using
+the actual repository configuration (Python 3.11 target) passed for changed Python files. The initial hosted
+Policy check identified two strict typing findings, now fixed and verified locally. Full repository build, Windows,
 and full installed-wrapper acceptance remain outstanding.
 
 ## Next action

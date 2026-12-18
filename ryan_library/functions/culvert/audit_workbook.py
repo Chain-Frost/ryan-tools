@@ -94,7 +94,7 @@ def export_scenario_audit_workbook(source: Path, target: Path) -> Path:
         raise ValueError(msg)
     payload = source.read_bytes()
     records: object = json.loads(payload)
-    if not isinstance(records, list) or not all(isinstance(item, dict) for item in records):
+    if not isinstance(records, list) or not all(isinstance(item, dict) for item in cast("list[object]", records)):
         msg = "Scenario results must contain an array of objects."
         raise ValueError(msg)
 
