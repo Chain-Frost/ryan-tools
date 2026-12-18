@@ -286,3 +286,31 @@ def test_load_project_rejects_version_and_unknown_fields(
 
     with pytest.raises(ValueError, match=message):
         load_project_json(path)
+
+
+def test_csp_default_and_source_round_trip(tmp_path: Path) -> None:
+    path = tmp_path / "project.json"
+    barrel = {
+        "shape": "circular",
+        "diameter_mm": 1200,
+        "length_m": 40,
+        "inlet_invert_elevation_m": 10,
+        "outlet_invert_elevation_m": 9.5,
+        "material": "corrugated_steel",
+        "csp_corrugation": "75x25",
+    }
+    payload = {
+        "schema_version": 1,
+        "name": "CSP",
+        "crossings": [{"name": "Crossing", "groups": [{"name": "Pipe", "barrel": barrel}]}],
+        "scenarios": [{"name": "Design", "discharge_m3s": 1, "tailwater": {"type": "fixed", "elevation_m": 10}}],
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    project = load_project_json(path)
+    definition = project.crossings[0].groups[0].barrel
+    assert isinstance(definition, CircularBarrelDefinition)
+    assert definition.roughness is None
+    assert definition.csp_corrugation == "75x25"
+    target = tmp_path / "round_trip.json"
+    export_project_json(project, target)
+    assert load_project_json(target) == project

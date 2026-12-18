@@ -52,6 +52,10 @@ def _tailwater_record(resolution: TailwaterResolution | None) -> dict[str, objec
         "friction_slope": resolution.friction_slope,
         "interpolation": None if resolution.interpolation is None else resolution.interpolation.value,
         "method_source": _source_record(resolution.method_source),
+        "roughness_source": _source_record(resolution.roughness_source),
+        "slope_source": _source_record(resolution.slope_source),
+        "geometry_source": _source_record(resolution.geometry_source),
+        "channel_invert_source": _source_record(resolution.channel_invert_source),
         "rating_curve_source": _source_record(resolution.rating_curve_source),
     }
 
@@ -146,7 +150,13 @@ def crossing_definition_record(crossing: CrossingDefinition) -> dict[str, object
         elif isinstance(barrel, RectangularBarrelDefinition):
             barrel_record.update(shape="rectangular", span_mm=barrel.span_mm, rise_mm=barrel.rise_mm)
         elif isinstance(barrel, CircularBarrelDefinition):  # pyright: ignore[reportUnnecessaryIsInstance]
-            barrel_record.update(shape="circular", diameter_mm=barrel.diameter_mm)
+            barrel_record.update(
+                shape="circular",
+                diameter_mm=barrel.diameter_mm,
+                roughness_source=_source_record(barrel.roughness_source),
+                csp_corrugation=None if barrel.csp_corrugation is None else barrel.csp_corrugation.value,
+                allow_documented_fallback=barrel.allow_documented_fallback,
+            )
         groups.append({"name": group.name, "quantity": group.quantity, "barrel": barrel_record})
     roadway = crossing.roadway
     return {
@@ -206,6 +216,10 @@ def scenario_result_record(result: ScenarioResult) -> dict[str, object]:
         group_records.append(
             {
                 "group_index": index,
+                "roughness_notices": [
+                    {"code": notice.code.value, "message": notice.message, "source": _source_record(notice.source)}
+                    for notice in barrel.roughness_notices
+                ],
                 "quantity": group_result.group.quantity,
                 "total_discharge_m3s": group_result.total_discharge,
                 "barrel_discharge_m3s": group_result.barrel_discharge,

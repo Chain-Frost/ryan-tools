@@ -58,6 +58,7 @@ WORKING_DIR: Path = Path(__file__).absolute().parent
 DEFAULT_PROJECT_FILE = Path("culvert_project.json")
 DEFAULT_OUTPUT_DIRECTORY = Path("culvert_results")
 DEFAULT_RATING_POINTS = 11
+DEFAULT_AUDIT_WORKBOOK = False
 DEFAULT_UNCERTAINTY_STUDY: str | None = None
 UNCERTAINTY_JSON_FILENAME = "uncertainty_results.json"
 UNCERTAINTY_CSV_FILENAME = "uncertainty_results.csv"
@@ -82,6 +83,7 @@ from ryan_library.classes.culvert import (
     ScenarioResult,
     UncertaintyStudy,
 )
+from ryan_library.functions.culvert.audit_workbook import export_scenario_audit_workbook
 from ryan_library.functions.culvert.candidate_generation import (
     generate_circular_candidates,
     generate_rectangular_candidates,
@@ -146,7 +148,7 @@ def _write_scenario_outputs(results: Sequence[ScenarioResult], output_directory:
     (output_directory / "scenario_results.md").write_text(render_scenario_markdown(results), encoding="utf-8")
 
 
-def _render_saved_report(output_directory: Path) -> None:
+def _render_saved_report(output_directory: Path, *, audit_workbook: bool | None = None) -> None:
     source = output_directory / "scenario_results.json"
     payload = cast(object, json.loads(source.read_text(encoding="utf-8")))
     if not isinstance(payload, list):
@@ -160,6 +162,8 @@ def _render_saved_report(output_directory: Path) -> None:
         records.append(cast("dict[str, object]", item))
     markdown = render_scenario_records_markdown(records)
     target = output_directory / "scenario_results.md"
+    if DEFAULT_AUDIT_WORKBOOK if audit_workbook is None else audit_workbook:
+        export_scenario_audit_workbook(source, output_directory / "scenario_audit.xlsx")
     target.write_text(markdown, encoding="utf-8")
     print(markdown)
 
@@ -361,6 +365,7 @@ def main(
     console_log_level: str | None = None,
     event_file: Path | None = None,
     study_name: str | None = None,
+    audit_workbook: bool | None = None,
 ) -> int:
     """Resolve wrapper settings and execute the requested shared culvert workflow."""
     print_wrapper_banner(wrapper_source="culvert.py", wrapper_file=Path(__file__), wrapper_version=WRAPPER_VERSION)
@@ -378,7 +383,7 @@ def main(
     with setup_logger(console_log_level=console_log_level or CONSOLE_LOG_LEVEL):
         try:
             if command == "report":
-                _render_saved_report(resolved_output)
+                _render_saved_report(resolved_output, audit_workbook=audit_workbook)
                 logger.success("Culvert report completed; outputs: {}", resolved_output)
                 return 0
             project = load_project(project_path)
@@ -463,6 +468,12 @@ def _parse_cli_arguments() -> argparse.Namespace:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("command", choices=("solve", "analyse", "compare", "design", "rating", "report", "uncertainty"))
+    parser.add_argument(
+        "--audit-workbook",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="In report mode, also export a non-overwriting Excel audit workbook.",
+    )
     parser.add_argument("--study", help="Named uncertainty study; default: editable setting or first configured study.")
     parser.add_argument("--project", type=Path, help="Versioned project JSON or TOML; default: culvert_project.json.")
     parser.add_argument("--directory", type=Path, help="Working directory; default: wrapper directory.")
@@ -513,6 +524,7 @@ if __name__ == "__main__":
         console_log_level=args.console_log_level,
         event_file=args.events_csv,
         study_name=args.study,
+        audit_workbook=args.audit_workbook,
     )
     print_wrapper_banner(
         wrapper_source="culvert.py",
