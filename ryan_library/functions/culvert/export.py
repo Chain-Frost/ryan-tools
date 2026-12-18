@@ -138,10 +138,11 @@ def crossing_definition_record(crossing: CrossingDefinition) -> dict[str, object
             "inlet_invert_m": barrel.inlet_invert,
             "outlet_invert_m": barrel.outlet_invert,
             "roughness": barrel.roughness,
-            "roughness_source": _source_record(barrel.roughness_source),
             "material": barrel.material.value,
             "label": barrel.label,
         }
+        if barrel.roughness_source is not None:
+            barrel_record["roughness_source"] = _source_record(barrel.roughness_source)
         if isinstance(barrel, HorizontalEllipseBarrelDefinition):
             barrel_record.update(
                 shape="horizontal_ellipse",

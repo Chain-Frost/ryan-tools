@@ -79,6 +79,22 @@ def _metadata_rows(source: Path, payload: bytes) -> list[dict[str, object]]:
         raise ValueError(msg)
     for name, version in cast("dict[str, object]", raw_software).items():
         rows.append({"field": name, "value": version})
+    rows.extend(_artifact_metadata_rows(manifest.get("input_artifacts", [])))
+    return rows
+
+
+def _artifact_metadata_rows(artifacts: object) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    if not isinstance(artifacts, list):
+        msg = "Scenario manifest input artifacts must be an array."
+        raise ValueError(msg)
+    for index, item in enumerate(cast("list[object]", artifacts), start=1):
+        if not isinstance(item, dict):
+            msg = "Scenario manifest input artifact must be an object."
+            raise ValueError(msg)
+        artifact = cast("dict[str, object]", item)
+        for field in ("role", "path", "sha256", "byte_count"):
+            rows.append({"field": f"input_{index}_{field}", "value": artifact.get(field)})
     return rows
 
 

@@ -596,11 +596,15 @@ def _parse_project(raw: object) -> CulvertProject:
 def load_project(path: Path) -> CulvertProject:
     """Load a strict schema-versioned JSON or TOML culvert project."""
     source = Path(path)
-    if source.suffix.lower() == ".json":
-        payload = cast(object, json.loads(source.read_text(encoding="utf-8")))
-    elif source.suffix.lower() == ".toml":
-        with source.open("rb") as stream:
-            payload = cast(object, tomllib.load(stream))
+    return parse_project_bytes(source.read_bytes(), source.suffix)
+
+
+def parse_project_bytes(raw: bytes, suffix: str) -> CulvertProject:
+    """Parse the same input bytes that are fingerprinted in a run manifest."""
+    if suffix.lower() == ".json":
+        payload = cast(object, json.loads(raw.decode("utf-8")))
+    elif suffix.lower() == ".toml":
+        payload = cast(object, tomllib.loads(raw.decode("utf-8")))
     else:
         msg = "Culvert project files must use a .json or .toml extension."
         raise ValueError(msg)

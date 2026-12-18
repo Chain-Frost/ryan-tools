@@ -88,16 +88,22 @@ from ryan_library.functions.culvert.candidate_generation import (
     generate_circular_candidates,
     generate_rectangular_candidates,
 )
-from ryan_library.functions.culvert.config import load_project
-from ryan_library.functions.culvert.event_import import load_event_csv
+from ryan_library.functions.culvert.config import parse_project_bytes
+from ryan_library.functions.culvert.event_import import parse_event_csv_bytes
 from ryan_library.functions.culvert.export import (
+    design_criteria_record,
     export_crossing_rating_csv,
     export_crossing_rating_json,
     export_design_result_json,
     export_scenario_results_csv,
     export_scenario_results_json,
 )
-from ryan_library.functions.culvert.run_manifest import write_scenario_manifest
+from ryan_library.functions.culvert.run_manifest import (
+    InputArtifact,
+    capture_input,
+    write_run_manifest,
+    write_scenario_manifest,
+)
 from ryan_library.functions.culvert.uncertainty_export import (
     export_uncertainty_csv,
     export_uncertainty_json,
@@ -142,12 +148,18 @@ def _output_path(base: Path, configured: Path | None) -> Path:
     return output.absolute() if output.is_absolute() else (base / output).absolute()
 
 
-def _write_scenario_outputs(results: Sequence[ScenarioResult], output_directory: Path, project: CulvertProject) -> None:
+def _write_scenario_outputs(
+    results: Sequence[ScenarioResult],
+    output_directory: Path,
+    project: CulvertProject,
+    input_artifacts: Sequence[InputArtifact],
+    execution: dict[str, object],
+) -> None:
     output_directory.mkdir(parents=True, exist_ok=True)
     export_scenario_results_json(results, output_directory / "scenario_results.json")
     export_scenario_results_csv(results, output_directory / "scenario_results.csv")
     (output_directory / "scenario_results.md").write_text(render_scenario_markdown(results), encoding="utf-8")
-    write_scenario_manifest(project, output_directory)
+    write_scenario_manifest(project, output_directory, input_artifacts=input_artifacts, execution=execution)
 
 
 def _render_saved_report(output_directory: Path, *, audit_workbook: bool | None = None) -> None:
@@ -184,7 +196,7 @@ def _run_design(
     maximum_outlet_velocity: float | None,
     maximum_roadway_discharge: float | None,
     configured_criteria: DesignCriteria | None,
-) -> None:
+) -> dict[str, object]:
     if maximum_headwater_elevation is None and configured_criteria is not None:
         maximum_headwater_elevation = configured_criteria.maximum_headwater_elevation
     if maximum_headwater_depth is None and configured_criteria is not None:
@@ -252,6 +264,20 @@ def _run_design(
     markdown = render_design_markdown(result)
     (output_directory / "design_results.md").write_text(markdown, encoding="utf-8")
     print(markdown)
+    return {
+        "crossing": crossing.name,
+        "criteria": design_criteria_record(criteria),
+        "quantities": design_quantities,
+        "diameters_mm": diameters_mm or (template_barrel.diameter_mm,)
+        if isinstance(template_barrel, CircularBarrelDefinition)
+        else None,
+        "spans_mm": spans_mm or (template_barrel.span_mm,)
+        if isinstance(template_barrel, RectangularBarrelDefinition)
+        else None,
+        "rises_mm": rises_mm or (template_barrel.rise_mm,)
+        if isinstance(template_barrel, RectangularBarrelDefinition)
+        else None,
+    }
 
 
 def _run_rating(
@@ -262,7 +288,7 @@ def _run_rating(
     minimum_discharge: float | None,
     maximum_discharge: float | None,
     points: int | None,
-) -> None:
+) -> dict[str, object]:
     q_max = maximum_discharge if maximum_discharge is not None else scenario.discharge
     q_min = minimum_discharge if minimum_discharge is not None else q_max / 10.0
     discharges = generate_discharge_range(q_min, q_max, points or DEFAULT_RATING_POINTS)
@@ -272,9 +298,12 @@ def _run_rating(
     export_crossing_rating_csv(result, rating_path)
     export_crossing_rating_json(result, output_directory / "rating_curve.json")
     print(f"Wrote {len(result.rating_curve.points)} rating points to {rating_path}")
+    return {"crossing": crossing.name, "scenario": scenario.name, "discharges_m3s": list(discharges)}
 
 
-def _run_uncertainty(project: CulvertProject, study_name: str | None, output_directory: Path) -> int:
+def _run_uncertainty(
+    project: CulvertProject, study_name: str | None, output_directory: Path, input_artifacts: Sequence[InputArtifact]
+) -> int:
     study: UncertaintyStudy = _select_named(
         project.uncertainty_studies, study_name or DEFAULT_UNCERTAINTY_STUDY, get_name=lambda item: item.name
     )
@@ -284,6 +313,19 @@ def _run_uncertainty(project: CulvertProject, study_name: str | None, output_dir
     export_uncertainty_summary_csv(result, output_directory / UNCERTAINTY_SUMMARY_CSV_FILENAME)
     markdown = render_uncertainty_markdown(result)
     (output_directory / UNCERTAINTY_MARKDOWN_FILENAME).write_text(markdown, encoding="utf-8")
+    write_run_manifest(
+        project,
+        output_directory,
+        "uncertainty",
+        (
+            UNCERTAINTY_JSON_FILENAME,
+            UNCERTAINTY_CSV_FILENAME,
+            UNCERTAINTY_SUMMARY_CSV_FILENAME,
+            UNCERTAINTY_MARKDOWN_FILENAME,
+        ),
+        input_artifacts=input_artifacts,
+        execution={"study": study.name},
+    )
     logger.success("Evaluated {} uncertainty evaluations; outputs: {}", len(result.evaluations), output_directory)
     incomplete = sum(
         evaluation.failure is not None or evaluation.status not in study.aggregation_statuses
@@ -317,6 +359,7 @@ def _run_uncertainty_command(
     *,
     study_name: str | None,
     event_file: Path | None,
+    input_artifacts: list[InputArtifact],
     working_directory: Path,
     output_directory: Path,
     crossing_name: str | None,
@@ -332,7 +375,9 @@ def _run_uncertainty_command(
     )
     if event_file is not None:
         event_path = event_file if event_file.is_absolute() else working_directory / event_file
-        events = load_event_csv(event_path)
+        event_raw, event_artifact = capture_input(event_path, "events")
+        input_artifacts.append(event_artifact)
+        events = parse_event_csv_bytes(event_raw)
         event_crossing = _uncertainty_event_reference_crossing(project, study, events)
         project = replace(
             project,
@@ -342,7 +387,7 @@ def _run_uncertainty_command(
                 default_tailwater=project.scenarios[0].tailwater,
             ),
         )
-    return _run_uncertainty(project, study.name, output_directory)
+    return _run_uncertainty(project, study.name, output_directory, input_artifacts)
 
 
 def main(
@@ -388,12 +433,15 @@ def main(
                 _render_saved_report(resolved_output, audit_workbook=audit_workbook)
                 logger.success("Culvert report completed; outputs: {}", resolved_output)
                 return 0
-            project = load_project(project_path)
+            raw, artifact = capture_input(project_path, "project")
+            project = parse_project_bytes(raw, project_path.suffix)
+            input_artifacts = [artifact]
             if command == "uncertainty":
                 return _run_uncertainty_command(
                     project,
                     study_name=study_name,
                     event_file=event_file,
+                    input_artifacts=input_artifacts,
                     working_directory=target_directory,
                     output_directory=resolved_output,
                     crossing_name=crossing_name,
@@ -407,7 +455,9 @@ def main(
             )
             if event_file is not None:
                 event_path = event_file if event_file.is_absolute() else target_directory / event_file
-                events = load_event_csv(event_path)
+                event_raw, event_artifact = capture_input(event_path, "events")
+                input_artifacts.append(event_artifact)
+                events = parse_event_csv_bytes(event_raw)
                 project = replace(
                     project,
                     scenarios=materialize_event_scenarios(
@@ -424,14 +474,26 @@ def main(
 
             if command == "solve":
                 results = (solve_crossing_scenario(crossing, scenario),)
-                _write_scenario_outputs(results, resolved_output, project)
+                _write_scenario_outputs(
+                    results,
+                    resolved_output,
+                    project,
+                    input_artifacts,
+                    {"command": command, "crossing": crossing.name, "scenario": scenario.name},
+                )
                 print(render_scenario_markdown(results))
             elif command in {"analyse", "compare"}:
                 results = analyse_project(project)
-                _write_scenario_outputs(results, resolved_output, project)
+                _write_scenario_outputs(
+                    results,
+                    resolved_output,
+                    project,
+                    input_artifacts,
+                    {"command": command, "event_reference_crossing": crossing.name if event_file is not None else None},
+                )
                 print(render_scenario_markdown(results))
             elif command == "design":
-                _run_design(
+                execution = _run_design(
                     crossing=crossing,
                     scenarios=project.scenarios,
                     output_directory=resolved_output,
@@ -445,14 +507,30 @@ def main(
                     maximum_roadway_discharge=maximum_roadway_discharge,
                     configured_criteria=project.design_criteria,
                 )
+                write_run_manifest(
+                    project,
+                    resolved_output,
+                    "design",
+                    ("design_results.json", "design_results.md"),
+                    input_artifacts=input_artifacts,
+                    execution=execution,
+                )
             elif command == "rating":
-                _run_rating(
+                execution = _run_rating(
                     crossing=crossing,
                     scenario=scenario,
                     output_directory=resolved_output,
                     minimum_discharge=minimum_rating_discharge,
                     maximum_discharge=maximum_rating_discharge,
                     points=rating_points,
+                )
+                write_run_manifest(
+                    project,
+                    resolved_output,
+                    "rating",
+                    ("rating_curve.csv", "rating_curve.json"),
+                    input_artifacts=input_artifacts,
+                    execution=execution,
                 )
             else:
                 msg = f"Unsupported command: {command}"

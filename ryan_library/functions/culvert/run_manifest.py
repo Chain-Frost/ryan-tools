@@ -3,6 +3,8 @@
 import hashlib
 import json
 import platform
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -13,20 +15,59 @@ from .config import project_record
 SCENARIO_OUTPUTS = ("scenario_results.json", "scenario_results.csv", "scenario_results.md")
 
 
-def write_scenario_manifest(project: CulvertProject, output_directory: Path) -> Path:
-    """Publish a completion manifest only after the three scenario outputs exist.
+@dataclass(frozen=True)
+class InputArtifact:
+    """Identity of an original input file as consumed, not re-read afterwards."""
 
-    The embedded effective configuration is the exact parsed and materialized
-    project used for the run, including resolved event scenarios and all explicit
-    parameter settings. Its hash is not a hash of the original JSON/TOML/CSV bytes.
-    Output digests bind the manifest to the existing reports.
-    """
+    role: str
+    path: str
+    sha256: str
+    byte_count: int
+
+
+def capture_input(path: Path, role: str) -> tuple[bytes, InputArtifact]:
+    """Read an input once and fingerprint the exact bytes returned for parsing."""
+    raw = path.read_bytes()
+    return raw, InputArtifact(role, str(path.absolute()), hashlib.sha256(raw).hexdigest(), len(raw))
+
+
+def write_scenario_manifest(
+    project: CulvertProject,
+    output_directory: Path,
+    *,
+    input_artifacts: Sequence[InputArtifact] = (),
+    execution: dict[str, object] | None = None,
+) -> Path:
+    """Publish the scenario manifest after all scenario outputs exist."""
+    return write_run_manifest(
+        project,
+        output_directory,
+        "scenario",
+        SCENARIO_OUTPUTS,
+        input_artifacts=input_artifacts,
+        execution=execution,
+    )
+
+
+def write_run_manifest(
+    project: CulvertProject,
+    output_directory: Path,
+    workflow: str,
+    output_names: Sequence[str],
+    *,
+    input_artifacts: Sequence[InputArtifact] = (),
+    execution: dict[str, object] | None = None,
+) -> Path:
+    """Bind original inputs, effective project, execution selections and outputs."""
     config = project_record(project)
     canonical = json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    outputs = {name: hashlib.sha256((output_directory / name).read_bytes()).hexdigest() for name in SCENARIO_OUTPUTS}
+    outputs = {name: hashlib.sha256((output_directory / name).read_bytes()).hexdigest() for name in output_names}
     manifest: dict[str, object] = {
         "manifest_version": 1,
         "status": "outputs_written",
+        "workflow": workflow,
+        "input_artifacts": [asdict(artifact) for artifact in input_artifacts],
+        "execution": execution or {},
         "software": {
             "python": platform.python_version(),
             "ryan-tools": get_tools_version(),
@@ -36,7 +77,7 @@ def write_scenario_manifest(project: CulvertProject, output_directory: Path) -> 
         "effective_project_sha256": hashlib.sha256(canonical).hexdigest(),
         "output_sha256": outputs,
     }
-    destination = output_directory / "scenario_manifest.json"
+    destination = output_directory / f"{workflow}_manifest.json"
     # The existing scenario workflow replaces its own output filenames. Publish
     # the corresponding manifest last and atomically, never advertise completion early.
     temp: Path | None = None

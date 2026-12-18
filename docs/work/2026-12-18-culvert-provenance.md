@@ -23,16 +23,19 @@ Implemented in [PR #401](https://github.com/Chain-Frost/ryan-tools/pull/401): op
 source/corrugation/fallback settings, per-candidate resolution, source references for explicit values in every
 supported shape, tailwater field sources, group-level roughness notices, crossing definitions in result JSON,
 and an opt-in audit workbook using the shared Excel exporter. Dedicated inputs, adopted parameters, warnings and
-applicability, trace, reference and metadata sheets are included. Solve/analyse/compare publish a manifest last
-with effective configuration and output digests; the workbook rejects mismatched results. Existing explicit values
+applicability, trace, reference and metadata sheets are included. All six execution commands publish a manifest
+last with effective configuration, execution selections, software versions, original project/event file SHA-256
+and byte counts, and output digests; the scenario workbook rejects mismatched results and exposes input receipts.
+Existing explicit values
 and report formats remain supported.
 
 [Ryan Culverts #47](https://github.com/Chain-Frost/ryan-culverts/pull/47) generates the engineering parameter
 manual from public records in MkDocs; no copied parameter constants.
 
-Remaining work: add field-level source reference inputs for project geometry, design criteria, blockage and event
-input datasets with original file checksums; extend the scenario manifest/report contract to design, rating and
-uncertainty output families. The present digest binds the effective project record, not the original input bytes.
+Remaining work is tracked by [#402](https://github.com/Chain-Frost/ryan-tools/issues/402) (field-level sources for
+geometry, design criteria, blockage and external event datasets) and
+[#403](https://github.com/Chain-Frost/ryan-tools/issues/403) (non-scenario audit workbooks and transactional
+publication/recovery).
 Dedicated numeric design acceptance criteria checks remain distinct from solver notices.
 No numerical solver changes, source-table changes or automatic engineering acceptance.
 
@@ -42,11 +45,13 @@ Selected files fetched at baseline and validated on Linux Python 3.12.16 over th
 Ryan Tools and Ryan Culverts 26.12.8.1 distributions. Full source clone failed with an SSL
 certificate-chain error; the authenticated GitHub connector remains available. The focused
 configuration, integration, workbook and wrapper smoke tests passed (24). Ruff 0.16.6 and strict Pyright using
-the actual repository configuration (Python 3.11 target) passed for changed Python files. The initial hosted
-Policy check identified two strict typing findings, now fixed and verified locally. Full repository build, Windows,
-and full installed-wrapper acceptance remain outstanding.
+the actual repository configuration (Python 3.11 target) passed for changed Python files. The initial hosted Policy check identified two strict typing findings, fixed and verified.
+Hosted Windows 3.11 then identified a legacy crossing definition serialization mismatch; absent optional roughness
+source records are now omitted while supplied sources are retained. The expanded Linux overlay suite passed 47 tests
+including ellipse, design, event import and all manifest output families. Ruff and strict Pyright passed for
+changed runtime files. Hosted Windows acceptance must be confirmed at the new head.
+Core #47 passed hosted CI at `16d520da1041b4e4abc6940512eadb0123978347` and is ready for review.
 
 ## Next action
 
-Review both PRs and their final CI; obtain normal-checkout validation and review remaining project-input custody
-and non-scenario outputs as the next increment.
+Review PR #401 final CI; review #47 and track follow-up through #402 and #403.

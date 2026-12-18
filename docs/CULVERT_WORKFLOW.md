@@ -205,10 +205,17 @@ alternative/scenario matrix as `analyse` and writes deterministic comparison out
 the saved `scenario_results.json` and regenerates Markdown without loading a project or rerunning hydraulics.
 With `--audit-workbook`, this also writes `scenario_audit.xlsx` using the shared Excel exporter. It includes
 summary results, inputs, adopted parameters, warnings and applicability, the saved calculation trace, a deduplicated
-reference register with result/field links, run metadata and a data dictionary. The JSON remains the authoritative result. `solve`, `analyse` and `compare` also write `scenario_manifest.json` containing the effective parsed project
-(including materialised events), its canonical JSON SHA-256, package/interpreter versions and exact output digests.
-The audit workbook validates its source JSON against this manifest when present. The effective configuration hash
-is not a hash of the original user files. Existing audit workbooks
+reference register with result/field links, run metadata and a data dictionary. The JSON remains the authoritative result.
+
+`solve`, `analyse` and `compare` write `scenario_manifest.json`; design, rating and uncertainty write
+`design_manifest.json`, `rating_manifest.json` and `uncertainty_manifest.json`, respectively. Each manifest
+contains the effective parsed project (including materialised events), its canonical JSON SHA-256,
+the execution selections, package/interpreter versions and exact output digests. The original project and optional
+event CSV are read once, recording their paths, SHA-256 and byte counts for the exact bytes parsed.
+The effective project digest is distinct from the original file digests. The audit workbook validates its source
+JSON against the scenario manifest when present and includes the original input receipts.
+These receipts identify the files used; they do not independently certify the engineering source of every input.
+Existing audit workbooks
 are not overwritten; select a new output directory or explicitly move the old workbook before regenerating.
 
 ## Hydraulic boundary
