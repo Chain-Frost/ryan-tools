@@ -6,6 +6,8 @@ from itertools import pairwise
 from math import isfinite
 from typing import TypeAlias
 
+from culvert_solver import CspCorrugation, SourceReference
+
 
 class CulvertMaterialName(StrEnum):
     """Supported solver material selections for the first workflow increment."""
@@ -59,6 +61,7 @@ class RectangularBarrelDefinition:
     roughness: float
     material: CulvertMaterialName = CulvertMaterialName.CONCRETE_BOX
     label: str = ""
+    roughness_source: SourceReference | None = None
 
     def __post_init__(self) -> None:
         if self.material is not CulvertMaterialName.CONCRETE_BOX:
@@ -86,9 +89,12 @@ class CircularBarrelDefinition:
     length: float
     inlet_invert: float
     outlet_invert: float
-    roughness: float
+    roughness: float | None = None
     material: CulvertMaterialName = CulvertMaterialName.CONCRETE_PIPE
     label: str = ""
+    roughness_source: SourceReference | None = None
+    csp_corrugation: CspCorrugation | None = None
+    allow_documented_fallback: bool = False
 
     def __post_init__(self) -> None:
         if self.material not in {
@@ -107,7 +113,19 @@ class CircularBarrelDefinition:
             raise ValueError(msg)
         object.__setattr__(self, "inlet_invert", inlet)
         object.__setattr__(self, "outlet_invert", outlet)
-        object.__setattr__(self, "roughness", _positive(self.roughness, "roughness"))
+        if self.roughness is not None:
+            object.__setattr__(self, "roughness", _positive(self.roughness, "roughness"))
+        elif self.roughness_source is not None:
+            msg = "roughness_source requires an explicit roughness."
+            raise ValueError(msg)
+        if self.csp_corrugation is not None and self.material is not CulvertMaterialName.CORRUGATED_STEEL:
+            msg = "csp_corrugation requires corrugated_steel material."
+            raise ValueError(msg)
+        if self.csp_corrugation is not None:
+            object.__setattr__(self, "csp_corrugation", CspCorrugation(self.csp_corrugation))
+        if type(self.allow_documented_fallback) is not bool:
+            msg = "allow_documented_fallback must be a boolean."
+            raise ValueError(msg)
         object.__setattr__(self, "label", self.label.strip())
 
 
@@ -124,6 +142,7 @@ class HorizontalEllipseBarrelDefinition:
     physical_inlet: str
     material: CulvertMaterialName = CulvertMaterialName.CONCRETE_PIPE
     label: str = ""
+    roughness_source: SourceReference | None = None
 
     def __post_init__(self) -> None:
         if self.material is not CulvertMaterialName.CONCRETE_PIPE:
