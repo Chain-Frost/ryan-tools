@@ -49,7 +49,10 @@ the actual repository configuration (Python 3.11 target) passed for changed Pyth
 Hosted Windows 3.11 then identified a legacy crossing definition serialization mismatch; absent optional roughness
 source records are now omitted while supplied sources are retained. The expanded Linux overlay suite passed 47 tests
 including ellipse, design, event import and all manifest output families. Ruff and strict Pyright passed for
-changed runtime files. Hosted Windows acceptance must be confirmed at the new head.
+changed runtime files. The subsequent hosted run passed Ruff, Policy, Package and POSIX checks, but a legacy
+internal uncertainty helper call lacked the new optional input-artifact parameter. Restored that calling
+convention; the expanded culvert suite (all 15 test modules observed at the hosted boundary and wrapper)
+passed 115 tests on the Linux overlay. Hosted Windows acceptance must be confirmed at the new head.
 Core #47 passed hosted CI at `16d520da1041b4e4abc6940512eadb0123978347` and is ready for review.
 
 ## Next action

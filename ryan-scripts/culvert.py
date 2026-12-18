@@ -302,7 +302,10 @@ def _run_rating(
 
 
 def _run_uncertainty(
-    project: CulvertProject, study_name: str | None, output_directory: Path, input_artifacts: Sequence[InputArtifact]
+    project: CulvertProject,
+    study_name: str | None,
+    output_directory: Path,
+    input_artifacts: Sequence[InputArtifact] = (),
 ) -> int:
     study: UncertaintyStudy = _select_named(
         project.uncertainty_studies, study_name or DEFAULT_UNCERTAINTY_STUDY, get_name=lambda item: item.name
