@@ -338,7 +338,8 @@ def test_workbook_roundtrip_and_repeat(tmp_path: Path) -> None:
             book.close()
 
     assert before == {p: digest(p) for d in (RUN, COMPARISON) for p in d.iterdir()}
-    excel.verify_workbook(report, FIXTURE / "example" / excel.NAME)
+    # Reopen the first export after writing the second to catch accidental mutation.
+    excel.verify_workbook(report, tmp_path / "first" / excel.NAME)
 
 
 def test_cell_formula_injection_and_zero(tmp_path: Path) -> None:
