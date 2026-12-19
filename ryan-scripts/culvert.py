@@ -52,7 +52,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TypeVar, cast
 
-WRAPPER_VERSION = "2026-11-07.1"
+WRAPPER_VERSION = "2026-12-20.1"
 
 WORKING_DIR: Path = Path(__file__).absolute().parent
 DEFAULT_PROJECT_FILE = Path("culvert_project.json")
@@ -101,6 +101,7 @@ from ryan_library.functions.culvert.export import (
 from ryan_library.functions.culvert.run_manifest import (
     InputArtifact,
     capture_input,
+    verified_scenario_manifest,
     write_run_manifest,
     write_scenario_manifest,
 )
@@ -164,7 +165,9 @@ def _write_scenario_outputs(
 
 def _render_saved_report(output_directory: Path, *, audit_workbook: bool | None = None) -> None:
     source = output_directory / "scenario_results.json"
-    payload = cast(object, json.loads(source.read_text(encoding="utf-8")))
+    raw = source.read_bytes()
+    verified = verified_scenario_manifest(source, raw)
+    payload = cast(object, json.loads(raw))
     if not isinstance(payload, list):
         msg = f"{source} must contain an array of scenario-result objects."
         raise ValueError(msg)
@@ -178,7 +181,9 @@ def _render_saved_report(output_directory: Path, *, audit_workbook: bool | None 
     target = output_directory / "scenario_results.md"
     if DEFAULT_AUDIT_WORKBOOK if audit_workbook is None else audit_workbook:
         export_scenario_audit_workbook(source, output_directory / "scenario_audit.xlsx")
-    target.write_text(markdown, encoding="utf-8")
+    # A sealed Markdown report is an input to verification, never a regeneration target.
+    if verified is None:
+        target.write_text(markdown, encoding="utf-8")
     print(markdown)
 
 

@@ -491,3 +491,21 @@ def test_wrapper_uncertainty_rejects_ambiguous_target_headwater_event(tmp_path: 
     assert completed.returncode == 1
     assert "exactly one crossing or alternative" in completed.stdout + completed.stderr
     assert not (tmp_path / "culvert_results" / "uncertainty_results.json").exists()
+
+
+def test_report_preserves_sealed_outputs_and_rejects_tampering(tmp_path: Path) -> None:
+    project = _write_project(tmp_path / "project.json", discharge=4.0)
+    args = ["--directory", str(tmp_path), "--project", str(project), "--no-pause"]
+    subprocess.run(
+        [sys.executable, str(WRAPPER), "analyse", *args], check=True, env=_environment(), capture_output=True
+    )
+    out = tmp_path / "culvert_results"
+    target = out / "scenario_results.md"
+    before = target.stat().st_mtime_ns
+    command = [sys.executable, str(WRAPPER), "report", *args]
+    subprocess.run(command, check=True, env=_environment(), capture_output=True)
+    assert target.stat().st_mtime_ns == before
+    (out / "scenario_results.csv").write_bytes(b"changed")
+    failed = subprocess.run([*command, "--audit-workbook"], check=False, env=_environment(), capture_output=True)
+    assert failed.returncode == 1
+    assert not (out / "scenario_audit.xlsx").exists()
