@@ -9,6 +9,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+from openpyxl import load_workbook
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 WRAPPER = PROJECT_ROOT / "ryan-scripts" / "culvert.py"
 
@@ -491,3 +494,72 @@ def test_wrapper_uncertainty_rejects_ambiguous_target_headwater_event(tmp_path: 
     assert completed.returncode == 1
     assert "exactly one crossing or alternative" in completed.stdout + completed.stderr
     assert not (tmp_path / "culvert_results" / "uncertainty_results.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("command", "workflow", "options"),
+    [
+        ("analyse", "scenario", ()),
+        ("design", "design", ("--diameters-mm", "1200", "1500", "--max-headwater-elevation", "12")),
+        ("rating", "rating", ("--points", "3")),
+        ("uncertainty", "uncertainty", ()),
+    ],
+)
+def test_all_saved_workflow_audits(tmp_path: Path, command: str, workflow: str, options: tuple[str, ...]) -> None:
+    project_path = _write_project(tmp_path / "project.json", discharge=4)
+    project = json.loads(project_path.read_text(encoding="utf-8"))
+    project["source"] = "Optional project source"
+    project["crossings"][0]["notes"] = "Optional crossing note"
+    project["crossings"][0]["groups"][0]["barrel"].update(
+        material="corrugated_steel",
+        csp_corrugation="75x25",
+    )
+    del project["crossings"][0]["groups"][0]["barrel"]["roughness_manning_n"]
+    project_path.write_text(json.dumps(project), encoding="utf-8")
+    if command == "uncertainty":
+        _add_uncertainty_study(project_path)
+    events = tmp_path / "events.csv"
+    events.write_text(
+        "name,discharge_m3s,source,notes\nDesign,4,External hydrology,Optional event note\n", encoding="utf-8"
+    )
+
+    def run(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(WRAPPER), *args, "--directory", str(tmp_path), "--no-pause"],
+            check=False,
+            capture_output=True,
+            text=True,
+            env=_environment(),
+        )
+
+    completed = run(command, "--project", str(project_path), "--events-csv", str(events), *options)
+    assert completed.returncode == 0, completed.stderr
+    output = tmp_path / "culvert_results"
+    manifest = json.loads((output / f"{workflow}_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["effective_project"]["source"] == "Optional project source"
+    assert manifest["effective_project"]["scenarios"][0]["source"] == "External hydrology"
+    before = {name: (output / name).read_bytes() for name in manifest["output_sha256"]}
+    completed = run("report", "--report-workflow", workflow, "--audit-workbook", "--project", "missing.json")
+    assert completed.returncode == 0, completed.stderr
+    book = load_workbook(output / f"{workflow}_audit.xlsx", read_only=True)
+    try:
+        inputs = list(book["Run Inputs"].values)
+        assert ("effective_project.source", "Optional project source") in inputs
+        assert ("effective_project.crossings[0].notes", "Optional crossing note") in inputs
+        assert ("effective_project.scenarios[0].source", "External hydrology") in inputs
+        assert ("effective_project.scenarios[0].notes", "Optional event note") in inputs
+        assert ("manifest_verified", True) in list(book["Run Metadata"].values)
+        assert any("adopted_roughness_manning_n" in str(row[1]) for row in book["Adopted Parameters"].values)
+        assert len(list(book["References"].values)) > 1
+        if workflow == "uncertainty":
+            assert {"Study Summaries", "Study Metrics"} <= set(book.sheetnames)
+        if workflow == "design":
+            assert ("execution.criteria.maximum_headwater_elevation_m", 12) in inputs
+    finally:
+        book.close()
+    assert all((output / name).read_bytes() == raw for name, raw in before.items())
+    assert run("report", "--report-workflow", workflow, "--audit-workbook").returncode == 1
+    # Tampering with a non-JSON output also invalidates completion.
+    non_json = next(name for name in before if not name.endswith(".json"))
+    (output / non_json).write_bytes(b"changed")
+    assert run("report", "--report-workflow", workflow).returncode == 1
