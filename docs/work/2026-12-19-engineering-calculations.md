@@ -5,7 +5,7 @@
 | Status | Active |
 | Owner | Unassigned |
 | Created | 2026-12-19 |
-| Updated | 2026-12-19 |
+| Updated | 2026-12-20 |
 | Next review | 2027-01-02 |
 | Baseline | Ryan Tools main 46cf27f5, improvement-opportunities fd5678b9, hydrology-datapack 9a2e2f97 |
 | Tracking | [#406](https://github.com/Chain-Frost/ryan-tools/issues/406) |
@@ -64,6 +64,18 @@ Review the shared workbook changes and check the saved chart and grouped columns
 - [ ] Catchment characterisation and spatial IFD. Carry DEM priority, CRS, outlet snapping, coverage, profile choice, slope calculation and holds. Recheck independent profiles and native routing.
 - [ ] RORB ensemble and TUFLOW event summaries. Preserve original event IDs, exclusions, ties, statistic, critical duration and representative storm. Compare with existing reference runs and review chart labels against the frequency standard.
 - [ ] Inventory remaining calculation entry points. Link accepted methods and open exceptions. Retire duplicate code only after compatibility tests and consumers have moved.
+
+## Implementation checkpoints
+
+| Pass | Delivery | Next check |
+| --- | --- | --- |
+| 1–2 | #407 and #408 merged. Shared frequency arithmetic and opt-in workbook verification are available. | Inspect chart rendering on native Excel. |
+| 3 | #409 transfers the 32-method comparison catalogue and links completed project RFFE results to the shared workbook. | Preserve held methods and check the separate upstream #42 workbook changes before adoption. |
+| 4 | #410 adds optional WA native extraction evidence, ARR snapshot metadata, TUFLOW manifest evidence and a private RFFE batch record. | Confirm the published WA release and authorised project sample. Keep the live RFFE transport gate separate from offline replay. |
+| 5 | #411 packages the two outlet CSVs and exposes MRWA and outlet selection bands. HEC-23 already records its controlling checks. | #401 has its own acceptance record. Coordinate #402 and #403 separately. Check zone reporting and reference cases. |
+| 6 | The [closure review helper](../../ryan_library/functions/RORB/README.md#review-critical-closure-events) preserves existing grouping, ties, source identities and exclusions. | Compare on project runs and review spatial profiles, routing, and the remaining entry points. |
+
+Check each PR for current hosted results before merging. Avoid duplicating the project, receipt and calculation interfaces. Keep native checks separate from portable software tests.
 
 ## Validation and delivery
 
