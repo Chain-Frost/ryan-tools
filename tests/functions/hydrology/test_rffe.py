@@ -55,3 +55,11 @@ def test_batch(tmp_path: Path) -> None:
         with pytest.raises(FileExistsError):
             run_batch(tmp_path, out)
         assert post.call_count == 2
+
+
+def test_json_literals_and_trailing_commas() -> None:
+    html = r"""results = [{"q":3.1,"lower":null,"label":"quote \" ,} ,]","flags":[true,false,],},];
+    allCatchmentResults = [{"valid":false,},];"""
+    results, detail = parse_response(html)
+    assert results.to_dict("records") == [{"q": 3.1, "lower": None, "label": 'quote " ,} ,]', "flags": [True, False]}]
+    assert detail.to_dict("records") == [{"valid": False}]

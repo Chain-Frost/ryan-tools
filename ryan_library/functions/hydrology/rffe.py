@@ -140,6 +140,10 @@ def parse_response(html: str) -> tuple[DataFrame, DataFrame]:
     return _table(html, "results"), _table(html, "allCatchmentResults", optional=True)
 
 
+# Match complete JSON strings first to preserve punctuation inside quoted labels.
+_JSON_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|,(?=\s*[}\]])')
+
+
 def _decode(raw: str, name: str) -> object:
     try:
         data, end = json.JSONDecoder().raw_decode(raw)
@@ -148,7 +152,12 @@ def _decode(raw: str, name: str) -> object:
         literal = raw.partition("</script>")[0]
         for match in re.finditer(r"\]\s*(?=;|$|\n)", literal):
             try:
-                data = ast.literal_eval(literal[: match.end()])
+                candidate = literal[: match.end()]
+                cleaned = _JSON_TOKEN.sub(lambda token: "" if token[0] == "," else token[0], candidate)
+                try:
+                    data = json.loads(cleaned)
+                except json.JSONDecodeError:
+                    data = ast.literal_eval(candidate)
             except (ValueError, SyntaxError):
                 continue
             break

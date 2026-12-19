@@ -56,11 +56,13 @@ Existing results require a fresh output directory. Empty or malformed results fa
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-12-17.3"
+WRAPPER_VERSION = "2026-12-19.1"
 # Read input_catchments.csv beside this script unless overridden.
 DEFAULT_INPUT_DIR = Path(__file__).absolute().parent
 # Choose a fresh destination for each run.
 DEFAULT_OUTPUT_DIR = DEFAULT_INPUT_DIR
+CONSOLE_LOG_LEVEL = "INFO"
+PAUSE_ON_FINISH = True
 
 import argparse
 
@@ -97,7 +99,7 @@ def _arguments() -> argparse.Namespace:
     p.add_argument(
         "--log-level",
         choices=["DEBUG", "INFO", "WARNING", "ERROR"],
-        default="INFO",
+        default=CONSOLE_LOG_LEVEL,
         help="Console log level",
     )
     p.add_argument("--no-pause", action="store_true", help="Disable the console pause")
@@ -107,6 +109,6 @@ def _arguments() -> argparse.Namespace:
 if __name__ == "__main__":
     options = _arguments()
     status = main(options)
-    if not options.no_pause and status == 0:
+    if PAUSE_ON_FINISH and not options.no_pause and status == 0:
         pause_console()
     raise SystemExit(status)
