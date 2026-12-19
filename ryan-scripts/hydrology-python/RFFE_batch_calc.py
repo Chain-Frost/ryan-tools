@@ -48,6 +48,8 @@ response, the script writes:
 * ``failed_catchments.csv`` - catchments whose request or response validation
   failed.
 
+Use --evidence to retain rffe_evidence.json with submitted location data.
+
 Operational notes
 -----------------
 Use only authorised locations. This sends HTTPS POST requests without redirects.
@@ -56,13 +58,15 @@ Existing results require a fresh output directory. Empty or malformed results fa
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-12-19.1"
+WRAPPER_VERSION = "2026-12-20.1"
 # Read input_catchments.csv beside this script unless overridden.
 DEFAULT_INPUT_DIR = Path(__file__).absolute().parent
 # Choose a fresh destination for each run.
 DEFAULT_OUTPUT_DIR = DEFAULT_INPUT_DIR
 CONSOLE_LOG_LEVEL = "INFO"
 PAUSE_ON_FINISH = True
+# Include submitted coordinates, timing and file digests in a local JSON record.
+INCLUDE_EVIDENCE = False
 
 import argparse
 
@@ -86,7 +90,7 @@ def main(args: argparse.Namespace | None = None) -> int:
     inp: Path = (args.input_dir or DEFAULT_INPUT_DIR).absolute()
     out: Path = (args.output_dir or DEFAULT_OUTPUT_DIR).absolute()
     try:
-        return run_batch(inp, out)
+        return run_batch(inp, out, include_evidence=args.evidence)
     except (OSError, ValueError, KeyError) as exc:
         logger.error("RFFE batch failed: {}", exc)
         return 1
@@ -101,6 +105,12 @@ def _arguments() -> argparse.Namespace:
         choices=["DEBUG", "INFO", "WARNING", "ERROR"],
         default=CONSOLE_LOG_LEVEL,
         help="Console log level",
+    )
+    p.add_argument(
+        "--evidence",
+        action=argparse.BooleanOptionalAction,
+        default=INCLUDE_EVIDENCE,
+        help="Save request fields including coordinates and output hashes",
     )
     p.add_argument("--no-pause", action="store_true", help="Disable the console pause")
     return p.parse_args()
