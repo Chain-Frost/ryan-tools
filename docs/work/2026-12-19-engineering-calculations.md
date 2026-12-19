@@ -21,11 +21,11 @@ Apply the [engineering calculation standard](../ENGINEERING_CALCULATION_STANDARD
 | [WA Datapack reader](../../ryan_library/functions/hydrology/datapack_ifd.py), #394 | The v1.2 inventory identifies the resource, schema, path and digest. The reader checks the file digest, acquisition status, 522 event-duration bands, fill and scale. The curve carries site, source ID, digest, native token, durations, depths and cautions. | `native_window` already returns row and column slices and cell area weights. Carry the selected window, geometry basis, contributing cells, weighting and packing details into an optional receipt. These depend on the request. |
 | [ARR and BoM adapters](../../ryan_library/functions/hydrology/nested_storm_sources.py), #391 | Saved and live ARR Data Hub responses use PyTUFLOW. BoM files use PyRORB. Curves retain baseline, scenario, ARF and rainfall factors. | Carry available response identity, location, selected layers, loss/preburst source and overrides through exports. Keep offline replay offline. |
 | [RFFE](../RFFE.md), #398 and [regional review #6](https://github.com/phantom-branch/improvement-opportunities/issues/6) | #399 exposes HTTPS retrieval, native response parsing, raw successful response bytes, batch CSVs and failure records. The regional reviewer already maps the six reciprocal labels and checks bounds. | Bind the reviewer to the maintained client with captured request, model, timestamp, warnings and interval evidence. Its previous pin was the historical standalone parser. |
-| [Excel exporter](../../ryan_library/functions/excel_export.md) | Multiple sheets, column widths, dictionary, staging and safe publication. Culvert PR #401 already uses the exporter for audit workbooks. | Regional reports reuse the dictionary but write custom workbooks. Compare their requirements with #401 and #403 before extending the writer. |
+| [Excel exporter](../../ryan_library/functions/excel_export.md) | Multiple sheets, column widths, dictionary, staging and safe publication. Culvert PR #401 already uses the exporter for audit workbooks. | Regional reports reuse the dictionary but write custom workbooks. Adopt the shared options once report-specific parity is established. #403 owns culvert manifest verification and publication of the entire workflow. |
 
 ## Next action
 
-Review the first pass, then implement pass 2 against one small synthetic multi-method workbook. Compare the workbook to its saved records before migrating consumers.
+Review the shared workbook changes and check the saved chart and grouped columns in desktop Excel when available. Use the verified export path for the regional transfer in pass 3. Keep specialised writers until their output matches.
 
 ## Completion criteria and passes
 
@@ -37,9 +37,10 @@ Review the first pass, then implement pass 2 against one small synthetic multi-m
 
 ### 2. Extend Excel once
 
-- [ ] Compare the existing [regional reports](https://github.com/phantom-branch/improvement-opportunities/pull/42), batch workbook and #401. Identify which capabilities can already be supplied through frames and the dictionary registry.
-- [ ] Add only missing features to the shared writer. Evaluate optional workbook customisation before save and verification of staged bytes before publication. Cover literal text, numeric precision, grouped columns, charts and safe cleanup. Keep existing callers, CSV and Parquet behaviour unchanged.
-- [ ] Test identifier preservation, blank versus zero, formulas in user strings, chart series, multi-file failure, existing outputs and native Excel rendering. Coordinate #403.
+- [x] Compare the existing [regional reports](https://github.com/phantom-branch/improvement-opportunities/pull/42), batch workbook and #401. Identify which capabilities can already be supplied through frames and the dictionary registry.
+- [x] Add only missing features to the shared writer. Evaluate optional workbook customisation before save and verification of staged bytes before publication. Cover literal text, numeric precision, grouped columns, charts and safe cleanup. Keep existing callers, CSV and Parquet behaviour unchanged.
+- [x] Test identifier preservation, blank versus zero, formulas in user strings, chart series, multi-file failure and existing outputs.
+- [ ] Check native Excel rendering. Coordinate workflow adoption and manifest validation with #403.
 
 ### 3. Transfer regional comparisons
 
@@ -77,3 +78,24 @@ Prepared the first pass for review. The shared functions adapt the existing regi
 Local Python 3.12.16 checks cover the frequency, RFFE, WA Datapack, nested storm source and nested storm generation test modules. 62 passed. The published WA profile replay requires the extracted v1.2 release and was skipped. The three new or extended subject guides passed link checks. The local source subset lacks the complete tracked documentation index and vendored wheel members. Verify those on the full hosted checkout.
 
 Delivery branch `feat/engineering-calculation-standard`. No new provider requests, solver replacement, automatic design adoption or new MCP endpoint. Conversion helpers belong in the Python API. The next pass owns Excel extension and parity checks.
+
+### 2026-12-20
+
+Pass 1 merged in [#407](https://github.com/Chain-Frost/ryan-tools/pull/407) at
+`050d9eee57fb7255c9744a4597e7ec0b992179a3`. All seven hosted jobs passed.
+
+Pass 2 on `feat/verified-excel-workbooks` adds [WorkbookOptions](../../ryan_library/functions/excel_export.md#engineering-workbooks)
+to the existing exporter. The #401 writer protects selected strings locally.
+The regional batch and draft #42 use custom formatting and verification.
+Use literal frame text and an optional registry, customise the openpyxl
+workbook before save and verify staged bytes against saved records before
+publication. Retain domain logic in the reporting modules. Remove local
+escaping only after checking that literal identifiers survive unchanged.
+Legacy direct creation on restricted SMB shares remains available without
+options. The staged path requires hard links.
+
+Local checks cover 55 tests including chart references for two methods,
+grouping, custom definitions, literal headers and metadata, precise AEP,
+failure cleanup, companion files and concurrent output. The saved file
+matched the verified bytes. Recheck hosted evidence on the PR. Native Excel
+rendering and live share behaviour remain unverified. No consumer migrated.
