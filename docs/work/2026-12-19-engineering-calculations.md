@@ -25,7 +25,7 @@ Apply the [engineering calculation standard](../ENGINEERING_CALCULATION_STANDARD
 
 ## Next action
 
-Review the shared workbook changes and check the saved chart and grouped columns in desktop Excel when available. Use the verified export path for the regional transfer in pass 3. Keep specialised writers until their output matches.
+Review the regional transfer and continue provider evidence in pass 4. Retain native Excel rendering and routing checks as separate acceptance items.
 
 ## Completion criteria and passes
 
@@ -99,3 +99,26 @@ grouping, custom definitions, literal headers and metadata, precise AEP,
 failure cleanup, companion files and concurrent output. The saved file
 matched the verified bytes. Recheck hosted evidence on the PR. Native Excel
 rendering and live share behaviour remain unverified. No consumer migrated.
+
+### Regional transfer
+
+Pass 2 merged in [#408](https://github.com/Chain-Frost/ryan-tools/pull/408) at
+`73c0d1a29cb3072ae8628395aa929248d904bd44`. All seven jobs passed.
+
+Pass 3 on `feat/regional-hydrology-transfer` transfers the merged regional
+library, wrappers, tests and fixtures at fd5678b9. See the [batch guide](../REGIONAL_HYDROLOGY.md).
+Use the shared frequency module and verified Excel exporter for comparison batches.
+The separate project report retains its existing writer. Import reviewed RFFE
+points through the project manifest. Raw replay calls the installed RFFE parser
+and never executes an external script. The original historical transport gate remains.
+The draft workbook in improvement-opportunities#42 and native terrain bridge
+remain upstream. Reconcile them separately. Preserve the source qualification
+items under improvement-opportunities#41.
+
+Local Python 3.12 source checks passed 759 tests with GRASS skipped. The
+100-site case gave 1,194 flows and six local errors. A verification wheel
+using the available packaged QML resources passed 756 tests outside the checkout
+without the incubation package. Three historical interop cases ran in the
+source check only. Use the hosted checkout for canonical packaging. Verify
+Windows 3.15, native Excel and GRASS separately. Retain reviewed equation order
+during migration and revisit scoped complexity exceptions with benchmark parity.
