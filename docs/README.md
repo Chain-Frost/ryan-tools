@@ -36,6 +36,7 @@ rg -n -i "search terms" -g "*.md" -g "!unsorted/**" -g "!run-hy8 (PyPI)/**" -g "
 | [Work tracking](WORK_TRACKING.md) | Recording concurrent projects, resumable handoffs and review dates | Canonical status and handoff convention |
 | [Development and execution environments](ENVIRONMENTS.md) | Selecting Python, VS Code, installed-wheel, QGIS/OSGeo4W or headless execution | Canonical environment guide |
 | [Logging guide](LOGGING.md) | Changing Loguru configuration, message formatting, multiprocessing or notebook logging | Canonical logging contract |
+| [Engineering calculation standard](ENGINEERING_CALCULATION_STANDARD.md) | Calculations, source adapters, event frequency and reporting | Shared engineering evidence and review contract |
 | [Batch dashboard standard](DASHBOARDS.md) | Presenting batch workflow states, optional measures, diagnostics and outcomes | Canonical dashboard contract |
 | [Ryan Scripts guide](../ryan-scripts/README.md) | Choosing and safely running scripts, including the minimal standalone script standard | Canonical script-selection and standalone-script guidance |
 | [Maintained wrapper standard](../ryan-scripts/WRAPPER_STANDARD.md) | Creating or changing a maintained library-backed wrapper | Canonical maintained-wrapper contract |
@@ -120,6 +121,7 @@ but they are not current architectural policy when they conflict with the canoni
 | [Integration #365: PR #353 provenance](audits/integration-365/pr-353.md) | Qualified rainfall exporter contribution; retained acceptance and source commit lineage |
 | [Integration #365: PR #364 provenance](audits/integration-365/pr-364.md) | Qualified canonical PyRORB producer, calibration and core integration; retained acceptance and source commit lineage |
 | [Integration #365: PR #360 provenance](audits/integration-365/pr-360.md) | Qualified core integration of archive, runner and climate-loss changes; retained acceptance and source commit lineage |
+| [Engineering calculation adoption](work/2026-12-19-engineering-calculations.md) | Shared frequency, Excel, regional methods and phased adoption under #406 |
 | [Nested frequency storms](work/2026-11-28-nested-frequency-storms.md) | Depth-curve API, ARF/preburst/climate-loss design and experimental TUFLOW CSV workflow |
 | [Spatial IFD rainfall grids](work/2026-11-28-spatial-ifd-grids.md) | Owner-accepted bounded native-grid/catchment delivery; 11,700 comparisons; provider and live-request follow-up #369 non-blocking |
 | [Rainfall-loss screening development](work/2026-11-16-rainfall-loss-screening.md) | Draft #317/#318 wrapper, BoM/ARR 2026 adapters, outstanding genuine-data and engine-acceptance gates |

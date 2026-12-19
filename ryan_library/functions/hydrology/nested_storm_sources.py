@@ -12,6 +12,7 @@ from math import isfinite, log10
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
+from .event_frequency import aep_from_one_in_x
 from .nested_storms import BomDepthSource, DepthAnchor, EventLosses, RainfallCurve, curve_from_bom
 from .rainfall_loss_screening import LossSpec
 
@@ -108,11 +109,7 @@ def _exact_aep_percentage(aep: str) -> float:
     if label.endswith("%"):
         probability = float(label[:-1])
     elif label.startswith("1 in "):
-        denominator = float(label[5:])
-        if not isfinite(denominator) or denominator < 1:
-            msg = "Invalid one-in-N AEP denominator"
-            raise ValueError(msg)
-        probability = 100 / denominator
+        return aep_from_one_in_x(float(label[5:]))
     else:
         msg = "ARR table requires an explicit AEP percentage or one-in-N probability"
         raise ValueError(msg)

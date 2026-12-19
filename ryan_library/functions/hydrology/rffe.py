@@ -16,6 +16,8 @@ import requests
 from loguru import logger
 from pandas import DataFrame
 
+from .event_frequency import aep_from_one_in_x
+
 RFFE_URL: Final[str] = "https://rffe.arr-software.org"
 REQUEST_TIMEOUT: Final[int] = 30  # seconds
 
@@ -133,6 +135,41 @@ def _table(html: str, name: str, *, optional: bool = False) -> DataFrame:
         msg = "Empty results"
         raise ValueError(msg)
     return frame
+
+
+def rffe_2016_aep_percent(denominator: float) -> float:
+    """Interpret an embedded RFFE Model 2016 v1 result label as 1 in X AEP.
+
+    Parameters
+    ----------
+    denominator : float
+        Numeric value of the native results array's aep field. Confirm the
+        model and schema before calling. Preserve the original field.
+
+    Returns
+    -------
+    float
+        Annual exceedance probability in percent, for comparison only.
+
+    Raises
+    ------
+    ValueError
+        Label outside the six observed model events.
+
+    Notes
+    -----
+    The official UI shows percentages. The embedded labels are denominators.
+    See docs/RFFE.md for the benchmark and limits of this interpretation.
+
+    Examples
+    --------
+    >>> rffe_2016_aep_percent(2)
+    50.0
+    """
+    if denominator not in (2, 5, 10, 20, 50, 100):
+        msg = "Unsupported RFFE Model 2016 v1 event denominator"
+        raise ValueError(msg)
+    return aep_from_one_in_x(denominator)
 
 
 def parse_response(html: str) -> tuple[DataFrame, DataFrame]:
