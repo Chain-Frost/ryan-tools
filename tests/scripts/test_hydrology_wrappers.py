@@ -1,12 +1,16 @@
 """Run copied scripts outside the checkout with the installed distribution."""
 
+import argparse
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -125,3 +129,22 @@ def test_native_grass_replay(tmp_path: Path) -> None:
         str(bridge / "native_run.py"),
         expected=1,
     )
+
+
+def test_native_wrapper_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both paths are editable in a copied wrapper and individually overridable."""
+    wrapper = runpy.run_path(str(SCRIPTS / "characterise_catchments.py"))
+    parse = cast(Callable[[], argparse.Namespace], wrapper["_arguments"])
+    monkeypatch.setattr(sys, "argv", ["characterise_catchments.py"])
+    assert parse().native_config is None
+    assert parse().bridge is None
+    settings = cast(dict[str, object], parse.__globals__)
+    monkeypatch.setitem(settings, "NATIVE_CONFIG", Path("study.json"))
+    monkeypatch.setitem(settings, "BRIDGE", Path("native_run.py"))
+    defaults = parse()
+    assert (defaults.native_config, defaults.bridge) == (Path("study.json"), Path("native_run.py"))
+    assert defaults.output is None
+    assert defaults.review is None
+    monkeypatch.setattr(sys, "argv", ["script", "--native-config", "other.json", "--bridge", "other.py"])
+    options = parse()
+    assert (options.native_config, options.bridge) == (Path("other.json"), Path("other.py"))

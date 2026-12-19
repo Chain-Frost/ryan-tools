@@ -7,9 +7,12 @@ Example: python characterise_catchments.py --working-directory "D:\Projects\Floo
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-12-17.2"
+WRAPPER_VERSION = "2026-12-20.1"
 # Default to the copied script's folder, retaining mapped drive spelling.
 WORKING_DIR = Path(__file__).absolute().parent
+# Set both paths to delineate catchments. Leave both unset to export reviewed inputs.
+NATIVE_CONFIG: Path | None = None
+BRIDGE: Path | None = None
 # Sealed native catchment directory.
 RUN = Path("geometry")
 # Engineering review CSV.
@@ -76,8 +79,12 @@ def main(args: argparse.Namespace | None = None) -> int:
 def _arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--working-directory", type=Path, default=WORKING_DIR, help="Existing project folder")
-    parser.add_argument("--native-config", type=Path, help="Run the ordered DEM and outlet settings in this JSON")
-    parser.add_argument("--bridge", type=Path, help="Trusted native_run.py from the regional incubation repository")
+    parser.add_argument(
+        "--native-config", type=Path, default=NATIVE_CONFIG, help="Run the ordered DEM and outlet settings in this JSON"
+    )
+    parser.add_argument(
+        "--bridge", type=Path, default=BRIDGE, help="Trusted native_run.py from the regional incubation repository"
+    )
     parser.add_argument("--run", type=Path, default=RUN, help="New native directory or sealed input for export")
     parser.add_argument("--review", type=Path, help="Engineering review CSV")
     parser.add_argument("--output", type=Path, help="New handoff CSV")
