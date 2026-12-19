@@ -1,0 +1,79 @@
+# Engineering calculations and reporting adoption
+
+| Field | Value |
+| --- | --- |
+| Status | Active |
+| Owner | Unassigned |
+| Created | 2026-12-19 |
+| Updated | 2026-12-19 |
+| Next review | 2027-01-02 |
+| Baseline | Ryan Tools main 46cf27f5, improvement-opportunities fd5678b9, hydrology-datapack 9a2e2f97 |
+| Tracking | [#406](https://github.com/Chain-Frost/ryan-tools/issues/406) |
+
+## Outcome and scope
+
+Apply the [engineering calculation standard](../ENGINEERING_CALCULATION_STANDARD.md) in bounded passes. Keep this file as the single handoff. At each pass record the PR, exact revision, evidence, remaining limitations and next action. Mark a pass complete only after its acceptance checks. Other issues own domain decisions.
+
+## Current state
+
+| Existing owner | Already available | What needs connecting |
+| --- | --- | --- |
+| [WA Datapack reader](../../ryan_library/functions/hydrology/datapack_ifd.py), #394 | The v1.2 inventory identifies the resource, schema, path and digest. The reader checks the file digest, acquisition status, 522 event-duration bands, fill and scale. The curve carries site, source ID, digest, native token, durations, depths and cautions. | `native_window` already returns row and column slices and cell area weights. Carry the selected window, geometry basis, contributing cells, weighting and packing details into an optional receipt. These depend on the request. |
+| [ARR and BoM adapters](../../ryan_library/functions/hydrology/nested_storm_sources.py), #391 | Saved and live ARR Data Hub responses use PyTUFLOW. BoM files use PyRORB. Curves retain baseline, scenario, ARF and rainfall factors. | Carry available response identity, location, selected layers, loss/preburst source and overrides through exports. Keep offline replay offline. |
+| [RFFE](../RFFE.md), #398 and [regional review #6](https://github.com/phantom-branch/improvement-opportunities/issues/6) | #399 exposes HTTPS retrieval, native response parsing, raw successful response bytes, batch CSVs and failure records. The regional reviewer already maps the six reciprocal labels and checks bounds. | Bind the reviewer to the maintained client with captured request, model, timestamp, warnings and interval evidence. Its previous pin was the historical standalone parser. |
+| [Excel exporter](../../ryan_library/functions/excel_export.md) | Multiple sheets, column widths, dictionary, staging and safe publication. Culvert PR #401 already uses the exporter for audit workbooks. | Regional reports reuse the dictionary but write custom workbooks. Compare their requirements with #401 and #403 before extending the writer. |
+
+## Next action
+
+Review the first pass, then implement pass 2 against one small synthetic multi-method workbook. Compare the workbook to its saved records before migrating consumers.
+
+## Completion criteria and passes
+
+### 1. Shared rules and event conversions
+
+- [x] Publish the standard, register it in the development guide and link the work record.
+- [x] Share AEP percent, 1 in X AEP, ARI and EY conversions. Reuse reciprocal arithmetic in ARR lookups. Provide an explicit RFFE 2016 v1 conversion while preserving the native parser and CSV schema.
+- [x] Check frequent and rare event references, inverse conversions, ambiguous labels, invalid values and raw parser compatibility. Keep the standalone calculator available to copied-script users.
+
+### 2. Extend Excel once
+
+- [ ] Compare the existing [regional reports](https://github.com/phantom-branch/improvement-opportunities/pull/42), batch workbook and #401. Identify which capabilities can already be supplied through frames and the dictionary registry.
+- [ ] Add only missing features to the shared writer. Evaluate optional workbook customisation before save and verification of staged bytes before publication. Cover literal text, numeric precision, grouped columns, charts and safe cleanup. Keep existing callers, CSV and Parquet behaviour unchanged.
+- [ ] Test identifier preservation, blank versus zero, formulas in user strings, chart series, multi-file failure, existing outputs and native Excel rendering. Coordinate #403.
+
+### 3. Transfer regional comparisons
+
+- [ ] Use [the comparison manual](https://github.com/phantom-branch/improvement-opportunities/blob/fd5678b9/docs/methods/regional-reference.md) and [transfer tracker #38](https://github.com/phantom-branch/improvement-opportunities/issues/38). Reconcile against current main. Move the tested functions, tests, fixtures, generated manual and drift check together. Import the shared frequency functions instead of copying the incubation frequency module.
+- [ ] Retain the maintained RFFE and rainfall adapters. Adapt package paths and wrapper configuration. Join the project workflow to the multi-method batch and shared report without conflating source ARI with annual AEP. Keep comparison status and user selection explicit.
+- [ ] Repeat the 100-site failure-isolation exercise and check installed-wheel imports without the incubation package, both supported Windows endpoints and original benchmarks. The earlier rehearsal had 777 passes and skipped GRASS and the full WA profile. Keep [source and engineering decisions](https://github.com/phantom-branch/improvement-opportunities/issues/41) visible.
+
+### 4. Surface existing provider evidence
+
+- [ ] #398. Replay the six RFFE labels and twelve interval limits, retain raw labels and validate missing, duplicate and unsupported events. Compare the merged client with an authorised public UI case. The earlier Four Mile Brook check covered the UI and transcribed parser output only. No private submissions in CI.
+- [ ] #394 and #391. Add a compact opt-in extraction receipt using existing windows and area weights. Verify against direct native samples and polygon means, zero/missing cells and the intended 15 catchments when available. Keep #369 for live provider conventions.
+- [ ] Review nested storms and loss screening with #317, #322 and #389. Trace selected scenario, duration, pattern, interpolation, nesting order, ARF, climate, preburst and effective losses. Test baseline versus adjusted rainfall and prevent double application. Preserve the distinction between contemporary IFD and calibration-era inputs.
+
+### 5. Apply to hydraulics
+
+- [ ] Coordinate #401, #402, #403 and #404. Reuse Ryan Culverts parameter resolution. Carry user inputs, adopted defaults, overrides, source notes when supplied, governing case and warnings into scenario, design, rating and uncertainty reports. No mandatory field surveys or source notes.
+- [ ] Floodways and outlet rock protection. Reuse existing MRWA, HEC-23 and workbook table logic. Expose the applicable source, velocity band, diameter, governing zone, selected size and special-design status. Test shared edges, unsupported sizes and the single-pipe exclusion.
+
+### 6. Extend to spatial and statistical workflows
+
+- [ ] Catchment characterisation and spatial IFD. Carry DEM priority, CRS, outlet snapping, coverage, profile choice, slope calculation and holds. Recheck independent profiles and native routing.
+- [ ] RORB ensemble and TUFLOW event summaries. Preserve original event IDs, exclusions, ties, statistic, critical duration and representative storm. Compare with existing reference runs and review chart labels against the frequency standard.
+- [ ] Inventory remaining calculation entry points. Link accepted methods and open exceptions. Retire duplicate code only after compatibility tests and consumers have moved.
+
+## Validation and delivery
+
+For each pass use focused tests and the [change matrix](../DEVELOPMENT_GUIDE.md#validation-by-change-type). Keep the manual generated from source. Verify package and smoke checks on the submitted commit. Track any external checks separately from portable test results.
+
+## Progress
+
+### 2026-12-19
+
+Prepared the first pass for review. The shared functions adapt the existing regional frequency API, preserving the explicit series convention and using the same stable Poisson arithmetic as the Ryan standalone calculator. A distinct module name avoids a path collision when the incubation wheel is installed. Switch regional imports during pass 3.
+
+Local Python 3.12.16 checks cover the frequency, RFFE, WA Datapack, nested storm source and nested storm generation test modules. 62 passed. The published WA profile replay requires the extracted v1.2 release and was skipped. The three new or extended subject guides passed link checks. The local source subset lacks the complete tracked documentation index and vendored wheel members. Verify those on the full hosted checkout.
+
+Delivery branch `feat/engineering-calculation-standard`. No new provider requests, solver replacement, automatic design adoption or new MCP endpoint. Conversion helpers belong in the Python API. The next pass owns Excel extension and parity checks.
