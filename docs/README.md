@@ -47,6 +47,7 @@ These documents stay near the code they describe so that browsing a target direc
 | Area | Local document | Relevant work |
 | --- | --- | --- |
 | Missing TUFLOW runs | [Filename ensemble inference](../ryan-scripts/TUFLOW-python/model_management/MISSING_RUNS.md) | Folder scanning, inferred scenario/event permutations and reporting limits |
+| RFFE batch extraction | [RFFE](RFFE.md) | Offline response parsing, authorised requests and output safety |
 | Rainfall design-storm screening | [Rainfall-loss screening](RAIN_LOSS_SCREENING.md) | BoM/ARR 2026 reader reuse, temporal-pattern and preburst loss conventions, zero-excess screening and acceptance limits |
 | TUFLOW rainfall/loss audit | [Experimental input audit](TUFLOW_RAINFALL_INPUT_AUDIT.md) | Read-only scenario/event input audit for BC-adjusted rainfall, selected material/soil definitions and uncertainty |
 | Culvert analysis/design | [Culvert analysis and design workflow](CULVERT_WORKFLOW.md) | Project/scenario models, solver boundary, design search, rating curves, CLI and output contracts |
