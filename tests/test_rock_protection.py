@@ -2,7 +2,11 @@
 
 import pytest
 
-from ryan_library.functions.rock_protection import multi_pipe_outlet_rock_class, multi_pipe_outlet_rock_protection
+from ryan_library.functions.rock_protection import (
+    multi_pipe_outlet_rock_class,
+    multi_pipe_outlet_rock_protection,
+    review_multi_pipe_outlet,
+)
 
 
 @pytest.mark.parametrize(
@@ -51,3 +55,15 @@ def test_corrected_1_2_m_high_velocity_band_is_available() -> None:
 def test_unavailable_or_non_finite_inputs_raise(diameter_m: float, velocity_m_per_s: float) -> None:
     with pytest.raises(ValueError):
         multi_pipe_outlet_rock_class(diameter_m, velocity_m_per_s)
+
+
+def test_outlet_evidence() -> None:
+    selected = review_multi_pipe_outlet(1.2, 4.9, pipe_count=2)
+    assert selected.result == multi_pipe_outlet_rock_protection(1.2, 4.9)
+    assert selected.pipe_count == 2
+    assert selected.source_note is not None
+    assert selected.velocity_lower_exclusive_m_per_s == 4.5
+    assert selected.velocity_upper_inclusive_m_per_s == 4.9
+    assert "Figure 3.17" in selected.source
+    with pytest.raises(ValueError, match="at least two"):
+        review_multi_pipe_outlet(1.2, 4.9, pipe_count=1)
