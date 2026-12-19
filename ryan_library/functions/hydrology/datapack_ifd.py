@@ -20,7 +20,7 @@ import hashlib
 import json
 from decimal import Decimal
 from importlib import import_module
-from math import floor, isfinite
+from math import ceil, floor, isfinite
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -67,14 +67,18 @@ def native_window(geometry: BaseGeometry) -> tuple[slice, slice, NDArray[np.floa
         msg = "Expected a valid, nonempty GDA94 geometry"
         raise ValueError(msg)
     x0, y0, x1, y1 = (Decimal(str(v)) for v in geometry.bounds)
-    if x0 < WEST or x1 >= WEST + COLS * STEP or y1 > NORTH or y0 <= NORTH - ROWS * STEP:
+    east, south = WEST + COLS * STEP, NORTH - ROWS * STEP
+    point = geometry.geom_type == "Point"
+    if x0 < WEST or x1 > east or y1 > NORTH or y0 < south or (point and (x1 == east or y0 == south)):
         msg = "Outside WA native grid"
         raise ValueError(msg)
     i, j = floor((NORTH - y1) / STEP), floor((x0 - WEST) / STEP)
-    end_i, end_j = floor((NORTH - y0) / STEP) + 1, floor((x1 - WEST) / STEP) + 1
-    if geometry.geom_type == "Point":
+    if point:
+        end_i, end_j = i + 1, j + 1
         areas = np.ones((1, 1), dtype=np.float64)
     else:
+        # Stop before cells that touch only the southern or eastern boundary.
+        end_i, end_j = ceil((NORTH - y0) / STEP), ceil((x1 - WEST) / STEP)
         spec = GridSpec(NORTH - i * STEP - STEP / 2, WEST + j * STEP + STEP / 2, end_i - i, end_j - j)
         areas = catchment_weights(spec, geometry).areas_m2
     return slice(i, end_i), slice(j, end_j), areas

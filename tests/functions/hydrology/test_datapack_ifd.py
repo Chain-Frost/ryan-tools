@@ -51,3 +51,20 @@ def test_published() -> None:
         assert all(a.arf == 1 and a.rainfall_factor == 1 for a in curve.anchors)
     with pytest.raises(ValueError, match="Unknown native event"):
         read_wa_curves(path, dict(sites), ("1%",), (60,))
+
+
+def test_aligned_window_at_cell_limit() -> None:
+    rows, cols, weights = native_window(box(118, -25, 120.5, -22.5))
+    assert (rows, cols) == (slice(360, 460), slice(210, 310))
+    assert weights.shape == (100, 100)
+    assert np.all(weights > 0)
+    with pytest.raises(ValueError, match="Grid must contain"):
+        native_window(box(118, -25, 120.50001, -22.5))
+
+
+def test_window_edge_ownership() -> None:
+    assert native_window(Point(118, -22.5))[:2] == (slice(360, 361), slice(210, 211))
+    assert native_window(box(129.025, -35.25, 129.05, -35.225))[:2] == (slice(869, 870), slice(651, 652))
+    for point in (Point(129.05, -22), Point(118, -35.25)):
+        with pytest.raises(ValueError, match="Outside"):
+            native_window(point)
