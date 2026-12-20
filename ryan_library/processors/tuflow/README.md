@@ -10,6 +10,52 @@ The authoritative data-type and suffix configuration is
 That registry also contains raster classifications used for discovery; a configured suffix is processor-backed only
 when its entry names a processor class.
 
+## Choosing a TUFLOW result report
+
+All 14 scripts below are in the [installed wrapper manifest](../../resources/mcp/installed_scripts.json)
+and the [MCP catalogue](../../resources/mcp/workflows.json). Prefix each workflow ID below with `tuflow_`.
+Use the [wrapper guide](../../../ryan-scripts/TUFLOW-python/README.md) for editable settings.
+The table lists default inputs. A registered processor alone does not imply report support.
+
+| Script | MCP ID suffix | Input and selection | Result | Output |
+| --- | --- | --- | --- | --- |
+| [combine_po_results.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/combine_po_results.py) | `po_combine` | PO by location | Sorted time series | Selectable |
+| [combine_pomm_results.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/combine_pomm_results.py) | `pomm_combine` | POMM and RLL_Qmx by location | Combined source extrema | Selectable |
+| [create_pomm_mean_peak_report.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/create_pomm_mean_peak_report.py) | `pomm_mean_peaks` | POMM and RLL_Qmx by location and type | Observed peak nearest the TP mean for each duration, then largest representative | Excel |
+| [create_pomm_median_peak_report.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/create_pomm_median_peak_report.py) | `pomm_median_peaks` | POMM and RLL_Qmx by location and type | Upper-middle observed TP peak per duration, then largest representative | Excel |
+| [calculate_po_closure_durations.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/calculate_po_closure_durations.py) | `closure_durations` | PO by location and threshold | Sampled closure duration by default | Selectable plus raw CSV and compressed Parquet |
+| [check_po_timeseries_peaks.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/check_po_timeseries_peaks.py) | `timeseries_peak_check` | PO, Flow by default | Peak timing checks | Selectable |
+| [check_timeseries_stability.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/check_timeseries_stability.py) | `timeseries_stability` | PO and Q, datatype and location filters | Whole-record significant changes and flatness checks | Selectable |
+| [combine_culvert_timeseries.py](../../../ryan-scripts/TUFLOW-python/culvert_results/combine_culvert_timeseries.py) | `culvert_timeseries` | Q, V, H, CF, Chan and EOF by channel | Time series with channel attributes and flow regimes | Selectable |
+| [combine_culvert_maximums.py](../../../ryan-scripts/TUFLOW-python/culvert_results/combine_culvert_maximums.py) | `culvert_maximums` | Nmx, Cmx, Chan, ccA, RLL_Qmx and EOF by channel | Independent extrema and attributes | Selectable |
+| [create_mean_culvert_peak_report.py](../../../ryan-scripts/TUFLOW-python/culvert_results/create_mean_culvert_peak_report.py) | `culvert_mean_peaks` | Same inputs as culvert maximums | Highest duration mean discharge by AEP and culvert | Excel |
+| [create_median_culvert_peak_report.py](../../../ryan-scripts/TUFLOW-python/culvert_results/create_median_culvert_peak_report.py) | `culvert_median_peaks` | Same inputs as culvert maximums | Highest duration upper-middle discharge by AEP and culvert | Excel |
+| [create_log_summary_report.py](../../../ryan-scripts/TUFLOW-python/log_processing/create_log_summary_report.py) | `log_summary` | TLF files under the selected root | Completed simulation summaries | Excel |
+| [append_log_summary_to_master_workbook.py](../../../ryan-scripts/TUFLOW-python/log_processing/append_log_summary_to_master_workbook.py) | `log_summary_append_master` | TLF files and an existing master | New completed rows only | Updates the selected XLSX |
+| [plot_water_level_profiles.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/plot_water_level_profiles.py) | `water_level_profiles` | GeoPackage lines, terrain and selected AEP water-level rasters | Sampled profiles along lines | PNG per profile |
+
+**Selectable** means `--export-mode excel`, `parquet` or `both`. For example, use the POMM
+combination to export source rows to Parquet. The POMM peak wrappers produce workbooks.
+Keep POMM Flow and RLL Q separate. POMM can use both signed extrema, whereas RLL_Qmx
+provides only the reported signed maximum. Its magnitude cannot recover a missing minimum.
+
+### Interpreting a run
+
+- Combination, peak and closure reports skip valid empty selections. Check failures before
+  consuming outputs. A failed PO or POMM combination withholds the report. An incomplete TP
+  population can still yield a statistic from finite rows. Check the contributing count and
+  population status against the expected runs.
+- Peak timing and stability checks can retain malformed-input diagnostics in partial reports.
+  A valid empty selection produces no report. A worker or export failure returns a nonzero exit.
+- Log workflows can publish completed rows and still report failure when other logs fail.
+  A batch with only incomplete runs skips publication. The master workflow updates an existing file.
+- Profiles publish independently. Earlier PNGs may remain after a later profile fails.
+
+See [#228](https://github.com/Chain-Frost/ryan-tools/issues/228) for fixture coverage,
+[#236](https://github.com/Chain-Frost/ryan-tools/issues/236) for additional result families and
+[#198](https://github.com/Chain-Frost/ryan-tools/issues/198) for dashboard outcomes.
+Native container support must be checked separately for each consumer.
+
 ## Supported run identifiers and culvert maximums
 
 **Every distinct simulation combined in a result workflow must have a unique full raw run code.** Model authors must
