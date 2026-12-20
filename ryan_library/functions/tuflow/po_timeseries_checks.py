@@ -237,7 +237,9 @@ def _rejection_summary(reasons: dict[str, int]) -> str:
     return ", ".join(f"{reason}={count}" for reason, count in sorted(reasons.items()) if count)
 
 
-def _parse_po_csv(path: Path) -> tuple[PoCsvData | None, str | None, bool]:
+def _parse_po_csv(
+    path: Path, config: PeakCheckConfig | StabilityCheckConfig | None = None
+) -> tuple[PoCsvData | None, str | None, bool]:
     try:
         if path.stat().st_size == 0:
             return None, "EMPTY_FILE", True
@@ -247,14 +249,46 @@ def _parse_po_csv(path: Path) -> tuple[PoCsvData | None, str | None, bool]:
     try:
         if _has_malformed_width(path):
             return None, "MALFORMED_ROW", True
-        df: DataFrame = pd.read_csv(
-            filepath_or_buffer=path,
-            header=[0, 1],
-            low_memory=False,
-            dtype=str,
-            on_bad_lines="error",
-            engine="c",
-        )
+        if config is None:
+            df: DataFrame = pd.read_csv(
+                filepath_or_buffer=path,
+                header=[0, 1],
+                low_memory=False,
+                dtype=str,
+                on_bad_lines="error",
+                engine="c",
+            )
+        else:
+            # QA reports diagnose only requested series, unlike POProcessor's
+            # whole-file rejection accounting. Preserve pandas' two-row header
+            # labels (including duplicate/unnamed labels) before projecting.
+            header = pd.read_csv(path, header=[0, 1], nrows=0, dtype=str, engine="c")
+            if not isinstance(header.columns, pd.MultiIndex):
+                return None, "BAD_HEADER", True
+            dtype_include = _normalize_filter(config.datatype_include, config.datatype_case_sensitive)
+            loc_include = _normalize_filter(config.location_include, config.location_case_sensitive)
+            loc_exclude = _normalize_filter(config.location_exclude, config.location_case_sensitive)
+            # Retain descriptor and time even when there are no matching
+            # measurements, so malformed clocks cannot become normal skips.
+            positions = list(range(min(2, len(header.columns))))
+            for j, (dtype_name, loc_name) in enumerate(header.columns[2:], start=2):
+                dtype_str = "" if pd.isna(dtype_name) else str(dtype_name).strip()
+                loc_str = "" if pd.isna(loc_name) else str(loc_name).strip()
+                if _datatype_allowed(dtype_str, dtype_include, config.datatype_case_sensitive) and _location_allowed(
+                    loc_str, loc_include, loc_exclude, config.location_case_sensitive
+                ):
+                    positions.append(j)
+            # Read the original two header records as ordinary rows. Dropping
+            # those records rather than using physical-line skiprows preserves
+            # quoted multiline fields and the parser's blank-line handling.
+            df = (
+                pd.read_csv(
+                    path, header=None, usecols=positions, dtype=str, low_memory=False, on_bad_lines="error", engine="c"
+                )
+                .iloc[2:]
+                .reset_index(drop=True)
+            )
+            df.columns = header.columns[positions]
     except pd.errors.EmptyDataError:
         return None, "NO_COLUMNS", True
     except UnicodeDecodeError:
@@ -564,7 +598,7 @@ def analyze_peak_csv(path: Path, config: PeakCheckConfig) -> list[PeakCheckResul
     run_meta: dict[str, str] = parse_run_meta_from_filename(path)
     run_code: str = run_meta.get("trim_run_code", path.stem)
 
-    parsed, parse_status, emit_row = _parse_po_csv(path=path)
+    parsed, parse_status, emit_row = _parse_po_csv(path=path, config=config)
     if parsed is None:
         if parse_status is not None and emit_row:
             results.append(
@@ -731,7 +765,7 @@ def analyze_stability_csv(path: Path, config: StabilityCheckConfig) -> list[Stab
     run_meta: dict[str, str] = parse_run_meta_from_filename(path)
     run_code: str = run_meta.get("trim_run_code", path.stem)
 
-    parsed, parse_status, emit_row = _parse_po_csv(path=path)
+    parsed, parse_status, emit_row = _parse_po_csv(path=path, config=config)
     if parsed is None:
         if parse_status is not None and emit_row:
             results.append(
