@@ -5,10 +5,65 @@
 | Status | Software validation in progress, synthetic evidence only |
 | Owner | Unassigned |
 | Created | 2026-12-20 |
-| Updated | 2026-12-20 |
+| Updated | 2026-12-21 |
 | Next review | 2026-12-27 |
 | Baseline | Ryan Tools main 57fd77d8, branch feat/ensemble-review-evidence |
 | Scope | Optional Python APIs. Existing RORB and TUFLOW selection, summaries, scripts and MCP tools are unchanged. |
+
+## Compare two revisions
+
+[Dependency roles](https://github.com/phantom-branch/improvement-opportunities/pull/61) and
+[report links](https://github.com/phantom-branch/improvement-opportunities/pull/63) come from
+improvement-opportunities at 6b74a25b. Ryan Tools reuses the same structured CSV reconciliation
+and verified Excel exporter as the assessment below. Run this example in a directory
+without an existing revisions.xlsx.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from ryan_library.functions import dependency_revisions as inputs
+from ryan_library.functions import result_revisions as results
+from ryan_library.functions.engineering_review import revision_tables, write_review_workbook
+
+rain = inputs.Role("Existing 1%", "rainfall")
+before = inputs.Record(role=rain, source="rain.csv", sha256=None, active=True, evidence_ref="A ledger 3")
+after = inputs.Record(role=rain, source="rain.csv", sha256=None, active=False, evidence_ref="B ledger 6")
+inventory = inputs.compare_revisions(baseline="A", candidate="B", expected=[rain], before=[before], after=[after])
+with TemporaryDirectory() as folder:
+    old, new = Path(folder) / "a.csv", Path(folder) / "b.csv"
+    header = "item,kind,location,scenario,run_id,quantity,aep_pct,value,unit,reference\n"
+    for path, run in [(old, "TP1"), (new, "TP2")]:
+        path.write_text(header + f"Q1,peak,North,Existing,{run},Flow,1,25,m3/s,peaks row 2\n", encoding="utf-8")
+    review = results.compare_revisions(
+        old,
+        new,
+        previous_revision="A",
+        current_revision="B",
+        expected_items=["Q1", "Q2"],
+        previous_links={"Q1": ("Table 2",)},
+        current_links={"Q1": ("Table 3",)},
+    )
+assert review.missing == (("A", "Q2"), ("B", "Q2"))
+assert review.affected == {"Table 2": ("Q1",), "Table 3": ("Q1",)}
+write_review_workbook(Path("revisions.xlsx"), revision_tables(dependencies=inventory, results=review))
+```
+
+Supply independent expected roles and stable result IDs required in both revisions.
+An omitted result plan means unchecked coverage. Empty plans and empty extracts are refused.
+Each missing or unexpected pair identifies the revision and item. A result absent in both
+revisions creates two gaps and no invented change. `compared_items` counts the observed union. Inspect `missing`, `unexpected` and `unmapped` even if `affected` is empty.
+Only map observed IDs. Resolve legitimate additions and removals against the issue schedule.
+The workbook repeats each result once per reference per side, or shows a placeholder.
+Filter differences to locate changes, including a new governing run with unchanged discharge.
+
+Only use a successful inventory hash when its scope matches the reviewed dependency.
+Blank means unknown. A digest cannot prove layer selection or model use. In this example,
+the activation change remains visible alongside both missing hashes. Compare the two
+sheets independently. Neither attributes result changes to a particular input.
+For project adoption follow [the separate evidence checks](https://github.com/phantom-branch/improvement-opportunities/issues/64).
+The synthetic checks in tests/functions/test_dependency_revisions.py and test_result_revisions.py
+exercise coverage, provenance, report links and workbook read-back.
 
 ## Run the combined assessment
 
