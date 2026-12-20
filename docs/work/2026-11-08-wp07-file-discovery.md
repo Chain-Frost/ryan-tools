@@ -1,5 +1,17 @@
 # WP07 — Physical discovery and truthful input outcomes
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — scoped physical discovery.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#268 → #257 → #251 formally merged; main `23fca34f`, [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed and #203/#195 closed. Native SMB and privilege limits remain in historical acceptance.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Integrated into draft PR #251 — Windows 10/SMB native acceptance recorded; parent-to-main approval outstanding |

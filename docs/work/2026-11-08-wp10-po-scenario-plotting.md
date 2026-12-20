@@ -1,5 +1,17 @@
 # WP10 — PO scenario plotting fidelity (#225)
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — scoped plotting fidelity.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#280 formally merged through #251 at `23fca34f`; #225 closed completed and [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed. Prior native source/wheel checks remain; actual SMB plotting was not newly accepted.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Native Windows source/installed-wheel acceptance passed; current parent-reconciled head pending exact-head CI/review |

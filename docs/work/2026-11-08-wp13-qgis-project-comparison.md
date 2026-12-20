@@ -1,5 +1,17 @@
 # WP13 — read-only QGIS project structural comparison
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — selected structural comparison.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#283 formally merged through #251 at `23fca34f`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed. Preserve scoped native installed-wheel acceptance. #169 remains open for other project-management features.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Implemented; 6/6 exact-head hosted CI, clear Codex review and Windows 10/Python 3.14 installed-wheel copied-wrapper acceptance PASS |
