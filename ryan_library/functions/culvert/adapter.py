@@ -20,6 +20,7 @@ from culvert_solver import (
     RoadwayProfileWeir,
     RoadwaySurface,
     RoadwayWeir,
+    resolve_manning_roughness,
 )
 
 from ...classes.culvert.crossing import (
@@ -59,6 +60,9 @@ def build_solver_barrel(definition: BarrelDefinition) -> CulvertBarrel:
             inlet_invert=definition_value.inlet_invert,
             outlet_invert=definition_value.outlet_invert,
             roughness=definition_value.roughness,
+            roughness_selection=resolve_manning_roughness(
+                CONCRETE_PIPE, override=definition_value.roughness, override_source=definition_value.roughness_source
+            ),
             material=CONCRETE_PIPE,
             inlet_coefficients=HORIZONTAL_ELLIPSE_CONCRETE_SQUARE_EDGE,
             entrance_loss_coefficient=HORIZONTAL_ELLIPSE_LOSS_SQUARE_EDGE,
@@ -75,13 +79,28 @@ def build_solver_barrel(definition: BarrelDefinition) -> CulvertBarrel:
     else:
         msg = f"Unsupported barrel definition type: {type(definition_value).__name__}"
         raise TypeError(msg)
+    material = _MATERIALS[typed_definition.material]
+    if isinstance(typed_definition, CircularBarrelDefinition):
+        selection = resolve_manning_roughness(
+            material,
+            override=typed_definition.roughness,
+            override_source=typed_definition.roughness_source,
+            nominal_diameter_mm=typed_definition.diameter_mm,
+            csp_corrugation=typed_definition.csp_corrugation,
+            allow_documented_fallback=typed_definition.allow_documented_fallback,
+        )
+    else:
+        selection = resolve_manning_roughness(
+            material, override=typed_definition.roughness, override_source=typed_definition.roughness_source
+        )
     return CulvertBarrel(
         geometry=geometry,
         length=typed_definition.length,
         inlet_invert=typed_definition.inlet_invert,
         outlet_invert=typed_definition.outlet_invert,
-        roughness=typed_definition.roughness,
-        material=_MATERIALS[typed_definition.material],
+        roughness=selection.value,
+        roughness_selection=selection,
+        material=material,
         label=typed_definition.label,
     )
 
