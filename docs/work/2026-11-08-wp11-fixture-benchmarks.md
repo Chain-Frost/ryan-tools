@@ -288,3 +288,24 @@ Remaining: actual cold/warm cache and independent phase/IPC/CPU measurements, pr
 aggregation/export with RT2-C, summary-only pre-expansion reductions for consumers requiring that product, and
 optional alternative execution comparison. Coordinate closure integration with RT2-G (#92); do not sort chronological
 intervals. Dask remains unadopted pending demonstrated benefit. No merge or release without RT2-A/#240.
+
+## 2026-12-20: TLF version, truncation and retry fixture contracts (#228)
+
+The public processor and log-summary tests exercise synthetic modern `Final Times` and 2016-era
+`SIMULATION SUMMARY` footers with UTF-8 and Windows-1252 logs, both whole-file and >10 MiB
+bounded-tail reads. The legacy fixture intentionally omits cumulative mass error rather than
+inventing a zero; both formats preserve the emitted timing, run identity and signed model clocks.
+
+Using actual disposable files (not mocked parser calls), the same processor is retried after
+a complete log is replaced with a truncated footer, then removed, then restored. The dashboard
+reports OK, SKIP, FAIL and OK respectively. A failed retry cannot retain earlier rows, and a
+successful retry must reproduce the original output. No production parser, source snapshot,
+dependency or calculation changes are required.
+
+Linux CPython 3.12.16/pandas 2.2.3 source-overlay validation at main `2fa7e069`: the complete
+metadata test module passed 41 cases (eight additional cases) in 24.50 s. The three key TLF
+implementation modules were checked against their GitHub blob SHAs; the remainder of the
+overlay is not a complete verified source checkout. Ruff format/lint and compilation passed.
+Strict typing and complete pinned-source verification are delegated to hosted PR checks;
+local Pyright is unavailable. No native Windows/SMB, licensed application or full-suite
+qualification is claimed. Keep #228 open for remaining fixture and independent report-oracle work.

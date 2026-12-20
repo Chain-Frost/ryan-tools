@@ -1,13 +1,60 @@
-# Raster provenance and QGIS utilities
+# Raster source provenance and duration styles
 
 | Field | Value |
 | --- | --- |
-| Status | Needs review: raster regression fixes checked |
+| Status | Needs review: raster-only split |
 | Owner | Unassigned |
 | Created | 2026-12-07 |
 | Updated | 2026-12-20 |
 | Next review | 2026-12-27 |
-| Baseline | main / origin/main `3090d040`; branch `feat/raster-provenance-qgis-tools` |
+| Baseline | main `d12b160f`; branch `feat/raster-provenance-qgis-tools`; combined head `747ecfc8` retained in ancestry |
+
+## Current scope and next action — 2026-12-20
+
+[PR #392](https://github.com/Chain-Frost/ryan-tools/pull/392) is now deliberately
+raster-only: optional maximum-raster source outputs, source-product exclusion
+and collision detection, and opt-in duration QML styling for the maintained
+median wrapper. The existing workflow parser accepts duration-first and
+TP-first input names. Original-input legends drive style classes, and dry runs
+and existing-output refusals retain their previous protections. No new
+wheel/MCP script is introduced. The global logging behaviour and pandas
+compatibility are already delivered by [#422](https://github.com/Chain-Frost/ryan-tools/pull/422)
+at main `c09b67e7` with exact-head CI.
+
+The later combined head `747ecfc8` retains the copied-wrapper and QGIS receipt and remains an actual ancestor for traceability.
+The split is based on current main and keeps only selected raster changes.
+The overlapping repository-only QGIS whole-project repather, its tests and
+guide, and proposed QGIS/Excel resource gitlinks are **excluded** from this
+delivery; existing [#371](https://github.com/Chain-Frost/ryan-tools/pull/371)
+owns that repather/resource coordination and must retain its existing
+acceptance/owner-approval gates. The original repather variant and proposed
+pins remain in #392's original history and the local backup stashes. The
+existing project/version/dependency and submodule state from main is preserved:
+no version bump or submodule update. Resource approvals and external
+application qualification are not part of the raster merge.
+
+Validation of the retained code and test blobs before publishing: Linux
+CPython 3.13.5 / GDAL 3.10.3 / Rasterio 1.5.2, pinned synthetic raster fixture
+`b7fca6986abb870564452c6ed8f886461e2e8a10`, run against
+an installed-source overlay with the exact #392 raster blobs. The nine changed
+Python files passed Ruff lint/format and strict Pyright. The focused group
+passed 29 tests, including #422's logging regression; four Windows-only
+mapped-drive/UNC spelling cases were skipped. No fresh complete-tree package
+build, Windows/application replay or exact-head hosted result is claimed.
+The preceding `d36e33d2` combined-head receipt includes a tested local wheel,
+copied wrappers and QGIS Linux style readback; those are historical results,
+not proof for the new split SHA.
+
+Next action: require successful exact-head hosted CI including Package and
+an independent fresh review of the raster-only split. Keep remaining
+representative project and Windows desktop/UNC acceptance explicit, and
+handle the excluded work under #371. No related resource merge or pin
+approval is inferred.
+
+## Historical combined-scope evidence (retained; not the current delivery)
+
+The following describes the original branch contents and evidence before this
+split; all scope, pins and delivery statements below are historical.
 
 ## Outcome and scope
 
