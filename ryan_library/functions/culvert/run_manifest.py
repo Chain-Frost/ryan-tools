@@ -199,15 +199,17 @@ def _publish_run(staged: Path, directory: Path, workflow: str) -> None:
     # and prevent competing writers for this workflow.
     with pending.open("x", encoding="utf-8") as stream:
         stream.write("Publication incomplete until this marker is removed. Do not edit or reuse this run.\n")
-    published: list[str] = []
+    attempted: list[str] = []
     try:
         # Files are staged on the destination filesystem; publish manifest last.
         for name in names:
+            # Track the in-flight destination before link creation: an interruption
+            # after the syscall succeeds must not leave a legacy-looking partial run.
+            attempted.append(name)
             os.link(staged / name, directory / name)
-            published.append(name)
     except BaseException as exc:
         # Roll back only our own hard links. Retain the pending marker if cleanup fails.
-        for name in reversed(published):
+        for name in reversed(attempted):
             target = directory / name
             if target.exists() or target.is_symlink():
                 if target.is_symlink() or not target.samefile(staged / name):

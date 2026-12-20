@@ -87,3 +87,7 @@ stack passes and merges; preserve Git history by merging #405 into #418 before t
 ### 2026-12-20 – stack integration
 
 #405 exact-head independent review passed, and its 22 focused Linux tests and Ruff checks passed in the preceding session. No separate hosted run appeared on the stacked PR. Squash-merged into #418 at `0b849f28` (repository prohibits merge commits through the PR merge endpoint). Regional workbook #419 has merged. Reconcile the entire culvert stack against main `89b27cf224d0b07a70bd01d87ac4550701312031` with only the fourteen intended paths changed; retain all main-only files and both programme register rows. Final integrated main-target CI and review are required before merging #414 to main. Native Excel/SMB remains separate; #48 is not a gate.
+
+### Final integration review corrections
+
+At `f7992bcc`, local 124 culvert tests passed; hosted policy flagged workbook row tuple typing, and independent review identified interruption immediately after hard-link creation but before tracking the published name. Track attempted links before creation; only clean up owned links and retain the pending marker if ownership or cleanup cannot be confirmed. Add scenario-first-link interruption fault injection and type-safe workbook row maps. Local exact-source overlay: 125 culvert tests passed, Ruff 0.16.6 and scoped strict Pyright (including tests) passed. Await fresh hosted checks and independent review before main merge.

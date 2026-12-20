@@ -331,10 +331,10 @@ def test_wrapper_rating_defaults_support_low_flow_scenario(tmp_path: Path, use_d
         assert selection["adopted_roughness_manning_n"] == 0.013
     workbook = load_workbook(output / "rating_audit.xlsx", read_only=True)
     try:
-        adopted = dict(workbook["Adopted Parameters"].values)
+        adopted = {str(row[0]): row[1] for row in workbook["Adopted Parameters"].values}
         assert adopted["[0].group_roughness[0].adopted_roughness_manning_n"] == selection["adopted_roughness_manning_n"]
         assert adopted["[0].group_roughness[0].roughness_selection_basis"] == selection["roughness_selection_basis"]
-        inputs = dict(workbook["Effective inputs"].values)
+        inputs = {str(row[0]): row[1] for row in workbook["Effective inputs"].values}
         assert inputs["effective_project.source"] == "Optional project source"
         assert inputs["effective_project.crossings[0].notes"] == "Optional crossing note"
         if use_default:

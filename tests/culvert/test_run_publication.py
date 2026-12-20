@@ -135,3 +135,26 @@ def test_failed_rollback_preserves_marker_and_refuses_reuse(tmp_path: Path, monk
         export_run_audit_workbook(source, destination / "rating_audit.xlsx", "rating")
     with pytest.raises(FileExistsError), staged_run(destination, "rating"):
         pytest.fail("Interrupted run must not be overwritten.")
+
+
+def test_interrupt_after_first_link_cannot_leave_legacy_scenario(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "run"
+    destination.mkdir()
+    (destination / "unrelated.txt").write_text("keep", encoding="utf-8")
+    link = os.link
+
+    def interrupt_after_link(source: Path, target: Path) -> None:
+        link(source, target)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(os, "link", interrupt_after_link)
+    with pytest.raises(KeyboardInterrupt), staged_run(destination, "scenario") as stage:
+        _seal(stage, "scenario", [])
+    assert [path.name for path in destination.iterdir()] == ["unrelated.txt"]
+    assert (destination / "unrelated.txt").read_text(encoding="utf-8") == "keep"
+    monkeypatch.setattr(os, "link", link)
+    with staged_run(destination, "scenario") as stage:
+        _seal(stage, "scenario", [])
+    assert (destination / "scenario_manifest.json").is_file()
