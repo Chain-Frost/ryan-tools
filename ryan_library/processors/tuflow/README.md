@@ -632,8 +632,10 @@ for bounded data inspection (see the manifest for identity and schema).
 is not a bounded reader for a large dataset.
 
 The separate sampled closure API reduces each file using the existing strict
-sample-count-above-threshold and timestep rules, then applies the existing
-exact TP/duration summary to the complete reduced population. Its thresholds
+sample-count-above-threshold and timestep rules. It batches complete
+locations after parsing, so temporary reduction frames can be smaller
+while a location with many samples stays together. It then applies the exact
+TP/duration summary to the complete reduced population. Its thresholds
 must be finite; negative and zero values are valid. It refuses duplicate
 event groups across source files and does not implement chronological
 intervals, annualisation or a median of partition medians. The ordinary

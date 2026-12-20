@@ -8,11 +8,13 @@ alternative to the existing parallel collection workflows.
 
 __lazy_modules__: list[str] = ["pandas"]
 
+from bisect import bisect_left, bisect_right
 from collections.abc import Collection, Iterable, Iterator
 from math import isfinite
 from pathlib import Path
 
 import pandas as pd
+from loguru import logger
 from pandas import DataFrame
 
 from ...classes.suffixes_and_dtypes import SuffixesConfig
@@ -22,6 +24,7 @@ from ...processors.tuflow.base_processor import BaseProcessor
 from ...processors.tuflow.parquet_bundle import write_processor_stream
 
 _EVENT_COLUMNS = ["out_path", "trim_runcode", "Location", "AEP", "Duration", "TP"]
+_SAMPLED_REDUCTION_BATCH_ROWS = 65_536
 
 
 def _iter_po_processors(paths: Iterable[Path], locations: Collection[str] | None) -> Iterator[BaseProcessor]:
@@ -54,6 +57,40 @@ def export_po_parquet(
     return write_processor_stream(_iter_po_processors(paths, locations), destination)
 
 
+def _reduce_po_file(frame: DataFrame, thresholds: list[float], measurement_type: str) -> DataFrame:
+    """Keep each location intact while bounding temporary reduction frames."""
+    if len(frame) <= _SAMPLED_REDUCTION_BATCH_ROWS:
+        return calculate_threshold_durations(frame, thresholds, measurement_type)
+
+    # The PO parser sorts rows by location; each location is one contiguous
+    # block. Search the existing column so batch planning needs no row index.
+    positions = range(len(frame))
+    locations = frame["Location"].iloc
+    measurement = measurement_type.lower()
+    found_measurement = False
+    frames: list[DataFrame] = []
+    start = 0
+    while start < len(frame):
+        stop = min(start + _SAMPLED_REDUCTION_BATCH_ROWS, len(frame))
+        if stop < len(frame) and locations[stop - 1] == locations[stop]:
+            location = locations[stop]
+            stop = bisect_left(positions, location, lo=start, hi=stop, key=locations.__getitem__)
+            if stop == start:
+                # The first location alone exceeds the target. Its complete
+                # sample sequence is required for the exact event reduction.
+                stop = bisect_right(positions, location, lo=start, key=locations.__getitem__)
+        batch = frame.iloc[start:stop]
+        if any(str(name).strip().lower() == measurement for name in batch["Type"].unique()):
+            found_measurement = True
+            reduced = calculate_threshold_durations(batch, thresholds, measurement_type)
+            if not reduced.empty:
+                frames.append(reduced)
+        start = stop
+    if not found_measurement:
+        logger.warning("No PO rows found for measurement type '{}'. Skipping.", measurement_type)
+    return pd.concat(frames, ignore_index=True) if frames else DataFrame()
+
+
 def build_sampled_po_closure_tables(
     paths: Iterable[Path],
     thresholds: list[float],
@@ -63,8 +100,9 @@ def build_sampled_po_closure_tables(
 ) -> tuple[DataFrame, DataFrame]:
     """Reduce each PO file before assembling the exact sampled-event population.
 
-    Uses the existing sample-count/timestep definition (not interpolated
-    intervals). Refuse duplicate event groups across files, which could not be
+    Uses the existing sampled count and timestep definition. Large files are
+    reduced in batches of complete locations after parsing. Refuse duplicate
+    event groups across files, which could not be
     independently reduced. All TP observations remain available to the shared
     summary; no approximate or partition-median statistics are introduced.
     Returns compact duration observations and the standard summary.
@@ -75,7 +113,7 @@ def build_sampled_po_closure_tables(
     frames: list[DataFrame] = []
     seen: set[tuple[object, ...]] = set()
     for processor in _iter_po_processors(paths, locations):
-        reduced = calculate_threshold_durations(processor.df, thresholds, measurement_type)
+        reduced = _reduce_po_file(processor.df, thresholds, measurement_type)
         del processor
         if reduced.empty:
             continue
