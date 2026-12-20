@@ -71,7 +71,7 @@ These documents stay near the code they describe so that browsing a target direc
 | DataFrame examples | [DataFrame examples](../examples/dataframes/README.md) | Table assembly and Excel/Parquet export helpers |
 | Rock-protection lookup data | [Outlet rock-protection data](../ryan_library/functions/data/README.md) | Source, interpretation and limits of the bundled multi-pipe lookup tables |
 | Maintenance benchmarks | [Benchmark guide](../repo-scripts/benchmarks/README.md) | Running and interpreting file-collection or DataFrame backend benchmarks |
-| Accepted temporary PyTuflow wheel | [Vendored PyTuflow wheel and provenance](../repo-scripts/wheels/pytuflow/0121101650fd8e931af8d09cadb23bd43f6fefbd/README.md) | Immutable third-party parser wheel, checksum verification, GitHub Actions build provenance and retirement policy |
+| Accepted temporary PyTuflow wheel | [Vendored PyTuflow wheel and provenance](../repo-scripts/wheels/pytuflow/14b4bc08fe016c1f5af28be49954008a56d23e64/README.md) | Immutable third-party parser wheel, checksum verification, GitHub Actions build provenance and retirement policy |
 | Superseded PyTuflow 1.3.1 wheel | [Prior 4ca2dbe provenance](../repo-scripts/wheels/pytuflow/4ca2dbe35c1d7e6a1c7b7150fbea622b1aa0ddb0/README.md) | Retained historical artifact; no longer selected for installation |
 | Superseded PyTuflow 1.3.0 wheel | [Prior 887534ea provenance](../repo-scripts/wheels/pytuflow/887534ea8c15b80d185a38a7ead1d42ab42a7167/README.md) | Retained historical artifact; no longer selected for installation |
 | 3D similarity transformations | [Similarity transform API](GEOMETRY_SIMILARITY.md) | Supported fit function, parameters and transform conventions |
@@ -255,6 +255,7 @@ main README links and paths and verifies that every tracked Markdown document is
 - [Office protection safety work](work/2026-11-04-office-protection-safety-199.md): issue #199 implementation and validation.
 
 - [PyTuflow PR #17 1.3.1 dependency refresh](work/2026-11-15-pytuflow-pr17-131.md)
+- [PyTuflow 1.3.1 optional mesh wheel](../repo-scripts/wheels/pytuflow/14b4bc08fe016c1f5af28be49954008a56d23e64/README.md)
 - [PyTuflow 1.3.1 vendored artifact](../repo-scripts/wheels/pytuflow/0121101650fd8e931af8d09cadb23bd43f6fefbd/README.md)
 
 - [Python 3.11–3.14 compatibility migration](work/2026-11-24-python311-compatibility.md) — current cross-repository delivery and validation.

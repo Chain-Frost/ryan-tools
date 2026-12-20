@@ -126,7 +126,7 @@ def normal_install_commands(
             "--only-binary=h5py",
             *python315_h5py_options(),
             package,
-            pinned_parser,
+            f"{pinned_parser}[mesh]",
         ]
     )
     return commands
@@ -143,7 +143,8 @@ def installation_verification_commands(*, disable_bytecode: bool = False) -> lis
             "-c",
             (
                 "from ryan_library.functions.tuflow.pytuflow_compatibility "
-                "import require_validation_api; print(require_validation_api().diagnostic.message)"
+                "import require_validation_api; print(require_validation_api().diagnostic.message); "
+                "import pyvista, vtk; print('PyVista', pyvista.__version__, 'VTK', vtk.vtkVersion.GetVTKVersion())"
             ),
         ],
     ]

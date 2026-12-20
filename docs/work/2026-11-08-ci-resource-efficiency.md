@@ -5,15 +5,17 @@
 **Status** — #450 merged at `5ad6d093`. The Windows comparison matched all 5,043 JUnit cases per endpoint.
 The [merged workflow](https://github.com/Chain-Frost/ryan-tools/actions/runs/50642529176) passed.
 
-**Next review** — 2026-12-23. Review [#452](https://github.com/Chain-Frost/ryan-tools/pull/452).
+**Next review** — 2026-12-23. Check the optional mesh rollout after [#452](https://github.com/Chain-Frost/ryan-tools/pull/452) merged.
 The [reader ownership review](https://github.com/Chain-Frost/ryan-tools/issues/449#issuecomment-7889237611)
 identified duplicate parser coverage. The consumer branch retains 53 of 127 function cases and the
 [reader guide](../../ryan_library/functions/RORB/README.md#reader-test-ownership) records the split.
 All 53 passed locally. All 74 removed case names were present in 163 passing PyRORB cases.
 The [paired Windows trial](https://github.com/Chain-Frost/ryan-tools/issues/451#issuecomment-7889733556)
 matched 4,912 hosted and profiling cases per profile on each endpoint. Omitting PyVista and its dependencies
-saved about 319 MB of recorded files per job. The accepted parser still requires it, so the trial matrix
-was removed. Keep normal CI and the user installation fully resolved.
+saved about 319 MB of recorded files per job. The former wheel required the mesh stack. The new
+[optional mesh build](https://github.com/Chain-Frost/PyTuflow/pull/81) preserves the parser payload.
+Both standard installers and developer requirements select mesh support. CI uses the base wheel with
+normal dependency resolution and checks that the rendering stack stays absent.
 
 #272/#274 merged in main and #251 delivered at `23fca34f`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed. Retain #292's earlier inventory check, mandatory outcome gate, coverage and wheel checks. Further dependency experiments are deferred unless selected.
 

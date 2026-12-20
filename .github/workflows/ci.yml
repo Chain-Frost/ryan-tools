@@ -251,6 +251,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python repo-scripts/vendor_pytuflow_wheel.py --installed
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from importlib.util import find_spec; assert all(find_spec(n) is None for n in ('pyvista', 'vtk', 'vtkmodules'))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Ruff, workflow syntax, documentation and logging already passed preflight.
           # Large configuration changes can select every file. Bound command-line
           # length as well as avoiding Windows' environment-variable length limit.
@@ -405,6 +409,10 @@ jobs:
         shell: pwsh
         run: |
           python repo-scripts/vendor_pytuflow_wheel.py --installed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from importlib.util import find_spec; assert all(find_spec(n) is None for n in ('pyvista', 'vtk', 'vtkmodules'))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Preserve the focused profiling regression excluded by the broad GIS boundary

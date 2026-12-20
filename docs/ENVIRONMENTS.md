@@ -55,7 +55,7 @@ For an end user, double-click [install-from-pypi.bat](../install-from-pypi.bat)
 
 This installs the current published `ryan-tools[mcp]` package from PyPI,
 the upstream QGIS MCP Python bridge and the [verified, local PyTuflow wheel](../repo-scripts/pytuflow-requirement.txt),
-built from exact contributor commit `0121101650fd` for upstream PR #17,
+built from fork commit `14b4bc08fe01` with the `mesh` extra (PyVista and VTK),
 using the highest installed Python 3 by default (overrideable with `RYAN_TOOLS_PYTHON`). Pip enforces Python-version metadata; Python versions below 3.11 are unsupported.
 On Windows CPython 3.15, the GIS bootstrap and normal package resolution also offer a hash-identified h5py 3.16.0 wheel from the existing GIS wheel provider's release using `--find-links`. Its index does not expose that wheel. Pip selects the compatible version, including newer compatible wheels from the indexes as they become available. Windows Python 3.11–3.14 retains its established h5py bound.
 
@@ -86,10 +86,10 @@ existing wheel without rebuilding. These commands do not replace developer
 editable installs (`pip install -r requirements.txt`).
 
 The vendored dependency wheel is checked into ordinary Git under
-[`repo-scripts/wheels/pytuflow/`](../repo-scripts/wheels/pytuflow/0121101650fd8e931af8d09cadb23bd43f6fefbd/README.md).
+[`repo-scripts/wheels/pytuflow/`](../repo-scripts/wheels/pytuflow/14b4bc08fe016c1f5af28be49954008a56d23e64/README.md).
 Run the repository requirements from the repository root, including if the checkout path contains spaces.
 A missing or corrupt wheel fails verification; installation never silently falls back to source code.
-Plain `pip install ryan-tools` resolves the published `pytuflow>=1.2,<2` version range through PyPI.
+Plain `pip install ryan-tools` resolves the published `pytuflow>=1.2` version range through PyPI.
 It does **not** automatically discover the wheel stored beside these repository scripts.
 That normal PyPI contract is unchanged; use the repository installer to require the accepted fork.
 
@@ -209,6 +209,11 @@ All required final-commit checks still apply to draft PRs. Batch related changes
 See the [CI work record](work/2026-11-08-ci-resource-efficiency.md) for delivery and validation evidence.
 
 ### CI dependency profiles
+
+Both normal installers and `requirements.txt` request the pinned parser with its `mesh` extra.
+The hosted, typing and dependency jobs use its base wheel. CI checks that PyVista and VTK are absent.
+The Windows dependency job also checks a dry-run resolution of the full mesh extra.
+The parser payload matches `0121101650fd` byte for byte. Only the packaging metadata changed.
 
 Windows CI runs [`ci_gis_bootstrap.py`](../repo-scripts/ci_gis_bootstrap.py) around the existing binary GIS installation
 command. A failed download qualifies for recovery only when pip reports HTTP 502, 503 or 504 for a Fiona, Rasterio or
