@@ -179,10 +179,10 @@ def load_tuflow_data(
     )
 
     if not files:
-        print(f"No files found matching types {list(data_types)} in {[str(p) for p in path_objects]}")
+        logger.info("No files found matching types {} in {}", list(data_types), [str(p) for p in path_objects])
         return ProcessorCollection()
 
-    print(f"Found {len(files)} file(s) matching types {list(data_types)}")
+    logger.info("Found {} file(s) matching types {}", len(files), list(data_types))
 
     # Process files
     collection = ProcessorCollection()
@@ -204,7 +204,7 @@ def load_tuflow_data(
     if locations:
         collection.filter_locations(locations)
 
-    print(f"Loaded {len(collection.processors)} processor(s).")
+    logger.info("Loaded {} processor(s).", len(collection.processors))
     return collection
 
 
@@ -425,7 +425,7 @@ def run_culvert_mean_peaks(
 
     maximums_df: pd.DataFrame = collection.combine_1d_maximums()
     if maximums_df.empty:
-        print("No maximums data found for mean peak calculation.")
+        logger.info("No maximums data found for mean peak calculation.")
         return pd.DataFrame(), pd.DataFrame()
 
     aep_dur_mean: pd.DataFrame = find_culvert_aep_dur_mean(aggregated_df=maximums_df)
@@ -475,10 +475,10 @@ def run_log_summary(
             logger.warning(f"Skipping non-directory path: {root}")
 
     if not all_files:
-        print("No .tlf log files found.")
+        logger.info("No .tlf log files found.")
         return pd.DataFrame()
 
-    print(f"Found {len(all_files)} log file(s).  Processing serially...")
+    logger.info("Found {} log file(s). Processing serially...", len(all_files))
 
     results: list[LogFileProcessingResult] = []
     for logfile in all_files:
@@ -490,7 +490,9 @@ def run_log_summary(
         processing_results=results,
     )
     ok_count: int = sum(1 for r in results if r.status == "OK")
-    print(f"Processed {len(all_files)} log(s): {ok_count} completed, {len(all_files) - ok_count} skipped/failed.")
+    logger.info(
+        "Processed {} log(s): {} completed, {} skipped/failed.", len(all_files), ok_count, len(all_files) - ok_count
+    )
     return summary_df
 
 
@@ -542,23 +544,23 @@ def run_closure_durations(
     )
 
     if not collection.processors:
-        print("No PO processors found.")
+        logger.info("No PO processors found.")
         return pd.DataFrame(), pd.DataFrame()
 
     po_df: pd.DataFrame = collect_po_data(collection=collection)
 
     if po_df.empty:
-        print("No PO data found after collection.")
+        logger.info("No PO data found after collection.")
         return pd.DataFrame(), pd.DataFrame()
 
-    print(f"Calculating closure durations for {len(thresholds)} threshold(s)...")
+    logger.info("Calculating closure durations for {} threshold(s)...", len(thresholds))
     durations_df: pd.DataFrame = calculate_threshold_durations(
         po_df=po_df,
         thresholds=thresholds,
         measurement_type=data_type,
     )
     if durations_df.empty:
-        print(f"No exceedances found for measurement type '{data_type}'.")
+        logger.info("No exceedances found for measurement type '{}'.", data_type)
         return pd.DataFrame(), pd.DataFrame()
 
     summary_df: pd.DataFrame = summarise_results(df=durations_df)
@@ -643,10 +645,10 @@ def run_timeseries_stability(
         result_type_globs=result_type_globs,
     )
     if not files:
-        print("No timeseries CSV files found for stability checking.")
+        logger.info("No timeseries CSV files found for stability checking.")
         return pd.DataFrame()
 
-    print(f"Running stability checks on {len(files)} file(s) serially...")
+    logger.info("Running stability checks on {} file(s) serially...", len(files))
     all_rows: list[dict[str, object]] = []
     for csv_path, rt in files:
         if rt == "Q":
@@ -656,7 +658,7 @@ def run_timeseries_stability(
         all_rows.extend(flatten_stability_results(results=results))
 
     if not all_rows:
-        print("No matching data columns after filters.")
+        logger.info("No matching data columns after filters.")
         return pd.DataFrame()
 
     return pd.DataFrame(data=all_rows)
@@ -723,17 +725,17 @@ def run_timeseries_peaks_check(
 
     files: list[Path] = collect_po_csv_files(paths_to_process=path_objects, csv_glob=csv_glob)
     if not files:
-        print(f"No files matched '{csv_glob}' in the provided directories.")
+        logger.info("No files matched '{}' in the provided directories.", csv_glob)
         return pd.DataFrame()
 
-    print(f"Running peak checks on {len(files)} PO CSV file(s) serially...")
+    logger.info("Running peak checks on {} PO CSV file(s) serially...", len(files))
     all_rows: list[dict[str, object]] = []
     for csv_path in files:
         results: list[PeakCheckResult] = analyze_peak_csv(path=csv_path, config=config)
         all_rows.extend(flatten_peak_results(results=results))
 
     if not all_rows:
-        print("No matching data columns after filters.")
+        logger.info("No matching data columns after filters.")
         return pd.DataFrame()
 
     out_df = pd.DataFrame(data=all_rows)
@@ -782,11 +784,11 @@ def plot_hydrographs(
     import matplotlib.pyplot as plt
 
     if df.empty:
-        print("No data to plot.")
+        logger.info("No data to plot.")
         return
 
     if time_col not in df.columns or value_col not in df.columns:
-        print(f"Required columns '{time_col}' and/or '{value_col}' not found in DataFrame.")
+        logger.warning("Required columns '{}' and/or '{}' not found in DataFrame.", time_col, value_col)
         return
 
     _fig, ax = plt.subplots(figsize=(12, 6))

@@ -65,6 +65,8 @@ are removed alongside their `.gitmodules` entries; do not reintroduce them or lo
 - Log visibility is controlled by sink levels, not by eager versus parameterized message formatting. Do not treat
   `SUCCESS` as a formatting exception.
 - Standalone scripts and wrappers own user configuration and logging setup; orchestrators may coordinate library workflows but reusable functions and processors do not configure process logging.
+- Direct library calls show `WARNING` and higher on Loguru's default stderr sink. Explicit sink configuration
+  controls its own levels. Use `INFO` for routine per-item progress and reserve `SUCCESS` for workflow outcomes.
 - Use console level `SUCCESS` for concise AI/MCP output. File sinks default to `INFO`; select `DEBUG` explicitly
   when detailed diagnostics are needed, and preserve those records independently of console visibility.
 - Notebook logging must be safe to reconfigure when cells are rerun and must not require multiprocessing.
