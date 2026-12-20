@@ -134,6 +134,7 @@ def read_wa_curves(
     durations: tuple[int, ...],
     *,
     include_evidence: bool = False,
+    include_shorter: bool = False,
 ) -> dict[tuple[str, str], RainfallCurve]:
     """Read exact native events for points or polygons. Verify the file once per batch.
 
@@ -142,7 +143,9 @@ def read_wa_curves(
     Set include_evidence=True to retain the native window, geometry fingerprint,
     positive cell count, weighting basis and band packing in each curve. Index
     stops are exclusive. Point weights are dimensionless. Store the exact input
-    geometry separately to reproduce a polygon extraction.
+    geometry separately to reproduce a polygon extraction. For nested storms,
+    include_shorter also retrieves all native anchors up to the longest requested
+    duration for each token. Every explicit target must still exist.
     """
     _validate_request(sites, tokens, durations)
     result: dict[tuple[str, str], RainfallCurve] = {}
@@ -161,7 +164,16 @@ def read_wa_curves(
                 for token in tokens:
                     anchors: list[DepthAnchor] = []
                     packing: list[NativeBand] = []
-                    for duration in durations:
+                    selected = durations
+                    if include_shorter:
+                        selected = tuple(
+                            sorted(
+                                set(durations).union(
+                                    minute for label, minute in bands if label == token and minute <= durations[-1]
+                                )
+                            )
+                        )
+                    for duration in selected:
                         if (token, duration) not in bands:
                             msg = f"Unknown native event {token!r} at {duration} minutes"
                             raise ValueError(msg)
