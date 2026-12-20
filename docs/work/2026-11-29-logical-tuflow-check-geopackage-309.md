@@ -1,5 +1,17 @@
 # Logical TUFLOW check GeoPackage comparison #309
 
+## Current delivery status — 2026-12-20
+
+**Status:** Merged report-only software; project/UNC gate open.
+
+**Next review:** 2027-01-03 or when the specified evidence or owner decision becomes available.
+
+[#358](https://github.com/Chain-Frost/ryan-tools/pull/358) formally merged via #387 at `3c97400c`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/50569686631) passed. #309 remains open for genuine project and UNC qualification; no deletion/restoration of logical matches or production equivalence is claimed.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Active |

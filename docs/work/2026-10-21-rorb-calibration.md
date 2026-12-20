@@ -1,5 +1,17 @@
 # Generalised RORB calibration
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — scoped reader/calibration acceptance.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+[#365](https://github.com/Chain-Frost/ryan-tools/pull/365) merged and the #345/#348/#346 closeouts retain the actual archive and published-wheel acceptance. #349 native STM comparison and broader PyRORB trial-planning/physical applicability are separate; no further archive replay or native launch required.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | #365 merged and released; bounded native and archive acceptance complete; wider calibration/physical applicability separate |

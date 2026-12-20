@@ -1,5 +1,17 @@
 # Rainfall loss screening: BoM / ARR 2026
 
+## Current delivery status — 2026-12-20
+
+**Status:** Merged climate-loss software; rainfall/engineering gates open.
+
+**Next review:** 2027-01-03 or when the specified evidence or owner decision becomes available.
+
+[#332](https://github.com/Chain-Frost/ryan-tools/pull/332) formally merged through #365 at `03b50c6f`; #322 closed with 44 matched ARR report rows ([receipt](https://github.com/Chain-Frost/ryan-tools/issues/322#issuecomment-7879218154)). #317 original BoM source and #319 native loss timing/pruning remain open. No new site evidence or native launch.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 **Owner:** hydrology implementation
 **Started:** 2026-11-16
 **Updated:** 2026-12-01

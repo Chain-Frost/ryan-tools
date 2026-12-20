@@ -1,5 +1,17 @@
 # WP09 — PO closure population and scenario identity (#215)
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — scoped closure population fix.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#281 formally merged via #251 at `23fca34f`; #215 closed completed and [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed. Retain native acceptance; #92 has subsequently delivered via #387 and #249 remains separately open.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Scoped implementation complete; Windows 10 native acceptance PASS; draft parent integration tracked by PR #281 |

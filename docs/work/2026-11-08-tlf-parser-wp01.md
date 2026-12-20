@@ -1,5 +1,17 @@
 # WP01 — TLF parser metadata reliability and diagnostics
 
+## Current delivery status — 2026-12-20
+
+**Status:** Merged parser metadata; optional HPC native/SMB gate remains.
+
+**Next review:** 2027-01-03 or when the specified evidence or owner decision becomes available.
+
+#251 merged to main at `23fca34f`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed and #239/#224/#231 are closed completed. Keep optional HPC companion scanning disabled by default and do not claim native share/active-writer performance qualification.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | #239/#224/#231 implemented; staging into draft #251 for combined validation, with native HPC/SMB acceptance still open |

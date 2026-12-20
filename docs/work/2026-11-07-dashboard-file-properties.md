@@ -1,5 +1,17 @@
 # Shared dashboard defaults and background file properties
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — dashboard foundation delivery.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#183 merged at `312c7f51`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42381640396) passed. The historical local test receipt is retained; later scoped operational dashboard work under #198 is separate.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 - Status: Needs review; clean local validation complete.
 - Owner: ChatGPT / maintainer.
 - Updated: 2026-11-07.
