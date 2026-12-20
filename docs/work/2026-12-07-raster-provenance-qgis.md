@@ -2,11 +2,11 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Needs review: checked single-PR branch |
+| Status | Needs review: raster regression fixes checked |
 | Owner | Unassigned |
 | Created | 2026-12-07 |
-| Updated | 2026-12-07 |
-| Next review | 2026-12-14 |
+| Updated | 2026-12-20 |
+| Next review | 2026-12-27 |
 | Baseline | main / origin/main `3090d040`; branch `feat/raster-provenance-qgis-tools` |
 
 ## Outcome and scope
@@ -145,3 +145,19 @@ to main, Excel resources are returned to its recorded `6cb86e7` and QGIS
 resources to `1f3bd8b`; both included updates remain available through the PR's
 published pins. The separate QGIS plugin directory remains locally excluded.
 Hosted checks are tracked on the final PR head in its description. No merge.
+
+
+### 2026-12-20
+
+Fixed both PR #392 review findings. Maximum discovery excludes planned provenance
+rasters even when source generation is disabled or search globs overlap. Duration
+styles use the workflow's filename parser and support both duration and TP orders.
+The new cases reproduced three failures before the fixes. Afterward, 56 focused
+Python 3.13/Linux tests passed with four Windows-only path cases skipped. Ruff
+and strict Pyright passed on the changed Python files. The environment became
+unavailable before the verification rebuild could finish.
+
+The previous Windows Python 3.11 CI run stopped in an unrelated reporting-location
+logging test. This stopped the dependent Hosted tests and MCP smoke checks. Review
+the new PR head's checks, verify the wheel and native QGIS readback, and review the
+included resource pins before acceptance.

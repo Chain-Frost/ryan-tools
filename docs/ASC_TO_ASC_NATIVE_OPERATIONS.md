@@ -80,7 +80,9 @@ output rather than enabling it.
 The configurable maximum-search wrapper also supports `--source`,
 `--no-source`, and the editable `WRITE_SOURCE_RASTERS` setting. Source output
 is disabled in the maintained generic wrapper by default and can be enabled in
-project copies that require per-cell maximum provenance.
+project copies that require per-cell maximum provenance. Input globs exclude
+the planned source rasters for all configured searches, including reruns with
+`--no-source`.
 
 For the mean-then-maximum and median-then-maximum workflows, source output is
 propagated through both stages. Per-duration statistic source rasters identify
@@ -91,7 +93,8 @@ the generated mean or median files.
 
 The median wrapper optionally writes QGIS duration styles with `--style-source`
 (or `STYLE_SOURCE_RASTERS = True`). Source output must remain enabled. Each
-adjacent QML groups contiguous original-source IDs by storm duration, hides
+adjacent QML groups contiguous original-source IDs by storm duration using the
+workflow's filename parser. Duration and TP can appear in either order. It hides
 NoData ID 0 and uses repeatable colours controlled by `--style-seed` /
 `SOURCE_STYLE_RANDOM_SEED`. Styling is disabled by default. Only the planned
 median and maximum source outputs are styled after both raster stages succeed;

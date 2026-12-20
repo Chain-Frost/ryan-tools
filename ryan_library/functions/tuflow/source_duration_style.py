@@ -9,15 +9,12 @@ import colorsys
 import csv
 import hashlib
 import random
-import re
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-SOURCE_TOKEN_PATTERN = re.compile(
-    r"(?:_|[+])(?P<duration>\d+(?:\.\d+)?(?:m|h|hr))(?:_|[+])TP\d+(?=[_+.]|$)", re.IGNORECASE
-)
+from ...classes.tuflow_string_classes import TuflowStringParser
 
 
 @dataclass(slots=True, frozen=True)
@@ -30,11 +27,12 @@ class DurationStyleClass:
 
 def _source_duration(source_file: str) -> str:
     """Extract a duration such as ``0360m`` from an original source path."""
-    match = SOURCE_TOKEN_PATTERN.search(Path(source_file).name)
-    if match is None:
+    parser = TuflowStringParser(source_file)
+    duration = parser.duration.original_text if parser.duration is not None else None
+    if not duration or parser.tp is None:
         message = f"Could not find a storm duration and temporal pattern in source_file: {source_file!r}"
         raise ValueError(message)
-    return match.group("duration")
+    return duration.removesuffix(".")
 
 
 def _random_style_colours(count: int, seed: int) -> list[str]:

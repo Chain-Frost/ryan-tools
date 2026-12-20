@@ -18,6 +18,8 @@ from ryan_library.orchestrators.tuflow.asc_to_asc_batch import (
     run_raster_operation_stage,
 )
 
+from ...functions.tuflow.asc_to_asc_raster_operations import source_output_paths
+
 
 @dataclass(slots=True, frozen=True)
 class MaxSearch:
@@ -80,7 +82,7 @@ def discover_max_jobs(
         msg = "No maximum searches were configured"
         raise ValueError(msg)
 
-    jobs: list[RasterOperationJob] = []
+    planned_outputs: list[tuple[MaxSearch, Path, Path]] = []
     seen_outputs: set[Path] = set()
     for search in searches:
         if Path(search.input_glob).is_absolute():
@@ -93,12 +95,19 @@ def discover_max_jobs(
             msg = f"Multiple searches produce the same output: {output_file}"
             raise ValueError(msg)
         seen_outputs.add(normalized_output)
+        planned_outputs.append((search, output_file, normalized_output))
 
+    # Compare resolved paths to exclude links to provenance files left by earlier runs,
+    # including when a different search produced them or source writing is disabled.
+    source_outputs = {source_output_paths(str(output_file))[0].resolve() for _, output_file, _ in planned_outputs}
+    jobs: list[RasterOperationJob] = []
+    for search, output_file, normalized_output in planned_outputs:
+        excluded_outputs = source_outputs | {normalized_output}
         input_files: tuple[Path, ...] = tuple(
             sorted(
                 path
                 for path in search_root.glob(search.input_glob)
-                if path.is_file() and path.resolve() != normalized_output
+                if path.is_file() and path.resolve() not in excluded_outputs
             )
         )
         if not input_files:

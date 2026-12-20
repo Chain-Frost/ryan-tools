@@ -5,6 +5,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from ryan_library.functions.tuflow.asc_to_asc_raster_operations import source_output_paths
 from ryan_library.functions.tuflow.asc_to_asc_runner import RasterOperationJob
 from ryan_library.orchestrators.tuflow.asc2asc_stat_then_max_by_search import run_stat_then_max_workflow
@@ -27,12 +29,14 @@ def _run(root: Path, *, dry_run: bool = False, write_source: bool = True) -> int
     )
 
 
-def _inputs(root: Path) -> None:
+def _inputs(root: Path, *, tp_first: bool = False) -> None:
     grids = root / "model" / "grids"
     grids.mkdir(parents=True)
     for duration in ("0030m", "0060m"):
         for tp in (1, 2):
-            (grids / f"site_DEV_01.0p_{duration}_TP{tp:02d}_d_HR_Max.tif").touch()
+            tp_token = f"TP{tp:02d}"
+            timing = f"{tp_token}_{duration}" if tp_first else f"{duration}_{tp_token}"
+            (grids / f"site_DEV_01.0p_{timing}_d_HR_Max.tif").touch()
 
 
 def _stage(*, jobs: Sequence[RasterOperationJob], **_kwargs: object) -> StageExecutionSummary:
@@ -48,8 +52,9 @@ def _stage(*, jobs: Sequence[RasterOperationJob], **_kwargs: object) -> StageExe
     return StageExecutionSummary(len(jobs), len(jobs), 0)
 
 
-def test_only_current_job_outputs_are_styled_and_existing_styles_block_rerun(tmp_path: Path) -> None:
-    _inputs(tmp_path)
+@pytest.mark.parametrize("tp_first", [False, True])
+def test_only_current_job_outputs_are_styled_and_existing_styles_block_rerun(tmp_path: Path, tp_first: bool) -> None:
+    _inputs(tmp_path, tp_first=tp_first)
     unrelated = tmp_path / "outputs" / "unrelated_src.tif"
     unrelated.parent.mkdir()
     unrelated.touch()

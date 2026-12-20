@@ -20,7 +20,7 @@ def _legend(source: Path, rows: str) -> Path:
 def test_duration_style_groups_original_sources_and_preserves_existing_style(tmp_path: Path) -> None:
     source = tmp_path / "maximum_src.tif"
     source.write_bytes(b"raster bytes are never edited")
-    legend = _legend(source, "1,model_0030m_TP01_d.tif\n2,model_0030m_TP02_d.tif\n3,model+01h+TP01+d.tif\n")
+    legend = _legend(source, "1,model_0030m_TP01_d.tif\n2,model_TP02_0030m.tif\n3,model+TP01+01h+d.tif\n")
     classes = read_duration_style_classes(legend)
     assert [(c.minimum_value, c.maximum_value, c.label) for c in classes] == [(1, 2, "0030m"), (3, 3, "01h")]
     assert classes == read_duration_style_classes(legend)
