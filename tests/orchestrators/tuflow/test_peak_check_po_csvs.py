@@ -6,6 +6,8 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from ryan_library.functions.tuflow.po_timeseries_checks import collect_po_csv_files
 from ryan_library.orchestrators.tuflow.peak_check_po_csvs import (
     PeakCheckConfig,
@@ -27,10 +29,12 @@ def test_collect_files(tmp_path: Path) -> None:
     file3 = tmp_path / "not_a_dir"
     file3.touch()
 
-    res = collect_po_csv_files(paths_to_process=[dir1, dir1, file3], csv_glob="*_PO.csv")
+    res = collect_po_csv_files(paths_to_process=[dir1, dir1], csv_glob="*_PO.csv")
 
-    # Should only return file1, no duplicates, skips file3
+    # Preserve the selection and avoid duplicates from repeated roots.
     assert res == [file1]
+    with pytest.raises(NotADirectoryError, match="not_a_dir"):
+        collect_po_csv_files(paths_to_process=[dir1, file3], csv_glob="*_PO.csv")
 
 
 @patch("ryan_library.orchestrators.tuflow.peak_check_po_csvs.flatten_peak_results")

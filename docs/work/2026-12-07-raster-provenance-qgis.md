@@ -157,7 +157,19 @@ Python 3.13/Linux tests passed with four Windows-only path cases skipped. Ruff
 and strict Pyright passed on the changed Python files. The environment became
 unavailable before the verification rebuild could finish.
 
-The previous Windows Python 3.11 CI run stopped in an unrelated reporting-location
-logging test. This stopped the dependent Hosted tests and MCP smoke checks. Review
-the new PR head's checks, verify the wheel and native QGIS readback, and review the
-included resource pins before acceptance.
+The interrupted checks were completed on d36e33d2. Raster discovery had disabled
+all Ryan Tools logging in the process. Running the EG02_013 reporting-line case
+after discovery reproduced the empty log. Removing the global disable restored
+the warning and kept the history export. The same fix reached main via #422.
+
+The verified wheel (SHA-256 `7e0b69848d5098196ab6f5e7a171d175133b50db414c779a8105729308da18fe`)
+was installed into a disposable directory. Copied wrappers on Linux with Python
+3.13 retained maxima 0.3 and 0.4 and the NoData cell through three broad-glob
+runs with source output on, off and on. Searches exclude every planned maximum,
+source raster and legend. Conflicting value and source destinations fail before
+processing. QGIS 3.40.6 loaded all three TP-first median and maximum styles,
+with the expected 0030m and 0060m labels and transparent source ID zero.
+
+Reconciliation with main at c09b67e7 preserves the raster changes and both
+resource pins. Check the new CI results, resource approval and version before
+merging. Linux checks do not establish Windows desktop or network acceptance.

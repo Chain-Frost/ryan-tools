@@ -40,6 +40,25 @@ with setup_logger(
 Maintained wrappers that use the common CLI accept `--console-log-level SUCCESS`. This is preferable to truncating
 captured output after execution because warnings and final status remain visible.
 
+## Direct Python use
+
+With Loguru's automatically installed stderr handler, imports and direct library calls show only `WARNING` and
+higher for `ryan_library` records. A successful processor call or valid empty selection leaves the console clear
+for the values you choose to print. The default applies only to the package's records on that handler. Caller-added
+sinks keep their chosen levels and filters, and Loguru still honours an explicit `LOGURU_LEVEL` set before import.
+
+To see progress, configure the shared serial helper before calling the processor. Select `"DEBUG"` as the console
+level to see diagnostics there, or collect them independently in a file:
+
+```python
+from ryan_library.functions.loguru_helpers import configure_serial_logging
+
+configure_serial_logging(console_log_level="INFO", log_file="processor-debug.log", file_log_level="DEBUG")
+```
+
+Configure your own Loguru sinks directly to retain control of existing caller-owned sinks. The serial and notebook
+helpers intentionally replace the process's sinks when called.
+
 ## Dashboard sink policy
 
 For substantial batches use the shared [dashboard contract](DASHBOARDS.md). The
@@ -155,6 +174,8 @@ those structured results rather than asking the logger to print complete tables.
 - Whether `SUCCESS` is displayed is controlled by the console or file sink level. Eagerly formatting a success message
   does not force it to be emitted.
 - Put counts, paths, decisions, and final outcomes at user-facing levels.
+- Use `INFO` for routine per-item progress or publication in bulk processing. Use `SUCCESS` for aggregate completion
+  at the workflow boundary.
 - Put row samples, DataFrame previews, query text, and other high-volume diagnostics at `DEBUG` or write them to an
   output artifact.
 - Do not add or remove sinks in reusable functions or processors.
