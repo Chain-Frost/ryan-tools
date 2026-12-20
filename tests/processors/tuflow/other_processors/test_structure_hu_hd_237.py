@@ -48,6 +48,8 @@ def test_combined_po_preserves_source_hu_hd_and_split_numerical_parity(
     assert len(rows) == 181
     assert (rows["Location"] == "Bridge").all()
     assert (rows["Value"].iloc[:44] == -99999).all()
+    np.testing.assert_array_equal(rows["AbsValue"].isna().to_numpy(), rows["Value"].eq(-99999).to_numpy())
+    assert rows["AbsValue"].max() == pytest.approx(valid_max)
     assert rows["Time"].iloc[44] == pytest.approx(0.733333)
     assert rows["Value"].iloc[44] == pytest.approx(first_wet)
     assert rows["Value"].iloc[44:].max() == pytest.approx(valid_max)
@@ -59,8 +61,8 @@ def test_combined_po_preserves_source_hu_hd_and_split_numerical_parity(
     np.testing.assert_array_equal(rows["Value"].to_numpy(dtype=float), split.iloc[:, 2].to_numpy(dtype=float))
 
 
-def test_pomm_keeps_distinct_source_maxima_but_missing_minimum_requires_219() -> None:
-    """Prove the raw POMM summary fields without accepting the existing invalid AbsMax."""
+def test_pomm_preserves_raw_minimum_and_excludes_dry_marker_from_extrema() -> None:
+    """Check the signed and absolute peaks independently of the raw dry marker."""
     processor = BaseProcessor.from_file(EG02 / "EG02_011_POMM.csv", entity_filter=["Bridge"])
     processor.process()
     assert processor.processed
@@ -74,7 +76,8 @@ def test_pomm_keeps_distinct_source_maxima_but_missing_minimum_requires_219() ->
         assert row["Max"].iloc[0] == pytest.approx(maximum)
         assert row["Tmax"].iloc[0] == pytest.approx(1.1333)
         assert row["Min"].iloc[0] == -99999
-    # #219 owns normalization before AbsMax/SignedAbsMax; do not freeze the invalid result.
+        assert row["AbsMax"].iloc[0] == pytest.approx(maximum)
+        assert row["SignedAbsMax"].iloc[0] == pytest.approx(maximum)
 
 
 def test_po_hu_hd_survive_collection_filter_and_parquet_export(
@@ -101,6 +104,9 @@ def test_po_hu_hd_survive_collection_filter_and_parquet_export(
         rows = output.loc[output["Type"] == measurement]
         assert len(rows) == 181
         assert rows.loc[rows["Value"] != -99999, "Value"].max() == pytest.approx(maximum)
+        assert (rows["Value"] == -99999).sum() == 44
+        np.testing.assert_array_equal(rows["AbsValue"].isna().to_numpy(), rows["Value"].eq(-99999).to_numpy())
+        assert rows["AbsValue"].max() == pytest.approx(maximum)
 
 
 def test_pinned_pytuflow_tpc_returns_independent_hu_hd_source_levels() -> None:

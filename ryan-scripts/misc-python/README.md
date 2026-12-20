@@ -16,9 +16,15 @@ python remove_excel_protection.py -i "E:\Workbooks" --no-live-dashboard --no-pau
 Edit `DEFAULT_INPUT_DIR`, `DEFAULT_OUTPUT_DIR`, `WRITE`, `USE_LIVE_DASHBOARD`,
 `LIVE_REFRESH_PER_SECOND`, `LIVE_MAX_ROWS`, `PAUSE_ON_FINISH` and
 `CONSOLE_LOG_LEVEL`, `LOG_FILE` and `FILE_LOG_LEVEL` near the top. Write runs
-retain DEBUG records in `remove_excel_protection.log` relative to the invocation
-directory by default; preview creates no log file. A log cannot alias a selected
-workbook or planned workbook output. `--output-directory` overrides the output
+retain records at `FILE_LOG_LEVEL` in `remove_excel_protection.log` relative to
+the invocation directory by default. Preview creates no log file. A log cannot
+alias a selected workbook or planned workbook output. Existing logs must be regular files with
+no other hard links. On Windows, append is limited to local fixed drives because
+network filesystems can underreport link counts. For a network log, use a new
+path each run, or set `LOG_FILE = None` for console-only logging. The script
+writes through the checked file handle for the duration of the batch. Manage
+log rotation outside the script, between runs.
+`--output-directory` overrides the output
 setting: a relative folder is based on each input root; an absolute folder is
 shared. CLI `--write`/`--no-write` and `--live-dashboard`/`--no-live-dashboard`
 override their editable settings in both directions. `--no-pause` disables the
@@ -45,7 +51,4 @@ The dashboard reports each completed copy, failures and interruption; redirected
 output has no live animation. Exit codes are 0 for success/no inputs/preview,
 1 for invalid configuration or any failed copy, 2 for invalid CLI syntax and
 130 for interruption. A failed batch can retain successfully completed copies.
-Native Excel/Office fidelity and live network-filesystem acceptance remain
-separate from synthetic ZIP/XML and Windows filesystem checks.
-
 See the [issue #199 work record](../../docs/work/2026-11-04-office-protection-safety-199.md).

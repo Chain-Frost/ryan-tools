@@ -1,0 +1,32 @@
+{
+  "review_date": "2026-12-03",
+  "status": "reference_only",
+  "arr87": {
+    "source": "https://www.bom.gov.au/water/designRainfalls/ifd-arr87/howtoIFDTool.shtml",
+    "section": "Program Outputs, Polynomial Coefficients and Constants Table, Example",
+    "label": "Bathurst Airport",
+    "sampled_latitude": -33.4,
+    "sampled_longitude": 149.65,
+    "datum_confirmed": false,
+    "ari_year": 100,
+    "duration_min": 6,
+    "coefficients_A_to_G": [3.948788, -0.66752, -0.041531, 0.0086465, 0.001164, -0.00024334, -0.000033721],
+    "published_intensity_mm_per_hour": 181.908588514,
+    "published_rounded_intensity_mm_per_hour": 182
+  },
+  "mar": {
+    "source": "https://www.bom.gov.au/climate/averages/tables/cw_012046.shtml",
+    "label": "LEONORA",
+    "station_id": "012046",
+    "latitude": -28.89,
+    "longitude": 121.33,
+    "datum_confirmed": false,
+    "record_first_year": 1898,
+    "record_last_year": 2020,
+    "years_equivalent": 116,
+    "published_annual_mean_mm": 236.4,
+    "monthly_means_mm": [26.3, 30.9, 29.0, 20.3, 23.7, 24.8, 18.5, 15.7, 8.9, 9.4, 12.3, 16.7]
+  },
+  "licence": "Public numerical facts transcribed from Bureau of Meteorology; Commonwealth of Australia, source attribution retained. No raw provider archive redistributed.",
+  "limitations": "Transcription, not original response bytes. Date is review not retrieval. Station record is not climatological catchment MAR or a fixed-period normal. Site snapshots may change."
+}

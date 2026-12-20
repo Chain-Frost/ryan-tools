@@ -23,6 +23,7 @@ def solve_crossing_scenario(
     )
     return ScenarioResult(
         crossing_name=crossing.name,
+        crossing_definition=crossing,
         scenario_name=scenario.name,
         alternative_name=alternative_name,
         hydraulic_result=hydraulic_result,

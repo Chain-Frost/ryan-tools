@@ -156,15 +156,20 @@ def main_processing(
         refresh_per_second=live_refresh_per_second,
         max_rows=live_max_rows,
         columns=_QA_DASHBOARD_COLUMNS,
+        clear_before_exit=True,
     )
-    with setup_logger(console_log_level=console_log_level) as log_queue:
-        with dashboard:
+    with setup_logger(
+        console_log_level=console_log_level,
+        console_in_parent=use_live_dashboard and dashboard.console.is_terminal,
+    ) as log_queue:
+        with dashboard, log_queue.drain_console_on_exit():
             try:
                 dashboard.set_phase("Discovering")
                 effective_result_types: tuple[str, ...] = normalize_result_types(
                     result_types=result_types,
                     accepted=ACCEPTED_RESULT_TYPES,
                     default=DEFAULT_RESULT_TYPES,
+                    strict=True,
                 )
                 result_type_globs: dict[str, str] = {**RESULT_TYPE_GLOBS, "PO": csv_glob}
                 files: list[tuple[Path, str]] = collect_timeseries_files(

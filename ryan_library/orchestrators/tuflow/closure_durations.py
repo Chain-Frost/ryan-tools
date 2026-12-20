@@ -29,7 +29,13 @@ from ...functions.tuflow.closure_durations_functions import (
     collect_po_data,
     summarise_results,
 )
-from ...functions.tuflow.tuflow_common import FileBatchProgress, bulk_read_and_merge_tuflow_csv, log_failed_inputs
+from ...functions.tuflow.roadway_closure_reports import POIntervalOptions, build_po_interval_tables
+from ...functions.tuflow.tuflow_common import (
+    TUFLOW_CSV_DASHBOARD_COLUMNS,
+    FileBatchProgress,
+    bulk_read_and_merge_tuflow_csv,
+    log_failed_inputs,
+)
 from ...processors.tuflow.base_processor import BaseProcessor
 from ...processors.tuflow.processor_collection import ProcessorCollection
 
@@ -49,12 +55,14 @@ def run_closure_durations(
     use_live_dashboard: bool = True,
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
+    interval_options: POIntervalOptions | None = None,
 ) -> bool:
     """Process PO closure durations with a dashboard that lasts through export.
 
     The legacy raw tables and selected formatted reports remain one protected
     publication batch. Shared per-file outcomes prevent publication of a partial
     input population; hydraulic validity is owned by the processor contract.
+    Explicit interval_options selects a separate interval/annualisation report.
     """
     if paths is None:
         paths = [Path.cwd()]
@@ -69,19 +77,23 @@ def run_closure_durations(
         enabled=use_live_dashboard,
         refresh_per_second=live_refresh_per_second,
         max_rows=live_max_rows,
+        columns=TUFLOW_CSV_DASHBOARD_COLUMNS,
+        clear_before_exit=True,
     )
 
-    with setup_logger(console_log_level=log_level) as log_queue:
-        with dashboard:
-            dashboard.set_tasks(labels=["Closure-duration report"])
-            dashboard.mark_running(index=1)
+    with setup_logger(
+        console_log_level=log_level,
+        console_in_parent=use_live_dashboard and dashboard.console.is_terminal,
+    ) as log_queue:
+        with dashboard, log_queue.drain_console_on_exit():
             try:
-                dashboard.set_phase("Processing")
+                dashboard.set_phase("Discovering")
                 collection: ProcessorCollection = bulk_read_and_merge_tuflow_csv(
                     paths_to_process=list(paths),
                     include_data_types=["PO"],
                     log_queue=log_queue,
                     batch_progress=batch_progress,
+                    dashboard=dashboard if use_live_dashboard else None,
                 )
                 if batch_progress.failed or batch_progress.completed != batch_progress.scheduled:
                     log_failed_inputs(progress=batch_progress, context="Closure-duration report")
@@ -90,60 +102,69 @@ def run_closure_durations(
                         f"{batch_progress.completed} completed; report not exported"
                     )
                     raise RuntimeError(msg)
-                if normalized_locations:
-                    collection.filter_locations(locations=normalized_locations)
-                if not collection.processors:
-                    logger.warning("No PO CSV files were processed.")
-                    dashboard.mark_finished(index=1, status="SKIP", detail="no PO processors")
-                    dashboard.finish(outcome="SKIPPED", detail="no report generated")
+                if interval_options is not None:
+                    _run_interval_report(
+                        collection, normalized_locations, data_type, interval_options, export_mode, dashboard
+                    )
                     return True
-
-                dashboard.set_phase("Aggregating")
-                po_df: DataFrame = _collect_po_data(collection=collection)
-                if po_df.empty:
-                    logger.warning("PO processors returned no data. Skipping export.")
-                    dashboard.mark_finished(index=1, status="SKIP", detail="no PO rows")
-                    dashboard.finish(outcome="SKIPPED", detail="no report generated")
-                    return True
-
-                result_df: DataFrame = _calculate_threshold_durations(
-                    po_df=po_df,
-                    thresholds=thresholds,
-                    measurement_type=data_type,
-                )
-                if result_df.empty:
-                    logger.warning("No hydrograph data processed.")
-                    dashboard.mark_finished(index=1, status="SKIP", detail="no exceedance rows")
-                    dashboard.finish(outcome="SKIPPED", detail="no report generated")
-                    return True
-
-                timestamp: str = datetime.now().strftime("%Y%m%d-%H%M")
-                summary_df: DataFrame = summarise_results(df=result_df)
-                summary_df["AEP_sort_key"] = summary_df["AEP"].str.extract(r"([0-9]*\.?[0-9]+)")[0].astype(dtype=float)
-                summary_df = summary_df.sort_values(
-                    by=["Path", "Location", "ThresholdFlow", "AEP_sort_key"], ignore_index=True
-                )
-                summary_df = summary_df.drop(columns="AEP_sort_key")
-                dashboard.set_phase("Exporting")
-                _export_closure_duration_artifacts(
-                    durations_df=result_df,
-                    summary_df=summary_df,
-                    timestamp=timestamp,
-                    export_mode=export_mode,
-                )
-                logger.info("Closure duration export complete.")
-                dashboard.mark_finished(index=1, status="OK", detail=f"{len(result_df)} duration row(s)")
-                dashboard.finish(outcome="SUCCESS", detail="closure report exported")
+                _run_sampled_report(collection, normalized_locations, thresholds, data_type, export_mode, dashboard)
                 return True
             except KeyboardInterrupt:
-                dashboard.mark_finished(index=1, status="FAIL", detail="interrupted")
                 dashboard.finish(outcome="INTERRUPTED", detail="processing interrupted")
                 raise
             except Exception:
                 logger.exception("Closure duration workflow failed during processing or export.")
-                dashboard.mark_finished(index=1, status="FAIL", detail="processing or export failed")
                 dashboard.finish(outcome="FAILED", detail="processing or export failed")
                 raise
+
+
+def _run_sampled_report(
+    collection: ProcessorCollection,
+    normalized_locations: frozenset[str],
+    thresholds: list[float],
+    data_type: str,
+    export_mode: Literal["excel", "parquet", "both"],
+    dashboard: LiveWorkflowDashboard,
+) -> None:
+    """Preserve the legacy sampled calculation, summary, and output names."""
+    if normalized_locations:
+        collection.filter_locations(locations=normalized_locations)
+    if not collection.processors:
+        logger.warning("No PO CSV files were processed.")
+        dashboard.finish(outcome="SKIPPED", detail="no PO processors; no report generated")
+        return
+
+    dashboard.set_phase("Aggregating")
+    po_df: DataFrame = _collect_po_data(collection=collection)
+    if po_df.empty:
+        logger.warning("PO processors returned no data. Skipping export.")
+        dashboard.finish(outcome="SKIPPED", detail="no PO rows; no report generated")
+        return
+
+    result_df: DataFrame = _calculate_threshold_durations(
+        po_df=po_df,
+        thresholds=thresholds,
+        measurement_type=data_type,
+    )
+    if result_df.empty:
+        logger.warning("No hydrograph data processed.")
+        dashboard.finish(outcome="SKIPPED", detail="no exceedance rows; no report generated")
+        return
+
+    timestamp: str = datetime.now().strftime("%Y%m%d-%H%M")
+    summary_df: DataFrame = summarise_results(df=result_df)
+    summary_df["AEP_sort_key"] = summary_df["AEP"].str.extract(r"([0-9]*\.?[0-9]+)")[0].astype(dtype=float)
+    summary_df = summary_df.sort_values(by=["Path", "Location", "ThresholdFlow", "AEP_sort_key"], ignore_index=True)
+    summary_df = summary_df.drop(columns="AEP_sort_key")
+    dashboard.set_phase("Exporting")
+    _export_closure_duration_artifacts(
+        durations_df=result_df,
+        summary_df=summary_df,
+        timestamp=timestamp,
+        export_mode=export_mode,
+    )
+    logger.info("Closure duration export complete.")
+    dashboard.finish(outcome="SUCCESS", detail=f"{len(result_df)} duration row(s) exported")
 
 
 def _export_closure_duration_artifacts(
@@ -186,3 +207,61 @@ def _export_closure_duration_artifacts(
         data_dictionary_metadata={"Workflow": "Closure durations"},
         raw_exports=raw_exports,
     )
+
+
+def _run_interval_report(
+    collection: ProcessorCollection,
+    locations: frozenset[str],
+    measurement_type: str,
+    options: POIntervalOptions,
+    export_mode: Literal["excel", "parquet", "both"],
+    dashboard: LiveWorkflowDashboard,
+) -> None:
+    """Reuse shared PO discovery and protected table publication."""
+    invalid = [
+        str(processor.file_path)
+        for processor in collection.processors
+        if not processor.processed or processor.input_health != "OK" or processor.rejected_samples
+    ]
+    if invalid:
+        msg = f"Interval mode refuses partial or invalid PO sources: {', '.join(invalid)}"
+        raise ValueError(msg)
+    if locations:
+        collection.filter_locations(locations=locations)
+    if not collection.processors:
+        if options.annualisation is not None:
+            msg = "No PO events available for the declared annualisation cohort"
+            raise ValueError(msg)
+        dashboard.finish(outcome="SKIPPED", detail="no PO events; no report generated")
+        return
+    dashboard.set_phase("Aggregating")
+    tables = build_po_interval_tables(
+        _collect_po_data(collection=collection),
+        measurement_type=measurement_type,
+        options=options,
+        source_complete=True,
+    )
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M")
+    dashboard.set_phase("Exporting")
+    export_dict: dict[str, ExportContent] = {
+        "closure_intervals": {"dataframes": list(tables.values()), "sheets": list(tables)}
+    }
+    raw_exports = [
+        raw
+        for name, frame in tables.items()
+        for raw in (
+            RawTableExport(f"{timestamp}_{name.lower()}.csv", frame, "csv"),
+            RawTableExport(f"{timestamp}_{name.lower()}.parquet.gzip", frame, "parquet"),
+        )
+    ]
+    ExcelExporter().export_dataframes(
+        export_dict=export_dict,
+        output_directory=Path.cwd(),
+        export_mode=export_mode,
+        parquet_compression="gzip",
+        include_data_dictionary=True,
+        data_dictionary_metadata={"Workflow": "Roadway closure intervals"},
+        raw_exports=raw_exports,
+    )
+    logger.info("Interval report export complete.")
+    dashboard.finish(outcome="SUCCESS", detail=f"{len(tables['Closure_Events'])} closure event(s) exported")

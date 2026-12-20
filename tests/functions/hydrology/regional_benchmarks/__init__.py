@@ -1,0 +1,1 @@
+"""Regional equation regression fixtures."""

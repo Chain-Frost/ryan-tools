@@ -1,0 +1,60 @@
+# WA regional flood comparisons
+
+Use the [generated reference](methods/regional-reference.md) for method IDs, equations, applicability limits, units and numerical conventions. These are comparison results. The engineer decides which methods and estimates to adopt. Geographic eligibility alone does not establish calibration or project suitability.
+
+## Batch example
+
+Run from the checkout with the matching Ryan Tools package. Start with the [synthetic Pilbara CSV](../tests/fixtures/regional-flow/synthetic_catchments.csv). Supply your own reviewed catchment data for real work.
+
+```python
+from pathlib import Path
+
+from ryan_library.functions.hydrology.regional_methods import (
+    available_methods,
+    method_catalogue,
+    method_info,
+)
+from ryan_library.orchestrators.hydrology.regional_batch import (
+    compare_catchments,
+    pilbara_sites,
+)
+
+sites = pilbara_sites(Path("tests/fixtures/regional-flow/synthetic_catchments.csv"))
+print(method_catalogue())
+first = sites[0]
+choices = available_methods(first.inputs, first.regions, 20, nearby_km=0)
+for key in choices:
+    print(method_info(key))
+rows = compare_catchments(
+    sites,
+    [2, 5, 10, 20, 50, 100],
+    methods=choices,
+    output=Path("comparison.xlsx"),
+)
+print([(row.catchment_id, row.method, row.error) for row in rows if row.error])
+```
+
+The example applies the first site's choices across the batch to demonstrate manual selection. Omit `methods` for suggestions by site and specify `mode="applicable"`, `"nearby"` or `"both"` to calculate. For regional data outside the Pilbara CSV schema, construct `BatchSite` records with method-specific inputs and documented region evidence. Set a nearby distance in kilometres. A missing method input leaves the corresponding flow blank with a reason. Invalid shared settings, duplicate identities and publication errors stop the run.
+
+The [shared workbook exporter](../ryan_library/functions/excel_export.md#engineering-workbooks) verifies saved tables before publication. Use a new filename on a filesystem supporting hard links. The chart uses unrounded annual AEP in percent. Source ARI remains the equation input. Methods with unresolved frequency conventions stay off the chart unless the caller supplies a documented basis. Historical ARR87 inputs must retain their calibration vintage.
+
+## Reviewed projects and RFFE
+
+Use [run_regional_hydrology.py](../ryan-scripts/hydrology-python/run_regional_hydrology.py) with a reviewed configuration. The [integration example](../tests/orchestrators/hydrology/regional_integration/test_workflow.py) constructs one from synthetic data. This workflow retains its method holds, specialised audit workbook and completion manifest. The batch API supports additional comparison equations independently.
+
+Pass `external=project_rffe_points(project_directory)` to the workbook call after importing the helper from `ryan_library.orchestrators.hydrology.regional_batch`. It checks the completed project's records against the native run and returns only imported RFFE points. Supply the same catchment identifiers. Inspect the linked native records for intervals and missing events. Keep project records and hashes together. A hash checks consistency and does not authenticate a provider.
+
+The [RFFE client](RFFE.md) owns service requests. The offline review command `python -m ryan_library.functions.hydrology.rffe_review review --help` describes the separate receipt-based handoff. Use `--replay-raw` to compare captured responses against native CSV via the installed parser. The historical HTTP receipt workflow still blocks live acceptance. Never submit project inputs during a test.
+
+## Scope and maintenance
+
+The [source revision](https://github.com/phantom-branch/improvement-opportunities/tree/fd5678b9bbadc4e5c1e9a43c934456cfb3e8c473) retains the original source reviews and the optional [native terrain bridge](https://github.com/phantom-branch/improvement-opportunities/tree/fd5678b9bbadc4e5c1e9a43c934456cfb3e8c473/docs/tools/catchment-characterisation). Use the reviewed external bridge only in its supported environment. Supply REGIONAL_GRASS and REGIONAL_BRIDGE_DIR for its optional test. Avoid installing both distributions into the same Python environment because their regional module paths overlap.
+
+Regenerate the manual from the repository root with `python -m ryan_library.orchestrators.hydrology.regional_manual`. Append `--check` to check for drift. Track adoption in [#406](https://github.com/Chain-Frost/ryan-tools/issues/406) and independent engineering outstanding items in [#41](https://github.com/phantom-branch/improvement-opportunities/issues/41).
+
+
+## Sealed project workbook layout
+
+The existing project-report wrapper `export_regional_flow_report.py` presents the approved regional layout from [improvement-opportunities #42](https://github.com/phantom-branch/improvement-opportunities/pull/42), merged at `802fba0e60e0016e29eb705f9432b167f5b67b88`. The first sheet is Regional Flow Summary, followed by applicable Flavell equation/trace sheets, method notes, references and complete audit tables. The RFFE inputs retain reciprocal annual AEP; published Flavell ARIs retain their original basis. Matching display labels do not establish identical probabilities. No calculation is repeated at report export.
+
+The maintained writer uses the shared ExcelExporter and WorkbookOptions for literal text, staged no-overwrite publication and a round-trip check of the original values and review layout. The specialised formatting and optional report data dictionary remain report-specific. The multi-method comparison batch remains distinct; this presentation does not restrict its 32-method catalogue. Native desktop Excel outline and visual review remain unperformed.

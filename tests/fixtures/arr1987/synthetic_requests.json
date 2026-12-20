@@ -1,0 +1,40 @@
+[
+  {
+    "method": "ARR1987_PILBARA_IFM",
+    "frequency": 20,
+    "frequency_kind": "ARI_year",
+    "review": {
+      "catchment_id": "SYNTHETIC-01",
+      "regions": ["pilbara"],
+      "region_status": "confirmed",
+      "region_evidence": "Invented region review for software test only",
+      "physical_class": "loam",
+      "physical_status": "confirmed",
+      "physical_evidence": "Invented natural rural loamy catchment",
+      "geometry_source": "Invented full area and mainstream",
+      "slope_method": "equal_area_mainstream",
+      "slope_source": "Invented reviewed profile",
+      "quantities": {
+        "area_km2": {"value": 100, "unit": "km²"},
+        "mainstream_length_km": {"value": 20, "unit": "km"},
+        "eas_m_per_km": {"value": 2, "unit": "m/km"},
+        "mar_mm": {"value": 300, "unit": "mm/year"}
+      },
+      "mar_basis": "ARR1987_chart",
+      "mar_source": "Invented historical source only"
+    }
+  },
+  {
+    "method": "ARR1987_EASTERN_GOLDFIELDS_PRM",
+    "frequency": 100,
+    "frequency_kind": "ARI_year",
+    "review": {
+      "catchment_id": "SYNTHETIC-02",
+      "regions": ["arid_interior", "wheatbelt"],
+      "region_status": "cross_boundary",
+      "physical_status": "uncertain",
+      "quantities": {"area_km2": {"value": 500, "unit": "km²"}},
+      "ifd_basis": "BoM2016"
+    }
+  }
+]

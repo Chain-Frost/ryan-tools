@@ -17,15 +17,17 @@ matching frame/sheet counts, unique sheet names and columns, valid Excel sheet
 names, and distinct physical destinations. Parquet/CSV names are sanitized;
 names such as `A/B` and `A B` collide and are rejected before writing.
 
-All selected reports are written into owned temporary directories beside their
-destinations before publication begins. A writer failure or interruption leaves
-no published reports from that invocation. Temporary directories are removed;
-newly created output directories may remain empty.
+All selected reports, including a single Excel workbook, are written to owned
+temporary sibling files before publication begins. No final path is exposed by
+a writer failure or interruption before publication. Staging files are removed
+when their identity still matches; newly created output directories may remain
+empty. Sibling files avoid the restrictive ACL of newly created temporary
+directories on Windows shares.
 
-Publication uses an atomic hard link for each completed file. A file created
-concurrently at the destination is preserved. Filesystems without hard-link
-support fail with an error; check support on the intended mapped drive or UNC
-share before relying on this workflow. Local filesystem tests do not establish
+Publication uses atomic no-replace rename on Windows or hard links on POSIX.
+A file created concurrently at the destination is preserved. Unsupported
+publication operations fail without a streaming-copy fallback; check support
+on the intended mapped drive or UNC share before relying on this workflow. Local filesystem tests do not establish
 live share compatibility. Parent directories must remain under the caller's
 control during execution; this is not a sandbox against hostile directory
 replacement.
@@ -35,6 +37,64 @@ earlier completed reports remain. The raised exception and error log identify
 those already-published paths. The exporter does not delete published reports
 while handling an error. It emits final success messages only after the complete
 batch is published.
+
+## Engineering workbooks
+
+Use `WorkbookOptions` with either method on `ExcelExporter` to write literal
+frame text and stage even a single workbook. The default path still allows
+Excel to interpret formula and error strings. Choose the opt-in path for
+project data. It preserves strings such as `=1+1`, `#N/A` and `001` in headers,
+values and dictionary rows. Read identifiers as strings at ingestion. Numeric
+cells stay numeric. CSV and Parquet content is unaffected.
+
+```python
+from pathlib import Path
+
+import pandas as pd
+from openpyxl import Workbook, load_workbook
+
+from ryan_library.functions.excel_export import ExcelExporter, WorkbookOptions
+
+
+def customise(book: Workbook) -> None:
+    book["Flows"].freeze_panes = "B2"
+
+
+def verify(path: Path) -> None:
+    book = load_workbook(path, data_only=False)
+    try:
+        cell = book["Flows"]["A2"]
+        if cell.data_type != "s" or cell.value != "001":
+            msg = "Unexpected site identifier"
+            raise ValueError(msg)
+    finally:
+        book.close()
+
+
+ExcelExporter().save_to_excel(
+    pd.DataFrame({"Site": ["001"], "Q": [0.0]}),
+    sheet_name="Flows",
+    file_name="flows.xlsx",
+    include_data_dictionary=True,
+    workbook_options=WorkbookOptions(customise=customise, verify=verify),
+)
+```
+
+Pass a `ColumnMetadataRegistry` as `WorkbookOptions(registry=...)` with
+`include_data_dictionary=True` for project definitions. The trusted customiser
+runs once per populated workbook before saving. It can group columns, apply
+styles and add charts. It must protect any cells it adds and leave saving to
+the exporter. The optional verifier receives each closed, staged XLSX path.
+Open it for reading only, check against the source records, close all handles
+and raise an exception on disagreement. A false return value has no effect.
+Neither callback should write external files. Failure of either callback
+prevents publication of the entire staged batch. Domain-specific checks
+remain the caller's responsibility.
+
+Workbook options require Excel output for every requested report. Parquet-only
+mode and oversized frames that would trigger fallback raise before writing.
+Use `both` for companion Parquet files. Omit workbook options to retain the
+original fallback behaviour.
 
 ## Raw tables accompanying reports
 

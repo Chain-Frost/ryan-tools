@@ -1,0 +1,4 @@
+<html><p>SYNTHETIC ONLY; NOT SERVICE RESPONSE</p><script>
+var results = [{"synthetic_aep": 50, "synthetic_flow": 10, "synthetic_lower": 5, "synthetic_upper": 20}, {"synthetic_aep": 20, "synthetic_flow": 20, "synthetic_lower": 10, "synthetic_upper": 40}, {"synthetic_aep": 10, "synthetic_flow": 30, "synthetic_lower": 15, "synthetic_upper": 60}, {"synthetic_aep": 5, "synthetic_flow": 40, "synthetic_lower": 20, "synthetic_upper": 80}, {"synthetic_aep": 2, "synthetic_flow": 50, "synthetic_lower": 25, "synthetic_upper": 100}, {"synthetic_aep": 1, "synthetic_flow": 60, "synthetic_lower": 30, "synthetic_upper": 120}];
+var allCatchmentResults = [];
+</script></html>

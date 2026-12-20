@@ -254,6 +254,46 @@ def test_grouped_tables_use_distinct_identities_and_literal_titles() -> None:
     assert rendered.count("active 2") == 1
 
 
+def test_grouped_shared_metadata_is_literal_and_does_not_affect_other_groups() -> None:
+    columns = (
+        ld.WorkflowColumn("Run", "index"),
+        ld.WorkflowColumn("Scenario", "metadata", metadata_key="s1"),
+        ld.WorkflowColumn("Event", "metadata", metadata_key="e1"),
+        ld.WorkflowColumn("Status", "status"),
+    )
+    dashboard = ld.LiveWorkflowDashboard(
+        title="Test",
+        enabled=False,
+        columns=columns,
+        group_by="model",
+        group_shared_metadata={"first": {"s1": "[EXG]"}},
+    )
+    dashboard.console = Console(file=StringIO(), record=True, width=100, height=24, color_system=None)
+    dashboard.set_tasks(
+        ["A", "B", "C"],
+        metadata=[
+            {"model": "first", "s1": "[EXG]", "e1": "A"},
+            {"model": "first", "s1": "[EXG]", "e1": "B"},
+            {"model": "second", "s1": "Other", "e1": "C"},
+        ],
+    )
+    for index in range(1, 4):
+        dashboard.mark_running(index=index)
+    dashboard.console.print(dashboard._render())
+    rendered = dashboard.console.export_text(clear=True)
+    first, second = rendered.split("second", 1)
+    assert "Common: s1=[EXG]" in first
+    assert first.count("[EXG]") == 1
+    assert "Scenario" not in first
+    assert "Event" in first
+    assert "Scenario" in second
+    assert "Other" in second
+    assert "Common:" not in second
+    assert rendered.count("RUNNING") == 3
+    assert len(rendered.splitlines()) <= dashboard.console.size.height
+    assert dashboard._tasks[1].metadata["s1"] == "[EXG]"
+
+
 def test_grouped_tables_share_one_row_cap_and_keep_running_priority() -> None:
     dashboard = ld.LiveWorkflowDashboard(title="Test", enabled=False, max_rows=4, group_by="model")
     dashboard.console = Console(file=StringIO(), record=True, width=100, height=80, color_system=None)

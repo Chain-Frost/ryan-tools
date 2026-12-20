@@ -435,8 +435,8 @@ class BaseProcessor(ABC):
         self.df = filtered_df
 
         if after_count == 0:
-            logger.warning(
-                f"{self.file_name}: No rows remain after applying the entity filter on '{candidate_column}'."
+            logger.info(
+                "{}: No rows remain after applying the entity filter on '{}'.", self.file_name, candidate_column
             )
 
         self.applied_entity_filter = normalized_filter
@@ -493,7 +493,7 @@ class BaseProcessor(ABC):
         self.df = filtered_df
 
         if after_count == 0:
-            logger.warning("{}: No rows remain after filtering '{}'.", self.file_name, identifier_column)
+            logger.info("{}: No rows remain after filtering '{}'.", self.file_name, identifier_column)
 
         self.applied_location_filter = normalized_locations
         return normalized_locations

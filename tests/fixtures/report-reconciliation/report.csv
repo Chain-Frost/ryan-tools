@@ -1,0 +1,5 @@
+item,kind,location,scenario,run_id,quantity,aep_pct,value,unit,reference
+P1,parameter,North,Existing,R4,Initial loss,,10.00,mm,Table 2 A
+Q1,peak,North,Existing,R4,Peak flow,1.0,25,m³/s,Table 4 A
+Q2,peak,North,Proposed,R3,Peak flow,2,23.5,L/s,Table 4 B
+P3,parameter,South,Existing,R2,Initial loss,,7,mm,Table 2 C

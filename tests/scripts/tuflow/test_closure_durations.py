@@ -28,8 +28,6 @@ def test_run_closure_durations_success(
     mock_summary: MagicMock,
     mock_export: MagicMock,
 ) -> None:
-    mock_logger.return_value.__enter__.return_value = "log_queue"
-
     collection = MagicMock()
     collection.processors = [MagicMock(data_type="PO", df=pd.DataFrame({"A": [1]}))]
     mock_bulk.return_value = collection
@@ -53,6 +51,7 @@ def test_run_closure_durations_success(
 
     closure_durations.run_closure_durations(paths=[Path()], thresholds=[1.0], data_type="Flow")
 
+    mock_logger.assert_called_once()
     mock_bulk.assert_called_once()
     mock_collect.assert_called_once()
     mock_calc.assert_called_once()
@@ -64,11 +63,11 @@ def test_run_closure_durations_success(
 @patch("ryan_library.orchestrators.tuflow.closure_durations.setup_logger")
 @patch("ryan_library.orchestrators.tuflow.closure_durations.bulk_read_and_merge_tuflow_csv")
 def test_run_closure_durations_no_processors(mock_bulk: MagicMock, mock_logger: MagicMock) -> None:
-    mock_logger.return_value.__enter__.return_value = "log_queue"
     collection = MagicMock()
     collection.processors = []
     mock_bulk.return_value = collection
 
     closure_durations.run_closure_durations(paths=[Path()], thresholds=[1.0], data_type="Flow")
 
+    mock_logger.assert_called_once()
     mock_bulk.assert_called_once()

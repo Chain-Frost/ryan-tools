@@ -65,6 +65,16 @@ fields use the same units as circular and rectangular definitions. For example:
 This is a mathematical ellipse using public native geometry and explicit FHWA HDS-5
 Table A.2 Chart 29 Scale 1 inlet coefficients and Table C.2 entrance loss. It needs
 no HY-8 executable. HW/D uses rise; spans are never snapped to a catalogue or rotated.
+For circular barrels, `roughness_manning_n` can be omitted to request the independent `culvert_solver`
+material resolver. An explicit positive value always takes precedence, including for CSP. Optional `roughness_source`
+is a structured publication reference (`source_id`, `publication`, `edition`, `locator`, optional `url`,
+`applicability`, optional `notes`) for an explicit value. CSP may specify `csp_corrugation` (`68x13`, `75x25`,
+`125x25`); otherwise standard MRWA corrugation is inferred for supported diameters. Unavailable defaults fail closed
+unless `allow_documented_fallback` is explicitly true and the solver permits a documented fallback. The assumed
+roughness is resolved again for each candidate diameter. Rectangular and elliptical project definitions retain their
+explicit roughness input and also accept `roughness_source` for that value. The Manning-channel tailwater definition also accepts separate `roughness_source`,
+`slope_source`, `geometry_source`, and `channel_invert_source` reference objects.
+
 Project JSON round-trips and crossing audit records preserve dimensions and inlet;
 detailed result JSON retains coefficient sources and warnings. Summary CSV retains
 its existing scalar/warning contract; keep the project and detailed JSON beside it
@@ -192,7 +202,27 @@ performs no hydrology.
 
 The maintained wrapper accepts the table through `--events-csv`. A `compare` run evaluates the same complete
 alternative/scenario matrix as `analyse` and writes deterministic comparison outputs. A later `report` command reads
-the saved `scenario_results.json` and regenerates Markdown without loading a project or rerunning hydraulics.
+the saved `scenario_results.json` and prints a Markdown summary without loading a project or rerunning hydraulics.
+With a scenario manifest it verifies the effective project and all three saved outputs before rendering
+and leaves the original Markdown unchanged. A missing or changed member requires restoring the original
+run or creating a fresh run. Standalone historical JSON without a manifest still generates Markdown.
+With `--audit-workbook`, this also writes `scenario_audit.xlsx` using the shared Excel exporter. It includes
+summary results, inputs, adopted parameters, warnings and applicability, the saved calculation trace, a deduplicated
+reference register with result/field links, run metadata and a data dictionary. The JSON remains the authoritative result.
+
+`solve`, `analyse` and `compare` write `scenario_manifest.json`; design, rating and uncertainty write
+`design_manifest.json`, `rating_manifest.json` and `uncertainty_manifest.json`, respectively. Each manifest
+contains the effective parsed project (including materialised events), its canonical JSON SHA-256,
+the execution selections, package/interpreter versions and exact output digests. The original project and optional
+event CSV are read once, recording their paths, SHA-256 and byte counts for the exact bytes parsed.
+The effective project digest is distinct from the original file digests. The audit workbook validates its source
+JSON against the scenario manifest when present and includes the original input receipts.
+Run Metadata shows supplied project source and notes. Inputs includes crossing and event notes,
+discharge, target and override information. Adopted Parameters lists effective Manning roughness,
+selection basis and supplied references. Notes are optional and do not affect hydraulic calculations.
+These receipts identify the files used; they do not independently certify the engineering source of every input.
+Existing audit workbooks
+are not overwritten; select a new output directory or explicitly move the old workbook before regenerating.
 
 ## Hydraulic boundary
 

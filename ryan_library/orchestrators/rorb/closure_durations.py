@@ -14,7 +14,7 @@ import pandas as pd
 from loguru import logger
 from pandas import DataFrame
 
-from ...functions.loguru_helpers import LogQueue, setup_logger, worker_initializer
+from ...functions.loguru_helpers import LogQueue, finish_worker_pool, setup_logger, worker_initializer
 from ...functions.pandas.median_calc import median_stats as median_stats_func
 from ...functions.RORB.read_rorb_files import analyze_hydrograph, find_batch_files, parse_batch_output
 
@@ -107,6 +107,7 @@ def _process_hydrographs(
             initargs=(log_queue,),
         ) as pool:
             results = pool.map(func=_analyze_job, iterable=jobs)
+            finish_worker_pool(pool, log_queue)
 
     populated_results: list[DataFrame] = [result for result in results if not result.empty]
     return pd.concat(objs=populated_results, ignore_index=True) if populated_results else pd.DataFrame()

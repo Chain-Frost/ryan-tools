@@ -255,6 +255,11 @@ def _verify_wheel(
                 suffixes=("", ".py", ".md") if archive_directory == "vendor" else (".py",),
             )
 
+        for table in ("agrd05b_figure_3_17.csv", "rock_classes.csv"):
+            member = f"ryan_library/functions/data/{table}"
+            if member not in names or archive.read(member) != (PROJECT_ROOT / member).read_bytes():
+                msg = f"Missing or changed rock lookup table: {member}"
+                raise ValueError(msg)
         _verify_script_allowlist(archive, names)
 
         _verify_source_files(

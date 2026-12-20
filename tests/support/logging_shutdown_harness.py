@@ -1,0 +1,114 @@
+"""Real multiprocessing logging shutdown scenarios, independent of model fixtures."""
+
+from __future__ import annotations
+
+import multiprocessing as mp
+import os
+import signal
+import sys
+import time
+from typing import Any
+
+from loguru import logger
+
+from ryan_library.functions import loguru_helpers
+
+ITEMS = 4
+RECORDS_PER_ITEM = 100
+
+
+def emit_records(item: int) -> int:
+    for index in range(RECORDS_PER_ITEM):
+        logger.debug("SHUTDOWN_RECORD {} {} {}", item, index, "x" * 1000)
+    return item
+
+
+def stalled_listener(queue: loguru_helpers.LogQueue, *_args: Any, **_kwargs: Any) -> None:
+    """Simulate a listener that does not consume its producer queue."""
+    if os.name == "posix":
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    queue.note_listener_progress()
+    time.sleep(60)
+
+
+def slow_listener(queue: loguru_helpers.LogQueue, *args: Any, **kwargs: Any) -> None:
+    """Keep consuming records slowly to exercise progress-based drain monitoring."""
+    get_record = queue.get
+
+    def slow_get() -> bytes | None:
+        time.sleep(0.01)
+        return get_record()
+
+    queue.get = slow_get
+    loguru_helpers.listener_process(queue, *args, **kwargs)
+
+
+def wait_for_listener(queue: loguru_helpers.LogQueue) -> None:
+    """Wait for a real acknowledgement before shortening shutdown timeouts."""
+    deadline = time.monotonic() + 10
+    while not queue.listener_progress():
+        if time.monotonic() >= deadline:
+            msg = "Listener did not start"
+            raise RuntimeError(msg)
+        time.sleep(0.01)
+
+
+def main() -> None:
+    mp.set_start_method("spawn")
+    mode, path, relay = sys.argv[1:]
+    original_listener = loguru_helpers.listener_process
+    original_timeout = loguru_helpers.LISTENER_SHUTDOWN_TIMEOUT_SECONDS
+    if mode in {"normal", "slow"}:
+        if mode == "slow":
+            loguru_helpers.listener_process = slow_listener
+        try:
+            with loguru_helpers.setup_logger(
+                console_log_level="INFO", log_file=path, file_log_level="DEBUG", console_in_parent=relay == "relay"
+            ) as queue:
+                if mode == "slow":
+                    queue.request_listener_heartbeat()
+                    wait_for_listener(queue)
+                with mp.Pool(2, initializer=loguru_helpers.worker_initializer, initargs=(queue,)) as pool:
+                    assert pool.map(emit_records, range(ITEMS)) == list(range(ITEMS))
+                    if mode == "slow":
+                        # Shutdown must tolerate this lengthy but progressive drain.
+                        loguru_helpers.LISTENER_SHUTDOWN_TIMEOUT_SECONDS = 0.5
+                    loguru_helpers.finish_worker_pool(pool, queue)
+                    loguru_helpers.LISTENER_SHUTDOWN_TIMEOUT_SECONDS = original_timeout
+                logger.info("SHUTDOWN_COMPLETE")
+        finally:
+            loguru_helpers.listener_process = original_listener
+            loguru_helpers.LISTENER_SHUTDOWN_TIMEOUT_SECONDS = original_timeout
+    else:
+        if mode.startswith("stalled"):
+            loguru_helpers.listener_process = stalled_listener
+        loguru_helpers.LISTENER_SHUTDOWN_TIMEOUT_SECONDS = 0.5
+        try:
+            context = loguru_helpers.setup_logger(console_log_level="DEBUG", console_in_parent=relay == "relay")
+            with context as queue:
+                listener = context.listener
+                assert listener is not None
+                if mode.startswith("stalled"):
+                    wait_for_listener(queue)
+                if mode.startswith("dead"):
+                    assert context.listener is not None
+                    context.listener.terminate()
+                    context.listener.join(timeout=5)
+                    assert not context.listener.is_alive()
+                if mode.endswith("-pool"):
+                    with mp.Pool(1, initializer=loguru_helpers.worker_initializer, initargs=(queue,)) as pool:
+                        assert pool.map(emit_records, [0]) == [0]
+                        loguru_helpers.finish_worker_pool(pool, queue)
+                else:
+                    emit_records(0)
+            assert not listener.is_alive()
+        finally:
+            loguru_helpers.listener_process = original_listener
+            loguru_helpers.LISTENER_SHUTDOWN_TIMEOUT_SECONDS = original_timeout
+        assert not loguru_helpers.LoguruMultiprocessingLogger.has_active_context()
+        with loguru_helpers.setup_logger(console_in_parent=relay == "relay"):
+            logger.info("SHUTDOWN_RECOVERED")
+
+
+if __name__ == "__main__":
+    main()

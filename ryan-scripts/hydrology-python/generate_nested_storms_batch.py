@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-WRAPPER_VERSION = "2026.12.08.1"
+WRAPPER_VERSION = "2026.12.20.1"
 
 # Explicit input rows can specify path, layer, catchment_id, group_by, code_field,
 # and accept_mixed_codes. A plain path uses the sole layer and filename stem.
@@ -22,6 +22,11 @@ RECURSIVE = False
 
 # The provider's scalar request datum remains unconfirmed (#369); select explicitly.
 ARR_REQUEST_CRS: str | None = None
+# For offline WA v1.2 data, provide the extracted root and original tokens.
+# WA uses GDA94, 1990, unity ARF and explicit project losses. AEPS applies to ARR only.
+WA_ROOT: Path | None = None
+WA_TOKENS: list[str] = []
+WA_SAMPLING = "centroid"
 AEPS = ["50%", "20%", "10%", "5%", "2%", "1%", "0.5%", "0.2%"]
 DURATIONS_MIN = [60, 180, 360, 720, 1440, 4320]
 TIMESTEP_MIN = 5
@@ -74,11 +79,14 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--file-patterns", nargs="+", default=FILE_PATTERNS)
     parser.add_argument("--recursive", action=argparse.BooleanOptionalAction, default=RECURSIVE)
     parser.add_argument("--arr-request-crs", default=ARR_REQUEST_CRS, choices=["EPSG:4326", "EPSG:4283"])
-    parser.add_argument("--aeps", nargs="+", default=AEPS)
+    parser.add_argument("--aeps", nargs="+")
+    parser.add_argument("--wa-root", type=Path, default=WA_ROOT)
+    parser.add_argument("--wa-tokens", nargs="+", default=WA_TOKENS)
+    parser.add_argument("--wa-sampling", choices=["centroid", "polygon"], default=WA_SAMPLING)
     parser.add_argument("--durations-min", nargs="+", type=int, default=DURATIONS_MIN)
     parser.add_argument("--timestep-min", type=int, default=TIMESTEP_MIN)
     parser.add_argument("--loading-patterns", nargs="+", default=LOADING_PATTERNS)
-    parser.add_argument("--ifd-baseline-year", type=int, default=IFD_BASELINE_YEAR)
+    parser.add_argument("--ifd-baseline-year", type=int)
     parser.add_argument("--include-baseline", action=argparse.BooleanOptionalAction, default=INCLUDE_BASELINE)
     parser.add_argument("--climate-scenarios", nargs="*", default=CLIMATE_SCENARIOS)
     parser.add_argument(
@@ -120,14 +128,18 @@ def _climate(value: str) -> tuple[int, str]:
     return int(year), ssp
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:  # noqa: C901 - Validate source selection at the CLI boundary.
     args = _parser().parse_args(argv)
     logger.remove()
     import sys
 
     logger.add(sys.stderr, level=args.console_log_level)
     try:
-        if args.arr_request_crs is None:
+        wa = args.wa_root is not None
+        if wa and args.aeps is not None:
+            msg = "Select --wa-tokens instead of --aeps for the WA grid"
+            raise ValueError(msg)
+        if args.arr_request_crs is None and not wa:
             msg = "Select --arr-request-crs explicitly (EPSG:4326 or EPSG:4283)"
             raise ValueError(msg)
         inputs = discover_catchments(
@@ -146,14 +158,19 @@ def main(argv: list[str] | None = None) -> int:
             kinds.append("excess")
         config = BatchConfig(
             catchment_inputs=inputs,
-            request_crs=args.arr_request_crs,
-            aeps=tuple(args.aeps),
+            request_crs=args.arr_request_crs or "EPSG:4283",
+            wa_root=args.wa_root.absolute() if wa else None,
+            wa_tokens=tuple(args.wa_tokens),
+            wa_sampling=args.wa_sampling,
+            aeps=() if wa else tuple(args.aeps or AEPS),
             durations=tuple(args.durations_min),
             timestep=args.timestep_min,
             loadings=cast("tuple[Loading, ...]", tuple(args.loading_patterns)),
             include_baseline=args.include_baseline,
             climate_scenarios=tuple(_climate(v) for v in args.climate_scenarios),
-            baseline_year=args.ifd_baseline_year,
+            baseline_year=args.ifd_baseline_year
+            if args.ifd_baseline_year is not None
+            else (1990 if wa else IFD_BASELINE_YEAR),
             apply_arf=args.apply_arf,
             losses=args.losses,
             output=args.output.absolute(),
@@ -179,10 +196,15 @@ def main(argv: list[str] | None = None) -> int:
             f"{len(plan.catchments)} catchments x {len(plan.events)} events = "
             f"{len(plan.catchments) * len(plan.events)} rainfall series"
         )
-        max_points = len(plan.catchments) * (int(config.include_baseline) + int(bool(config.climate_scenarios)))
-        print(
-            f"At most {max_points} distinct point/layer requests before cache reuse; live budget {config.max_requests}."
-        )
+        if wa:
+            print(
+                f"Offline GDA94 WA {config.wa_sampling}, 1990, ARF 1.0. Tokens: {config.wa_tokens}. Grid verified on write."
+            )
+        else:
+            max_points = len(plan.catchments) * (int(config.include_baseline) + int(bool(config.climate_scenarios)))
+            print(
+                f"At most {max_points} distinct point/layer requests before cache reuse; live budget {config.max_requests}."
+            )
         if not args.write:
             print("Preview only: no requests or files written. Use --write for generation.")
             return 0

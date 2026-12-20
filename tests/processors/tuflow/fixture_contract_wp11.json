@@ -34,6 +34,13 @@
       "columns": ["internalName", "Chan ID", "Time"]
     },
     {
+      "id": "EG02_013_1d_CF.csv",
+      "outcome": "supported",
+      "reason": "Pinned channel flow regime time series with categorical codes; selected culvert FC01.1_R is checked through the real Q/CF export. See #228 and #236.",
+      "minimum_rows": 181,
+      "columns": ["internalName", "Chan ID", "Time", "CF"]
+    },
+    {
       "id": "EG08_010_1d_ccA_L.dbf",
       "outcome": "empty",
       "reason": "Documented empty ccA table; no rows are required and it must not count as processed. See #228."

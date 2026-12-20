@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from bisect import bisect_left
@@ -12,7 +13,8 @@ from math import isfinite, log10
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
-from .nested_storms import BomDepthSource, DepthAnchor, EventLosses, RainfallCurve, curve_from_bom
+from .event_frequency import aep_from_one_in_x
+from .nested_storms import ArrFileEvidence, BomDepthSource, DepthAnchor, EventLosses, RainfallCurve, curve_from_bom
 from .rainfall_loss_screening import LossSpec
 
 
@@ -32,14 +34,19 @@ class ArrResponse(Protocol):
 
 def read_arr_response(path: Path) -> ArrResponse:
     """Use PyTUFLOW's response object; never fall back to a network request."""
-    raw: object = json.loads(path.read_text(encoding="utf-8"))
+    return _parse_arr_file(path.read_bytes())[0]
+
+
+def _parse_arr_file(data: bytes) -> tuple[ArrResponse, dict[str, Any]]:
+    raw: object = json.loads(data.decode("utf-8"))
     if not isinstance(raw, dict):
         msg = "ARR response must be a JSON object"
         raise ValueError(msg)
     constructor = cast(
         "Callable[[dict[str, Any]], ArrResponse]", import_module("pytuflow.arr.api_client").ArrApiResponse
     )
-    return constructor(cast("dict[str, Any]", raw))
+    record = cast("dict[str, Any]", raw)
+    return constructor(record), record
 
 
 class ArrClient(Protocol):
@@ -124,11 +131,7 @@ def arr_aep_percentage(aep: str) -> float:
     if label.endswith("%"):
         probability = float(label[:-1])
     elif label.startswith("1 in "):
-        denominator = float(label[5:])
-        if not isfinite(denominator) or denominator < 1:
-            msg = "Invalid one-in-N AEP denominator"
-            raise ValueError(msg)
-        probability = 100 / denominator
+        return aep_from_one_in_x(float(label[5:]))
     else:
         msg = "ARR table requires an explicit AEP percentage or one-in-N probability"
         raise ValueError(msg)
@@ -279,6 +282,46 @@ def curve_from_arr_response(
         area_km2=area_km2,
         source_arf_override=arf_override,
     )
+
+
+def curve_from_arr_file(
+    path: Path,
+    aep: str,
+    *,
+    baseline_year: int = 2030,
+    climate: tuple[int, str] | None = None,
+    area_km2: float = 0,
+    arf_override: float | None = None,
+) -> RainfallCurve:
+    """Build an offline curve with evidence from the same bytes passed to PyTUFLOW.
+
+    Use exact native AEP labels and the same settings as curve_from_arr_response.
+    The provider's input echo is preserved as text when available. Layer names
+    indicate availability only. Missing metadata stays absent. No live fallback.
+    """
+    data = path.read_bytes()
+    response, record = _parse_arr_file(data)
+    inputs = record.get("input_data")
+    layers = record.get("layers")
+    coordinates = cast("dict[str, Any]", inputs) if isinstance(inputs, dict) else {}
+    names = tuple(sorted(cast("dict[str, Any]", layers))) if isinstance(layers, dict) else ()
+    evidence = ArrFileEvidence(
+        hashlib.sha256(data).hexdigest(),
+        str(record["datahub_version"]) if record.get("datahub_version") is not None else None,
+        str(coordinates["Latitude"]) if coordinates.get("Latitude") is not None else None,
+        str(coordinates["Longitude"]) if coordinates.get("Longitude") is not None else None,
+        names,
+    )
+    curve = curve_from_arr_response(
+        response,
+        aep,
+        source=str(path),
+        baseline_year=baseline_year,
+        climate=climate,
+        area_km2=area_km2,
+        arf_override=arf_override,
+    )
+    return replace(curve, evidence=evidence)
 
 
 def curve_from_bom_file(

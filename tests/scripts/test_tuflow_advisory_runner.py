@@ -205,6 +205,59 @@ def test_input_check_summary_distinguishes_incomplete_coverage_from_issues(
     assert "Input check incomplete: checked 1 of 2 runs; 1 run has issues." in caplog.text
 
 
+@pytest.mark.parametrize("background", [False, True])
+def test_shared_input_warnings_list_affected_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, background: bool
+) -> None:
+    config = settings(tmp_path, run_variables={"e1": ("A", "B", "C", "D", "E")})
+    plan = runner.prepare_plan(config)
+    report = _complete_report(plan)
+    gpkg = tmp_path / "shared.gpkg"
+    for run in plan.runs:
+        finding = PreflightIssue(
+            run.index,
+            f"-e1 {run.index}",
+            "unresolved",
+            "model_command",
+            str(gpkg),
+            "Non-empty WAL journal" if run.index != 4 else "Permission denied",
+            kind="file",
+            path=gpkg,
+            input_uuid=f"input-{run.index}",
+            command_index=run.index,
+            owner_control_file=tmp_path / "model.tcf",
+            line_number=99,
+            command_text="Read GIS PO == shared.gpkg",
+        )
+        report.issues.append(CommandPreflightIssue(run, finding))
+        report.warnings.append(CommandPreflightIssue(run, replace(finding, detail="CRS unavailable")))
+
+    def return_report(*_args: object, **_kwargs: object) -> CommandPreflightReport:
+        return report
+
+    monkeypatch.setattr(command_preflight, "check_command_plan", return_report)
+    caplog.set_level(logging.INFO)
+    if background:
+        advisory = runner.AdvisoryInputCheck(plan)
+        advisory.start()
+        assert advisory.finished.wait(3)
+        advisory.drain()
+        assert advisory.status == "Issues: 5 across 5 runs"
+    else:
+        assert runner.check_plan_only(plan) is False
+
+    assert sum("Input check run" in record.message for record in caplog.records) == 2
+    assert sum("Input advisory run" in record.message for record in caplog.records) == 1
+    assert "Input check runs 1-3, 5: UNRESOLVED" in caplog.text
+    assert "Input check run 4: UNRESOLVED" in caplog.text
+    assert "Input advisory runs 1-5: WARNING" in caplog.text
+    assert caplog.text.count("Non-empty WAL journal") == 1
+    assert "Permission denied" in caplog.text
+    assert "model.tcf:99" in caplog.text
+    assert "Read GIS PO == shared.gpkg" in caplog.text
+    assert "5/5 runs checked; 5 affected; 5 blocking findings, 5 advisories" in caplog.text
+
+
 def test_input_check_summary_reports_unchecked_runs_without_claiming_they_were_checked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

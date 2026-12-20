@@ -17,7 +17,7 @@ from shapely.ops import transform, unary_union
 from .spatial_ifd import SUPPORTED_GRID_CRS
 
 TOKEN = re.compile(r"[A-Za-z0-9_]{1,80}")
-_RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])", re.IGNORECASE)
+_RESERVED = re.compile(r"(?:BC_DBASE|CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)

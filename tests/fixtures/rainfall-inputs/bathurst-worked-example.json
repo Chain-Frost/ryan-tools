@@ -1,0 +1,14 @@
+{
+  "source": "https://www.bom.gov.au/water/designRainfalls/ifd-arr87/howtoIFDTool.shtml",
+  "section": "Program Outputs, Polynomial Coefficients and Constants Table, Example",
+  "licence": "Commonwealth of Australia, Bureau of Meteorology, CC BY 4.0",
+  "location": "Bathurst Airport",
+  "latitude": -33.4,
+  "longitude": 149.65,
+  "duration_min": 6,
+  "ari_year": 100,
+  "published_rounded_intensity_mm_per_hour": 182,
+  "independently_converted_depth_mm": 18.2,
+  "reviewed_on": "2026-12-03",
+  "note": "Transcribed example, not original provider response; no retrieval date or confirmed datum."
+}

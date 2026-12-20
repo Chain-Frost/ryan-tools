@@ -2,12 +2,28 @@
 
 | Field | Value |
 | --- | --- |
-| Status | #364 source, installed and archive acceptance complete; final integration pending |
+| Status | #365 merged and released; bounded native and archive acceptance complete; wider calibration/physical applicability separate |
 | Owner | ChatGPT / local maintainer agent |
 | Created | 2026-10-21 |
-| Updated | 2026-12-01 |
+| Updated | 2026-12-03 |
 | Next review | 2026-12-05 |
-| Baseline | main `4ae2b9d94d8d7089b40ff2e832f8ed06f3096333`; existing branch `feat/pyrorb-calibration-reader-adoption-346` |
+| Baseline | Reviewed current main `575409ad2a3f0be69ebdd052b54b8fd4aeec2480` |
+
+## 2026-12-03 delivery and remaining acceptance boundary
+
+[#365](https://github.com/Chain-Frost/ryan-tools/pull/365) merged the canonical #364 consumer integration on
+1 December; current [v26.12.2.1](https://github.com/Chain-Frost/ryan-tools/releases/tag/v26.12.2.1) tags the
+reviewed main. [#345](https://github.com/Chain-Frost/ryan-tools/issues/345) and
+[#348](https://github.com/Chain-Frost/ryan-tools/issues/348) are closed: retain the bounded single native
+CMD 6.44 acceptance and exact published-wheel zero-launch archive replay (2,023 Q ordinates, 289 increments
+and clocks, unchanged inputs). The reproduced negative NSE documents poor fit for that specific case;
+reproducibility is not evidence of acceptable calibration. Do not repeat these closed tests or widen scope
+without authorisation. #364's most recent installed probe used PyRORB 26.12.1.1; this review did not execute
+a fresh 26.12.2.1 installed probe. [#346](https://github.com/Chain-Frost/ryan-tools/issues/346) retains any
+remaining coordination; broader calibration and native FIT belongs to
+[PyRORB #117](https://github.com/Chain-Frost/pyrorb/issues/117) when explicitly scheduled.
+For a new GIS-to-RORB pilot, use the maintained [generation/validation handoff](2026-11-05-rorb-readers-mcp.md#2026-12-03-model-generation-and-validation-handoff).
+No new calibration run, source changes or engineering acceptance performed.
 
 ## 2026-11-30 canonical consumer continuation
 

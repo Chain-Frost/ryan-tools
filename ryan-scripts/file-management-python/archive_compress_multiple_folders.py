@@ -5,7 +5,10 @@ when the source folders have different parent directories or drives. Existing
 archives are never overwritten, and input folders are not modified. 7-Zip is
 required; the script can discover standard Windows installations automatically.
 Outputs larger than 5 GiB are split into ``.zip.001``, ``.zip.002``, and so on
-so that every file is suitable for online upload.
+so that every file is suitable for online upload. Completed parts are published
+without replacement; a split set is not filesystem-atomic. After a crash,
+inspect the .writing claim, staged directory and final parts before retrying.
+Do not delete unverified files. Requires the installed ryan-tools package.
 
 Example:
     python archive_compress_multiple_folders.py `
@@ -19,22 +22,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-11-07.1"
+SCRIPT_VERSION = "2026-12-02.1"
 
 # ---------------------------------------------------------------------------
 # Editable settings (command-line arguments override these values)
 # ---------------------------------------------------------------------------
 MAX_ARCHIVE_PART_SIZE_GIB = 5
 MAX_ARCHIVE_PART_SIZE_BYTES = MAX_ARCHIVE_PART_SIZE_GIB * 1024**3
-DEFAULT_INPUT_PATHS: list[Path] = [
-    Path(r"Q:\BGER\PER\RP20181.498 GD AND FORTESCUE RIVER GAP RAIL HYDROLOGY MDL - RTIO\TUFLOW_MLGD\results\v06"),
-    Path(r"Q:\BGER\PER\RP20181.498 GD AND FORTESCUE RIVER GAP RAIL HYDROLOGY MDL - RTIO\TUFLOW_MLGD\results\v07"),
-    Path(r"Q:\BGER\PER\RP20181.498 GD AND FORTESCUE RIVER GAP RAIL HYDROLOGY MDL - RTIO\TUFLOW_MLGD\results\v12"),
-]
-DEFAULT_OUTPUT_PATH = Path(
-    r"P:\BGER\PER\RP20181.498 GD AND FORTESCUE RIVER GAP RAIL HYDROLOGY MDL - RTIO"
-    r"\7 DOCUMENT CONTROL\Documents_History\Results.zip"
-)
+DEFAULT_INPUT_PATHS: list[Path] = [Path(r"C:\Data\Run 1"), Path(r"D:\Results\Run 2")]
+DEFAULT_OUTPUT_PATH = Path(r"C:\Archives\selected-runs.zip")
 DEFAULT_7ZIP_EXE: Path | None = None  # None = auto-discover 7z.exe
 DEFAULT_EXCLUDED_FOLDERS: list[str] = []
 DEFAULT_EXCLUDED_EXTENSIONS: list[str] = []
@@ -43,24 +39,12 @@ DEFAULT_SHOW_PROGRESS = True
 # ---------------------------------------------------------------------------
 
 import argparse
-import os
-import shutil
 import subprocess
 import sys
 import time
-import uuid
 from collections.abc import Sequence
 
-
-def find_7zip() -> Path | None:
-    """Return the available 7-Zip executable, including standard Windows installs."""
-    if discovered := shutil.which("7z"):
-        return Path(discovered).absolute()
-    candidates = (
-        Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "7-Zip" / "7z.exe",
-        Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "7-Zip" / "7z.exe",
-    )
-    return next((candidate.absolute() for candidate in candidates if candidate.is_file()), None)
+from ryan_library.functions.archive_utils import create_7zip_archive, find_7zip
 
 
 def _normalise_extension(extension: str) -> str:
@@ -84,86 +68,6 @@ def _seven_zip_version(executable: Path) -> str:
     return "unknown"
 
 
-def _publish_archive(temporary_archive: Path, output_archive: Path, *, show_progress: bool) -> None:
-    """Publish a completed archive without overwriting an output created concurrently."""
-    try:
-        os.link(temporary_archive, output_archive)
-    except FileExistsError:
-        msg = f"Output archive already exists: {output_archive}"
-        raise FileExistsError(msg) from None
-    except OSError:
-        # Some mapped/network drives do not support hard links. Exclusive creation
-        # retains the no-overwrite guarantee, at the cost of one final file copy.
-        try:
-            with temporary_archive.open("rb") as source, output_archive.open("xb") as destination:
-                total_bytes = temporary_archive.stat().st_size
-                copied_bytes = 0
-                last_reported_percent = -1
-                while chunk := source.read(8 * 1024 * 1024):
-                    destination.write(chunk)
-                    copied_bytes += len(chunk)
-                    percent = int(copied_bytes * 100 / total_bytes) if total_bytes else 100
-                    if show_progress and (percent >= last_reported_percent + 5 or copied_bytes == total_bytes):
-                        print(f"\rPublishing {output_archive.name}: {percent:3d}%", end="", flush=True)
-                        last_reported_percent = percent
-                if show_progress:
-                    print()
-        except FileExistsError:
-            msg = f"Output archive already exists: {output_archive}"
-            raise FileExistsError(msg) from None
-        except Exception:
-            output_archive.unlink(missing_ok=True)
-            raise
-    temporary_archive.unlink()
-
-
-def _temporary_archive_parts(temporary_archive: Path) -> list[Path]:
-    """Return the numbered volume files created for a temporary archive."""
-    prefix = f"{temporary_archive.name}."
-    parts = [
-        candidate
-        for candidate in temporary_archive.parent.iterdir()
-        if candidate.name.startswith(prefix) and candidate.name.removeprefix(prefix).isdigit()
-    ]
-    return sorted(parts, key=lambda path: int(path.name.removeprefix(prefix)))
-
-
-def _output_archive_parts(output_archive: Path, part_count: int) -> list[Path]:
-    """Return final names, retaining a normal .zip name for a single volume."""
-    if part_count == 1:
-        return [output_archive]
-    width = max(3, len(str(part_count)))
-    return [
-        output_archive.with_name(f"{output_archive.name}.{number:0{width}d}") for number in range(1, part_count + 1)
-    ]
-
-
-def _publish_archive_parts(
-    temporary_parts: Sequence[Path],
-    output_archive: Path,
-    *,
-    show_progress: bool,
-) -> list[Path]:
-    """Publish a complete set of archive volumes without overwriting existing files."""
-    output_parts = _output_archive_parts(output_archive, len(temporary_parts))
-    collision = next((path for path in output_parts if path.exists() or path.is_symlink()), None)
-    if collision is not None:
-        msg = f"Output archive already exists: {collision}"
-        raise FileExistsError(msg)
-
-    published: list[Path] = []
-    try:
-        for temporary_part, output_part in zip(temporary_parts, output_parts, strict=True):
-            print(f"Publishing {output_part.name} ({_format_file_size(temporary_part.stat().st_size)})", flush=True)
-            _publish_archive(temporary_part, output_part, show_progress=show_progress)
-            published.append(output_part)
-    except BaseException:
-        for output_part in published:
-            output_part.unlink(missing_ok=True)
-        raise
-    return output_parts
-
-
 def _format_file_size(size_bytes: int) -> str:
     """Return a concise binary file size for console reporting."""
     if size_bytes >= 1024**3:
@@ -185,52 +89,20 @@ def create_zip_from_folders(
     show_progress: bool = True,
 ) -> list[Path]:
     """Create a ZIP volume set containing each supplied folder at the archive root."""
-    temporary_archive = output_archive.with_name(f".{output_archive.stem}.{uuid.uuid4().hex}.partial.zip")
+    folders, output_archive = _validated_paths(folders, output_archive)
     exclusions = [f"-xr!{folder}" for folder in excluded_folders]
     exclusions.extend(f"-xr!*{_normalise_extension(extension)}" for extension in excluded_extensions)
-
-    try:
-        command = [
-            str(executable),
-            "a",
-            "-tzip",
-            "-mx=5",
-            "-mmt=on",
-            *(["-bsp1"] if show_progress else []),
-            f"-v{MAX_ARCHIVE_PART_SIZE_BYTES}b",
-            str(temporary_archive),
-            *(str(folder) for folder in folders),
-            *exclusions,
-        ]
-        print("Stage 1/2: Scanning and compressing with 7-Zip...", flush=True)
-        result = subprocess.run(command, check=False)
-        if result.returncode != 0:
-            msg = f"7-Zip exit code {result.returncode}; see the console output above"
-            raise RuntimeError(msg)
-
-        temporary_parts = _temporary_archive_parts(temporary_archive)
-        if not temporary_parts or any(part.stat().st_size == 0 for part in temporary_parts):
-            msg = f"7-Zip did not create a non-empty archive volume set: {temporary_archive}"
-            raise RuntimeError(msg)
-        oversized_part = next(
-            (part for part in temporary_parts if part.stat().st_size > MAX_ARCHIVE_PART_SIZE_BYTES),
-            None,
+    print("Scanning and compressing with 7-Zip...", flush=True)
+    return list(
+        create_7zip_archive(
+            executable=executable,
+            output_archive=output_archive,
+            inputs=folders,
+            exclusions=exclusions,
+            max_part_size_bytes=MAX_ARCHIVE_PART_SIZE_BYTES,
+            show_progress=show_progress,
         )
-        if oversized_part is not None:
-            msg = f"Archive volume exceeds the 5 GiB limit: {oversized_part}"
-            raise RuntimeError(msg)
-        total_size = sum(part.stat().st_size for part in temporary_parts)
-        print(
-            f"Compression complete: {len(temporary_parts)} temporary part(s), {_format_file_size(total_size)} total.",
-            flush=True,
-        )
-        print("Stage 2/2: Publishing completed archive file(s)...", flush=True)
-        return _publish_archive_parts(temporary_parts, output_archive, show_progress=show_progress)
-    except BaseException:
-        temporary_archive.unlink(missing_ok=True)
-        for temporary_part in _temporary_archive_parts(temporary_archive):
-            temporary_part.unlink(missing_ok=True)
-        raise
+    )
 
 
 def _validate_folder_names(folders: Sequence[Path]) -> None:
@@ -254,37 +126,27 @@ def _validated_output_path(output_path: Path) -> Path:
     if not output_archive.parent.is_dir():
         msg = f"Output directory does not exist: {output_archive.parent}"
         raise ValueError(msg)
-    existing_part = next(
-        (
-            candidate
-            for candidate in output_archive.parent.iterdir()
-            if candidate.name.startswith(f"{output_archive.name}.")
-            and candidate.name.removeprefix(f"{output_archive.name}.").isdigit()
-        ),
-        None,
-    )
-    if output_archive.exists() or output_archive.is_symlink():
-        msg = f"Output archive already exists: {output_archive}"
-        raise FileExistsError(msg)
-    if existing_part is not None:
-        msg = f"Output archive part already exists: {existing_part}"
-        raise FileExistsError(msg)
+    base = output_archive.name.casefold()
+    prefix = f"{base}."
+    for candidate in output_archive.parent.iterdir():
+        name = candidate.name.casefold()
+        if name == base or (name.startswith(prefix) and name[len(prefix) :].isdigit()):
+            msg = f"Output archive already exists: {candidate}"
+            raise FileExistsError(msg)
 
     return output_archive
 
 
 def _validated_paths(input_paths: Sequence[Path], output_path: Path) -> tuple[list[Path], Path]:
     folders: list[Path] = []
-    seen_paths: set[str] = set()
     for supplied_path in input_paths:
         folder = supplied_path.absolute()
-        spelling = os.path.normcase(str(folder))
-        if spelling in seen_paths:
-            continue
-        seen_paths.add(spelling)
         if not folder.is_dir():
             msg = f"Input folder does not exist or is not a directory: {folder}"
             raise ValueError(msg)
+        # Compare physical identity to collapse junctions, symlinks and mapped/UNC aliases.
+        if any(folder.samefile(previous) for previous in folders):
+            continue
         folders.append(folder)
 
     if not folders:
@@ -299,7 +161,9 @@ def _validated_paths(input_paths: Sequence[Path], output_path: Path) -> tuple[li
     # temporary archive from being created inside a source via a junction/symlink.
     physical_output = output_archive.resolve(strict=False)
     for folder in folders:
-        if physical_output.is_relative_to(folder.resolve(strict=True)):
+        if physical_output.is_relative_to(folder.resolve(strict=True)) or any(
+            parent.samefile(folder) for parent in (output_archive.parent, *output_archive.parent.parents)
+        ):
             msg = f"Output archive must not be inside an input folder: {folder}"
             raise ValueError(msg)
     return folders, output_archive

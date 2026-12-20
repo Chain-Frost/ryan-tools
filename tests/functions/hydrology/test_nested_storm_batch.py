@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 from dataclasses import replace
 from importlib import import_module
@@ -16,6 +17,7 @@ import pytest
 from openpyxl import load_workbook
 from shapely.geometry import MultiPolygon, Polygon, box, mapping
 
+from ryan_library.functions.hydrology import datapack_ifd
 from ryan_library.functions.hydrology.nested_storm_cache import ArrPointCache, point_request
 from ryan_library.functions.hydrology.nested_storm_catchments import (
     CatchmentInput,
@@ -23,6 +25,7 @@ from ryan_library.functions.hydrology.nested_storm_catchments import (
     read_catchments,
 )
 from ryan_library.functions.hydrology.nested_storm_sources import curve_from_arr_response, read_arr_response
+from ryan_library.functions.hydrology.nested_storm_tuflow import validate_column_bundle
 from ryan_library.functions.hydrology.nested_storms import EventLosses, generate_storm
 from ryan_library.functions.hydrology.rainfall_loss_screening import LossSpec
 from ryan_library.orchestrators.hydrology.nested_storm_batch import BatchConfig, prepare_batch, run_batch
@@ -373,3 +376,85 @@ def test_optional_plot_is_headless(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     plots = list((config.output / "plots").glob("*.png"))
     assert len(plots) == 1
     assert plots[0].read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_reserved_boundary_name(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="Unsafe"):
+        prepare_batch(_config(tmp_path, (_site(tmp_path / "BC_dBase.gpkg"),)))
+    with pytest.raises(ValueError, match="reserved"):
+        validate_column_bundle({"bc_dbase": {}}, kind="gross")
+
+
+@pytest.mark.parametrize("sampling", ["centroid", "polygon"])
+def test_wa_batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sampling: str) -> None:
+    h5py = pytest.importorskip("h5py")
+    path = tmp_path / datapack_ifd.RELATIVE
+    path.parent.mkdir(parents=True)
+    with h5py.File(path, "w") as dataset:
+        status = dataset.create_dataset("acquisition_status", (352, 212), dtype="uint8")
+        status[350, 210:212] = 1
+        for divisor, count in ((1, 1), (10, 1), (100, 1), (1000, 519)):
+            dataset.create_dataset(f"probability_token_divisor_{divisor}", data=[f"{divisor:05d}".encode()] * count)
+            dataset.create_dataset(
+                f"duration_minutes_divisor_{divisor}", data=[5, 30, 60, *range(61, 577)] if divisor == 1000 else [60]
+            )
+        grid = dataset.create_dataset("rainfall_depth_divisor_1000", (3, 352, 212), dtype="uint16")
+        grid.attrs["_FillValue"] = 65535
+        grid.attrs["scale_factor"] = 0.001
+        grid[:, 350, 210:212] = [[4000, 8000], [8000, 16000], [10000, 20000]]
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    monkeypatch.setattr(datapack_ifd, "SHA256", digest)
+    entry = {"schema": "bom.ifd.wa.2016.netcdf-v1", "format": "netcdf", "path": datapack_ifd.RELATIVE, "sha256": digest}
+    (tmp_path / "datapack-v1.2.json").write_text(
+        json.dumps({"tag": "v1.2.0", "datasets": {datapack_ifd.RESOURCE: entry}}), encoding="utf-8"
+    )
+    polygon = box(118.005, -22.27, 118.035, -22.255)
+    source = tmp_path / "A.gpkg"
+    _write_layer(source, [(polygon, 1, "A")], crs="EPSG:4283")
+    output = tmp_path / "out"
+    args = [
+        "--catchment-files",
+        str(source),
+        "--wa-root",
+        str(tmp_path),
+        "--wa-tokens",
+        "01000",
+        "--wa-sampling",
+        sampling,
+        "--durations-min",
+        "60",
+        "--losses",
+        json.dumps({"spec": {"initial_loss_mm": 0, "continuing_loss_mm_per_hour": 0}}),
+        "--output",
+        str(output),
+        "--arr-cache",
+        str(tmp_path / "cache"),
+        "--write",
+        "--export-excess",
+    ]
+    main = run_path(str(WRAPPER))["main"]
+    assert main([*args, "--apply-arf"]) == 1
+    assert main([*args, "--allow-network"]) == 1
+    assert main([*args, "--aeps", "1%"]) == 1
+    assert main([*args, "--durations-min", "15"]) == 1
+    assert not output.exists()
+    assert main(args) == 0
+    assert not (tmp_path / "cache").exists()
+    manifest = json.loads((output / "qa/manifest.json").read_bytes())
+    assert manifest["responses"] == []
+    curve = manifest["wa_curves"][0]["curve"]
+    assert curve["aep"] == "01000"
+    assert curve["evidence"]["sha256"] == digest
+    assert curve["evidence"]["contributing_cells"] == (1 if sampling == "centroid" else 2)
+    assert [a["duration_min"] for a in curve["anchors"]] == [5, 30, 60]
+    with (output / "qa/event_summary.csv").open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 3
+    for row in rows:
+        assert row["AEP"] == ""
+        assert row["WA token"] == "01000"
+        assert row["Event"].startswith("WA_01000_")
+        assert float(row["Gross mm"]) == pytest.approx(10 if sampling == "centroid" else 40 / 3, abs=0.001)
+        assert row["Gross mm"] == row["Effective mm"]
+        assert row["IFD year"] == "1990"
+        assert bool(row["Polygon mean IFD mm"]) == (sampling == "polygon")

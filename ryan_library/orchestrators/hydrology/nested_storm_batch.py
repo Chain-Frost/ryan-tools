@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import json
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from importlib import import_module
 from itertools import product
 from math import fsum, isfinite
@@ -13,8 +13,11 @@ from pathlib import Path
 from typing import Any, Literal
 
 import pandas as pd
+from shapely.geometry import Point
+from shapely.geometry.base import BaseGeometry
 
 from ...functions.excel_export import ExcelExporter
+from ...functions.hydrology import datapack_ifd
 from ...functions.hydrology.nested_storm_cache import ArrPointCache, CachedResponse, PointRequest, point_request
 from ...functions.hydrology.nested_storm_catchments import (
     Catchment,
@@ -29,7 +32,14 @@ from ...functions.hydrology.nested_storm_sources import (
     validate_arr_climate,
 )
 from ...functions.hydrology.nested_storm_tuflow import RainKind, validate_column_bundle, write_column_bundle
-from ...functions.hydrology.nested_storms import EventLosses, Loading, RainfallCurve, StormResult, generate_storm
+from ...functions.hydrology.nested_storms import (
+    EventLosses,
+    GridEvidence,
+    Loading,
+    RainfallCurve,
+    StormResult,
+    generate_storm,
+)
 from ...functions.hydrology.rainfall_loss_screening import LossSpec
 from ...functions.versioning import get_tools_version
 
@@ -52,6 +62,8 @@ class Event:
     @property
     def name(self) -> str:
         # Exact configured AEP as a safe token, without rounding/coalescing values.
+        if not self.aep.endswith("%"):
+            return f"WA_{self.aep}_D{self.duration:04d}_{self.loading}_{self.scenario}"
         return f"AEP_{self.aep.rstrip('%').replace('.', 'p')}_D{self.duration:04d}_{self.loading}_{self.scenario}"
 
 
@@ -79,6 +91,9 @@ class BatchConfig:
     plots: bool = False
     allow_network: bool = False
     max_requests: int = 0
+    wa_root: Path | None = None
+    wa_sampling: Literal["centroid", "polygon"] = "centroid"
+    wa_tokens: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,10 +173,26 @@ def _validate_loss_config(  # noqa: C901
         raise ValueError(msg)
 
 
-def prepare_batch(config: BatchConfig) -> BatchPlan:  # noqa: C901
-    """Validate all local settings and GIS before any network or production write."""
-    if not config.aeps or not config.durations or not config.loadings or not config.kinds:
-        msg = "Select nonempty AEPs, durations, patterns and output kinds"
+def _probabilities(config: BatchConfig) -> tuple[str, ...]:
+    if config.wa_root is not None:
+        tokens = config.wa_tokens
+        if (
+            config.aeps
+            or not tokens
+            or len(set(tokens)) != len(tokens)
+            or any(not token.isascii() or not token.isalnum() for token in tokens)
+        ):
+            msg = "Use only unique native WA tokens, preserving leading zeroes"
+            raise ValueError(msg)
+        if config.wa_sampling not in ("centroid", "polygon") or config.request_crs != "EPSG:4283":
+            msg = "WA sampling requires EPSG:4283 and centroid or polygon selection"
+            raise ValueError(msg)
+        if config.apply_arf or config.climate_scenarios or config.baseline_year != 1990 or config.allow_network:
+            msg = "WA Datapack requires offline baseline 1990, unity ARF and no climate scenarios"
+            raise ValueError(msg)
+        return tokens
+    if config.wa_tokens or config.wa_sampling != "centroid":
+        msg = "WA options require a Datapack root"
         raise ValueError(msg)
     if any(not aep.endswith("%") or not aep[:-1].replace(".", "", 1).isdigit() for aep in config.aeps):
         msg = "Use explicit exact AEP percentage labels, e.g. 0.2%"
@@ -169,6 +200,15 @@ def prepare_batch(config: BatchConfig) -> BatchPlan:  # noqa: C901
     percentages = [arr_aep_percentage(aep) for aep in config.aeps]
     if len(set(percentages)) != len(percentages):
         msg = "Duplicate AEP probability"
+        raise ValueError(msg)
+    return config.aeps
+
+
+def prepare_batch(config: BatchConfig) -> BatchPlan:  # noqa: C901
+    """Validate all local settings and GIS before any network or production write."""
+    labels = _probabilities(config)
+    if not labels or not config.durations or not config.loadings or not config.kinds:
+        msg = "Select nonempty probabilities, durations, patterns and output kinds"
         raise ValueError(msg)
     if (
         type(config.timestep) is not int
@@ -189,16 +229,18 @@ def prepare_batch(config: BatchConfig) -> BatchPlan:  # noqa: C901
     if len(set(config.kinds)) != len(config.kinds) or config.baseline_year not in (1990, 2030):
         msg = "Duplicate export kind or invalid IFD baseline year"
         raise ValueError(msg)
-    if not config.snapshot.strip() or type(config.max_requests) is not int or config.max_requests < 0:
+    if config.wa_root is None and (
+        not config.snapshot.strip() or type(config.max_requests) is not int or config.max_requests < 0
+    ):
         msg = "Specify an ARR cache snapshot and nonnegative request budget"
         raise ValueError(msg)
     if config.output.exists() or config.output.is_symlink():
         msg = f"Output already exists: {config.output}; choose a new directory"
         raise FileExistsError(msg)
-    if config.cache.exists() and not config.cache.is_dir():
+    if config.wa_root is None and config.cache.exists() and not config.cache.is_dir():
         msg = f"ARR cache is not a directory: {config.cache}"
         raise ValueError(msg)
-    if config.cache.absolute().is_relative_to(config.output.absolute()):
+    if config.wa_root is None and config.cache.absolute().is_relative_to(config.output.absolute()):
         msg = "Use a persistent cache outside the new output folder"
         raise ValueError(msg)
     scenarios: list[Climate] = [None] if config.include_baseline else []
@@ -209,8 +251,7 @@ def prepare_batch(config: BatchConfig) -> BatchPlan:  # noqa: C901
         msg = "Select unique baseline/climate scenarios"
         raise ValueError(msg)
     events = tuple(
-        Event(a, d, pattern, s)
-        for a, d, pattern, s in product(config.aeps, config.durations, config.loadings, scenarios)
+        Event(a, d, pattern, s) for a, d, pattern, s in product(labels, config.durations, config.loadings, scenarios)
     )
     if any(len(e.name) > 100 for e in events) or len({e.name.casefold() for e in events}) != len(events):
         msg = "Event tokens collide after encoding"
@@ -251,6 +292,11 @@ def prepare_batch(config: BatchConfig) -> BatchPlan:  # noqa: C901
                     matched.add(index)
                     selected.update(rule["losses"])
             try:
+                if config.wa_root is not None and (
+                    selected.get("arr_regional_losses") or selected.get("arr_preburst_percentile") is not None
+                ):
+                    msg = "WA Datapack requires explicit project losses and no ARR preburst lookup"
+                    raise ValueError(msg)
                 _validate_loss_config(selected, event, config.timestep, config.kinds)
             except (TypeError, ValueError) as exc:
                 msg = f"{c.identity}/{event.name}: {exc}"
@@ -260,6 +306,22 @@ def prepare_batch(config: BatchConfig) -> BatchPlan:  # noqa: C901
         msg = "At least one event loss override matches no requested event"
         raise ValueError(msg)
     return BatchPlan(config, catchments, events, areas, losses)
+
+
+def _wa_curves(plan: BatchPlan) -> dict[tuple[str, str], RainfallCurve]:
+    config = plan.config
+    root = config.wa_root
+    if root is None:
+        return {}
+    path = datapack_ifd.resolve_wa_ifd(root, root / "datapack-v1.2.json")
+    sites: dict[str, BaseGeometry] = {
+        c.identity: c.geometry if config.wa_sampling == "polygon" else Point(c.longitude, c.latitude)
+        for c in plan.catchments
+    }
+    native = datapack_ifd.read_wa_curves(
+        path, sites, config.wa_tokens, tuple(sorted(config.durations)), include_evidence=True, include_shorter=True
+    )
+    return {key: replace(curve, ifd_baseline_year=1990, source_arf_override=1.0) for key, curve in native.items()}
 
 
 def _requests(plan: BatchPlan) -> dict[tuple[str, bool], PointRequest]:
@@ -274,7 +336,9 @@ def _requests(plan: BatchPlan) -> dict[tuple[str, bool], PointRequest]:
     return result
 
 
-def _rows(catchment: Catchment, event: Event, storm: StormResult, cached: CachedResponse) -> tuple[Row, list[Row]]:
+def _rows(
+    catchment: Catchment, event: Event, storm: StormResult, cached: CachedResponse | None
+) -> tuple[Row, list[Row]]:
     anchor = next(a for a in storm.curve.anchors if a.duration_min == event.duration)
     applied, selection = storm.applied_losses, storm.loss_selection
     if applied is None or selection is None or storm.excess_mm is None:
@@ -290,16 +354,22 @@ def _rows(catchment: Catchment, event: Event, storm: StormResult, cached: Cached
     key = {
         "Catchment": catchment.identity,
         "Event": event.name,
-        "AEP": event.aep,
+        "AEP": event.aep if cached is not None else None,
+        "WA token": event.aep if cached is None else None,
         "Duration min": event.duration,
         "Loading": event.loading,
         "Scenario": event.scenario,
     }
+    evidence = storm.curve.evidence
+    polygon = isinstance(evidence, GridEvidence) and evidence.geometry_type != "Point"
     row = {
         **key,
-        "Response SHA256": cached.sha256,
+        "Response SHA256": cached.sha256 if cached else None,
+        "WA grid SHA256": evidence.sha256 if isinstance(evidence, GridEvidence) else None,
+        "WA sampling": evidence.weighting if isinstance(evidence, GridEvidence) else None,
         "IFD year": storm.curve.ifd_baseline_year,
-        "Point IFD mm": anchor.point_depth_mm,
+        "Point IFD mm": None if polygon else anchor.point_depth_mm,
+        "Polygon mean IFD mm": anchor.point_depth_mm if polygon else None,
         "Climate rainfall factor": anchor.rainfall_factor,
         "ARF": anchor.arf,
         "Areal burst mm": storm.burst_total_mm,
@@ -364,7 +434,8 @@ def _plot(path: Path, storm: StormResult) -> None:
 def run_batch(plan: BatchPlan) -> bool:  # noqa: C901
     """Generate complete batch or QA-only failure; never overwrite or mutate model inputs."""
     config = plan.config
-    requests = _requests(plan)
+    native = _wa_curves(plan)
+    requests = _requests(plan) if config.wa_root is None else {}
     cache = ArrPointCache(config.cache)
     responses: dict[str, CachedResponse] = {}
     missing: dict[str, PointRequest] = {}
@@ -402,35 +473,40 @@ def run_batch(plan: BatchPlan) -> bool:  # noqa: C901
             key = {
                 "Catchment": c.identity,
                 "Event": event.name,
-                "AEP": event.aep,
+                "AEP": event.aep if config.wa_root is None else None,
+                "WA token": event.aep if config.wa_root is not None else None,
                 "Duration min": event.duration,
                 "Loading": event.loading,
                 "Scenario": event.scenario,
             }
             try:
-                request = requests[c.identity, event.climate is not None]
-                if request.key not in responses:
-                    msg = f"ARR acquisition stopped: {source_error}"
-                    raise ValueError(msg)
-                cached = responses[request.key]
-                curve_key = event.aep, event.climate
-                if curve_key not in curves:
-                    curves[curve_key] = curve_from_arr_response(
-                        cached.response,
-                        event.aep,
-                        source=f"ARR point {c.latitude},{c.longitude} ({c.request_crs})",
-                        baseline_year=config.baseline_year,
-                        climate=event.climate,
-                        area_km2=plan.areas[c.identity],
-                        arf_override=None if config.apply_arf else 1.0,
-                    )
-                curve = curves[curve_key]
+                cached = None
+                if config.wa_root is not None:
+                    curve = native[c.identity, event.aep]
+                else:
+                    request = requests[c.identity, event.climate is not None]
+                    if request.key not in responses:
+                        msg = f"ARR acquisition stopped: {source_error}"
+                        raise ValueError(msg)
+                    cached = responses[request.key]
+                    curve_key = event.aep, event.climate
+                    if curve_key not in curves:
+                        curves[curve_key] = curve_from_arr_response(
+                            cached.response,
+                            event.aep,
+                            source=f"ARR point {c.latitude},{c.longitude} ({c.request_crs})",
+                            baseline_year=config.baseline_year,
+                            climate=event.climate,
+                            area_km2=plan.areas[c.identity],
+                            arf_override=None if config.apply_arf else 1.0,
+                        )
+                    curve = curves[curve_key]
                 if curve.anchors[0].duration_min > config.timestep:
                     msg = f"Minimum supported timestep is {curve.anchors[0].duration_min} min"
                     raise ValueError(msg)
                 loss = arr_event_losses(
                     plan.loss_settings[c.identity, event.name],
-                    cached.response,
+                    cached.response if cached is not None else None,
                     event.climate,
                     curve,
                     event.duration,
@@ -480,7 +556,8 @@ def run_batch(plan: BatchPlan) -> bool:  # noqa: C901
                 "Layer": c.layer,
                 "Source CRS": c.source_crs,
                 "Equal area CRS": c.projection,
-                "ARR request CRS": c.request_crs,
+                "ARR request CRS": c.request_crs if not native else None,
+                "WA grid CRS": c.request_crs if native else None,
                 "Longitude": c.longitude,
                 "Latitude": c.latitude,
                 "Area km2": c.area_km2,
@@ -510,6 +587,10 @@ def run_batch(plan: BatchPlan) -> bool:  # noqa: C901
         "export_mode": config.mode,
         "arf_override": None if config.apply_arf else 1.0,
         "configuration": asdict(config),
+        "rainfall_source": "WA Datapack" if native else "ARR point",
+        "wa_curves": [
+            {"catchment": site, "token": token, "curve": asdict(curve)} for (site, token), curve in native.items()
+        ],
         "ryan_tools": get_tools_version(),
         "pytuflow": get_tools_version("pytuflow"),
         "loss_convention": "Python binned excess; native IL exhaustion may occur within an interval",
@@ -530,7 +611,7 @@ def run_batch(plan: BatchPlan) -> bool:  # noqa: C901
         provenance_rows: list[Row] = [
             {"Setting": key, "Value": json.dumps(value, default=str)}
             for key, value in provenance.items()
-            if key not in ("configuration", "responses", "files")
+            if key not in ("configuration", "responses", "files", "wa_curves")
         ]
         provenance_rows.extend(
             {"Setting": f"configuration.{key}", "Value": json.dumps(value, default=str)}
@@ -539,6 +620,7 @@ def run_batch(plan: BatchPlan) -> bool:  # noqa: C901
         provenance_rows.extend(
             {"Setting": "response", "Value": json.dumps(value, default=str)} for value in provenance["responses"]
         )
+        provenance_rows.extend({"Setting": "WA curve", "Value": json.dumps(value)} for value in provenance["wa_curves"])
         provenance_rows.extend({"Setting": "file", "Value": value} for value in provenance["files"])
         tables = [inventory, event_rows, check_rows, provenance_rows, failures]
         frames = [pd.DataFrame(table) for table in tables]

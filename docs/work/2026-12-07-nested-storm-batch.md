@@ -2,22 +2,63 @@
 
 **Status:** review candidate, issue [#391](https://github.com/Chain-Frost/ryan-tools/issues/391).
 **Owner:** contributor / maintainer.
-**Updated:** 2026-12-08. **Next review:** 2026-12-14.
-**Draft PR:** [#393](https://github.com/Chain-Frost/ryan-tools/pull/393).
-**Branch:** `feat/nested-storm-batch-catchments`; base `3090d040f2a4c10159080039d49069bb7ebb6c1a`.
+**Updated:** 2026-12-20. **Next review:** 2027-01-03.
+**PR:** [#393](https://github.com/Chain-Frost/ryan-tools/pull/393).
+**Branch:** `feat/nested-storm-batch-catchments`; base `89b27cf224d0b07a70bd01d87ac4550701312031`.
 No merge, release or native model modification authorised.
 
 ## Scope and methodology
 
 The [original #350 storm engine](2026-11-28-nested-frequency-storms.md) is unchanged.
 The batch wrapper uses the same curve, loading-order, loss and ARR adapters; the original JSON wrapper remains usable.
-This workflow uses **one nominated active footprint per catchment** and geometric centroid point IFD rainfall.
+This workflow uses **one nominated active footprint per catchment** with ARR centroid rainfall by default or an explicitly selected WA grid extraction.
 The batch defaults to **ARF = 1.0 at every duration**. Use `--apply-arf` or set `APPLY_ARF = True` to calculate
 duration-specific ARR factors. Applying these factors before deriving the increments changes both the total and
 the shape of a nested-frequency hyetograph. Assigning a joint frequency to the resulting areal storm requires
 separate evidence. Check the hydrological catchment and the order of TUFLOW activation and deactivation commands
 before accepting the area and centroid in the inventory. The provider request datum and cadence remain subject to
 [#369](https://github.com/Chain-Frost/ryan-tools/issues/369).
+
+## Offline WA Datapack example
+
+Use the extracted [v1.2.0 release](https://github.com/Chain-Frost/hydrology-datapack/releases/tag/v1.2.0)
+with its public `datapack-v1.2.json` at the root. Install h5py in the runtime. Keep the catchment definitions
+from the ARR example below and set the following in the copied wrapper. Check the native probability
+convention before selecting tokens. This example uses zero losses and no preburst for illustration.
+
+```python
+WA_ROOT = Path(r"C:\Hydrology\Datapack")
+WA_TOKENS = ["01000"]  # Original source notation, retaining leading zeroes
+WA_SAMPLING = "centroid"  # Or "polygon"
+ARR_REQUEST_CRS = None  # GDA94 is selected automatically for WA
+DURATIONS_MIN = [60, 1440]
+TIMESTEP_MIN = 5
+INCLUDE_BASELINE = True
+CLIMATE_SCENARIOS = []
+APPLY_ARF = False
+LOSSES = {"spec": {"initial_loss_mm": 0, "continuing_loss_mm_per_hour": 0}}
+CATCHMENT_OVERRIDES = {}
+EVENT_LOSS_OVERRIDES = []
+ALLOW_NETWORK = False
+```
+
+Run without `--write` to preview the GIS/event matrix. On write, the native reader checks the release
+inventory and hashes the NetCDF once for the batch before creating the output directory. The CLI overrides
+are `--wa-root`, `--wa-tokens` and `--wa-sampling`. ARR's editable AEPS and IFD_BASELINE_YEAR settings
+apply only in ARR mode. Explicit conflicting CLI selections fail. For the Python API supply `aeps=()`,
+`wa_root`, `wa_tokens`, `request_crs="EPSG:4283"` and `baseline_year=1990`. No ARR cache or network
+access is required. The historical 1961–1990 grid uses unity ARF. Climate adjustments, ARR regional
+losses and ARR preburst lookups require separate inputs and are refused in this mode.
+
+Centroid sampling selects the containing native cell. Polygon sampling averages point depths over the
+active footprint using ellipsoidal intersection areas. This spatial mean does not establish the frequency
+of a catchment-wide event. All shorter native anchors through the longest selected duration are retained.
+Missing targets, uncovered or unacquired cells, and missing contributing depths cause an error.
+Check legitimate zero depths for geographical applicability. Each WA event starts with `WA_` and the
+native token. The QA summary separates native tokens from percentage AEPs and point depths from polygon
+means. The manifest records the extracted depths and source bands, native cell window, geometry hash,
+weighting, cell counts and dataset digest. Retain original GIS inputs for replay. The reserved name
+`bc_dbase` is refused for catchments to protect the control CSV.
 
 ## Worked example: 15 separate catchments
 
@@ -237,3 +278,19 @@ the package. No numerical engine or provider change. Corrected head must pass fr
 Next action: review PR, check exact-head CI, complete Windows installed and copied-script acceptance and
 permission-cleared single-point provider replay; then bounded native combined RF acceptance. No merge/release
 without owner approval.
+
+
+### 2026-12-20 integration
+
+The branch reconciles the original batch work with main and reuses the WA reader from #400.
+Linux Python 3.12, pinned PyTUFLOW, synthetic HDF5 and GPKG checks covered centroid and polygon modes,
+the retained shorter anchor, explicit zero losses, rejected unsupported targets and conflicting settings,
+and the case-insensitive control basename. Run `python -m pytest --noconftest -q` with the four
+hydrology modules for nested storms, sources, batch and Datapack IFD and the original wrapper tests.
+54 passed across these selections. The published-grid test requires WA_IFD_ROOT and was skipped.
+The source overlay used the released 26.12.20.6 wheel for unchanged components. A verification rebuild
+used its staged QGIS styles. Hosted source validation remains separate.
+
+Keep [#394](https://github.com/Chain-Frost/ryan-tools/issues/394) open for the authorised 15-catchment
+Windows comparison. Record only public-safe counts and residuals. Preserve the outstanding owner approval,
+native solver, mapped-drive and live-provider gates above. No live requests or project inputs were used.

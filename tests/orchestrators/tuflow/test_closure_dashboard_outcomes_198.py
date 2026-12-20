@@ -20,7 +20,7 @@ def test_closure_finishes_only_after_publication(tmp_path: Path, enabled: bool) 
     collection = MagicMock()
     collection.processors = [MagicMock()]
     with (
-        patch.object(closure, "bulk_read_and_merge_tuflow_csv", return_value=collection),
+        patch.object(closure, "bulk_read_and_merge_tuflow_csv", return_value=collection) as read,
         patch.object(closure, "_collect_po_data", return_value=pd.DataFrame({"Value": [2.0]})),
         patch.object(
             closure, "_calculate_threshold_durations", return_value=pd.DataFrame({"Duration_Exceeding": [1.0]})
@@ -30,6 +30,12 @@ def test_closure_finishes_only_after_publication(tmp_path: Path, enabled: bool) 
         patch.object(LiveWorkflowDashboard, "finish", autospec=True) as finish,
     ):
         assert closure.run_closure_durations(paths=[tmp_path], thresholds=[1.0], use_live_dashboard=enabled)
+        assert read.call_args is not None
+        file_dashboard = read.call_args.kwargs["dashboard"]
+        if enabled:
+            assert isinstance(file_dashboard, LiveWorkflowDashboard)
+        else:
+            assert file_dashboard is None
         exporter.assert_called_once()
         assert finish.call_args is not None
         assert finish.call_args.kwargs["outcome"] == "SUCCESS"

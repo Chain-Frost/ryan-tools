@@ -1,5 +1,5 @@
 # ryan_library/processors/tuflow/timeseries_1d/CFProcessor.py
-"""Processor for TUFLOW culvert flow (``_CF``) timeseries data."""
+"""Processor for TUFLOW channel flow regime (``_1d_CF``) time series."""
 
 from __future__ import annotations
 
@@ -22,17 +22,17 @@ class CFProcessor(TimeSeriesProcessor):
 
     @override
     def process_timeseries_raw_dataframe(self) -> ProcessorStatus:
-        """Normalise the melted culvert flow DataFrame produced by the shared pipeline."""
+        """Normalise the melted channel flow regime DataFrame."""
         return self._normalise_value_dataframe(value_column="CF")
 
     @override
     def _clean_column_names(self, columns: pd.Index, data_type: str) -> list[str]:
-        """Normalise culvert flow headers which use the ``"F"`` prefix in exports."""
+        """Normalise channel flow regime headers, which use the ``F`` prefix."""
         return super()._clean_column_names(columns=columns, data_type="F")
 
     @override
     def _apply_final_transformations(self, data_type: str) -> None:
-        """Coerce culvert flow values to string while keeping time numeric."""
+        """Keep flow regime codes as strings and time numeric."""
         self.apply_dtype_mapping(
             dtype_mapping={"Time": "float64", "CF": "string"},
             context="final_transformations_cf",

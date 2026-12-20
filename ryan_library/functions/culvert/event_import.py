@@ -1,6 +1,7 @@
 """Import externally supplied event targets without performing hydrology."""
 
 import csv
+import io
 from pathlib import Path
 
 from ...classes.culvert.event import EventDefinition
@@ -29,8 +30,12 @@ def _optional_float(row: dict[str, str], field: str, row_number: int) -> float |
 
 def load_event_csv(path: Path) -> tuple[EventDefinition, ...]:
     """Load event targets in source row order with row-specific validation."""
-    source = Path(path)
-    with source.open(encoding="utf-8-sig", newline="") as stream:
+    return parse_event_csv_bytes(Path(path).read_bytes())
+
+
+def parse_event_csv_bytes(raw: bytes) -> tuple[EventDefinition, ...]:
+    """Parse the same CSV bytes that are fingerprinted in a run manifest."""
+    with io.StringIO(raw.decode("utf-8-sig"), newline="") as stream:
         reader: csv.DictReader[str] = csv.DictReader(stream)
         if reader.fieldnames is None:
             msg = "Event CSV requires a header row."

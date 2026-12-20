@@ -17,6 +17,7 @@ import time
 from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import islice
 from pathlib import Path
 from threading import RLock
 from types import TracebackType
@@ -201,6 +202,10 @@ class LiveWorkflowDashboard:
     Each visible group gets a separate table panel under the shared summary.
     ``group_label_key`` supplies its human-readable title; the identity key is
     used when no label is supplied. Row limits apply across all groups.
+    ``group_shared_metadata`` optionally maps each group identity to metadata
+    values known to be constant across the caller's complete selection. These
+    values are displayed once below the group title instead of in row columns.
+    The caller must establish constancy before creating the dashboard.
     ``newest_first`` displays selected started tasks in descending registration
     order without changing active-task selection or the initial queued preview.
     """
@@ -216,9 +221,11 @@ class LiveWorkflowDashboard:
         columns: Sequence[WorkflowColumn] | None = None,
         transient: bool = True,
         screen: bool = False,
+        clear_before_exit: bool = False,
         group_by: str | None = None,
         group_label_key: str | None = None,
         newest_first: bool = False,
+        group_shared_metadata: Mapping[str, Mapping[str, str]] | None = None,
     ) -> None:
         validate_dashboard_settings(refresh_per_second=refresh_per_second, max_rows=max_rows)
         if enabled:
@@ -237,9 +244,13 @@ class LiveWorkflowDashboard:
         self._file_sizes: FileSizeProbe | None = None
         self.transient: bool = transient
         self.screen: bool = screen
+        self.clear_before_exit: bool = clear_before_exit
         self.group_by: str | None = group_by
         self.group_label_key: str | None = group_label_key
         self.newest_first: bool = newest_first
+        self._group_shared_metadata = {
+            identity: dict(values) for identity, values in (group_shared_metadata or {}).items()
+        }
         self.console: Console = _DashboardConsole()
         self._live: Live | None = None
         self._last_refresh: float = 0.0
@@ -253,6 +264,7 @@ class LiveWorkflowDashboard:
         self._final_summary_sent: bool = False
 
         self._alert: WorkflowAlert | None = None
+        self._failure_record_path: Path | None = None
 
     def __enter__(self) -> LiveWorkflowDashboard:
         self._context_depth += 1
@@ -297,6 +309,12 @@ class LiveWorkflowDashboard:
         if self._context_depth == 0 and self._live is not None:
             try:
                 with self.console:
+                    if self.clear_before_exit and self.transient:
+                        # Rich redraws its final renderable during stop(), even
+                        # for transient displays. Replace the panel with a blank
+                        # frame first so a terminal reflow cannot leave its
+                        # header visible beneath the final summary.
+                        self._live.update("", refresh=True)
                     self._live.__exit__(exc_type, exc_val, exc_tb)
             finally:
                 self._live = None
@@ -327,6 +345,7 @@ class LiveWorkflowDashboard:
                 metadata={key: str(value) for key, value in raw_metadata.items() if value is not None},
             )
         self._completed_order.clear()
+        self._failure_record_path = None
         self._active_count = 0
         self._final_summary_sent = False
         if files is not None:
@@ -424,6 +443,26 @@ class LiveWorkflowDashboard:
         if refresh:
             self.refresh(force=True)
 
+    def set_failure_record_path(self, path: Path, *, refresh: bool = True) -> None:
+        """Opt in to persistent failed rows and show the caller's durable record.
+
+        The workflow must write the complete record before setting this path.
+        Task labels and reasons remain in the existing task state; no second
+        failure history is accumulated. Replacing tasks clears the record.
+        """
+        self._failure_record_path = path.absolute()
+        if refresh:
+            self.refresh(force=True)
+
+    def _failure_note(self, *, omitted: int) -> Text | None:
+        if self._failure_record_path is None:
+            return None
+        return Text(
+            f"Failed files not shown: {omitted}. Full failure record:\n{self._failure_record_path}",
+            style="red",
+            overflow="fold",
+        )
+
     def mark_running(
         self,
         *,
@@ -512,7 +551,43 @@ class LiveWorkflowDashboard:
                 self._live.update(self._render(), refresh=True)
             self._last_refresh = now_monotonic
 
+    def _compact_failure_render(self, *, failed_count: int) -> RenderableType | None:
+        """Keep the record and progress accessible if a full table would be cropped."""
+        note = self._failure_note(omitted=failed_count)
+        if note is None:
+            return None
+        width = max(1, self.console.size.width)
+        height = self.console.size.height
+        note_rows = len(note.wrap(self.console, width))
+        if height - note_rows > _LIVE_PANEL_FIXED_ROW_ALLOWANCE:
+            return None
+
+        capacity = min(max(1, self.max_rows // 2), max(height - note_rows - 1, 0))
+        failures = list(islice((task for task in self._tasks.values() if task.status == "FAIL"), capacity))
+        compact_note = self._failure_note(omitted=failed_count - len(failures))
+        if compact_note is None:
+            return None
+        finished = sum(task.status in {"OK", "SKIP", "FAIL"} for task in self._tasks.values())
+        progress = Text(
+            f"Finished {finished}/{len(self._tasks)} | FAIL {failed_count} | {self._phase}",
+            no_wrap=True,
+            overflow="ellipsis",
+        )
+        details = [
+            Text(f"{task.index:03d} {task.label}: {task.detail}", style="red", no_wrap=True, overflow="ellipsis")
+            for task in failures
+        ]
+        return Group(compact_note, progress, *details)
+
     def _render(self) -> RenderableType:
+        failed_count = 0
+        if self._failure_record_path is not None:
+            failed_count = sum(task.status == "FAIL" for task in self._tasks.values())
+            if self._alert is None:
+                compact = self._compact_failure_render(failed_count=failed_count)
+                if compact is not None:
+                    return compact
+
         summary: Table = self._build_summary()
         task_tables: RenderableType = (
             self._build_task_table() if self.group_by is None else self._build_grouped_task_tables()
@@ -523,15 +598,21 @@ class LiveWorkflowDashboard:
             subtitle=self.subtitle,
             border_style="cyan",
         )
+        renderable: RenderableType = dashboard_panel
+        if self._failure_record_path is not None:
+            visible_failures = sum(task.status == "FAIL" for task in self._visible_tasks())
+            note = self._failure_note(omitted=failed_count - visible_failures)
+            if note is not None:
+                renderable = Group(note, dashboard_panel)
         if self._alert is None:
-            return dashboard_panel
+            return renderable
         alert_panel = Panel(
             Text("\n".join(self._alert.lines), style=self._alert.body_style),
             title=Text(self._alert.title, style=self._alert.title_style),
             border_style=self._alert.border_style,
             expand=True,
         )
-        return Group(alert_panel, dashboard_panel)
+        return Group(alert_panel, renderable)
 
     def _build_summary(self) -> Table:
         effective_max_rows: int = self._effective_max_rows()
@@ -574,9 +655,21 @@ class LiveWorkflowDashboard:
         values.extend(metric.display() for metric in self._metrics)
         return " | ".join(values)
 
-    def _build_task_table(self, rows: Sequence[WorkflowTask] | None = None) -> Table:
-        table = Table(box=box.SIMPLE_HEAVY, expand=True)
-        for column in self.columns:
+    def _build_task_table(
+        self,
+        rows: Sequence[WorkflowTask] | None = None,
+        *,
+        shared_metadata: Mapping[str, str] | None = None,
+    ) -> Table:
+        columns = tuple(
+            column
+            for column in self.columns
+            if not (shared_metadata and column.source == "metadata" and column.metadata_key in shared_metadata)
+        )
+        # A shared summary replaces the otherwise blank top/bottom table edges,
+        # so the extra line does not consume any of the existing task-row budget.
+        table = Table(box=box.SIMPLE_HEAVY, expand=True, show_edge=not shared_metadata)
+        for column in columns:
             shrinkable = column.no_wrap and column.overflow == "ellipsis"
             header = Text(column.header, no_wrap=True, overflow="ellipsis") if shrinkable else column.header
             table.add_column(
@@ -593,19 +686,16 @@ class LiveWorkflowDashboard:
         if rows is None:
             rows = self._visible_tasks()
         if not rows:
-            values = _empty_row_values(columns=self.columns, message="Waiting for work")
+            values = _empty_row_values(columns=columns, message="Waiting for work")
             table.add_row(
-                *(_table_cell(value=value, column=column) for column, value in zip(self.columns, values, strict=True)),
+                *(_table_cell(value=value, column=column) for column, value in zip(columns, values, strict=True)),
                 style="dim",
             )
             return table
 
         for task in rows:
             table.add_row(
-                *(
-                    _table_cell(value=self._column_value(task=task, column=column), column=column)
-                    for column in self.columns
-                )
+                *(_table_cell(value=self._column_value(task=task, column=column), column=column) for column in columns)
             )
         return table
 
@@ -624,9 +714,14 @@ class LiveWorkflowDashboard:
             title = identity
             if self.group_label_key is not None:
                 title = grouped_rows[0].metadata.get(self.group_label_key, "") or identity
+            shared = self._group_shared_metadata.get(identity)
+            content: RenderableType = self._build_task_table(grouped_rows, shared_metadata=shared)
+            if shared:
+                summary = "Common: " + " | ".join(f"{key}={value}" for key, value in shared.items())
+                content = Group(Text(summary, no_wrap=True, overflow="ellipsis"), content)
             panels.append(
                 Panel(
-                    self._build_task_table(grouped_rows),
+                    content,
                     title=Text(title or "Unspecified", no_wrap=True, overflow="ellipsis"),
                     border_style="cyan",
                 )
@@ -665,6 +760,25 @@ class LiveWorkflowDashboard:
         running: list[WorkflowTask] = [
             task for task in sorted(self._tasks.values(), key=lambda item: item.index) if task.status == "RUNNING"
         ]
+        if self._failure_record_path is not None:
+            # Reserve a bounded share for the earliest failures. The existing
+            # task state owns their identities/reasons, even after deque eviction.
+            failures = list(
+                islice(
+                    (task for task in self._tasks.values() if task.status == "FAIL"),
+                    max(1, max_rows // 2),
+                )
+            )
+            if failures:
+                running = running[: max_rows - len(failures)]
+                remaining = max_rows - len(running) - len(failures)
+                recent = [
+                    self._tasks[index]
+                    for index in self._completed_order
+                    if index in self._tasks and self._tasks[index].status in {"OK", "SKIP"}
+                ]
+                return [*running, *failures, *(recent[-remaining:] if remaining else [])]
+
         if len(running) >= max_rows:
             return running[:max_rows]
 
@@ -684,7 +798,13 @@ class LiveWorkflowDashboard:
         """Clamp visible task rows so the live region fits in the terminal."""
         terminal_height: int = self.console.size.height
         alert_rows = len(self._alert.lines) + 2 if self._alert is not None else 0
-        available_rows = terminal_height - _LIVE_PANEL_FIXED_ROW_ALLOWANCE - alert_rows
+        # Budget for the actual wrapped record path, including narrow terminals.
+        note_rows = 0
+        if self._failure_record_path is not None:
+            note = self._failure_note(omitted=sum(task.status == "FAIL" for task in self._tasks.values()))
+            if note is not None:
+                note_rows = len(note.wrap(self.console, max(1, self.console.size.width)))
+        available_rows = terminal_height - _LIVE_PANEL_FIXED_ROW_ALLOWANCE - alert_rows - note_rows
         max_rows = min(self.max_rows, max(available_rows, 1))
         if self.group_by is None:
             return max_rows

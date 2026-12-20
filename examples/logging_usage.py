@@ -25,6 +25,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from ryan_library.functions.loguru_helpers import (
     configure_serial_logging,
+    finish_worker_pool,
     setup_logger,
     worker_initializer,
 )
@@ -71,6 +72,7 @@ def main() -> None:
             initargs=(queue,),
         ) as pool:
             results: list[int] = pool.map(worker_task, range(4))
+            finish_worker_pool(pool, queue)
 
         logger.success("Multiprocessing complete. Results: {}", results)
 

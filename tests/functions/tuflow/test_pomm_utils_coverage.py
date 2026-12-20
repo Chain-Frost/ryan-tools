@@ -87,19 +87,16 @@ class TestSavePeakReport:
 
 
 class TestFindAepDurMedianEdgeCases:
-    @patch("ryan_library.functions.tuflow.pomm_utils.median_calc")
+    @patch("ryan_library.functions.tuflow.pomm_utils.summarise_duration_statistics")
     def test_find_median_with_internal_name_and_missing_dur(self, mock_median: MagicMock):
-        # We need to simulate median_calc returning stats and test normalization
-        mock_median.return_value = (
-            {
-                "median": 10.0,
-                "median_duration": "1h",
-                "mean_Duration": "1h",
-                "median_TP": "1",  # Use simple string that might not be NA
-                "mean_TP": "1",
-            },
-            None,
-        )
+        # Simulate duration statistics to exercise report normalization.
+        mock_median.return_value = {
+            "median": 10.0,
+            "median_duration": "1h",
+            "mean_Duration": "1h",
+            "median_TP": "1",
+            "mean_TP": "1",
+        }
 
         df = pd.DataFrame(
             {

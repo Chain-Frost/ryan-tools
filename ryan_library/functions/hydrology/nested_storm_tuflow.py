@@ -85,8 +85,11 @@ def _event_manifest(storm: StormResult, kind: RainKind) -> dict[str, object]:
         msg = "Missing rainfall series"
         raise ValueError(msg)
     initial, continuing = _loss_values(storm, kind)
+    curve = asdict(storm.curve)
+    if storm.curve.evidence is None:
+        del curve["evidence"]
     return {
-        "curve": asdict(storm.curve),
+        "curve": curve,
         "duration_min": storm.duration_min,
         "timestep_min": storm.timestep_min,
         "loading": storm.loading,
@@ -139,6 +142,9 @@ def validate_column_bundle(boundaries: Mapping[str, Mapping[str, StormResult]], 
         raise ValueError(msg)
     first = next(iter(boundaries.values()))
     for boundary, storms in boundaries.items():
+        if boundary.casefold() == "bc_dbase":
+            msg = "Rainfall boundary conflicts with reserved bc_dbase.csv"
+            raise ValueError(msg)
         _validate_bundle(storms, boundary, kind)
         if tuple(storms) != tuple(first):
             msg = "Combined rainfall boundaries must share an identical ordered event axis"
