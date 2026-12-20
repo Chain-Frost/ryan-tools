@@ -4,6 +4,35 @@ These scripts measure candidate implementation choices and regressions; they are
 repeatable performance claims. Record the command, Python and package versions, data source, storage location and result
 when using their output to support a decision.
 
+## Logging listener recovery (#426)
+
+From the checkout root, run `python -m repo-scripts.benchmarks.benchmark_listener_recovery`.
+Use a disposable local temporary directory with normal SQLite locking and space for the synthetic logs.
+The default run starts four isolated Python processes, each with a 120-second outer timeout. Within each
+process, four cycles alternate terminated and stalled listeners. Each failed listener receives an attempted
+100 DEBUG messages with a 1,000-character payload, then a fresh logging context processes four tasks using
+two spawned workers. Each recovery checks 400 distinct file records, INFO console filtering, the loss
+diagnostic, and cleanup of child processes and relay threads. The test changes queue creation only inside
+the benchmark, covering direct and parent-relayed consoles with native multiprocessing queues and a
+temporary single-consumer SQLite file per queue.
+
+Each JSON line shows post-recovery feeder thread and open descriptor counts (descriptors are null outside
+Linux procfs), recovery wall times including setup, worker startup, shutdown and file verification, and
+the time spent submitting messages to the failed listener. Native submission buffers records asynchronously.
+SQLite submission waits for an insert per message and includes opening and closing each connection.
+These are different durability and latency tradeoffs. Do not infer steady-state throughput from these times.
+
+In a Linux Python 3.12.16 / Loguru 0.8.0 / SQLite 3.55.0 run on local temporary storage at `89b27cf2`,
+native counts grew from one feeder and nine descriptors to four and fifteen in each console mode. The
+prototype stayed at zero and seven. Median recovery times (four cycles, direct / relay) were 0.274 / 0.253 s
+for native and 0.441 / 0.425 s for SQLite. Median submission times for 100 records were 3.78 / 2.39 ms
+and 14.38 / 24.31 ms respectively. Host scheduling and filesystem caching were uncontrolled.
+
+Keep the native default. The prototype adds synchronous disk writes and temporary copies of log data.
+Production use would require failure handling for storage limits, lock contention, interrupted writes,
+Windows handle checks, workload measurements and an explicit temporary-data policy. See
+[issue #426](https://github.com/Chain-Frost/ryan-tools/issues/426).
+
 ## WP11 PO workload baseline
 
 The new benchmark_po_workload.py generates correctly named synthetic TUFLOW PO runs, then measures the real processor,

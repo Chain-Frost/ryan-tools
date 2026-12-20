@@ -1,5 +1,17 @@
 # TUFLOW rainfall and loss input audit: 18 November 2026
 
+## Current delivery status — 2026-12-20
+
+**Status:** Merged bounded software; engineering acceptance open.
+
+**Next review:** 2027-01-03 or when the specified evidence or owner decision becomes available.
+
+#326/#355 were delivered through [#365](https://github.com/Chain-Frost/ryan-tools/pull/365) at `03b50c6f`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/46544564604) passed. #323 and #324 retain owner context, SGS and spatial/hydraulic acceptance; #319 remains separate. Do not infer design-run pruning or new actual project evidence.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 - Issues: [#323](https://github.com/Chain-Frost/ryan-tools/issues/323) base,
   [#324](https://github.com/Chain-Frost/ryan-tools/issues/324) stacked material × soil grouping.
 - Current delivery: source-only initial implementation in a draft PR; no

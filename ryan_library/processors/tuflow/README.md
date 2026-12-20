@@ -585,9 +585,9 @@ summary. Call `node_mass_balance_summary.main_processing`. The existing
 
 Native TUFLOW time-series NetCDF and dedicated GPKG have **not** been
 registered as generic `BaseProcessor` readers. The pinned PyTuflow public
-TPC interface has CSV/NetCDF/GPKG dispatch and genuine [NetCDF fixtures](https://github.com/Chain-Frost/PyTuflow/tree/b1026d0cf72118ef68a0b6229610f427a7284e10/tests/nc_ts)
-and [GPKG fixtures](https://github.com/Chain-Frost/PyTuflow/tree/b1026d0cf72118ef68a0b6229610f427a7284e10/tests/tpc_gpkg), whereas the selected ryan-tools example
-corpus has CSV-only TPC inventories. Native adoption must preserve TPC
+TPC interface has CSV/NetCDF/GPKG dispatch and genuine [NetCDF fixtures](https://github.com/Chain-Frost/PyTuflow/tree/0121101650fd8e931af8d09cadb23bd43f6fefbd/tests/nc_ts)
+and [GPKG fixtures](https://github.com/Chain-Frost/PyTuflow/tree/0121101650fd8e931af8d09cadb23bd43f6fefbd/tests/tpc_gpkg), whereas the selected ryan-tools example
+corpus has CSV-only TPC inventories. A [current pinned-reader qualification](../../../docs/work/2026-11-08-wp12-hu-hd-coverage.md#2026-12-20-current-huhd-reader-and-native-container-qualification) verified authentic native reads but identified eager materialisation, mismatched native fixture values and a NetCDF absolute-reference epoch defect. Native adoption must preserve TPC
 association, location and measurement selection before materialisation,
 float precision, no-data, model units/reference time, and exact
 CSV-native numerical/report parity. Dedicated GPKG is not the legacy

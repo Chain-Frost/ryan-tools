@@ -1,5 +1,17 @@
 # Shared result export safety
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — qualified export safety.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#378 formally merged via #387 at `3c97400c`; #194 closed completed and [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/50569686631) passed. Preserve no-replace staging, earlier NTFS/SMB receipts and shared exporter APIs. #198's broader workflow operational acceptance remains separate.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Integrated into #183 — closure raw-output follow-up implemented |

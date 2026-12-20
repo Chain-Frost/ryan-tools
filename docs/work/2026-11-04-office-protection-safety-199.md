@@ -1,5 +1,17 @@
 # Office protection copy safety - issue #199
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — qualified Office scope.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#372 formally merged via #387 at `3c97400c`; #199 closed completed and [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/50569686631) passed. Preserve local-fixed-drive append boundary, supported fresh network logs and native ACL/alias evidence.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Core safety merged; RT2-B Office and UNC qualification passed |
