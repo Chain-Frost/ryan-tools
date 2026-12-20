@@ -61,6 +61,9 @@ class BuildConfig:
     copy_utilities: bool = True
     utility_source_root: Path | None = None
     generate_catchments: bool = False
+    terrain_outer_margin_m: float | None = None
+    terrain_seam_buffer_m: float = 50.0
+    terrain_planning_resolution_m: float = 10.0
 
 
 def _consistent_grids(dem: rasterio.io.DatasetReader, other: rasterio.io.DatasetReader) -> None:
@@ -258,6 +261,11 @@ def build(  # noqa: C901 - staged project generation validates GIS and raster ou
                     project_dir=stage_project,
                     sources=config.terrains,
                     target_crs=target_crs,
+                    footprint=domain.location,
+                    outer_margin_m=config.terrain_outer_margin_m,
+                    seam_buffer_m=config.terrain_seam_buffer_m,
+                    planning_resolution_m=config.terrain_planning_resolution_m,
+                    max_cells=config.max_analysis_cells,
                 )
                 write_tuflow_layers(
                     stage_project, scenario=config.scenario, domain=domain, rainfall_name=config.rainfall_name

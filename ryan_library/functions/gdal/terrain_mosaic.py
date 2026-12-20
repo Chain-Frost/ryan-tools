@@ -14,6 +14,7 @@ from typing import Any, TypedDict, cast
 
 import fiona
 import numpy as np
+import pyproj
 import rasterio
 import rasterio.io
 import rasterio.windows
@@ -57,6 +58,14 @@ class TerrainLayer:
 
     raster: Path
     clip: Path | None = None
+
+
+def require_horizontal_crs(crs: CRS) -> None:
+    """Refuse ambiguous vertical coordinates rather than transform DEM values."""
+    parsed = pyproj.CRS.from_wkt(crs.to_wkt())
+    if parsed.is_compound or len(parsed.axis_info) != 2 or not (parsed.is_geographic or parsed.is_projected):
+        msg = "Terrain reprojection requires an unambiguous two-dimensional horizontal CRS"
+        raise ValueError(msg)
 
 
 def compose_terrain(
@@ -114,6 +123,7 @@ def compose_terrain_layers(  # noqa: C901 - staged raster composition is intenti
     if len(paths) > np.iinfo(np.uint16).max:
         msg = "At most 65535 terrain sources are supported"
         raise ValueError(msg)
+    require_horizontal_crs(target_crs)
     if not target_crs.is_projected or not math.isclose(target_crs.linear_units_factor[1], 1.0):
         msg = "Target CRS must be projected in metres"
         raise ValueError(msg)
@@ -180,6 +190,8 @@ def compose_terrain_layers(  # noqa: C901 - staged raster composition is intenti
                     height=height,
                     resampling=Resampling.bilinear,
                     add_alpha=True,
+                    APPLY_VERTICAL_SHIFT="NO",
+                    MULT_FACTOR_VERTICAL_SHIFT="1",
                 )
             )
             for src in sources
@@ -264,6 +276,7 @@ def _validated_bounds(
     if source.count != 1 or source_crs is None:
         msg = f"Terrain must be single-band with CRS (or an explicit CRS override): {source.name}"
         raise ValueError(msg)
+    require_horizontal_crs(source_crs)
     if source.transform.b or source.transform.d:
         msg = f"Rotated terrain is unsupported: {source.name}"
         raise ValueError(msg)

@@ -148,14 +148,13 @@ logger.info("Caller diagnostic before import")
 logger.info("Caller diagnostic after import")
 """,
         pomm_path,
+        loguru_env={"LOGURU_FORMAT": "{message}", "LOGURU_COLORIZE": "False"},
     )
     assert result.stdout.count("POMM processed successfully.") == 1
     assert result.stdout.count(POMM_RESULT) == 1
     assert result.stdout.count("Caller diagnostic before import") == 1
     assert result.stdout.count("Caller diagnostic after import") == 1
-    assert result.stderr.splitlines()[0].endswith("Caller diagnostic before import")
-    assert result.stderr.splitlines()[1].endswith("Caller diagnostic after import")
-    assert len(result.stderr.splitlines()) == 2
+    assert result.stderr.splitlines() == ["Caller diagnostic before import", "Caller diagnostic after import"]
 
 
 def test_direct_pomm_preserves_caller_owned_stderr_when_autoinit_is_disabled(pomm_path: Path) -> None:
