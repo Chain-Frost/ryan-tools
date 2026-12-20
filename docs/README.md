@@ -123,7 +123,9 @@ but they are not current architectural policy when they conflict with the canoni
 | [Integration #365: PR #364 provenance](audits/integration-365/pr-364.md) | Qualified canonical PyRORB producer, calibration and core integration; retained acceptance and source commit lineage |
 | [Integration #365: PR #360 provenance](audits/integration-365/pr-360.md) | Qualified core integration of archive, runner and climate-loss changes; retained acceptance and source commit lineage |
 | [Engineering calculation adoption](work/2026-12-19-engineering-calculations.md) | Shared frequency, Excel, regional methods and phased adoption under #406 |
+| [Storm sensitivity and engineering review](work/2026-12-20-ensemble-review.md) | Optional RORB and TUFLOW rankings, criterion checks and report reconciliation |
 | [Core utilities, archive and dashboard reliability](work/2026-11-29-core-dashboard-reliability.md) | #308, #310 and #341 implementation, validation and integration handoff |
+| [Raster source provenance and duration styles](work/2026-12-07-raster-provenance-qgis.md) | Optional source rasters, duration styles, validation and separate resource/repather handoff |
 | [Nested frequency storms](work/2026-11-28-nested-frequency-storms.md) | Depth-curve API, ARF/preburst/climate-loss design and experimental TUFLOW CSV workflow |
 | [Spatial IFD rainfall grids](work/2026-11-28-spatial-ifd-grids.md) | Owner-accepted bounded native-grid/catchment delivery; 11,700 comparisons; provider and live-request follow-up #369 non-blocking |
 | [Rainfall-loss screening development](work/2026-11-16-rainfall-loss-screening.md) | Draft #317/#318 wrapper, BoM/ARR 2026 adapters, outstanding genuine-data and engine-acceptance gates |

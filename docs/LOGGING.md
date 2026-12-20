@@ -40,6 +40,25 @@ with setup_logger(
 Maintained wrappers that use the common CLI accept `--console-log-level SUCCESS`. This is preferable to truncating
 captured output after execution because warnings and final status remain visible.
 
+## Direct Python use
+
+With Loguru's automatically installed stderr handler, imports and direct library calls show only `WARNING` and
+higher for `ryan_library` records. A successful processor call or valid empty selection leaves the console clear
+for the values you choose to print. The default applies only to the package's records on that handler. Caller-added
+sinks keep their chosen levels and filters, and Loguru still honours an explicit `LOGURU_LEVEL` set before import.
+
+To see progress, configure the shared serial helper before calling the processor. Select `"DEBUG"` as the console
+level to see diagnostics there, or collect them independently in a file:
+
+```python
+from ryan_library.functions.loguru_helpers import configure_serial_logging
+
+configure_serial_logging(console_log_level="INFO", log_file="processor-debug.log", file_log_level="DEBUG")
+```
+
+Configure your own Loguru sinks directly to retain control of existing caller-owned sinks. The serial and notebook
+helpers intentionally replace the process's sinks when called.
+
 ## Dashboard sink policy
 
 For substantial batches use the shared [dashboard contract](DASHBOARDS.md). The
@@ -155,6 +174,8 @@ those structured results rather than asking the logger to print complete tables.
 - Whether `SUCCESS` is displayed is controlled by the console or file sink level. Eagerly formatting a success message
   does not force it to be emitted.
 - Put counts, paths, decisions, and final outcomes at user-facing levels.
+- Use `INFO` for routine per-item progress or publication in bulk processing. Use `SUCCESS` for aggregate completion
+  at the workflow boundary.
 - Put row samples, DataFrame previews, query text, and other high-volume diagnostics at `DEBUG` or write them to an
   output artifact.
 - Do not add or remove sinks in reusable functions or processors.
@@ -186,11 +207,21 @@ with setup_logger(console_log_level="INFO", log_file="detail.log") as log_queue:
         initargs=(log_queue,),
     ) as pool:
         pool.map(process_item, items)
+        finish_worker_pool(pool, log_queue)
 ```
+
+On successful completion, call `finish_worker_pool(pool, log_queue)` from the same
+module as `setup_logger`. This lets workers flush their logging queues before the
+pool context manager can terminate them, even after all task results have arrived.
+During this drain, an unresponsive listener triggers a diagnostic and pool
+termination instead of an indefinite feeder wait. A responsive listener can
+continue draining; task processing itself has no added timeout.
 
 An explicit worker level is reserved for workflows such as a live dashboard that intentionally suppress worker
 messages. Nested multiprocessing logging contexts are rejected because Loguru configuration is process-global.
-Shutdown is idempotent and drains the normal queue path before closing the listener.
+Shutdown is idempotent and drains the normal queue path before closing the listener. If the listener fails or
+exceeds the shutdown timeout, a stderr diagnostic warns of possibly lost queued records. The failed queue feeder
+is not joined, so the process can continue or exit even when the queue cannot drain.
 
 The former standard-library `logging_helpers` compatibility implementation and
 `misc_functions.setup_logging()` forwarding API have been removed. Use the Loguru helpers documented above.

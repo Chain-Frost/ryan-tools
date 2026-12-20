@@ -18,6 +18,7 @@ import pytest
 from openpyxl import load_workbook
 
 from ryan_library.functions import excel_export as exports
+from ryan_library.functions.loguru_helpers import LogQueue
 from ryan_library.orchestrators.tuflow import closure_durations as workflow
 from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
 
@@ -161,7 +162,9 @@ def synthetic_pipeline(monkeypatch: pytest.MonkeyPatch) -> None:
         )
     ]
     monkeypatch.setattr(workflow, "bulk_read_and_merge_tuflow_csv", Mock(return_value=collection))
-    monkeypatch.setattr(workflow, "setup_logger", Mock(return_value=nullcontext(None)))
+    log_queue = Mock(spec=LogQueue)
+    log_queue.drain_console_on_exit.return_value = nullcontext()
+    monkeypatch.setattr(workflow, "setup_logger", Mock(return_value=nullcontext(log_queue)))
 
 
 @pytest.mark.usefixtures("synthetic_pipeline")

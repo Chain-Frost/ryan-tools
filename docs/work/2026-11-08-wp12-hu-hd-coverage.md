@@ -2,12 +2,21 @@
 
 | Field | Current status |
 | --- | --- |
-| Status | WP12 selected coverage integrated into draft #251; native NTFS/UNC/SMB and missing-companion diagnostics passed, wider acceptance open |
+| Status | Combined HU/HD regression extended through Parquet export. Split input adoption remains deferred. |
 | Owner | WP12; coordinate numerical, validity and export contracts with WP03, WP04, WP08, WP10 and WP11 |
-| Updated | 2026-11-08 |
-| Next review | 2026-11-15 or after #219's no-data contract is accepted |
-| Delivery | [#270](https://github.com/Chain-Frost/ryan-tools/pull/270) squash-merged into [#269](https://github.com/Chain-Frost/ryan-tools/pull/269), then [#269](https://github.com/Chain-Frost/ryan-tools/pull/269) into [#262](https://github.com/Chain-Frost/ryan-tools/pull/262), then [#262](https://github.com/Chain-Frost/ryan-tools/pull/262) into [draft #251](https://github.com/Chain-Frost/ryan-tools/pull/251) as `19aeefee`; no main merge |
+| Updated | 2026-12-20 |
+| Next review | 2027-01-03 |
+| Delivery | [#270](https://github.com/Chain-Frost/ryan-tools/pull/270) squash-merged into [#269](https://github.com/Chain-Frost/ryan-tools/pull/269), then [#269](https://github.com/Chain-Frost/ryan-tools/pull/269) into [#262](https://github.com/Chain-Frost/ryan-tools/pull/262), then [#262](https://github.com/Chain-Frost/ryan-tools/pull/262) into [#251](https://github.com/Chain-Frost/ryan-tools/pull/251) as `19aeefee` and delivered to main through #251 |
 | Tracking | [#237](https://github.com/Chain-Frost/ryan-tools/issues/237), [#236](https://github.com/Chain-Frost/ryan-tools/issues/236), [#240](https://github.com/Chain-Frost/ryan-tools/issues/240), [#212](https://github.com/Chain-Frost/ryan-tools/issues/212) |
+
+## 2026-12-20 — Combined source and exported values
+
+On main `5c88034b` with the proposed regression assertions, the four focused EG02 cases passed
+in a Linux Python 3.12 source overlay. Each series retained all 181 samples and 44 raw dry markers.
+PO and Parquet AbsValue excluded exactly those markers. Both POMM extrema matched the independent
+HU (40.7877) and HD (40.6995) expectations. Ruff lint and format passed. The separate TPC test was
+deselected locally. Check the hosted run before merging. Retain #237 for selection, precision and consumer coverage.
+Earlier delivery and next-action notes below describe the original investigation.
 
 ## Decision from the first-delivery investigation
 
@@ -19,8 +28,8 @@ A future explicit-source adapter should use the existing time-series contract (s
 
 | Source / consumer | Current behaviour | Limitation / owner |
 | --- | --- | --- |
-| Combined PO / POProcessor | Reads two-row headers; preserves separate U/S Structure Water Level and D/S Structure Water Level measurements, location, hour, signed Value, run metadata; location filtering and ProcessorCollection.po_combine/export are present | The reserved -99999 remains numeric and its absolute value becomes 99999: [#219](https://github.com/Chain-Frost/ryan-tools/issues/219), WP04. Early selection/materialisation: [#229](https://github.com/Chain-Frost/ryan-tools/issues/229), WP11 |
-| Combined POMM / POMMProcessor | Retains both distinct types and source Max, Tmax, Min, Tmin fields; existing POMM combine/export exists | A -99999 Min incorrectly creates AbsMax=99999, SignedAbsMax=-99999; #219/WP04. Contributing counts and event provenance: [#216](https://github.com/Chain-Frost/ryan-tools/issues/216)/[#217](https://github.com/Chain-Frost/ryan-tools/issues/217), WP03 |
+| Combined PO / POProcessor | Reads two-row headers; preserves separate U/S Structure Water Level and D/S Structure Water Level measurements, location, hour, signed Value, run metadata; location filtering and ProcessorCollection.po_combine/export are present | Raw Value retains -99999. AbsValue excludes it under #219. Early selection/materialisation: [#229](https://github.com/Chain-Frost/ryan-tools/issues/229), WP11 |
+| Combined POMM / POMMProcessor | Retains both distinct types and source Max, Tmax, Min, Tmin fields; existing POMM combine/export exists | Raw Min retains -99999. AbsMax and SignedAbsMax exclude it under #219. Contributing counts and event provenance: [#216](https://github.com/Chain-Frost/ryan-tools/issues/216)/[#217](https://github.com/Chain-Frost/ryan-tools/issues/217), WP03 |
 | Pinned PyTuflow TPC | Public ids(), data_types() and time_series() expose both structure-level categories, with existing CSV, NetCDF and dedicated-GPKG dispatch | No ryan-tools split-format factory→report adapter; CSV loading uses float32 and the public TPC time_series() output normalises the 44 reserved -99999 samples to NaN (unlike the existing POProcessor); referenced result groups materialise before selected time-series output |
 | Standalone _2d_HU.csv / _2d_HD.csv factory input | Neither is in the current ryan-tools processor registry | Unsupported until source selection, valid no-data semantics, precision and consumer/export parity are proven. No double counting |
 | PO peak/stability QA | Separate PO parser can select HU/HD explicitly; Flow is the normal default | No-data contaminates ranges and tolerances; malformed/nonfinite input health is #219/WP04 |
@@ -184,4 +193,4 @@ Acceptance before marking either suffix supported: real factory/dispatch, locati
 - **Executed in hosted Windows Python 3.14 CI on prior head `69e15789`:** Ruff/whitespace, Package (installed/copy smoke), MCP smoke and POSIX wrapper security passed; strict Pyright and one numerical TPC assertion failed as above. The corrected HU/HD head `9e375778` passed all six GitHub checks (including Hosted, strict Pyright, Package, Ruff and MCP). Validate the final commit again, and do not infer passing native Windows/SMB acceptance from ordinary CI.
 - **Historical authoring-phase limit:** No local native Windows test was performed in the GitHub-connector authoring environment. The later exact-source native NTFS/UNC/mapped happy-path tests and outstanding scale/lock/HDF gaps are documented above; no licensed solver was run.
 
-Next action: verify final integrated #251 exact-head CI and independent review following WP07's shared workflow changes; reconcile remaining scale/precision with WP11 and shared #219 missing-value acceptance with WP04. The next separate ready #236 candidate is `_SQ.csv` / `_SHmx.csv` structure outputs (state at maximum upstream level), not a re-interpretation of independent maxima. Keep remaining formats staged and separately allocated. #237 remains open until actual reader/consumer parity and required validity are accepted; broad #236 remains open. Do not merge, release or change the PyTuflow pin.
+Historical next action (November 2026): verify final integrated #251 exact-head CI and independent review following WP07's shared workflow changes; reconcile remaining scale/precision with WP11 and shared #219 missing-value acceptance with WP04. The next separate ready #236 candidate is `_SQ.csv` / `_SHmx.csv` structure outputs (state at maximum upstream level), not a re-interpretation of independent maxima. Keep remaining formats staged and separately allocated. #237 remains open until actual reader/consumer parity and required validity are accepted; broad #236 remains open. Do not merge, release or change the PyTuflow pin.

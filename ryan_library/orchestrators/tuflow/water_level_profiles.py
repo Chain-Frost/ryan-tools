@@ -788,7 +788,7 @@ def run_water_level_profile_workflow(
                 temporary_output.unlink(missing_ok=True)
 
         output_paths.append(output_path)
-        logger.success("Saved profile plot to {}", output_path)
+        logger.info("Saved profile plot to {}", output_path)
 
     logger.success(
         "Created {} water-level profile plots",

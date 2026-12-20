@@ -9,10 +9,8 @@ import os
 from pathlib import Path
 from typing import Literal
 
-WRAPPER_VERSION = "2026-11-08.1"
+WRAPPER_VERSION = "2026-12-20.1"
 PAUSE_ON_FINISH = True
-
-# TODO: make it more like the other wrappers, more CLI options.
 
 CONSOLE_LOG_LEVEL = "INFO"
 USE_LIVE_DASHBOARD = True
@@ -93,10 +91,10 @@ def main(
     script_directory: Path = (
         Path(working_directory if working_directory is not None else WORKING_DIR).expanduser().absolute()
     )
-    configured_paths = PATHS_TO_PROCESS if paths_to_process is None else paths_to_process
+    configured_paths = paths_to_process if paths_to_process is not None else (PATHS_TO_PROCESS or (script_directory,))
     effective_paths_to_process = [
         path.absolute() if path.is_absolute() else (script_directory / path).absolute()
-        for configured_path in (configured_paths or (script_directory,))
+        for configured_path in configured_paths
         for path in (Path(configured_path).expanduser(),)
     ]
     if not change_working_directory(target_dir=script_directory):
@@ -152,6 +150,13 @@ def _parse_cli_arguments() -> argparse.Namespace:
     )
     add_common_cli_arguments(parser=parser)
     add_export_mode_cli_argument(parser=parser)
+    parser.add_argument(
+        "--paths-to-process",
+        nargs="+",
+        type=Path,
+        metavar="PATH",
+        help="Input directory roots relative to the working directory.",
+    )
     return parser.parse_args()
 
 
@@ -163,6 +168,7 @@ if __name__ == "__main__":
         include_data_types=common_options.data_types,
         locations_to_include=common_options.locations_to_include,
         export_mode=args.export_mode,
+        paths_to_process=tuple(args.paths_to_process) if args.paths_to_process is not None else None,
         working_directory=common_options.working_directory,
         use_live_dashboard=common_options.use_live_dashboard,
         live_refresh_per_second=common_options.live_refresh_per_second,

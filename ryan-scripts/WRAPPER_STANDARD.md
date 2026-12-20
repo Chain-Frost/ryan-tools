@@ -410,3 +410,15 @@ also apply. For a library-backed wrapper:
   wrapper belongs in the MCP catalogue. Do not catalogue basic, project-specific,
   interactive or experimental scripts merely because they have a CLI.
 - Preserve unrelated worktree changes.
+
+### Optional raster source styles
+
+The maintained median raster wrapper exposes `STYLE_SOURCE_RASTERS` and
+`SOURCE_STYLE_RANDOM_SEED` as editable settings, overridden by
+`--style-source` / `--no-style-source` and `--style-seed`. Styles are adjacent
+to the exact source outputs planned by the workflow. Mapped-drive and UNC path
+spelling is retained; no recursive scan discovers unrelated outputs. Existing
+style files and links are refused, and exclusive creation prevents raced-in
+files from being overwritten. See the
+[native raster guide](../docs/ASC_TO_ASC_NATIVE_OPERATIONS.md) for examples and
+validation limits.
