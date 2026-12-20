@@ -183,6 +183,42 @@ def test_zero_policy_maximum_keeps_original_tp_provenance_when_invalid_duration_
     assert [int(row["cell_count"]) for row in legend] == [0, 1]
 
 
+@pytest.mark.parametrize("internal", [True, False])
+@pytest.mark.parametrize("masked", ["first", "second", "both"])
+@pytest.mark.parametrize(
+    ("change", "nowetdry", "combine_wd"),
+    [(False, False, False), (False, False, True), (False, True, False), (True, False, False)],
+)
+def test_diff_preserves_unknown_coverage(
+    tmp_path: Path, internal: bool, masked: str, change: bool, nowetdry: bool, combine_wd: bool
+) -> None:
+    first, second, output = (tmp_path / name for name in ("first.tif", "second.tif", "diff.tif"))
+    _write_raster(first, [10.125, NODATA, 4, 7, NODATA, 4])
+    _write_raster(second, [10, 5, NODATA, 6, 5, NODATA])
+    for side, path in (("first", first), ("second", second)):
+        if masked not in (side, "both"):
+            continue
+        with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=internal):
+            writer = cast("_RasterWriter", rasterio.open(path, "r+"))
+            try:
+                writer.write_mask(np.array([[0, 0, 0, 255, 255, 255]], dtype=np.uint8))
+            finally:
+                writer.close()
+        assert path.with_suffix(".tif.msk").exists() != internal
+
+    raster_operations.compute_diff(
+        str(first), str(second), str(output), change=change, nowetdry=nowetdry, combine_wd=combine_wd
+    )
+    # Only the last two cells are known dry transitions. Masked cells are unknown even in change mode.
+    transitions = [-5, 4] if change else ([-99, 99] if combine_wd else [NODATA, NODATA])
+    np.testing.assert_array_equal(_read_raster(output), [[NODATA, NODATA, NODATA, 1, *transitions]])
+    classes = tmp_path / "diff_wd.tif"
+    if change or nowetdry or combine_wd:
+        assert not classes.exists()
+    else:
+        np.testing.assert_array_equal(_read_raster(classes), [[NODATA, NODATA, NODATA, NODATA, -99, 99]])
+
+
 def test_compute_stat_honours_explicit_band_masks(tmp_path: Path) -> None:
     """An internal validity mask may exclude finite pixels, even without a sentinel hit."""
     first = tmp_path / "first.tif"

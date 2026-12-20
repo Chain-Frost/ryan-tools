@@ -29,6 +29,7 @@ import numpy as np
 import numpy.typing as npt
 import rasterio
 from numpy._typing._array_like import NDArray
+from rasterio.enums import MaskFlags
 from rasterio.windows import Window
 
 from ryan_library.functions.gdal.raster_processing import geotiff_creation_options
@@ -47,6 +48,7 @@ class _RasterDataset(Protocol):
     nodata: float | int | None
     dtypes: tuple[str, ...]
     meta: dict[str, object]
+    mask_flag_enums: list[list[MaskFlags]]
 
     def block_windows(self, band_index: int) -> Iterable[tuple[tuple[int, int], object]]: ...
 
@@ -397,6 +399,8 @@ def compute_diff(
     dry-to-wet as ``+99``. ``change`` treats NoData as zero. ``nowetdry``
     suppresses the separate classification raster. ``combine_wd`` is a
     Python-only extension that places the classifications in the main output.
+    Independent masks mark unknown coverage in either input. Such cells remain
+    NoData in both outputs, including when numeric NoData is treated as zero.
     """
     output_path: Path = Path(output_file).absolute()
     wet_dry_path: Path = output_path.with_name(f"{output_path.stem}_wd{output_path.suffix}")
@@ -407,6 +411,12 @@ def compute_diff(
             stack.enter_context(cm=rasterio.Env(GDAL_CACHEMAX=512, VSI_CACHE=True))
             _, datasets = _open_inputs(stack, [file1, file2])
             first, second = datasets
+            # A mask derived solely from numeric NoData must retain the dry-cell conventions.
+            masked_sources = [
+                dataset
+                for dataset in datasets
+                if set(dataset.mask_flag_enums[0]) not in ({MaskFlags.all_valid}, {MaskFlags.nodata})
+            ]
             profile, output_nodata = _output_profile(first, extra_args)
             destination: _RasterDataset = stack.enter_context(closing(_open_raster(temporary_output, "w", profile)))
             wet_dry_destination: _RasterDataset | None = (
@@ -433,12 +443,20 @@ def compute_diff(
                     difference[~first_valid & second_valid] = -99.0
                     difference[first_valid & ~second_valid] = 99.0
 
-                destination.write(difference, 1, window=window)
-
+                wet_dry = None
                 if wet_dry_destination is not None:
                     wet_dry = np.full(first_data.shape, output_nodata, dtype=np.float64)
                     wet_dry[~first_valid & second_valid] = -99.0
                     wet_dry[first_valid & ~second_valid] = 99.0
+
+                for source in masked_sources:
+                    unknown = source.read_masks(1, window=window) == 0
+                    difference[unknown] = output_nodata
+                    if wet_dry is not None:
+                        wet_dry[unknown] = output_nodata
+
+                destination.write(difference, 1, window=window)
+                if wet_dry_destination is not None and wet_dry is not None:
                     wet_dry_destination.write(wet_dry, 1, window=window)
 
         _replace_output(temporary_output, output_path)
