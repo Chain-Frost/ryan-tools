@@ -31,7 +31,7 @@ from ryan_library.functions.hydrology.rainfall_loss_screening import LossSpec
 from ryan_library.orchestrators.hydrology.nested_storm_batch import BatchConfig, prepare_batch, run_batch
 
 FIXTURES = Path(__file__).parent / "fixtures" / "arr_cached"
-WRAPPER = Path(__file__).parents[3] / "ryan-scripts/hydrology-python/generate_nested_storms_batch.py"
+WRAPPER = Path(__file__).parents[3] / "ryan-scripts/hydrology-python/generate_nested_storms.py"
 
 
 def _write_layer(
@@ -357,7 +357,7 @@ def test_loss_and_arf_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
 
 @pytest.mark.parametrize(("flags", "apply_arf"), [((), False), (("--apply-arf",), True), (("--no-apply-arf",), False)])
 def test_batch_wrapper_arf_options(flags: tuple[str, ...], apply_arf: bool) -> None:
-    parser = run_path(str(WRAPPER))["_parser"]()
+    parser = run_path(str(WRAPPER))["_parser"]([])
     assert parser.parse_args(flags).apply_arf is apply_arf
 
 
@@ -472,3 +472,38 @@ def test_wa_aligned_footprint_preserves_native_window(tmp_path: Path, cells: int
     assert cols.stop - cols.start == cells
     assert areas.shape == (cells, cells)
     assert (areas > 0).all()
+
+
+@pytest.mark.parametrize("selector", ["--catchment-files", "--catchment-json", "--search-directories"])
+def test_catchment_cli_preview(tmp_path: Path, selector: str, capsys: pytest.CaptureFixture[str]) -> None:
+    first = tmp_path / "2d_code_A.gpkg"
+    _site(first)
+    _site(tmp_path / "2d_code_B.gpkg", 3000)
+    value = {
+        "--catchment-files": str(first),
+        "--catchment-json": json.dumps([{"path": str(first), "catchment_id": "site"}]),
+        "--search-directories": str(tmp_path),
+    }[selector]
+    output = tmp_path / "preview"
+    args = [
+        selector,
+        value,
+        "--arr-request-crs",
+        "EPSG:4326",
+        "--aeps",
+        "1%",
+        "--durations-min",
+        "60",
+        "--loading-patterns",
+        "FL",
+        "--losses",
+        json.dumps({"spec": {"initial_loss_mm": 0, "continuing_loss_mm_per_hour": 0}}),
+        "--output",
+        str(output),
+        "--no-write",
+        "--no-allow-network",
+    ]
+    assert run_path(str(WRAPPER))["main"](args) == 0
+    count = 2 if selector == "--search-directories" else 1
+    assert f"{count} catchments x 1 events = {count} rainfall series" in capsys.readouterr().out
+    assert not output.exists()
