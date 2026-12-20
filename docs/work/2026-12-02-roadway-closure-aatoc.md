@@ -10,6 +10,23 @@
 
 The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
 
+### Verified PO Parquet snapshot input (#249)
+
+The interval wrapper can read a trusted PO Parquet snapshot using
+`--po-parquet-snapshot` or the editable `PO_PARQUET_SNAPSHOT` setting.
+The native-CSV workflow remains the default. Source freshness, loaded-member
+integrity, original source provenance and PO processor health are required.
+Interval and explicit annualisation policies, including declared cohort
+completeness, use the same calculations and protected publication as native
+input. See the [TUFLOW wrapper guide](../../ryan-scripts/TUFLOW-python/README.md#pomm-peak-and-closure-duration-dashboards).
+
+The copied wrapper was exercised on the native TUFLOW tutorial example using
+both input routes. Stale and partially rejected snapshots, and mixed input
+options, were exercised separately. The format addition is proposed in a
+scoped PR. Hosted validation and review are the remaining delivery gates for
+that PR. Reassess at the next review date. Site-specific trafficability,
+frequency and tail choices remain under the existing project acceptance gates.
+
 ## Historical evidence (prior checkpoints)
 
 | Field | Value |

@@ -1317,7 +1317,7 @@ previous reports before rerunning. Publication uses Windows no-replace rename or
 [shared output contract](../../ryan_library/functions/excel_export.md) and
 [#194 work record](../../docs/work/2026-11-04-result-export-safety-194.md).
 
-The closure-duration wrapper always retains its legacy raw
+The default sampled closure-duration mode retains its legacy raw
 `<timestamp>_durex.csv` and `<timestamp>_durex.parquet.gzip` tables.
 `EXPORT_MODE` / `--export-mode` chooses the formatted Excel/Parquet report
 formats; it does not disable those raw outputs. Summary calculation completes
@@ -1325,3 +1325,20 @@ before any file is staged. Raw tables and formatted reports share one
 preflight and publication batch, so an existing raw or report filename stops
 the entire export before writing, and a writer failure publishes no new files.
 Existing formatted report names are unchanged.
+
+For interval closure reports, set `PO_PARQUET_SNAPSHOT` or pass
+`--po-parquet-snapshot` to use a trusted PO collection snapshot directory from
+`ryan_library.orchestrators.tuflow.bounded_po.export_po_parquet` or
+`ProcessorCollection.to_parquet()`. Keep the original source files and the
+snapshot's source path columns for freshness verification and report provenance.
+A relative snapshot path is interpreted from `WORKING_DIR` / `--working-directory`.
+Leave `PATHS_TO_PROCESS` empty when using a snapshot.
+
+```powershell
+python calculate_po_closure_durations.py --po-parquet-snapshot .\model.parquetdir --closure-method linear --thresholds 50 --max-gap-hours 0.05 --policy-description "Project closure criterion" --no-pause
+```
+
+Set the threshold and supported gap for the specific project. Interval and
+annualisation checks apply to the snapshot's saved PO events. A location filter
+can narrow the saved population, and annualisation still requires its complete
+declared cohort.

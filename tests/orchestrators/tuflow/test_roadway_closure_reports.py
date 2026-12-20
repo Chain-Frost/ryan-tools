@@ -12,7 +12,9 @@ from ryan_library.functions.tuflow.roadway_closure_reports import (
     POIntervalOptions,
     build_po_interval_tables,
 )
+from ryan_library.functions.tuflow.tuflow_common import process_file
 from ryan_library.orchestrators.tuflow import closure_durations
+from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
 
 
 def _event(aep: str, values: list[float], *, directory: str = "inputs") -> pd.DataFrame:
@@ -127,4 +129,38 @@ def test_unverified_frame_cannot_publish_dry_closure() -> None:
     with pytest.raises(ValueError, match="verified complete"):
         build_po_interval_tables(
             _event("50p", [0, 0, 0]), measurement_type="Flow", options=_options(), source_complete=False
+        )
+
+
+@pytest.mark.parametrize("problem", ["stale", "partial"])
+def test_unverified_snapshot_does_not_publish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str) -> None:
+    monkeypatch.chdir(tmp_path)
+    source = tmp_path / "Model_10p_00060m_TP01_PO.csv"
+    middle_value = "**********" if problem == "partial" else "2"
+    rows = f"Descriptor,Time,Flow\nLocation,Time,Road\nrow,0,0\nrow,1,{middle_value}\nrow,2,0\n"
+    source.write_text(rows, encoding="utf-8")
+    processor = process_file(source)
+    assert processor is not None
+    assert processor.processed
+    assert processor.input_health == ("PARTIAL" if problem == "partial" else "OK")
+    collection = ProcessorCollection()
+    collection.add_processor(processor)
+    snapshot = tmp_path / "inputs.parquetdir"
+    collection.to_parquet(snapshot)
+    if problem == "stale":
+        source.write_text(rows + "row,3,0\n", encoding="utf-8")
+    reason = "partial or invalid" if problem == "partial" else "source has changed"
+    with pytest.raises(ValueError, match=reason):
+        closure_durations.run_closure_durations(
+            po_parquet_snapshot=snapshot, interval_options=_options(), use_live_dashboard=False
+        )
+    assert not list(tmp_path.glob("*_closure_*.csv"))
+
+
+def test_snapshot_requires_interval_and_excludes_csv_paths(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="requires interval mode"):
+        closure_durations.run_closure_durations(po_parquet_snapshot=tmp_path)
+    with pytest.raises(ValueError, match="replaces native CSV paths"):
+        closure_durations.run_closure_durations(
+            paths=[tmp_path], po_parquet_snapshot=tmp_path, interval_options=_options()
         )
