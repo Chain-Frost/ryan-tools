@@ -57,19 +57,16 @@ def test_cli_uses_a_clean_read_only_plan_with_explicit_order_and_no_script_edits
             tmp_path,
             "--tcf",
             "Model ~s1~_~e1~.tcf",
-            "--var",
-            "e1=Q20",
-            "--var",
-            "e1=Q100",
-            "--var",
-            "s1=Wet Season",
-            "--var",
-            "s1=Dry",
+            "--e1",
+            "Q20",
+            "Q100",
+            "--s1",
+            "Wet Season",
+            "Dry",
             "--priority-order",
             "s1 e1",
             "--gpu",
             "0,1",
-            "--gpu",
             "2",
             "--batch-name",
             "site.03",
@@ -93,6 +90,67 @@ def test_cli_uses_a_clean_read_only_plan_with_explicit_order_and_no_script_edits
     assert SCRIPT.read_bytes() == before
 
 
+def test_all_numbered_event_and_scenario_options_reach_the_solver_plan(tmp_path: Path) -> None:
+    keys = [f"{prefix}{index}" for prefix in ("e", "s") for index in range(1, 10)]
+    expected = {key: f"Value{key}" for key in keys}
+    options = [arg for key, value in expected.items() for arg in (f"--{key}", value)]
+    report = _report(_command(tmp_path, "--tcf", "model.tcf", *options), 0)
+    assert report["planned"] == 1
+    assert report["runs"][0]["flags"] == expected
+    assert report["runs"][0]["arguments"][1:-1] == [
+        arg for key, value in expected.items() for arg in (f"-{key}", value)
+    ]
+
+
+def test_named_and_legacy_options_append_in_input_order_with_the_same_resume_keys(tmp_path: Path) -> None:
+    model = ["--tcf", "Model_~s2~_~e3~.tcf"]
+    mixed = _report(
+        _command(tmp_path, *model, "--s2", "Wet", "--var", "E3=q20", "--s2", "Dry", "--e3", "Q50", "Q100"),
+        0,
+    )
+    legacy = _report(
+        _command(
+            tmp_path,
+            *model,
+            "--var",
+            "s2=Wet",
+            "--var",
+            "s2=Dry",
+            "--run-variable",
+            "e3=q20",
+            "--var",
+            "e3=Q50",
+            "--var",
+            "e3=Q100",
+        ),
+        0,
+    )
+    assert mixed["runs"] == legacy["runs"]
+    assert [run["flags"] for run in mixed["runs"]] == [
+        {"s2": scenario, "e3": event} for scenario in ("Wet", "Dry") for event in ("q20", "Q50", "Q100")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("options", "slots"),
+    [
+        (["--gpu", "0"], [["-pu0"]]),
+        (["--gpu", "0", "1"], [["-pu0"], ["-pu1"]]),
+        (["--gpu", "0", "--gpu", "1"], [["-pu0"], ["-pu1"]]),
+        (["--gpu", "0,1"], [["-pu0", "-pu1"]]),
+        (["--gpu", "0,1", "2,3"], [["-pu0", "-pu1"], ["-pu2", "-pu3"]]),
+        (["--gpu", "auto"], [list[str]()]),
+    ],
+)
+def test_gpu_slots_do_not_multiply_the_selected_runs(
+    tmp_path: Path, options: list[str], slots: list[list[str]]
+) -> None:
+    result = _report(_command(tmp_path, "--tcf", "model.tcf", "--e1", "Q20", *options), 0)
+    assert result["gpu_slots"] == slots
+    assert result["planned"] == 1
+    assert result["runs"][0]["flags"] == {"e1": "Q20"}
+
+
 def test_cli_imports_only_inert_sources_and_can_explicitly_combine_them(tmp_path: Path) -> None:
     source = tmp_path / "input file.bat"
     source.write_text('TUFLOW.exe -b -e1 A "model.tcf"\n', encoding="utf-8")
@@ -110,10 +168,9 @@ def test_cli_imports_only_inert_sources_and_can_explicitly_combine_them(tmp_path
             "both",
             "--tcf",
             "model.tcf",
-            "--var",
-            "e1=B",
-            "--var",
-            "e1=C",
+            "--e1",
+            "B",
+            "C",
         ),
         0,
     )
@@ -127,14 +184,23 @@ def test_cli_imports_only_inert_sources_and_can_explicitly_combine_them(tmp_path
     ("flags", "code", "message"),
     [
         ([], 1, "--tcf"),
-        (["--tcf", "test_~e1~.tcf"], 1, "--var"),
+        (["--tcf", "test_~e1~_~s3~.tcf"], 1, "--e1 VALUE --s3 VALUE"),
+        (["--e1"], 2, "--e1"),
+        (["--s1", " "], 1, "nonblank"),
+        (["--e0", "invalid"], 2, "--e0"),
+        (["--s10", "invalid"], 2, "--s10"),
         (["--var", "s0=invalid"], 1, "--var"),
         (["--var", "s1= "], 1, "--var"),
         (["--input-file", "f.txt", "--var", "e1=A"], 1, "--mode both"),
+        (["--input-file", "f.txt", "--s1", "EXG", "DES"], 1, "--mode both"),
         (["--mode", "parameter_product", "--input-file", "f.txt"], 1, "--input-file"),
         (["--batch-name", "../out"], 1, "BATCH_NAME"),
         (["--batch-name", "AUX"], 1, "BATCH_NAME"),
         (["--gpu", "0", "--gpu", "auto"], 1, "--gpu"),
+        (["--gpu", "auto", "1"], 1, "--gpu"),
+        (["--gpu", "0,", "1"], 1, "--gpu"),
+        (["--gpu"], 2, "--gpu"),
+        (["--tcf", "test.tcf", "--gpu", "0,1", "1", "--export-only"], 1, "Duplicate GPU"),
         (["--dry-run", "--run-simulations"], 2, "--dry-run"),
         (["--run-sim"], 2, "--run-sim"),
     ],
@@ -151,7 +217,7 @@ def test_refuse_mixed_saved_and_cli_selections(
 ) -> None:
     defaults = runpy.run_path(str(SCRIPT))
     defaults[name] = stale
-    args = cli.parse_arguments(["--json", "--run-simulations", "--tcf", "model.tcf", "--var", "e1=NEW"])
+    args = cli.parse_arguments(["--json", "--run-simulations", "--e1", "NEW"])
     assert cli.execute(args, wrapper_file=tmp_path / "batch.py", defaults=defaults) == 1
     assert "RUN_VARIABLES_RAW and INPUT_FILES to None" in json.loads(capsys.readouterr().out)["error"]
     assert defaults[name] == stale

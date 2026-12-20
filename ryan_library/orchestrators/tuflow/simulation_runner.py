@@ -367,7 +367,11 @@ def _generated_plan(settings: RunnerSettings, batch: tuple[str, ...]) -> Command
     present = {key for key, _ in variables}
     if missing := required - present:
         example = ", ".join(f"{key!r}: 'VALUE'" for key in sorted(missing))
-        message = f"TCF {tcf.name!r} requires missing generated flags {sorted(missing)}. Supply --var KEY=VALUE or add {example} to RUN_VARIABLES_RAW."
+        options = " ".join(f"--{key} VALUE" for key in sorted(missing))
+        message = (
+            f"TCF {tcf.name!r} requires missing generated flags {sorted(missing)}. "
+            f"Supply {options} or add {example} to RUN_VARIABLES_RAW."
+        )
         raise CommandPlanError(message)
     source = settings.wrapper_file.absolute()
     runs: list[PlannedRun] = []

@@ -1,12 +1,12 @@
 r"""Plan, check, export or run TUFLOW batches with the installed ryan-tools library.
 
 Agents can use tuflow-runner --help directly. Preview a copied script with
-python run_tuflow_simulations.py --tcf "runs/Model_~e1~.tcf" --var e1=Q100 --dry-run --json
+python run_tuflow_simulations.py --tcf "runs/Model_~e1~.tcf" --e1 Q20 Q100 --gpu 0 1 --dry-run --json
 """
 
 from ryan_library.functions.tuflow import runner_settings as params
 
-WRAPPER_VERSION = "2026-12-20.1"
+WRAPPER_VERSION = "2026-12-20.2"
 
 # Leave both selections at None for CLI use. For editable examples see the TUFLOW README.
 RUN_VARIABLES_RAW: dict[str, str | list[str]] | None = None  # e.g. {"e1": "Q20 Q100", "s1": "EXG"}
@@ -25,7 +25,7 @@ CHECK_INPUTS = True  # Advisory during runs. PREFLIGHT_ONLY checks strictly with
 PREFLIGHT_REPORT_CSV: params.PathLike | None = None
 NEXT_RUN_FILE: params.PathLike | None = None  # Optional Python follow-up, even after child failures.
 
-GPU_DEVICES: params.GPUS = "-pu0"  # ["-pu0", "-pu1"] for two slots, [["-pu0", "-pu1"]] for one.
+GPU_DEVICES: params.GPUS = "-pu0"  # ["-pu0", "-pu1"] for parallel runs, [["-pu0", "-pu1"]] for one run on both.
 WAIT_FOR_AVAILABLE_GPU = True
 GPU_CHECK_INTERVAL_SECONDS = 60.0
 COMPUTATIONAL_PRIORITY: params.PrioritySetting = params.PRIO.LOW

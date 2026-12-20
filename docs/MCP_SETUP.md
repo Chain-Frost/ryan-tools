@@ -23,7 +23,7 @@ For GDAL recompression, the curated workflow includes a source-replacing
 `--replace --yes` scenario and therefore now requires the `privileged` profile
 and explicit approval. Users can continue to invoke the underlying audit-only
 script outside MCP without replacement flags. MCP suppresses help for the legacy duplicate deletion script.
-TUFLOW planning and execution commands require runner revision `2026-12-20.1`
+TUFLOW planning and execution commands require runner revision `2026-12-20.2`
 or later. An older or unidentified wrapper may ignore safety flags, so the
 catalogue withholds its commands without executing the file.
 
@@ -31,9 +31,12 @@ catalogue withholds its commands without executing the file.
 
 Use `plan_tuflow_batch` to discover the [maintained runner](../ryan-scripts/TUFLOW-python/README.md#simulation-runner-inputs-and-launch-settings)
 in the analysis or default profile. Its scenarios use `--dry-run --json --no-pause`
-and accept a TCF with repeated `--var` selections or inert `--input-file` lists.
+and accept a TCF with event and scenario values or inert `--input-file` lists.
 The installed command is `tuflow-runner`. Leave both saved selection fields at
-`None`. Inspect the ordered run list, warnings and batch size before proceeding.
+`None`. Pass each value as a separate argument. For example, `--e1 Q20 Q100 --s1 EXG DES`
+selects four simulations. In an argument array, `["--gpu", "0", "1"]` allows two
+parallel simulations and `["--gpu", "0,1"]` assigns both GPUs to each simulation
+in turn. Inspect `gpu_slots`, the ordered runs and warnings before proceeding.
 Use `--preflight-only --no-export` for a separate strict input check.
 
 `run_tuflow_batch` remains privileged and requires explicit approval. Use the

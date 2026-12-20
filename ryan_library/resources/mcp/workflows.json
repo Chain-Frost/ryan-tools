@@ -462,15 +462,15 @@
       "purpose": "Use tuflow-runner to preview TCF events, scenarios or BAT/CMD/TXT selections as JSON before Resume. Keep --dry-run. Solver execution requires separate approval.",
       "keywords": ["run models", "runner", "e1", "s1", "simulation", "GPU", "run list"],
       "script": "ryan-scripts/TUFLOW-python/model_management/run_tuflow_simulations.py",
-      "minimum_wrapper_version": "2026-12-20.1",
+      "minimum_wrapper_version": "2026-12-20.2",
       "profile": "analysis",
       "mutation": "read_only",
       "headless_arguments": ["--dry-run", "--json", "--no-pause"],
       "scenarios": [
         {
           "name": "preview_events",
-          "arguments": ["--working-directory", "{model_directory}", "--tcf", "{tcf}", "--var", "e1={event}", "--dry-run", "--json", "--no-pause"],
-          "note": "Repeat --var KEY=VALUE per selection. Inspect planned, runs, flags and diagnostics. A preview does not validate model inputs."
+          "arguments": ["--working-directory", "{model_directory}", "--tcf", "{tcf}", "--e1", "{event}", "--dry-run", "--json", "--no-pause"],
+          "note": "Use --e1 Q20 Q100 --s1 EXG DES for four runs. Use --gpu 0 1 for parallel runs or --gpu 0,1 for one run using both GPUs. Inspect planned, gpu_slots, runs, flags and diagnostics. A preview does not validate model inputs."
         },
         {
           "name": "preview_command_list",
@@ -491,7 +491,7 @@
       "external_program": "TUFLOW executable configured by wrapper",
       "requires_explicit_approval": true,
       "headless_arguments": ["--run-simulations", "--no-export", "--json", "--no-pause"],
-      "minimum_wrapper_version": "2026-12-20.1",
+      "minimum_wrapper_version": "2026-12-20.2",
       "scenarios": [
         {
           "name": "resume_approved_batch",

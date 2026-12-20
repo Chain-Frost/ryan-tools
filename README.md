@@ -245,11 +245,13 @@ for model batches, GPU allocation, input checks and Resume. Agents can preview
 the exact selection from the project directory without writing a launcher.
 
 ```powershell
-tuflow-runner --tcf "runs/Model_~e1~.tcf" --var e1=Q20 --var e1=Q100 --dry-run --json
+tuflow-runner --tcf "runs/Model_~e1~_~s1~.tcf" --e1 Q20 Q100 --s1 EXG DES --gpu 0 1 --dry-run --json
 ```
 
-For existing BAT/CMD/TXT selections use `--input-file runs.bat`. Check the plan
-before using `--run-simulations`, which may consume licences and overwrite results.
+This previews four simulations. Use `--gpu 0 1` for two parallel runs or
+`--gpu "0,1"` for one run at a time using both GPUs. For an existing BAT/CMD/TXT
+selection use `--input-file runs.bat`. Check the plan before replacing `--dry-run`
+with `--run-simulations`, which may consume licences and overwrite results.
 
 ### Run a ready-made TUFLOW workflow
 

@@ -12,7 +12,7 @@ import re
 import signal
 import subprocess
 import sys
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext, redirect_stdout
 from pathlib import Path
 from threading import Event
@@ -35,13 +35,21 @@ def _value(override: object, default: object) -> object:
     return default if override is None else override
 
 
+def _assignment(key: str) -> Callable[[str], str]:
+    """Feed named options into the same ordered list as --var, including quoted values."""
+    return lambda value: f"{key}={value}"
+
+
 def _cli_variables(entries: Sequence[str]) -> dict[str, list[str]]:
-    """One value per occurrence keeps whitespace and ordering unambiguous."""
+    """Retain first-seen key order and append values in command-line order."""
     result: dict[str, list[str]] = {}
     for entry in entries:
         key, separator, value = entry.partition("=")
-        if not separator or not re.fullmatch("[es][1-9]", key, flags=re.IGNORECASE) or not value.strip():
-            msg = f"Invalid --var {entry!r}. Use e1-e9 or s1-s9 with one value, e.g. --var e1=Q100."
+        if not separator or not re.fullmatch("[es][1-9]", key, flags=re.IGNORECASE):
+            msg = f"Invalid --var {entry!r}. Use e1-e9 or s1-s9, e.g. --e1 Q20 Q100 or --var e1=Q100."
+            raise ValueError(msg)
+        if not value.strip():
+            msg = f"Supply a nonblank value for --{key.casefold()} or --var {key}=VALUE."
             raise ValueError(msg)
         result.setdefault(key.casefold(), []).append(value)
     return result
@@ -64,7 +72,7 @@ def _selection(
         mode = defaults["MODE"]
     selected = inputs.choice("MODE", _value(args.mode, mode), params.SRC)
     if args.var and selected is params.SRC.TEXTFILES:
-        msg = "Use --mode both to combine --var with --input-file, or supply only one selection source."
+        msg = "Use --mode both to combine event or scenario options with --input-file."
         raise ValueError(msg)
     if args.input_file and selected is params.SRC.PARAMETER_PRODUCT:
         msg = "--input-file requires textfiles or both mode."
@@ -81,7 +89,9 @@ def _gpu_groups(entries: list[str] | None, default: object) -> tuple[tuple[str, 
     if entries == ["auto"]:
         return ()
     if any(not re.fullmatch(r"[0-9]+(?:,[0-9]+)*", entry) for entry in entries):
-        msg = "Use --gpu 0 --gpu 1 for separate slots, --gpu 0,1 for a shared slot, or --gpu auto."
+        msg = (
+            'Use --gpu 0 1 for parallel simulations, --gpu "0,1" for one simulation on both GPUs, or --gpu auto alone.'
+        )
         raise ValueError(msg)
     return inputs.gpu_groups([[f"-pu{number}" for number in entry.split(",")] for entry in entries])
 
@@ -354,7 +364,7 @@ def parse_arguments(argv: list[str] | None = None, *, installed: bool = False) -
     parser = _RunnerParser(
         description="Plan, check, export or run TUFLOW simulations. The shipped default is a read-only preview.",
         allow_abbrev=False,
-        epilog='Preview a batch with --tcf "runs/Model_~e1~.tcf" --var e1=Q100 --var e1=Q20 --json. '
+        epilog='Preview a batch with --tcf "runs/Model_~e1~.tcf" --e1 Q20 Q100 --gpu 0 1 --dry-run --json. '
         "Use --input-file runs.bat for a command list. Leave RUN_VARIABLES_RAW and INPUT_FILES at None for CLI selections.",
     )
     parser.machine_errors = "--json" in (argv if argv is not None else sys.argv[1:])
@@ -366,12 +376,28 @@ def parse_arguments(argv: list[str] | None = None, *, installed: bool = False) -
     parser.add_argument(
         "--input-file", type=Path, action="append", help="Inert BAT/CMD/TXT selections. Repeat in order."
     )
-    parser.add_argument(
+    variables = parser.add_argument_group(
+        "Events and scenarios",
+        "Combine values across keys. Repeat a key to append values. Quote a value containing spaces.",
+    )
+    for prefix, label in (("e", "Events"), ("s", "Scenarios")):
+        for index in range(1, 10):
+            key = f"{prefix}{index}"
+            variables.add_argument(
+                f"--{key}",
+                dest="var",
+                action="extend",
+                nargs="+",
+                type=_assignment(key),
+                metavar="VALUE",
+                help=f"{label} for --{prefix}1 through --{prefix}9." if index == 1 else argparse.SUPPRESS,
+            )
+    variables.add_argument(
         "--var",
         "--run-variable",
         action="append",
         metavar="KEY=VALUE",
-        help="Repeat one e1-e9/s1-s9 assignment per value. Repeated keys form a product.",
+        help="Alternative syntax for one value per occurrence, e.g. --var e1=Q20.",
     )
     parser.add_argument("--priority-order", help='Generated variables varying slowest first, e.g. "e3 e2 e1".')
     parser.add_argument(
@@ -380,8 +406,11 @@ def parse_arguments(argv: list[str] | None = None, *, installed: bool = False) -
     parser.add_argument("--batch-commands", help='Override engine switches, e.g. --batch-commands="-b -t".')
     parser.add_argument(
         "--gpu",
-        action="append",
-        help="Repeat for parallel slots. Use 0,1 for one multi-GPU slot or auto for automatic placement.",
+        action="extend",
+        nargs="+",
+        metavar="SLOT",
+        help='Use --gpu 0 for serial runs, --gpu 0 1 for two parallel runs, --gpu "0,1" for one run on both GPUs, '
+        "or --gpu auto for one slot with automatic placement.",
     )
     parser.add_argument("--priority", type=str.upper, choices=tuple(params.PRIO), help="Child process priority.")
     parser.add_argument("--minimize", action=argparse.BooleanOptionalAction, help="Start solver windows minimized.")

@@ -1247,7 +1247,13 @@ def test_explicitly_disabled_gpu_wait_preserves_warning_only_launch(
 
 @pytest.mark.parametrize(
     ("gpu_devices", "expected_capacity"),
-    [((), 1), ((("-pu0",),), 1), ((("-pu0",), ("-pu1",)), 2), ((("-pu0", "-pu1"),), 1)],
+    [
+        ((), 1),
+        ((("-pu0",),), 1),
+        ((("-pu0",), ("-pu1",)), 2),
+        ((("-pu0", "-pu1"),), 1),
+        ((("-pu0", "-pu1"), ("-pu2", "-pu3")), 2),
+    ],
 )
 def test_concurrency_is_one_process_per_gpu_group_or_one_automatic_slot(
     tmp_path: Path,
@@ -1261,11 +1267,13 @@ def test_concurrency_is_one_process_per_gpu_group_or_one_automatic_slot(
     monkeypatch.setattr(runner, "_apply_priority", _no_op)
     monkeypatch.setattr(runner.time, "sleep", _no_op)
     processes: list[FakeProcess] = []
+    assignments: dict[int, tuple[str, ...]] = {}
     peak_active = 0
 
-    def popen(**_options: object) -> FakeProcess:
+    def popen(*, args: list[str], **_options: object) -> FakeProcess:
         nonlocal peak_active
         process = FakeProcess(len(processes) + 1, polls_before_exit=10)
+        assignments[process.pid] = tuple(arg for arg in args if arg.startswith("-pu"))
         processes.append(process)
         peak_active = max(peak_active, sum(child.returncode is None for child in processes))
         return process
@@ -1274,6 +1282,10 @@ def test_concurrency_is_one_process_per_gpu_group_or_one_automatic_slot(
     assert outcome.successful
     assert len(processes) == 4
     assert peak_active == expected_capacity
+    assert set(assignments.values()) == set(gpu_devices or ((),))
+    for item in outcome.outcomes:
+        assert item.pid is not None
+        assert item.gpu_flags == assignments[item.pid]
 
 
 def test_launch_failure_and_priority_failure_cannot_lose_scheduler_slot(

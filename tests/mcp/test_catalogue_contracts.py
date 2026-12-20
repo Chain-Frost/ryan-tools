@@ -68,7 +68,7 @@ def test_synthetic_installed_wheel_layout_discovers_all_targets_without_checkout
     for target in set(_all_catalogue_scripts().values()):
         path = scripts_root / Path(target).relative_to("ryan-scripts")
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('WRAPPER_VERSION = "2026-12-20.1"\n', encoding="utf-8")
+        path.write_text('WRAPPER_VERSION = "2026-12-20.2"\n', encoding="utf-8")
 
     monkeypatch.setattr(registry_module, "installed_scripts_directory", lambda: scripts_root)
     registry = WorkflowRegistry(configured_profile=CapabilityProfile.PRIVILEGED, discover_repository=False)
@@ -83,7 +83,7 @@ def test_synthetic_installed_wheel_layout_discovers_all_targets_without_checkout
         assert details["availability_scope"] == "entry_point_only"
         assert details["command_prefix"][0] == sys.executable
         assert str(scripts_root) in details["command_prefix"][1]
-        assert details["wrapper_version"] == "2026-12-20.1"
+        assert details["wrapper_version"] == "2026-12-20.2"
         assert details["external_prerequisites"]["status"] != "verified"
 
 
@@ -207,8 +207,26 @@ def test_tuflow_preview_is_discoverable_without_exposing_solver_execution() -> N
     assert details["help_command"] == [*details["command_prefix"], "--help"]
     assert "--dry-run" in details["required_headless_arguments"]
     assert len(details["resolved_scenarios"]) == 2
+    preview = details["resolved_scenarios"][0]["command"]
+    assert preview[preview.index("--e1") + 1] == "{event}"
+    assert "--var" not in preview
     for scenario in details["resolved_scenarios"]:
         command = scenario["command"]
         assert {"--dry-run", "--json", "--no-pause"} <= set(command)
         assert "--run-simulations" not in command
     assert "command_prefix" not in registry.get_workflow("run_tuflow_batch")
+
+
+def test_tuflow_catalogue_withholds_commands_from_the_assignment_only_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wrapper = tmp_path / "TUFLOW-python/model_management/run_tuflow_simulations.py"
+    wrapper.parent.mkdir(parents=True)
+    wrapper.write_text('WRAPPER_VERSION = "2026-12-20.1"\n', encoding="utf-8")
+    monkeypatch.setattr(registry_module, "installed_scripts_directory", lambda: tmp_path)
+    registry = WorkflowRegistry(configured_profile=CapabilityProfile.PRIVILEGED, discover_repository=False)
+    for workflow_id in ("plan_tuflow_batch", "run_tuflow_batch"):
+        details = registry.get_workflow(workflow_id)
+        assert not details["available"]
+        assert "command_prefix" not in details
+        assert "2026-12-20.2" in details["error"]

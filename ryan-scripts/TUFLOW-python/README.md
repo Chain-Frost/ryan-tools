@@ -250,38 +250,71 @@ All three use the same planner, scheduler and Resume history format.
 The shipped default previews the complete deduplicated batch **before Resume**.
 A preview writes no files, takes no history lock and never scans GPUs or launches a
 solver. It can include a missing TCF with a warning. Use strict preflight to check
-actual inputs. From PowerShell in the project folder, preview two runs with
+actual inputs. From PowerShell in the project folder, preview two events
+under two scenarios with
 
 ```powershell
-$selection = @('--tcf', 'runs/Model_~e1~_~s1~.tcf', '--var', 'e1=Q20', '--var', 'e1=Q100', '--var', 's1=EXG', '--batch-name', 'Model_v03')
-tuflow-runner @selection --dry-run --json
+tuflow-runner --tcf "runs/Model_~e1~_~s1~.tcf" --e1 Q20 Q100 --s1 EXG DES --gpu 0 1 --dry-run --json
 ```
 
-Repeat `--var KEY=VALUE` for each value. Keys are `e1`–`e9` or `s1`–`s9`.
-Quote a whole argument such as `'s1=Wet Season'` for one value containing a space.
-Distinct keys form a Cartesian product. A TCF without placeholders can run
-once with no variables. Use repeated `--input-file` for an ordered list of
-specific combinations. The commands below are separate alternatives.
+The four runs are Q20/EXG, Q20/DES, Q100/EXG and Q100/DES. Use `--e1` through
+`--e9` for events and `--s1` through `--s9` for scenarios. Each key accepts one
+or more values. Quote a single value containing spaces, as in `--s1 "Wet Season" Dry`.
+Repeating a key appends values in order. Existing `--var e1=Q20` and
+`--run-variable e1=Q20` arguments still work. Each distinct key adds another
+dimension to the combinations. The first key varies slowest unless you set
+`--priority-order`, for example `--priority-order "s1 e1"`.
+
+A TCF without placeholders can run once with no variables. Use repeated
+`--input-file` for an ordered list of specific combinations. The commands
+below are separate alternatives.
 
 ```powershell
 tuflow-runner --input-file first.bat --input-file extra.txt --dry-run --json
+$selection = @('--tcf', 'runs/Model_~e1~_~s1~.tcf', '--e1', 'Q20', 'Q100', '--s1', 'EXG', 'DES', '--batch-name', 'Model_v03')
 tuflow-runner @selection --preflight-only --preflight-report reports/findings.csv --json
 tuflow-runner @selection --export-only
 ```
 
 Preflight reports require a new path. Export refreshes the batch TXT. To combine
 imported and generated selections, use `--mode both` with `--input-file`, `--tcf`
-and the required `--var` values. Imported selections come first. Use
-`--priority-order "e3 e2 e1"` to change generated order, `--gpu 0 --gpu 1`
-for concurrent slots, `--gpu 0,1` for one multi-GPU slot, or `--gpu auto`
-for one automatic slot. Supply engine switches as `--batch-commands="-b -t"`.
+and the required event and scenario options. Imported selections come first.
+Supply engine switches as `--batch-commands="-b -t"`.
+
+### Serial, parallel and multi-GPU runs
+
+**Spaces separate independent simulations. Commas group GPUs for one simulation.**
+Each group can run one simulation at a time. The GPU selection sets the maximum
+concurrency and leaves the event and scenario combinations unchanged.
+
+| CLI option | Maximum simultaneous simulations | GPU assignment per simulation |
+| --- | ---: | --- |
+| `--gpu 0` | 1 | GPU 0, the shipped default |
+| `--gpu 0 1` | 2 | One on GPU 0 and another on GPU 1 |
+| `--gpu "0,1"` | 1 | GPUs 0 and 1 together |
+| `--gpu "0,1" "2,3"` | 2 | GPUs 0 and 1 together, and GPUs 2 and 3 together |
+| `--gpu auto` | 1 | No explicit GPU switches, leaving placement to TUFLOW |
+
+To preview a single TUFLOW HPC simulation using both GPUs, run
+
+```powershell
+tuflow-runner --tcf "runs/Model_~e1~_~s1~.tcf" --e1 Q20 --s1 EXG --gpu "0,1" --dry-run --json
+```
+
+The preview shows `"gpu_slots":[["-pu0","-pu1"]]`. At launch the runner passes
+both switches to the same process, as described in the
+[TUFLOW HPC manual](https://docs.tuflow.com/classic-hpc/manual/2026.0/HardwareCommands-2.html).
+If you select several events, they run one at a time on the pair.
+With `--gpu 0 1`, a single pending simulation uses just one available GPU.
+`--gpu 0 --gpu 1` is equivalent to `--gpu 0 1`. Specify each GPU only once,
+omit spaces within a group and use `auto` alone.
 
 **Launching TUFLOW may consume licences and overwrite model outputs.** Check the
 selection, solver path, output locations and batch name first. Only launch after
 approval. Repeating the same command resumes the same batch.
 
 ```powershell
-tuflow-runner @selection --solver-exe 'C:\TUFLOW\tuflow-2026.3\TUFLOW_iSP_w64.exe' --run-simulations --gpu 0 --json
+tuflow-runner @selection --solver-exe 'C:\TUFLOW\tuflow-2026.3\TUFLOW_iSP_w64.exe' --gpu 0 1 --run-simulations --json
 ```
 
 ### Agent results

@@ -6,7 +6,7 @@
 | Owner | ChatGPT |
 | Created and updated | 2026-12-20 |
 | Next review | 2026-12-27 |
-| Delivery | [Branch and PR comparison](https://github.com/Chain-Frost/ryan-tools/compare/main...feat/tuflow-runner-cli) against main, checked from `57fd77d8` |
+| Delivery | [PR #428](https://github.com/Chain-Frost/ryan-tools/pull/428) from `feat/tuflow-runner-cli` against `main` |
 | Next action | Review the [runner interface](../../ryan-scripts/TUFLOW-python/README.md#simulation-runner-inputs-and-launch-settings) and the pull request checks before merging. |
 
 ## Scope and decisions
@@ -19,13 +19,36 @@ launch can consume licences and overwrite outputs. Installed runs use the
 working directory for their CSV, with optional versioned names. Unnamed copies
 keep their adjacent output convention.
 
+Revision `2026-12-20.2` accepts multiple values for each event and scenario,
+such as `--e1 Q20 Q100 --s1 EXG DES`. Named and legacy arguments append in
+command-line order. The existing scheduler treats `--gpu 0 1` as two separate
+slots and `--gpu "0,1"` as one slot using both GPUs. GPU selection does not
+multiply the runs or change their Resume keys.
+
 The JSON contract reports plan provenance and actual process exits, including
 failures, interruption, previous successes and run keys. The append-only CSV
 remains authoritative. The MCP catalogue exposes a read-only preview and
 retains privileged execution. It suppresses runner commands for wrappers too
 old to understand the new flags.
 
-## Validation on 2026-12-20
+## Validation of the compact CLI on 2026-12-20
+
+The focused suite below with all of `tests/mcp` passed on Linux CPython
+3.12.16 with MCP 2.4.0 (638 passed and 20 Windows or opt-in GIS skips).
+Ruff, strict Pyright targeting Windows, compilation and a verified no-bump
+wheel passed. Separate CPython 3.11.18 and 3.12.16 installations exercised
+the console command, module, copied wrapper and MCP preview. Compact and legacy
+commands gave identical JSON across the 420 former example runs, including
+ordered flags and run keys. Both previews left the project directory empty.
+
+Four synthetic launches per configuration gave peak counts of 1, 2, 1 and 2
+processes for `--gpu 0`, `--gpu 0 1`, `--gpu "0,1"` and `--gpu "0,1" "2,3"`.
+Each child recorded the same GPU switches reported in the JSON. Resume using
+the older argument form skipped all four successes and preserved the CSV.
+See the PR for current hosted checks. No licensed solver or physical GPU
+execution was involved.
+
+## Initial CLI validation at `3d2da442`
 
 Linux CPython 3.12.16, with only the pinned test data and QGIS resource
 submodules initialised. Focused tests passed (531 passed and 11 Windows-only

@@ -9,7 +9,7 @@ Current script inventory scope with #118, #145, #350, #351, the DXF cleanup and 
 
 | Work front / status record | Status | Owner | Updated | Next review | Next action / dependency |
 | --- | --- | --- | --- | --- | --- |
-| [TUFLOW runner CLI and agent results](2026-12-20-tuflow-runner-cli.md) | Software checks complete, in review | ChatGPT | 2026-12-20 | 2026-12-27 | Review the CLI and JSON contract on `feat/tuflow-runner-cli` and confirm hosted checks before merge. |
+| [TUFLOW runner CLI and agent results](2026-12-20-tuflow-runner-cli.md) | Local checks complete, in review | ChatGPT | 2026-12-20 | 2026-12-27 | Review the event, scenario and GPU examples and hosted checks on [#428](https://github.com/Chain-Frost/ryan-tools/pull/428). |
 | [Engineering calculations and reporting](2026-12-19-engineering-calculations.md) | Active | Unassigned | 2026-12-19 | 2027-01-02 | #406 review shared frequency conventions and compare Excel requirements with #401 and #403. |
 | [Storm sensitivity and engineering review](2026-12-20-ensemble-review.md) | In review | Unassigned | 2026-12-20 | 2026-12-27 | Compare complete project peaks, planned cases and report references before adoption. |
 | [Core utilities, archive and dashboard reliability](2026-11-29-core-dashboard-reliability.md) | #363 formally merged into Phase 2 candidate; native Windows terminal pass | RT2-C / RT2-A | 2026-12-03 | Final integration CI/review | Retain formal #308/#354 ancestry. Source e9370a82 qualified; POSIX spawn Event test corrected at 1d47a179. Combined qualification and owner main-merge decision under #240. |
