@@ -2,13 +2,84 @@
 
 | Field | Value |
 | --- | --- |
-| Status | In review, synthetic evidence only |
+| Status | Software validation in progress, synthetic evidence only |
 | Owner | Unassigned |
 | Created | 2026-12-20 |
 | Updated | 2026-12-20 |
 | Next review | 2026-12-27 |
 | Baseline | Ryan Tools main 57fd77d8, branch feat/ensemble-review-evidence |
 | Scope | Optional Python APIs. Existing RORB and TUFLOW selection, summaries, scripts and MCP tools are unchanged. |
+
+## Run the combined assessment
+
+The [assessment workflow](../../ryan_library/orchestrators/hydrology/ensemble_assessment.py)
+uses the RORB Parquet reader or TUFLOW peak report workflow. It writes a new workbook
+with a summary, the duration rankings and every omission. Optional criteria and
+extracts add case evidence and a side-by-side reconciliation. The last sheet defines
+the columns. A missing optional section means that check was not requested.
+
+Run this synthetic example from the repository root. The output file must be new.
+
+```python
+from pathlib import Path
+
+import pandas as pd
+
+from ryan_library.functions.project_criteria import Criterion, Observation
+from ryan_library.orchestrators.hydrology.ensemble_assessment import AssessmentPlan, assess_rorb
+
+fixture = Path("tests/fixtures/report-reconciliation")
+example = Path("assessment-example")
+example.mkdir()
+records = [
+    ("Existing", "Outlet", "1%", f"r{d}-{tp}", d, tp, t, value)
+    for d, flows in [(30, [12, 5, 14, 8]), (60, [9, 9, 9, 9])]
+    for tp, q in enumerate(flows, 1)
+    for t, value in enumerate((0, q, 0))
+]
+source = example / "series.parquet"
+pd.DataFrame(records, columns=["Model", "Location", "AEP", "RunID", "Duration", "TP", "Time", "Flow"]).to_parquet(
+    source
+)
+rule = Criterion(
+    rule_id="Q1",
+    asset="Outlet",
+    metric="flow",
+    unit="m³/s",
+    operator="<=",
+    limit=10,
+    clause="Illustrative rev 1",
+    cases=("r30-1", "unavailable"),
+)
+observed = Observation(
+    asset="Outlet",
+    metric="flow",
+    case="r30-1",
+    unit="m³/s",
+    value=12,
+    source="series.parquet r30-1",
+)
+plan = AssessmentPlan(
+    durations_min=(30, 60),
+    tps=range(1, 5),
+    criteria=[rule],
+    observations=[observed],
+    extracts=(fixture / "model.csv", fixture / "report.csv"),
+)
+result = assess_rorb(source, plan=plan, output=example / "review.xlsx")
+print(result["Review summary"])
+```
+
+Expect two changed winner sets, no ranking disagreements, one breached rule, one
+missing case and three extract discrepancies. Criteria and extracts are supplied
+independently. The workflow does not infer which report rows correspond to run peaks
+or parse arbitrary Word documents. Use extracts from the same reviewed project revision.
+
+For TUFLOW call `assess_tuflow([results_directory], plan=plan, output=destination, flow_type="Flow")`
+from the same module, inside a main guard for multiprocessing. The ordinary POMM
+discovery and failed-input checks apply. Use `assess_peaks` for an existing peak table.
+Supply a separate plan per scenario population where the schedule differs. RORB
+hydrographs need stable run IDs and a single Method and CC setting if present.
 
 ## Review a complete storm plan
 
@@ -120,18 +191,18 @@ an extract accurately represents its source document. All example output paths m
 Source candidates in improvement-opportunities are [#52](https://github.com/phantom-branch/improvement-opportunities/pull/52)
 at e4c8cb09, [#51](https://github.com/phantom-branch/improvement-opportunities/pull/51)
 at 7d0396fa and [#50](https://github.com/phantom-branch/improvement-opportunities/pull/50)
-at 7f995bf4. Preserve their history and compare final source changes before adoption.
+at 7f995bf4. All three merged before the combined assessment. Their implementation blobs match the reviewed revisions at incubation main a23010d3.
 The transfer omits the incubation CLI. The destination adds model adapters, paired
 ranking methods, review tables and shared verified Excel export.
 
 20 December 2026. Linux CPython 3.12.16, Ruff 0.16.6 and strict Pyright. The focused
-source suite passed 60 checks with existing RORB and POMM tests. The locally built
+initial source suite passed 60 checks with existing RORB and POMM tests. The locally built
 partial wheel passed all 43 new tests. The base library came from the 26.12.20.5
 wheel. Use hosted CI for a full build. An independent enumeration of 729 synthetic
 plans verified 4,374 individual omission results using sums and extrema.
 
 ```sh
-python -m pytest -q tests/functions/hydrology/test_storm_robustness.py tests/functions/test_engineering_review.py tests/functions/test_project_criteria.py tests/functions/test_report_reconciliation.py tests/functions/tuflow/test_pomm_utils.py tests/scripts/promoted_scripts/test_rorb_ensemble_reader.py
+python -m pytest -q tests/functions/test_assessment_workflow.py tests/functions/hydrology/test_storm_robustness.py tests/functions/test_engineering_review.py tests/functions/test_project_criteria.py tests/functions/test_report_reconciliation.py tests/functions/tuflow/test_pomm_utils.py tests/scripts/promoted_scripts/test_rorb_ensemble_reader.py
 ```
 
 ### Project review before adoption

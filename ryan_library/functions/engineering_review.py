@@ -14,6 +14,27 @@ from .excel_export import ExcelExporter, WorkbookOptions
 from .project_criteria import Assessment
 
 _FIELDS = {
+    "check": "Review performed. Absent checks were not requested.",
+    "population": "Number examined in the stated unit.",
+    "review_count": "Records meeting this review condition. Counts may overlap.",
+    "count_unit": "Population unit for this row.",
+    "item": "Stable identifier joining two independent extracts.",
+    "differences": "Changed fields or absent side. Match applies only to supplied fields.",
+    **{
+        f"{side}_{key}": f"{side.title()} extract: {description}"
+        for side in ("model", "report")
+        for key, description in {
+            "kind": "peak or adopted parameter",
+            "location": "reporting point",
+            "scenario": "case label",
+            "run_id": "source run",
+            "quantity": "quantity name",
+            "aep_pct": "annual exceedance probability in percent where supplied",
+            "value": "original text without rounding",
+            "unit": "original unit without conversion",
+            "reference": "source pointer",
+        }.items()
+    },
     "model": "Source modelling system.",
     "scenario": "RORB model or TUFLOW trimmed run code.",
     "location": "Source reporting point.",
