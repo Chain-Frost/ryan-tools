@@ -156,3 +156,20 @@ text, numeric zero/blank, manifest verification and rejection of truncated text.
 0.16.6 and focused strict Python 3.11-target Pyright passed. Full checkout/build and
 native Excel/share checks still require separate verification. #403 continues to own
 non-scenario reports and multi-file workflow recovery.
+
+### Floodway zone reporting
+
+The Table 5.1 selection now carries its velocity band into the zone assessment.
+The existing Markdown rock-class row shows the interval in m/s and JSON records
+the bounds and endpoint inclusivity under `mrwa_protection_result.velocity_band`.
+The band for specialist design is open above 6.4 m/s. Exactly 6.4 m/s retains the
+tabulated 4 tonne class. Source, zone, class, thickness and applicability still
+come from the existing result. Historical results without a retained interval
+omit the JSON field.
+
+In the source overlay, 79 floodway tests passed on Python 3.12, including zone
+assessment, JSON and Markdown reporting, shared Table 5.1 edges and HEC-23.
+Ruff and strict Pyright targeting Python 3.11 passed on the changed files.
+Use the pull request for hosted exact-head checks and the full-checkout wheel
+verification. The next engineering check remains comparison against representative
+project runs.

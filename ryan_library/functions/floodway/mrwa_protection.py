@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from math import isfinite
 
 from ...classes.floodway.models import FloodwayApplicabilityStatus
-from ...classes.floodway.protection import MrwaRockSlopeProtectionResult
+from ...classes.floodway.protection import MrwaRockSlopeProtectionResult, MrwaRockVelocityBand
 
 MRWA_CURRENT_FLOODWAY_GUIDANCE_SOURCE_ID = "MRWA-FLOODWAYS-V3-2023-06-12"
 MRWA_CURRENT_FLOODWAY_GUIDANCE: tuple[tuple[str, str], ...] = (
@@ -102,6 +102,7 @@ def review_mrwa_rock_slope_protection(velocity_ms: float) -> MrwaRockSelection:
             section_thickness_m=None,
             requires_special_design=True,
             applicability=FloodwayApplicabilityStatus.SPECIALIST_REVIEW_REQUIRED,
+            velocity_band=MrwaRockVelocityBand(_MAX_VELOCITY, None, False, False),
         )
         return MrwaRockSelection(special, _MAX_VELOCITY, None, False, False)
     index = max(i for i, band in enumerate(_BANDS) if velocity >= band[0])
@@ -114,5 +115,6 @@ def review_mrwa_rock_slope_protection(velocity_ms: float) -> MrwaRockSelection:
         section_thickness_m=thickness,
         nominal_class_tonnes=tonnes,
         no_rock_required=thickness is None,
+        velocity_band=MrwaRockVelocityBand(lower, upper, True, last),
     )
     return MrwaRockSelection(result, lower, upper, True, last)

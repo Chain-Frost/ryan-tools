@@ -92,7 +92,7 @@ def floodway_velocity_result_record(
 
 def mrwa_rock_protection_record(result: MrwaRockSlopeProtectionResult) -> dict[str, object]:
     """Serialize MRWA 2006 Table 5.1 rock slope-protection evidence."""
-    return {
+    record: dict[str, object] = {
         "velocity_ms": result.velocity_ms,
         "rock_class": result.rock_class,
         "section_thickness_m": result.section_thickness_m,
@@ -103,6 +103,16 @@ def mrwa_rock_protection_record(result: MrwaRockSlopeProtectionResult) -> dict[s
         "assessment_layer": result.layer.value,
         "source_id": result.source_id,
     }
+
+    band = result.velocity_band
+    if band is not None:
+        record["velocity_band"] = {
+            "lower_ms": band.lower_ms,
+            "upper_ms": band.upper_ms,
+            "lower_inclusive": band.lower_inclusive,
+            "upper_inclusive": band.upper_inclusive,
+        }
+    return record
 
 
 def hec23_protection_record(result: Hec23OvertoppingRiprapResult) -> dict[str, object]:
