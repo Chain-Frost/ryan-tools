@@ -61,6 +61,18 @@ def _run_direct_script(
     )
 
 
+def test_package_import_succeeds_without_loguru() -> None:
+    result = _run_direct_script(
+        """
+import sys
+
+sys.modules["loguru"] = None
+import ryan_library
+""",
+    )
+    assert result.stdout == result.stderr == ""
+
+
 def test_direct_pomm_is_quiet(pomm_path: Path) -> None:
     result = _run_direct_script(POMM_SCRIPT, pomm_path)
     assert result.stdout == POMM_RESULT

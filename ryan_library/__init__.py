@@ -6,24 +6,20 @@ public modules. Deprecated script forwarding aliases were removed on 2026-10-18.
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from typing import TYPE_CHECKING
 
-import loguru
-from loguru import logger
-
 if TYPE_CHECKING:
     from loguru import Record
-
-_WARNING_LEVEL = logger.level("WARNING").no
 
 
 def _include_default_stderr_record(record: Record) -> bool:
     """Keep warnings and errors from this package and all unrelated records."""
     name = record["name"]
     return (
-        record["level"].no >= _WARNING_LEVEL
+        record["level"].no >= logging.WARNING
         or name is None
         or (name != __name__ and not name.startswith(f"{__name__}."))
     )
@@ -34,12 +30,20 @@ def _quiet_default_stderr() -> None:
     if "LOGURU_LEVEL" in os.environ:
         return
 
+    try:
+        import loguru
+    except ModuleNotFoundError as error:
+        if error.name != "loguru":
+            raise
+        # Some source-only tooling imports package metadata without dependencies.
+        return
+
     # Loguru reserves ID 0 for its automatic stderr handler when autoinit is
     # enabled. Its public API cannot filter an existing handler in place.
     defaults = getattr(loguru, "_defaults", None)
     if not getattr(defaults, "LOGURU_AUTOINIT", False):
         return
-    handlers = getattr(getattr(logger, "_core", None), "handlers", {})
+    handlers = getattr(getattr(loguru.logger, "_core", None), "handlers", {})
     handler = handlers.get(0)
     if handler is None:
         return
@@ -47,7 +51,7 @@ def _quiet_default_stderr() -> None:
     if (
         stream is not None
         and (stream is sys.stderr or stream is sys.__stderr__)
-        and getattr(handler, "levelno", None) == logger.level("DEBUG").no
+        and getattr(handler, "levelno", None) == logging.DEBUG
         and getattr(handler, "_filter", _include_default_stderr_record) is None
     ):
         handler._filter = _include_default_stderr_record  # noqa: SLF001
