@@ -507,7 +507,8 @@ class LoguruMultiprocessingLogger:
             return cls._active_context is not None
 
     @classmethod
-    def _listener_for_queue(cls, queue: LogQueue) -> Process | None:
+    def listener_for_queue(cls, queue: LogQueue) -> Process | None:
+        """Return the managed listener only for its own producer queue."""
         with cls._context_lock:
             active = cls._active_context
             return active.listener if active is not None and active.queue is queue else None
@@ -580,9 +581,7 @@ class LoguruMultiprocessingLogger:
             atexit.register(self._atexit_callback)
             return self.queue
         except BaseException:
-            if self.listener is not None and self.listener.is_alive():
-                self.listener.terminate()
-                self.listener.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+            self._terminate_listener()
             try:
                 self._close_queue(discard_pending=True)
             finally:
@@ -654,10 +653,21 @@ class LoguruMultiprocessingLogger:
         sys.stderr.write(
             "Logging listener did not stop cleanly; terminating it if still running and some queued records may be lost.\n"
         )
-        if self.listener.is_alive():
-            self.listener.terminate()
-            self.listener.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+        self._terminate_listener()
         return False
+
+    def _terminate_listener(self) -> None:
+        """Reap even a POSIX listener that ignores SIGTERM before interpreter exit."""
+        listener = self.listener
+        if listener is None or not listener.is_alive():
+            return
+        listener.terminate()
+        listener.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+        if listener.is_alive():
+            listener.kill()
+            listener.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+            if listener.is_alive():
+                sys.stderr.write("Logging listener remained alive after forced shutdown.\n")
 
     def shutdown(self) -> None:
         """Drain and close logging resources; repeated calls are harmless."""
@@ -684,7 +694,7 @@ def finish_worker_pool(pool: WorkerPool, log_queue: LogQueue | None) -> None:
     monitor starts only after task results have been collected.
     """
     pool.close()
-    listener = LoguruMultiprocessingLogger._listener_for_queue(log_queue) if log_queue is not None else None
+    listener = LoguruMultiprocessingLogger.listener_for_queue(log_queue) if log_queue is not None else None
     if listener is None or log_queue is None:
         pool.join()
         return

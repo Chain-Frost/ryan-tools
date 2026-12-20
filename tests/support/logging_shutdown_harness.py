@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import multiprocessing as mp
+import os
+import signal
 import sys
 import time
 from typing import Any
@@ -21,8 +23,11 @@ def emit_records(item: int) -> int:
     return item
 
 
-def stalled_listener(*_args: Any, **_kwargs: Any) -> None:
+def stalled_listener(queue: loguru_helpers.LogQueue, *_args: Any, **_kwargs: Any) -> None:
     """Simulate a listener that does not consume its producer queue."""
+    if os.name == "posix":
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    queue.note_listener_progress()
     time.sleep(60)
 
 
@@ -36,6 +41,16 @@ def slow_listener(queue: loguru_helpers.LogQueue, *args: Any, **kwargs: Any) -> 
 
     queue.get = slow_get
     loguru_helpers.listener_process(queue, *args, **kwargs)
+
+
+def wait_for_listener(queue: loguru_helpers.LogQueue) -> None:
+    """Wait for a real acknowledgement before shortening shutdown timeouts."""
+    deadline = time.monotonic() + 10
+    while not queue.listener_progress():
+        if time.monotonic() >= deadline:
+            msg = "Listener did not start"
+            raise RuntimeError(msg)
+        time.sleep(0.01)
 
 
 def main() -> None:
@@ -52,12 +67,7 @@ def main() -> None:
             ) as queue:
                 if mode == "slow":
                     queue.request_listener_heartbeat()
-                    deadline = time.monotonic() + 10
-                    while not queue.listener_progress():
-                        if time.monotonic() >= deadline:
-                            msg = "Slow listener did not start"
-                            raise RuntimeError(msg)
-                        time.sleep(0.01)
+                    wait_for_listener(queue)
                 with mp.Pool(2, initializer=loguru_helpers.worker_initializer, initargs=(queue,)) as pool:
                     assert pool.map(emit_records, range(ITEMS)) == list(range(ITEMS))
                     if mode == "slow":
@@ -76,6 +86,10 @@ def main() -> None:
         try:
             context = loguru_helpers.setup_logger(console_log_level="DEBUG", console_in_parent=relay == "relay")
             with context as queue:
+                listener = context.listener
+                assert listener is not None
+                if mode.startswith("stalled"):
+                    wait_for_listener(queue)
                 if mode.startswith("dead"):
                     assert context.listener is not None
                     context.listener.terminate()
@@ -87,6 +101,7 @@ def main() -> None:
                         loguru_helpers.finish_worker_pool(pool, queue)
                 else:
                     emit_records(0)
+            assert not listener.is_alive()
         finally:
             loguru_helpers.listener_process = original_listener
             loguru_helpers.LISTENER_SHUTDOWN_TIMEOUT_SECONDS = original_timeout
