@@ -17,21 +17,17 @@ matching frame/sheet counts, unique sheet names and columns, valid Excel sheet
 names, and distinct physical destinations. Parquet/CSV names are sanitized;
 names such as `A/B` and `A B` collide and are rejected before writing.
 
-A single Excel workbook with default options uses exclusive creation directly
-at the destination for compatibility with restricted SMB directories. It can
-be visible during writing. On failure the writer attempts to remove its own
-incomplete file. An interruption that terminates the process may leave a file.
+All selected reports, including a single Excel workbook, are written to owned
+temporary sibling files before publication begins. No final path is exposed by
+a writer failure or interruption before publication. Staging files are removed
+when their identity still matches; newly created output directories may remain
+empty. Sibling files avoid the restrictive ACL of newly created temporary
+directories on Windows shares.
 
-For batches, non-Excel outputs and workbooks using `WorkbookOptions`, all
-selected reports are written into owned temporary directories beside their
-destinations before publication begins. A writer failure or interruption leaves
-no published reports from that invocation. Temporary directories are removed;
-newly created output directories may remain empty.
-
-Staged publication uses an atomic hard link for each completed file. A file created
-concurrently at the destination is preserved. Filesystems without hard-link
-support fail with an error; check support on the intended mapped drive or UNC
-share before relying on this workflow. Local filesystem tests do not establish
+Publication uses atomic no-replace rename on Windows or hard links on POSIX.
+A file created concurrently at the destination is preserved. Unsupported
+publication operations fail without a streaming-copy fallback; check support
+on the intended mapped drive or UNC share before relying on this workflow. Local filesystem tests do not establish
 live share compatibility. Parent directories must remain under the caller's
 control during execution; this is not a sandbox against hostile directory
 replacement.
@@ -98,7 +94,7 @@ remain the caller's responsibility.
 Workbook options require Excel output for every requested report. Parquet-only
 mode and oversized frames that would trigger fallback raise before writing.
 Use `both` for companion Parquet files. Omit workbook options to retain the
-original fallback and direct single-workbook behaviour.
+original fallback behaviour.
 
 ## Raw tables accompanying reports
 

@@ -210,10 +210,17 @@ def calculate_median_statistics(
     max_stats_dict["count_duration"] = duration_bins
     max_stats_dict["count_duration_unusable"] = unusable_bins
     # Global ranges use the same finite TP population as every duration bin.
-    all_valid = finite_sorted_rows(group=thinned_df, value_column=stat_col)
+    # The global range needs values only, not another sorted copy of every
+    # event and its provenance. Include finite rows with missing duration,
+    # as the original whole-frame range did.
+    if stat_col in thinned_df.columns:
+        numeric = pd.to_numeric(thinned_df[stat_col], errors="coerce")
+        all_valid = numeric[numeric.notna() & numeric.abs().ne(float("inf"))]
+    else:
+        all_valid = pd.Series(dtype="float64")
     if not all_valid.empty:
-        max_stats_dict["low"] = float(all_valid[stat_col].iloc[0])
-        max_stats_dict["high"] = float(all_valid[stat_col].iloc[-1])
+        max_stats_dict["low"] = float(all_valid.min())
+        max_stats_dict["high"] = float(all_valid.max())
     elif "median" not in max_stats_dict:
         max_stats_dict["median"] = float("nan")
     return max_stats_dict, bin_stats_list
