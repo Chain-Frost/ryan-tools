@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 import platform
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -220,7 +220,7 @@ def _publish_run(staged: Path, directory: Path, workflow: str) -> None:
 
 
 @contextmanager
-def staged_run(directory: Path, workflow: str) -> Iterator[Path]:
+def staged_run(directory: Path, workflow: str) -> Generator[Path, None, None]:
     """Stage and seal a run without overwriting existing results or audit workbooks."""
     if workflow not in WORKFLOW_OUTPUTS:
         msg = "Unsupported run workflow."
