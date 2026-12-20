@@ -458,3 +458,17 @@ def test_wa_batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sampling: str
         assert row["Gross mm"] == row["Effective mm"]
         assert row["IFD year"] == "1990"
         assert bool(row["Polygon mean IFD mm"]) == (sampling == "polygon")
+
+
+@pytest.mark.parametrize("cells", [1, 100])
+def test_wa_aligned_footprint_preserves_native_window(tmp_path: Path, cells: int) -> None:
+    footprint = box(118, -22.275, 118.025, -22.25) if cells == 1 else box(118, -25, 120.5, -22.5)
+    path = tmp_path / "aligned.gpkg"
+    _write_layer(path, [(footprint, 1, "A")], crs="EPSG:4283")
+    site = read_catchments((CatchmentInput(path),), request_crs="EPSG:4283")[0]
+    assert site.geometry.bounds == footprint.bounds
+    rows, cols, areas = datapack_ifd.native_window(site.geometry)
+    assert rows.stop - rows.start == cells
+    assert cols.stop - cols.start == cells
+    assert areas.shape == (cells, cells)
+    assert (areas > 0).all()

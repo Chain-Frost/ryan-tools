@@ -1,5 +1,17 @@
 # Multi-folder ZIP publication (#359)
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — qualified archive scope.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#375 formally merged through #387 at `3c97400c`; #359 closed and [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/50569686631) passed. Retain native Windows 7-Zip/NTFS/SMB evidence in #375. A split set is not filesystem-atomic; retain operator recovery procedure.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 Base: `575409ad2a3f0be69ebdd052b54b8fd4aeec2480`; accepted #310 foundation merged through #365.
 
 The multi-folder wrapper delegates archive staging, publication claims and owned-file rollback to the existing archive helper. ZIP root paths, -tzip, -mx=5, -mmt=on, optional -bsp1, 5 GiB split limit and one-part .zip naming are retained. Physical aliases are collapsed by samefile; containment checks deliberately follow directory aliases. All numbered staged volumes must be canonical, contiguous, regular nonempty files within the limit. Windows staging inherits the share ACL; Windows rename and POSIX hard-link publication fail closed rather than streaming to a final name.

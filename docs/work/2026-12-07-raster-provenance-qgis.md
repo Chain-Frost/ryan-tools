@@ -1,5 +1,17 @@
 # Raster source provenance and duration styles
 
+## Current delivery status — 2026-12-20
+
+**Status:** Merged raster-only software; representative adoption pending.
+
+**Next review:** 2027-01-03 or when the specified evidence or owner decision becomes available.
+
+[PR #392](https://github.com/Chain-Frost/ryan-tools/pull/392) merged at `70301221` after the raster-only split; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/50593425008) passed. The resource pins, duplicate repather and package-version proposal were excluded. Keep #371 separate and retain representative project and native Windows desktop/UNC acceptance; do not rerun the accepted Linux synthetic evidence.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Needs review: raster-only split |

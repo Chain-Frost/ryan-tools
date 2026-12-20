@@ -1,5 +1,17 @@
 # Master log append outcomes and safe publication — #196
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — bounded publication contract.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#255 formally merged into #251, now main `23fca34f`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed and #196 is closed. Preserve supported NTFS append and fail-closed network refusal. This is not unrestricted SMB master-log publication.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Local append and safe SMB refusal validated; current-head hosted CI/review pending |

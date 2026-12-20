@@ -158,7 +158,13 @@ def read_catchments(inputs: Sequence[CatchmentInput], *, request_crs: str) -> tu
                 warnings.append("Explicit active-only selection excluded non-active Code values")
             if not projected.covers(centroid):
                 warnings.append("True geometric centroid is outside active footprint")
-            geom = _polygon(transform(backward.transform, projected), name)
+            # Transform the footprint directly. Round-tripping through LAEA can
+            # move a grid-aligned edge into a neighbouring missing cell.
+            if crs.equals(CRS(request_crs), ignore_axis_order=True):
+                geom = dissolved
+            else:
+                direct = Transformer.from_crs(crs, request_crs, always_xy=True, allow_ballpark=False)
+                geom = _polygon(transform(direct.transform, dissolved.segmentize(segment)), name)
             output.append(
                 Catchment(
                     name,

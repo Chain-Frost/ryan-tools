@@ -4,7 +4,7 @@
 **Owner:** contributor / maintainer.
 **Updated:** 2026-12-20. **Next review:** 2027-01-03.
 **PR:** [#393](https://github.com/Chain-Frost/ryan-tools/pull/393).
-**Branch:** `feat/nested-storm-batch-catchments`; base `89b27cf224d0b07a70bd01d87ac4550701312031`.
+**Branch:** `feat/nested-storm-batch-catchments`; base `25945198da3be57d7d8a1f479c61d58f1036f986`.
 No merge, release or native model modification authorised.
 
 ## Scope and methodology
@@ -282,12 +282,14 @@ without owner approval.
 
 ### 2026-12-20 integration
 
+Grid-aligned GDA94 inputs retain their original edges. Other footprints transform directly from the source CRS to the sampling CRS, independently of the equal-area centroid calculation. Regression checks cover one cell and the 100 by 100 cell limit. Five installed-wheel checks passed, including the copied wrapper.
+
 The branch reconciles the original batch work with main and reuses the WA reader from #400.
 Linux Python 3.12, pinned PyTUFLOW, synthetic HDF5 and GPKG checks covered centroid and polygon modes,
 the retained shorter anchor, explicit zero losses, rejected unsupported targets and conflicting settings,
 and the case-insensitive control basename. Run `python -m pytest --noconftest -q` with the four
 hydrology modules for nested storms, sources, batch and Datapack IFD and the original wrapper tests.
-54 passed across these selections. The published-grid test requires WA_IFD_ROOT and was skipped.
+56 passed across these selections. The published-grid test requires WA_IFD_ROOT and was skipped.
 The source overlay used the released 26.12.20.6 wheel for unchanged components. A verification rebuild
 used its staged QGIS styles. Hosted source validation remains separate.
 
