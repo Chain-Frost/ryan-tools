@@ -68,6 +68,24 @@ def build_max_searches(
     return tuple(searches)
 
 
+def _excluded_output_paths(
+    planned_outputs: Sequence[tuple[MaxSearch, Path]], seen_outputs: set[Path], *, write_source: bool
+) -> set[Path]:
+    """Reserve all generated paths before collecting inputs for the batch."""
+    # A broad glob can match another job's old maximum as well as its source IDs.
+    # All jobs in this stage must read only the original inputs, even on reruns.
+    excluded_outputs = seen_outputs.copy()
+    for _, output_file in planned_outputs:
+        source_path, legend_path = source_output_paths(str(output_file))
+        for generated in (source_path, legend_path):
+            resolved = generated.resolve()
+            if write_source and resolved in excluded_outputs:
+                msg = f"Multiple raster products target the same output: {generated}"
+                raise ValueError(msg)
+            excluded_outputs.add(resolved)
+    return excluded_outputs
+
+
 def discover_max_jobs(
     *,
     search_root: Path,
@@ -97,18 +115,7 @@ def discover_max_jobs(
         seen_outputs.add(normalized_output)
         planned_outputs.append((search, output_file))
 
-    # A broad glob can match another job's old maximum as well as its source IDs.
-    # All jobs in this stage must read only the original inputs, even on reruns.
-    excluded_outputs = seen_outputs.copy()
-    for _, output_file in planned_outputs:
-        source_path, legend_path = source_output_paths(str(output_file))
-        for generated in (source_path, legend_path):
-            resolved = generated.resolve()
-            if write_source and resolved in excluded_outputs:
-                msg = f"Multiple raster products target the same output: {generated}"
-                raise ValueError(msg)
-            excluded_outputs.add(resolved)
-
+    excluded_outputs = _excluded_output_paths(planned_outputs, seen_outputs, write_source=write_source)
     jobs: list[RasterOperationJob] = []
     for search, output_file in planned_outputs:
         input_files: tuple[Path, ...] = tuple(
