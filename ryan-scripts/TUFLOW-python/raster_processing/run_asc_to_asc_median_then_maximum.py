@@ -13,7 +13,9 @@ render concrete filenames and must not rediscover generated outputs.
 Source rasters and CSV legends with per-source ``cell_count`` are enabled
 by default for both stages. Set ``WRITE_SOURCE_RASTERS = False`` or use
 ``--no-source`` to disable them. Final legend IDs link directly to the
-original temporal-pattern rasters.
+original temporal-pattern rasters. Use ``--style-source`` to create new adjacent
+QGIS QML files with one colour and legend entry per duration. Existing styles
+are refused; styling is disabled by default and requires source output.
 
 For ``d_HR_Max`` and ``V_Max``, NoData contributes zero where some
 other input has a valid cell; all-NoData locations remain NoData in both
@@ -23,7 +25,7 @@ excluded from the statistic.
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-09.1"
+WRAPPER_VERSION = "2026-12-07.1"
 
 WORKING_DIR: Path = Path(__file__).absolute().parent
 OUTPUT_DIRECTORY_NAME = "ensemble_statistics"
@@ -32,8 +34,11 @@ EXPECTED_TPS: list[int] = list(range(1, 11))
 SCENARIOS: list[str] = ["EXG", "DEV"]
 RESULT_TYPES: list[str] = ["d_HR_Max", "h_HR_Max", "V_Max"]
 WORKERS: int | None = None
+DRY_RUN = False
 STRICT_INCOMPLETE_GROUPS = False
 WRITE_SOURCE_RASTERS = True
+STYLE_SOURCE_RASTERS = False
+SOURCE_STYLE_RANDOM_SEED = 21304
 USE_LIVE_DASHBOARD = True
 LIVE_REFRESH_PER_SECOND = 2.0
 LIVE_MAX_ROWS = 10
@@ -57,18 +62,22 @@ from ryan_library.orchestrators.tuflow.asc2asc_stat_then_max_by_search import ru
 class CliOptions:
     common: CommonWrapperOptions
     workers: int | None
-    dry_run: bool
+    dry_run: bool | None
     strict: bool | None
     write_source: bool | None
+    style_source: bool | None
+    style_seed: int | None
 
 
 def main(
     *,
     working_directory: Path | None = None,
     workers: int | None = None,
-    dry_run: bool = False,
+    dry_run: bool | None = None,
     strict: bool | None = None,
     write_source: bool | None = None,
+    style_source: bool | None = None,
+    style_seed: int | None = None,
     use_live_dashboard: bool | None = None,
     live_refresh_per_second: float | None = None,
     live_max_rows: int | None = None,
@@ -80,7 +89,7 @@ def main(
         wrapper_file=Path(__file__),
         wrapper_version=WRAPPER_VERSION,
     )
-    search_root: Path = working_directory or WORKING_DIR
+    search_root: Path = (working_directory or WORKING_DIR).absolute()
     if not change_working_directory(target_dir=search_root):
         return 1
 
@@ -93,9 +102,11 @@ def main(
         scenarios=tuple(SCENARIOS),
         result_types=tuple(RESULT_TYPES),
         workers=workers if workers is not None else WORKERS,
-        dry_run=dry_run,
+        dry_run=DRY_RUN if dry_run is None else dry_run,
         strict=STRICT_INCOMPLETE_GROUPS if strict is None else strict,
         write_source=WRITE_SOURCE_RASTERS if write_source is None else write_source,
+        style_source=STYLE_SOURCE_RASTERS if style_source is None else style_source,
+        style_seed=SOURCE_STYLE_RANDOM_SEED if style_seed is None else style_seed,
         use_live_dashboard=USE_LIVE_DASHBOARD if use_live_dashboard is None else use_live_dashboard,
         live_refresh_per_second=(
             LIVE_REFRESH_PER_SECOND if live_refresh_per_second is None else live_refresh_per_second
@@ -114,7 +125,12 @@ def _parse_cli_arguments() -> CliOptions:
     )
     add_common_cli_arguments(parser=parser)
     parser.add_argument("--workers", type=int, help="Parallel native raster processes.")
-    parser.add_argument("--dry-run", action="store_true", help="Validate groups without creating rasters.")
+    parser.add_argument(
+        "--dry-run",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Validate groups without creating rasters.",
+    )
     strict_group = parser.add_mutually_exclusive_group()
     strict_group.add_argument("--strict", dest="strict", action="store_true", default=None)
     strict_group.add_argument("--no-strict", dest="strict", action="store_false")
@@ -133,6 +149,13 @@ def _parse_cli_arguments() -> CliOptions:
         default=None,
         help="Disable source rasters and CSV legends.",
     )
+    parser.add_argument(
+        "--style-source",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Write new adjacent QGIS styles grouped by storm duration; requires source output.",
+    )
+    parser.add_argument("--style-seed", type=int, default=None, help="Seed for repeatable duration colours.")
     args: argparse.Namespace = parser.parse_args()
     return CliOptions(
         common=parse_common_cli_arguments(args=args),
@@ -140,6 +163,8 @@ def _parse_cli_arguments() -> CliOptions:
         dry_run=args.dry_run,
         strict=args.strict,
         write_source=args.write_source,
+        style_source=args.style_source,
+        style_seed=args.style_seed,
     )
 
 
@@ -151,6 +176,8 @@ if __name__ == "__main__":
         dry_run=cli_options.dry_run,
         strict=cli_options.strict,
         write_source=cli_options.write_source,
+        style_source=cli_options.style_source,
+        style_seed=cli_options.style_seed,
         use_live_dashboard=cli_options.common.use_live_dashboard,
         live_refresh_per_second=cli_options.common.live_refresh_per_second,
         live_max_rows=cli_options.common.live_max_rows,
