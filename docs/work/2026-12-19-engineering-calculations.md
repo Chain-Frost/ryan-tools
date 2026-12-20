@@ -25,7 +25,7 @@ Apply the [engineering calculation standard](../ENGINEERING_CALCULATION_STANDARD
 
 ## Next action
 
-Review #413 and its stacked shared-workbook adoption follow-up. Continue #403 with design, rating and uncertainty audit workbooks and interrupted-publication recovery, then reconcile the specialised regional workbook (upstream #42). Retain live provider, native Excel, routing and source qualification as separate acceptance items.
+Use the [native handoff](https://github.com/Chain-Frost/ryan-tools/issues/240#issuecomment-7882066919) for workbook and filesystem checks. Compare floodway zone selections to independent project references. Keep live provider, routing and spatial qualification separate.
 
 ## Completion criteria and passes
 
@@ -70,9 +70,9 @@ Review #413 and its stacked shared-workbook adoption follow-up. Continue #403 wi
 | Pass | Delivery | Next check |
 | --- | --- | --- |
 | 1–2 | #407 and #408 merged. Shared frequency arithmetic and opt-in workbook verification are available. | Inspect chart rendering on native Excel. |
-| 3 | #409 transfers the 32-method comparison catalogue and links completed project RFFE results to the shared workbook. | Preserve held methods and check the separate upstream #42 workbook changes before adoption. |
+| 3 | #409 transfers the comparison catalogue. #419 adopts the reviewed regional workbook through the shared exporter. | Check native Excel presentation and retain held methods. |
 | 4 | #410 adds optional WA native extraction evidence, ARR snapshot metadata, TUFLOW manifest evidence and a private RFFE batch record. | Confirm the published WA release and authorised project sample. Keep the live RFFE transport gate separate from offline replay. |
-| 5 | #411 packages the two outlet CSVs and exposes MRWA and outlet selection bands. HEC-23 already records its controlling checks. | #401 has its own acceptance record. Coordinate #402 and #403 separately. Check zone reporting and reference cases. |
+| 5 | #414 merged the culvert audit and publication changes. #403 closed. #443 carries the MRWA band into zone reports. | Verify desktop workbooks, actual SMB publication and representative floodway cases. |
 | 6 | The [closure review helper](../../ryan_library/functions/RORB/README.md#review-critical-closure-events) preserves existing grouping, ties, source identities and exclusions. | Compare on project runs and review spatial profiles, routing, and the remaining entry points. |
 
 Check each PR for current hosted results before merging. Avoid duplicating the project, receipt and calculation interfaces. Keep native checks separate from portable software tests.
@@ -157,7 +157,7 @@ text, numeric zero/blank, manifest verification and rejection of truncated text.
 native Excel/share checks still require separate verification. #403 continues to own
 non-scenario reports and multi-file workflow recovery.
 
-### Floodway zone reporting
+### Floodway zone reporting ([#443](https://github.com/Chain-Frost/ryan-tools/pull/443))
 
 The Table 5.1 selection now carries its velocity band into the zone assessment.
 The existing Markdown rock-class row shows the interval in m/s and JSON records
@@ -167,9 +167,9 @@ tabulated 4 tonne class. Source, zone, class, thickness and applicability still
 come from the existing result. Historical results without a retained interval
 omit the JSON field.
 
-In the source overlay, 79 floodway tests passed on Python 3.12, including zone
+In the source overlay, 86 floodway tests passed on Python 3.12, including zone
 assessment, JSON and Markdown reporting, shared Table 5.1 edges and HEC-23.
 Ruff and strict Pyright targeting Python 3.11 passed on the changed files.
-Use the pull request for hosted exact-head checks and the full-checkout wheel
-verification. The next engineering check remains comparison against representative
-project runs.
+The combined #440–#444 wheel passed verification. See the
+[workstation handoff](https://github.com/Chain-Frost/ryan-tools/issues/240#issuecomment-7888075592)
+for representative floodway checks.
