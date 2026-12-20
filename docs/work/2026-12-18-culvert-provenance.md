@@ -62,3 +62,7 @@ The stacked follow-up adopts the existing WorkbookOptions literal and verificati
 pass on Python 3.12.16 over Ryan Tools 26.12.20.2, with the exact shared exporter blob preserved. Ruff and
 focused strict Pyright pass. Confirm hosted package and Windows tests. Continue #403 with design, rating,
 uncertainty and interrupted-publication recovery; native Excel and SMB checks are separate.
+
+### 2026-12-20 – #403 implementation candidate
+
+#413 merged at `a2a6c39e`, #402 closed. #414 was reconciled at `d24cb948` and awaits fresh CI. The stacked #403 candidate adds sealed-design, rating and uncertainty audit workbooks and non-overwriting staged run publication. Actual wrapper report tests passed individually on Python 3.12.16; the four focused publication cases ran before the combined process was terminated. Subsequent executor disconnection prevented final formatting, strict typing, full build and complete suite verification. Candidate was reconstructed through GitHub and requires exact-head hosted verification; no native Excel/SMB acceptance claim. Retain #403 until all gates pass.

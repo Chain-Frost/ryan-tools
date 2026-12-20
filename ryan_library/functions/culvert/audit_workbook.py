@@ -11,7 +11,7 @@ import pandas as pd
 from openpyxl import load_workbook
 
 from ..excel_export import DATA_DICTIONARY_SHEET_NAME, ExcelExporter, WorkbookOptions
-from .run_manifest import verified_scenario_manifest
+from .run_manifest import WORKFLOW_OUTPUTS, verified_run_manifest
 
 
 def _walk(value: object, path: str = "") -> Iterator[tuple[str, object]]:
@@ -89,13 +89,13 @@ def _verify_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> None:
         book.close()
 
 
-def _metadata_rows(source: Path, payload: bytes) -> list[dict[str, object]]:
+def _metadata_rows(source: Path, payload: bytes, workflow: str = "scenario") -> list[dict[str, object]]:
     digest = hashlib.sha256(payload).hexdigest()
     rows: list[dict[str, object]] = [
         {"field": "saved_results_file", "value": str(source)},
         {"field": "saved_results_sha256", "value": digest},
     ]
-    verified = verified_scenario_manifest(source, payload)
+    verified = verified_run_manifest(source, payload, workflow, allow_legacy=workflow == "scenario")
     if verified is None:
         return rows
     manifest, fingerprint = verified
@@ -244,6 +244,10 @@ def export_scenario_audit_workbook(source: Path, target: Path) -> Path:
         ),
         "Run Metadata": _frame(_metadata_rows(source, payload), ("field", "value")),
     }
+    return _write_audit_workbook(target, sheets, "scenario")
+
+
+def _write_audit_workbook(target: Path, sheets: dict[str, pd.DataFrame], workflow: str) -> Path:
     ExcelExporter().export_dataframes(
         {
             "culvert_audit": {
@@ -256,10 +260,225 @@ def export_scenario_audit_workbook(source: Path, target: Path) -> Path:
         include_data_dictionary=True,
         workbook_options=WorkbookOptions(verify=lambda staged: _verify_workbook(staged, sheets)),
         data_dictionary_metadata={
-            "Workflow": "Culvert scenario audit",
-            "result_id": "One-based row number in the saved scenario results.",
+            "Workflow": f"Culvert {workflow} audit",
+            "result_id": "One-based row number in the corresponding saved result array.",
             "field": "Path through the saved JSON, including zero-based array indices.",
             "reference_id": "Workbook-local identifier for a unique complete reference record.",
         },
     )
     return target
+
+
+def _record(value: object) -> dict[str, object]:
+    if not isinstance(value, dict):
+        msg = "Saved audit record must be an object."
+        raise ValueError(msg)
+    return cast("dict[str, object]", value)
+
+
+def _record_list(value: object) -> list[dict[str, object]]:
+    if not isinstance(value, list):
+        msg = "Saved audit records must be an array."
+        raise ValueError(msg)
+    return [_record(item) for item in cast("list[object]", value)]
+
+
+def _summary_frame(records: Sequence[dict[str, object]], columns: Sequence[str]) -> pd.DataFrame:
+    return _frame([{"result_id": i, **record} for i, record in enumerate(records, 1)], ("result_id", *columns))
+
+
+def _design_tables(payload: object) -> dict[str, pd.DataFrame]:
+    root = _record(payload)
+    assessments = _record_list(root.get("assessments"))
+    failures: list[dict[str, object]] = []
+    scenarios: list[dict[str, object]] = []
+    for result_id, assessment in enumerate(assessments, 1):
+        failures.extend({"result_id": result_id, **failure} for failure in _record_list(assessment.get("failures")))
+        scenarios.extend(
+            {"candidate_id": result_id, **result} for result in _record_list(assessment.get("scenario_results"))
+        )
+    return {
+        "Summary": _summary_frame(assessments, ("candidate", "passed", "worst_status")),
+        "Design criteria": _frame(
+            [{"field": field, "value": value} for field, value in _walk(root.get("design_criteria"))],
+            ("field", "value"),
+        ),
+        "Candidate selection": _frame(
+            [{"recommended_candidate": root.get("recommended_candidate")}], ("recommended_candidate",)
+        ),
+        "Candidate failures": _frame(failures, ("result_id", "code", "scenario", "message")),
+        "Candidate scenarios": _summary_frame(
+            scenarios,
+            (
+                "candidate_id",
+                "scenario",
+                "aep_percent",
+                "discharge_m3s",
+                "headwater_elevation_m",
+                "maximum_outlet_velocity_ms",
+                "status",
+            ),
+        ),
+    }
+
+
+def _rating_tables(payload: object) -> dict[str, pd.DataFrame]:
+    return {
+        "Summary": _summary_frame(
+            _record_list(payload),
+            (
+                "crossing",
+                "discharge_m3s",
+                "headwater_elevation_m",
+                "headwater_depth_m",
+                "tailwater_elevation_m",
+                "tailwater_depth_m",
+                "outlet_velocity_ms",
+                "control_type",
+                "flow_regime",
+                "status",
+            ),
+        )
+    }
+
+
+def _uncertainty_tables(payload: object) -> dict[str, pd.DataFrame]:
+    root = _record(payload)
+    evaluations = _record_list(root.get("evaluations"))
+    summaries = _record_list(root.get("summaries"))
+    policy = _record(root.get("aggregation_policy"))
+    accepted = policy.get("accepted_statuses")
+    if not isinstance(accepted, list) or not all(isinstance(status, str) for status in cast("list[object]", accepted)):
+        msg = "Invalid saved uncertainty aggregation policy."
+        raise ValueError(msg)
+    accepted_statuses = cast("list[str]", accepted)
+    metrics: list[dict[str, object]] = []
+    for result_id, summary in enumerate(summaries, 1):
+        metrics.extend({"result_id": result_id, **metric} for metric in _record_list(summary.get("metrics")))
+    return {
+        "Summary": _summary_frame(
+            summaries,
+            ("crossing", "scenario", "alternative", "evaluation_count", "eligible_count", "excluded_count"),
+        ),
+        "Evaluations": _summary_frame(
+            [
+                {
+                    **evaluation,
+                    "eligible_status": evaluation.get("status") in accepted_statuses,
+                    "failure_message": (
+                        _record(evaluation["failure"]).get("message") if evaluation.get("failure") is not None else None
+                    ),
+                }
+                for evaluation in evaluations
+            ],
+            (
+                "sample_id",
+                "crossing",
+                "scenario",
+                "alternative",
+                "aep_percent",
+                "status",
+                "eligible_status",
+                "base_discharge_m3s",
+                "failure_message",
+            ),
+        ),
+        "Metrics": _frame(
+            metrics, ("result_id", "metric", "unit", "count", "minimum", "maximum", "mean", "maximum_sample_id")
+        ),
+        "Sampling and aggregation": _frame(
+            [
+                {"field": field, "value": value}
+                for key in ("study", "sampling_policy", "aggregation_policy")
+                for field, value in _walk(root.get(key), key)
+            ],
+            ("field", "value"),
+        ),
+    }
+
+
+def _detail_tables(payload: object, manifest: dict[str, object]) -> dict[str, pd.DataFrame]:
+    """Retain saved scalars and deduplicate references without reevaluating hydraulics."""
+    trace = [{"field": field, "value": value} for field, value in _walk(payload)]
+    adopted = [
+        row
+        for row in trace
+        if any(
+            part in str(row["field"])
+            for part in (
+                "adopted_roughness_",
+                "roughness_selection_basis",
+                "coefficient_selection",
+                "loss_selection",
+                "roughness_source.",
+                "tailwater_resolution.",
+            )
+        )
+    ]
+    warnings = [
+        row
+        for row in trace
+        if any(
+            part in str(row["field"])
+            for part in (
+                "warnings[",
+                "applicability_notices[",
+                "roughness_notices[",
+                "failure_reasons[",
+                "failures[",
+                ".failure.",
+            )
+        )
+    ]
+    refs: list[dict[str, object]] = []
+    links: list[dict[str, object]] = []
+    identifiers: dict[str, int] = {}
+    for field, reference in _references({"results": payload, "effective_project": manifest["effective_project"]}):
+        key = json.dumps(reference, sort_keys=True)
+        if key not in identifiers:
+            identifiers[key] = len(identifiers) + 1
+            refs.append({"reference_id": identifiers[key], **reference})
+        links.append({"field": field, "reference_id": identifiers[key]})
+    fields = ("field", "value")
+    return {
+        "Effective inputs": _frame(
+            [
+                {"field": field, "value": value}
+                for key in ("effective_project", "execution")
+                for field, value in _walk(manifest.get(key), key)
+            ],
+            fields,
+        ),
+        "Adopted Parameters": _frame(adopted, fields),
+        "Warnings and Applicability": _frame(warnings, fields),
+        "Calculation Trace": _frame(trace, fields),
+        "Reference Links": _frame(links, ("field", "reference_id")),
+        "References": _frame(
+            refs, ("reference_id", "source_id", "publication", "edition", "locator", "url", "applicability", "notes")
+        ),
+    }
+
+
+def export_run_audit_workbook(source: Path, target: Path, workflow: str) -> Path:
+    """Report one complete sealed design, rating or uncertainty run without rerunning hydraulics."""
+    if workflow == "scenario":
+        return export_scenario_audit_workbook(source, target)
+    if workflow not in WORKFLOW_OUTPUTS or target.suffix.lower() != ".xlsx":
+        msg = "Unsupported audit workflow or workbook extension."
+        raise ValueError(msg)
+    raw = source.read_bytes()
+    verified = verified_run_manifest(source, raw, workflow)
+    if verified is None:
+        msg = "A complete run manifest is required."
+        raise ValueError(msg)
+    manifest, _ = verified
+    payload: object = json.loads(raw)
+    if workflow == "design":
+        sheets = _design_tables(payload)
+    elif workflow == "rating":
+        sheets = _rating_tables(payload)
+    else:
+        sheets = _uncertainty_tables(payload)
+    sheets.update(_detail_tables(payload, manifest))
+    sheets["Run Metadata"] = _frame(_metadata_rows(source, raw, workflow), ("field", "value"))
+    return _write_audit_workbook(target, sheets, workflow)

@@ -315,3 +315,9 @@ IDs) and `uncertainty_results.md` (concise review summary). A completed study re
 unresolved, approximate or otherwise excluded outcomes are retained for engineering review; the wrapper emits a warning
 for those outcomes. Exit code 1 means a configuration, execution or export failure. Invalid CLI arguments retain
 `argparse` exit code 2. Existing files at these output names are overwritten, as with the other wrapper commands.
+
+### Audit workbooks for sealed runs and publication recovery
+
+Run `python culvert.py report --report-workflow design --audit-workbook --no-pause` (or `rating` or `uncertainty`) against the output directory from a completed run. These commands do not rerun hydraulics. The effective project, execution selections, saved result summaries, failures, trace and references are retained; JSON remains authoritative. Rating manifests retain the selected discharge range and effective inputs; the workbook does not infer missing hydraulic coefficients. Uncertainty eligibility is reported by saved status, with metric-specific eligible counts in the recorded statistics.
+
+All calculation commands now stage their result family and validate its manifest before exclusive publication. Existing results or audit workbooks are not overwritten; use a fresh directory or move the old output set. Publication uses hard links on the destination filesystem and publishes the manifest last. A `.<workflow>_publication_pending` marker rejects interrupted or active reports. If interrupted, preserve the partial set for diagnosis and move it to a separate directory before retrying; do not simply delete the marker. This is not power-failure durability or atomic group rename. Legacy standalone scenario JSON can still be reported when no pending marker or manifest exists.
