@@ -38,6 +38,7 @@ from ryan_library.processors.tuflow.processor_collection import ProcessorCollect
 
 _COMBINE_AND_EXPORT_RESULTS_T = TypeVar("_COMBINE_AND_EXPORT_RESULTS_T", bound="CombinationResults")
 
+
 class CombinationResults(Protocol):
     """Minimum result-collection interface required by the shared exporter."""
 
