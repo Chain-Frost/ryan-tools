@@ -1,5 +1,17 @@
 # WP03 — POMM and TP report correctness
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — selected POMM/TP corrections.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#267 formally merged through #251 at `23fca34f`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed. Preserve the owner-accepted authentic RLL TP/duration provenance exception, not a request to repeat it.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Integrated into draft parent #251; native authentic RLL TP/duration provenance accepted as unverified limitation |

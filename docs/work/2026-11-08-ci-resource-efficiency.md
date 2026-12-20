@@ -1,5 +1,17 @@
 # CI resource efficiency and Windows acceptance
 
+## Current delivery status — 2026-12-20
+
+**Status:** Merged required delivery; deferred optimization.
+
+**Next review:** 2027-04-05 or when the specified evidence or owner decision becomes available.
+
+#272/#274 merged in main and #251 delivered at `23fca34f`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed. Retain #292's earlier inventory check, mandatory outcome gate, coverage and wheel checks. Further dependency experiments are deferred unless selected.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Needs review: early Windows helper checks on a child of #251 |

@@ -1,5 +1,17 @@
 # WP02 — Compatibility lifecycle and import evidence (issue #98)
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — delivered compatibility lifecycle.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#251 merged at `23fca34f`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed. Preserve the accepted source and wheel import-isolation evidence and formal source lineage; no repeat HY-8 or unrelated lifecycle scope.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Complete — source-checkout and installed-wheel import checks passed; parent PR remains draft/unmerged |

@@ -1,5 +1,17 @@
 # TUFLOW preflight grouping and scalability — issue #320
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — delivered consumer scope.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+[#321](https://github.com/Chain-Frost/ryan-tools/pull/321) merged at `c95843f9`, [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/44452301426) passed and #320 is closed completed. Subsequent #397 merged at `1266ca30` for run-warning grouping. Historical upstream #73 performance and representative SMB measurements are not newly qualified; future work remains with its own owner.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Draft implementation; required validation outstanding |
