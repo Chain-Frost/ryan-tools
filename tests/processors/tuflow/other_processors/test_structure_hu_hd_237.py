@@ -6,7 +6,6 @@ from typing import Protocol, cast
 import numpy as np
 import pandas as pd
 import pytest
-
 from ryan_library.orchestrators.tuflow.po_combine import export_results
 from ryan_library.processors.tuflow.base_processor import BaseProcessor
 from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
@@ -17,7 +16,7 @@ EG02: Path = Path(__file__).parents[3] / "test_data" / "tuflow" / "TUFLOW_Exampl
 class _TPCStructureReader(Protocol):
     """The public subset of TPC needed for the numerical acceptance test."""
 
-    def time_series(self, locations: str, data_types: str) -> pd.DataFrame: ...
+    def time_series(self, locations: str, data_types: str | list[str]) -> pd.DataFrame: ...
 
 
 @pytest.fixture(scope="module")
@@ -109,21 +108,49 @@ def test_po_hu_hd_survive_collection_filter_and_parquet_export(
         assert rows["AbsValue"].max() == pytest.approx(maximum)
 
 
-def test_pinned_pytuflow_tpc_returns_independent_hu_hd_source_levels() -> None:
-    """Existing public TPC reader must return actual levels, not merely the expected shape."""
-    from pytuflow import TPC  # Delayed import keeps the ordinary PO regression separate.
+@pytest.mark.parametrize(
+    ("split_suffix", "data_type"),
+    [
+        ("HU", "u-s structure water level"),
+        ("HD", "d-s structure water level"),
+    ],
+)
+def test_pinned_pytuflow_tpc_returns_independent_hu_hd_source_levels(split_suffix: str, data_type: str) -> None:
+    """Compare every timestamp and wet measurement to the original CSV."""
+    from pytuflow import (
+        TPC,
+    )  # Delayed import keeps the ordinary PO regression separate.
 
-    # The upstream TPC method also exposes untyped *args/**kwargs; bind its tested public contract.
     reader = cast("_TPCStructureReader", TPC(EG02 / "plot" / "EG02_011.tpc"))
-    for data_type, first_wet, valid_max in (
-        ("u-s structure water level", 38.6572, 40.7877),
-        ("d-s structure water level", 38.3981, 40.6995),
-    ):
-        frame = reader.time_series("Bridge", data_type)
-        assert frame.shape == (181, 1)
-        values = frame.iloc[:, 0]
-        # TPC normalises the first 44 source -99999 values to missing (unlike POProcessor).
-        assert values.iloc[:44].isna().all()
-        assert values.iloc[44:].notna().all()
-        assert values.iloc[44] == pytest.approx(first_wet, abs=3e-6)
-        assert values.iloc[44:].max() == pytest.approx(valid_max, abs=3e-6)
+    frame = reader.time_series("Bridge", data_type)
+    assert frame.shape == (181, 1)
+    assert frame.columns.tolist() == [f"po/{data_type}/Bridge"]
+    source = pd.read_csv(EG02 / "plot" / "csv" / f"EG02_011_2d_{split_suffix}.csv")
+    expected = source.iloc[:, 2].to_numpy(dtype=float)
+    dry = expected == -99999
+    actual = frame.iloc[:, 0].to_numpy(dtype=float)
+    assert dry.sum() == 44
+    np.testing.assert_array_equal(np.isnan(actual), dry)
+    # The current pinned CSV reader stores both axes as float32. These fixture-specific
+    # rounding bounds are not general hydraulic or native-format acceptance tolerances.
+    np.testing.assert_allclose(actual[~dry], expected[~dry], rtol=0, atol=2e-6)
+    np.testing.assert_allclose(
+        frame.index.to_numpy(dtype=float),
+        source.iloc[:, 1].to_numpy(dtype=float),
+        rtol=0,
+        atol=2e-7,
+    )
+
+
+def test_pinned_pytuflow_tpc_keeps_hu_hd_selection_distinct() -> None:
+    """Request both sides together without mixing the measurements or adding observations."""
+    from pytuflow import TPC
+
+    reader = cast("_TPCStructureReader", TPC(EG02 / "plot" / "EG02_011.tpc"))
+    types = ["u-s structure water level", "d-s structure water level"]
+    both = reader.time_series("Bridge", types)
+    assert both.shape == (181, 2)
+    assert both.columns.tolist() == [f"po/{data_type}/Bridge" for data_type in types]
+    for data_type in types:
+        single = reader.time_series("Bridge", data_type)
+        pd.testing.assert_series_equal(both[single.columns[0]], single.iloc[:, 0])
