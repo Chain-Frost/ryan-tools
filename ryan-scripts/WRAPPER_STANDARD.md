@@ -320,6 +320,12 @@ matching `ryan-tools` wheel or editable package to be installed.
 
 Use `.absolute()` by default for wrapper paths, working directories and user-editable inputs/outputs. Unlike `.resolve()`, this does not dereference symlinks or Windows junctions, so mapped network-drive paths remain in their user-visible form. Normalize relative CLI paths before changing the working directory; when a path is intended relative to the configured `WORKING_DIR`, join it to that directory first. Canonical physical identity and security checks may still require `.resolve()` and must not be weakened.
 
+The [TUFLOW runner](TUFLOW-python/README.md#simulation-runner-inputs-and-launch-settings)
+uses a copied script's location for its default history. Its installed
+`tuflow-runner` command uses the project directory. An explicit `--batch-name`
+selects a filename stem under the working directory in either case.
+Keep those locations separate from the installed package directory.
+
 ## Main function and exit codes
 
 `main` returns an integer suitable for `SystemExit`:

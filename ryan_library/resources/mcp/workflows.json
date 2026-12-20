@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "catalogue_updated": "2026-10-07",
+  "catalogue_updated": "2026-12-20",
   "workflows": [
     {
       "id": "check_tuflow_inputs",
@@ -456,20 +456,49 @@
       ]
     },
     {
+      "id": "plan_tuflow_batch",
+      "title": "Preview a TUFLOW simulation batch",
+      "domain": "tuflow",
+      "purpose": "Use tuflow-runner to preview TCF events, scenarios or BAT/CMD/TXT selections as JSON before Resume. Keep --dry-run. Solver execution requires separate approval.",
+      "keywords": ["run models", "runner", "e1", "s1", "simulation", "GPU", "run list"],
+      "script": "ryan-scripts/TUFLOW-python/model_management/run_tuflow_simulations.py",
+      "minimum_wrapper_version": "2026-12-20.1",
+      "profile": "analysis",
+      "mutation": "read_only",
+      "headless_arguments": ["--dry-run", "--json", "--no-pause"],
+      "scenarios": [
+        {
+          "name": "preview_events",
+          "arguments": ["--working-directory", "{model_directory}", "--tcf", "{tcf}", "--var", "e1={event}", "--dry-run", "--json", "--no-pause"],
+          "note": "Repeat --var KEY=VALUE per selection. Inspect planned, runs, flags and diagnostics. A preview does not validate model inputs."
+        },
+        {
+          "name": "preview_command_list",
+          "arguments": ["--working-directory", "{model_directory}", "--input-file", "{command_file}", "--dry-run", "--json", "--no-pause"],
+          "note": "Repeat --input-file for additional sources. Leave both editable selection fields at None."
+        }
+      ]
+    },
+    {
       "id": "run_tuflow_batch",
       "title": "Run TUFLOW batch",
       "domain": "tuflow",
-      "purpose": "Run or resume TUFLOW simulations; refresh adjacent TXT commands and maintain CSV completion history.",
+      "purpose": "Run or resume approved TUFLOW simulations with the shared tuflow-runner CLI and CSV history. Preview with plan_tuflow_batch first.",
+      "keywords": ["runner", "TCF", "event", "scenario", "GPU", "JSON"],
       "script": "ryan-scripts/TUFLOW-python/model_management/run_tuflow_simulations.py",
       "profile": "privileged",
       "mutation": "executes_external",
       "external_program": "TUFLOW executable configured by wrapper",
       "requires_explicit_approval": true,
-      "headless_arguments": [
-        "--run-simulations",
-        "--no-pause"
-      ],
-      "help_safe": false
+      "headless_arguments": ["--run-simulations", "--no-export", "--json", "--no-pause"],
+      "minimum_wrapper_version": "2026-12-20.1",
+      "scenarios": [
+        {
+          "name": "resume_approved_batch",
+          "arguments": ["--working-directory", "{model_directory}", "--solver-exe", "{solver_exe}", "--batch-name", "{versioned_batch}", "--input-file", "{command_file}", "--run-simulations", "--no-export", "--json", "--no-pause"],
+          "note": "Use the matching current wrapper or installed tuflow-runner. Obtain approval for licences and possible model output replacement. Read exit_code, failed, skipped, unobserved, runs and history_path."
+        }
+      ]
     },
     {
       "id": "delete_duplicate_tuflow_files",

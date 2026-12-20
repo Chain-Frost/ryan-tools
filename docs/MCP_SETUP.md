@@ -22,9 +22,24 @@ output-preservation review; do not use it on production sources.
 For GDAL recompression, the curated workflow includes a source-replacing
 `--replace --yes` scenario and therefore now requires the `privileged` profile
 and explicit approval. Users can continue to invoke the underlying audit-only
-script outside MCP without replacement flags. Legacy TUFLOW batch and duplicate
-deletion scripts do not have safe `--help` execution; MCP deliberately suppresses
-their generated help commands.
+script outside MCP without replacement flags. MCP suppresses help for the legacy duplicate deletion script.
+TUFLOW planning and execution commands require runner revision `2026-12-20.1`
+or later. An older or unidentified wrapper may ignore safety flags, so the
+catalogue withholds its commands without executing the file.
+
+## TUFLOW model batches
+
+Use `plan_tuflow_batch` to discover the [maintained runner](../ryan-scripts/TUFLOW-python/README.md#simulation-runner-inputs-and-launch-settings)
+in the analysis or default profile. Its scenarios use `--dry-run --json --no-pause`
+and accept a TCF with repeated `--var` selections or inert `--input-file` lists.
+The installed command is `tuflow-runner`. Leave both saved selection fields at
+`None`. Inspect the ordered run list, warnings and batch size before proceeding.
+Use `--preflight-only --no-export` for a separate strict input check.
+
+`run_tuflow_batch` remains privileged and requires explicit approval. Use the
+same working directory, versioned batch name and selection when resuming.
+Inspect `exit_code`, `failed`, `skipped`, `unobserved`, `runs` and `history_path`.
+Preserve stderr separately. Solver exits establish process outcomes only.
 
 ## Default tools
 
