@@ -1,5 +1,17 @@
 # RT2-G — Roadway closure and AATOC (#92, #249)
 
+## Current delivery status — 2026-12-20
+
+**Status:** Merged bounded calculations; additional formats/site input open.
+
+**Next review:** 2027-01-03 or when the specified evidence or owner decision becomes available.
+
+#377/#379/#380/#381 formally merged via #387 at `3c97400c`; #92 closed. Preserve legacy sampled default, actual source-health and incomplete/censored protections. #249 remains open for additional formats; local thresholds, tail and trafficability choices require explicit site inputs, not inferred defaults.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Active; staged independent calculations; no engineering acceptance yet |

@@ -1,5 +1,17 @@
 # Parquet-directory snapshots for native TUFLOW processor collections
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — scoped Parquet snapshots.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#293 formally merged via #251 at `23fca34f`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed. Preserve accepted ordinary directory snapshot contract and native NTFS/mapped/UNC source/wheel evidence, not the superseded ZIP proposal.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 **Decision:** 8 November 2026. **Status:** Integrated into draft #251 at `c1cb3d5d`; child six-job CI, independent review and scoped Windows NTFS/mapped/UNC native acceptance PASS. Integrated-head CI and TUFLOW input validation remain separate. **Next review:** 15 November 2026.
 
 **Scope:** [PR #293](https://github.com/Chain-Frost/ryan-tools/pull/293) squash-integrated into feature branch [#251](https://github.com/Chain-Frost/ryan-tools/pull/251), **not** `main`. WP04 #284 and corrective #296 remain included in #251; preserve their input-health, lifecycle and source-selection contracts.

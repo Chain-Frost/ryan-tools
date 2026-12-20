@@ -1,5 +1,17 @@
 # CI dependency groups and temporary PyTuflow wheel
 
+## Current delivery status — 2026-12-20
+
+**Status:** Merged required delivery; deferred optional optimization.
+
+**Next review:** 2027-04-05 or when the specified evidence or owner decision becomes available.
+
+#274 formally merged into #272 at `8c03dc96`; #251 subsequently merged at `23fca34f` with [successful main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862). Retain broad runtime/MCP and typing coverage. Any optional profile optimization is deferred unless separately selected and parity/savings justified.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Needs review: early Windows helper group; broad dependency reductions not justified |

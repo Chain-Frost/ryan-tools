@@ -1,5 +1,17 @@
 # Python 3.11 compatibility migration
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — compatibility migration.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+[#336](https://github.com/Chain-Frost/ryan-tools/pull/336) merged at `df6e8bc2`; [#335 closeout](https://github.com/Chain-Frost/ryan-tools/issues/335#issuecomment-7242316064) confirms 3,611 passed on each 3.11–3.14 runtime, all 15 checks and clean installed-wheel checks. Owner waived ArcGIS Pro app-specific acceptance. #388 separately delivered Python 3.15 dependencies; no new application qualification is claimed.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Needs review: local acceptance passes; hosted checks and independent final-head review pending |
