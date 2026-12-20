@@ -1,5 +1,17 @@
 # RORB reader audit and MCP implementation scope
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — consumer integration.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+[#344](https://github.com/Chain-Frost/ryan-tools/pull/344) and [#365](https://github.com/Chain-Frost/ryan-tools/pull/365) are merged. #346 is closed completed with the matched archive and published-wheel evidence ([receipt](https://github.com/Chain-Frost/ryan-tools/issues/346#issuecomment-7879212809)). Native matched STM #349 has a separate record; upstream PyRORB #197/#144 and incubation scope remain external, not completed here.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Canonical reader/producer and calibration consumer integration merged and released; residual #346/#349 and upstream source/native acceptance open |

@@ -1,5 +1,17 @@
 # Core utilities, archive and dashboard reliability
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — qualified Phase 2 delivery.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+[PR #387](https://github.com/Chain-Frost/ryan-tools/pull/387) merged to main at `3c97400c`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/50569686631) passed. The #363 native VS Code correction and earlier source merges are retained; #341 closed. Remaining report-dashboard acceptance is tracked separately under #198; no native replay is implied.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 ## RT2-C native terminal correction
 
 On 2026-12-03 the original #363 head `0cf9ba281cbec6aaa65d5d307b9b3d858d9c1545`
