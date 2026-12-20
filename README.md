@@ -185,6 +185,7 @@ for proportional validation expectations.
 | Need | Start here |
 | --- | --- |
 | Run or adapt a human-facing script | [`ryan-scripts/README.md`](ryan-scripts/README.md) |
+| Fit flood frequency models to annual maxima | Install [FFA Toolkit](https://github.com/Chain-Frost/ffa-toolkit) separately and run `ffa --help` or `ffa examples`. |
 | Process TUFLOW results with maintained wrappers | [`ryan-scripts/TUFLOW-python/README.md`](ryan-scripts/TUFLOW-python/README.md) |
 | Extend the TUFLOW processor framework | [`ryan_library/processors/tuflow/README.md`](ryan_library/processors/tuflow/README.md) |
 | Use reusable Python APIs directly | [`examples/README.md`](examples/README.md) |
