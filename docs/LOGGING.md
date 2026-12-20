@@ -207,11 +207,21 @@ with setup_logger(console_log_level="INFO", log_file="detail.log") as log_queue:
         initargs=(log_queue,),
     ) as pool:
         pool.map(process_item, items)
+        finish_worker_pool(pool, log_queue)
 ```
+
+On successful completion, call `finish_worker_pool(pool, log_queue)` from the same
+module as `setup_logger`. This lets workers flush their logging queues before the
+pool context manager can terminate them, even after all task results have arrived.
+During this drain, an unresponsive listener triggers a diagnostic and pool
+termination instead of an indefinite feeder wait. A responsive listener can
+continue draining; task processing itself has no added timeout.
 
 An explicit worker level is reserved for workflows such as a live dashboard that intentionally suppress worker
 messages. Nested multiprocessing logging contexts are rejected because Loguru configuration is process-global.
-Shutdown is idempotent and drains the normal queue path before closing the listener.
+Shutdown is idempotent and drains the normal queue path before closing the listener. If the listener fails or
+exceeds the shutdown timeout, a stderr diagnostic warns of possibly lost queued records. The failed queue feeder
+is not joined, so the process can continue or exit even when the queue cannot drain.
 
 The former standard-library `logging_helpers` compatibility implementation and
 `misc_functions.setup_logging()` forwarding API have been removed. Use the Loguru helpers documented above.

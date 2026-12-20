@@ -232,8 +232,11 @@ def test_logging_info_level() -> None:
 def test_logging_debug_level() -> None:
     """Verify that DEBUG level shows DEBUG logs."""
     output: str = run_harness(level="DEBUG")
-    assert "Completed processing of NMX file" in output
-    assert "Starting NMX data extraction and transformation" in output
+    # Both fixture files run in serial and parallel; startup diagnostics can
+    # differ with scheduling, but all four per-file processing records must arrive.
+    assert output.count("Completed processing of NMX file") == 4
+    assert output.count("Starting NMX data extraction and transformation") == 4
+    assert output.count("rows processed=") == 4
 
 
 def test_logging_warning_level() -> None:
