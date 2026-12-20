@@ -60,6 +60,8 @@ def test_imports_discharge_and_headwater_targets_in_order(tmp_path: Path) -> Non
     result = solve_crossing_scenario(crossing, scenarios[1])
     record = scenario_result_record(result)
 
+    assert record["scenario_source"] == "Design table"
+    assert record["scenario_notes"] == "Target level"
     assert result.tailwater_was_event_override
     assert result.target_headwater_residual is not None
     assert abs(result.target_headwater_residual) < 1e-4

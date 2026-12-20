@@ -1,98 +1,137 @@
-"""Validate completed output sets and retain the prior run on publication errors."""
+"""Verify the culvert publication boundary and sealed audit failure handling."""
 
+import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
+from openpyxl import load_workbook
 
-from ryan_library.functions.culvert.config import parse_project_bytes
+from ryan_library.functions.culvert.audit_workbook import export_run_audit_workbook
 from ryan_library.functions.culvert.run_manifest import (
-    read_verified_manifest,
+    WORKFLOW_OUTPUTS,
+    project_digest,
     staged_run,
-    workflow_outputs,
-    write_run_manifest,
+    verified_run_manifest,
 )
 
-_PROJECT = b'{"schema_version": 1, "name": "test", "crossings": [{"name": "A", "groups": [{"name": "P", "barrel": {"shape": "circular", "diameter_mm": 1200, "length_m": 10, "inlet_invert_elevation_m": 1, "outlet_invert_elevation_m": 0, "roughness_manning_n": 0.013, "material": "concrete_pipe"}}]}], "scenarios": [{"name": "Event", "discharge_m3s": 1, "tailwater": {"type": "fixed", "elevation_m": 0}}]}'
+
+def _seal(stage: Path, workflow: str, payload: object) -> None:
+    names = WORKFLOW_OUTPUTS[workflow]
+    for name in names:
+        (stage / name).write_text(json.dumps(payload) if name == names[0] else "companion", encoding="utf-8")
+    project: dict[str, object] = {"name": "=1+1"}
+    manifest = {
+        "manifest_version": 1,
+        "workflow": workflow,
+        "status": "outputs_written",
+        "effective_project": project,
+        "effective_project_sha256": project_digest(project),
+        "output_sha256": {name: hashlib.sha256((stage / name).read_bytes()).hexdigest() for name in names},
+    }
+    (stage / f"{workflow}_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
-def _write_run(stage: Path, label: str) -> None:
-    for name in workflow_outputs("design"):
-        (stage / name).write_text(label, encoding="utf-8")
-    write_run_manifest(parse_project_bytes(_PROJECT, ".json"), stage, "design", workflow_outputs("design"))
+def test_successful_publication_and_collision(tmp_path: Path) -> None:
+    destination = tmp_path / "run"
+    with staged_run(destination, "rating") as stage:
+        _seal(stage, "rating", [{"crossing": "001", "status": "failed", "discharge_m3s": 0}])
+        assert not (destination / "rating_curve.json").exists()
+    source = destination / "rating_curve.json"
+    assert verified_run_manifest(source, source.read_bytes(), "rating") is not None
+    before = {file.name: file.read_bytes() for file in destination.iterdir()}
+    with pytest.raises(FileExistsError), staged_run(destination, "rating"):
+        pytest.fail("Existing run must not be overwritten.")
+    assert before == {file.name: file.read_bytes() for file in destination.iterdir()}
+    target = destination / "rating_audit.xlsx"
+    export_run_audit_workbook(source, target, "rating")
+    book = load_workbook(target, read_only=True)
+    try:
+        assert book["Summary"]["B2"].value == "001"
+        assert book["Summary"]["C2"].value == 0
+    finally:
+        book.close()
+    (destination / "rating_curve.csv").write_text("tampered", encoding="utf-8")
+    with pytest.raises(ValueError, match="Missing or changed rating output"):
+        export_run_audit_workbook(source, destination / "new.xlsx", "rating")
+    assert not (destination / "new.xlsx").exists()
 
 
-def test_stage_failure_leaves_previous_run_unchanged(tmp_path: Path) -> None:
-    with staged_run(tmp_path, "design") as stage:
-        _write_run(stage, "first")
-    before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
-    with pytest.raises(RuntimeError, match="injected"), staged_run(tmp_path, "design") as stage:  # noqa: PT012 - exercise interrupted staging
-        _write_run(stage, "second")
-        msg = "injected"
-        raise RuntimeError(msg)
-    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == before
-    assert read_verified_manifest(tmp_path, "design") is not None
+def test_midpublication_failure_rolls_back_only_own_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    destination = tmp_path / "run"
+    destination.mkdir()
+    (destination / "unrelated.txt").write_text("keep", encoding="utf-8")
+    link = os.link
 
-
-def test_publication_failure_rolls_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    with staged_run(tmp_path, "design") as stage:
-        _write_run(stage, "first")
-    before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
-    replace = Path.replace
-
-    def fail_replace(path: Path, target: Path) -> Path:
-        if path.name == "design_results.md" and path.parent.name.startswith(".design_stage_"):
+    def fail_second(source: Path, target: Path) -> None:
+        if target.name == "rating_curve.csv":
             msg = "injected publication failure"
             raise OSError(msg)
-        return replace(path, target)
+        link(source, target)
 
-    monkeypatch.setattr(Path, "replace", fail_replace)
-    with pytest.raises(OSError, match="injected"), staged_run(tmp_path, "design") as stage:
-        _write_run(stage, "second")
-    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == before
-    assert read_verified_manifest(tmp_path, "design") is not None
-
-
-def test_pending_marker_refuses_legacy_or_completed_reports(tmp_path: Path) -> None:
-    (tmp_path / ".scenario_publication.pending").write_text(".scenario_stage_interrupted", encoding="utf-8")
-    (tmp_path / "scenario_results.json").write_text(json.dumps([]), encoding="utf-8")
-    with pytest.raises(ValueError, match="Incomplete or active"):
-        read_verified_manifest(tmp_path, "scenario", allow_legacy=True)
-    with pytest.raises(ValueError, match="Incomplete or active"), staged_run(tmp_path, "scenario"):
-        pytest.fail("Must refuse active/interrupted publication")
+    monkeypatch.setattr(os, "link", fail_second)
+    with pytest.raises(OSError, match="injected"), staged_run(destination, "rating") as stage:
+        _seal(stage, "rating", [])
+    assert [p.name for p in destination.iterdir()] == ["unrelated.txt"]
+    monkeypatch.setattr(os, "link", link)
+    with staged_run(destination, "rating") as stage:
+        _seal(stage, "rating", [])
+    assert (destination / "rating_manifest.json").is_file()
 
 
-def test_successful_replacement_does_not_touch_other_outputs(tmp_path: Path) -> None:
-    (tmp_path / "rating_curve.json").write_bytes(b"unrelated")
-    (tmp_path / "design_audit.xlsx").write_bytes(b"previous workbook")
-    with staged_run(tmp_path, "design") as stage:
-        _write_run(stage, "first")
-    with staged_run(tmp_path, "design") as stage:
-        _write_run(stage, "second")
-    assert (tmp_path / "rating_curve.json").read_bytes() == b"unrelated"
-    assert (tmp_path / "design_audit.xlsx").read_bytes() == b"previous workbook"
-    assert (tmp_path / "design_results.json").read_text(encoding="utf-8") == "second"
-    assert read_verified_manifest(tmp_path, "design") is not None
+def test_pending_marker_refuses_legacy_report(tmp_path: Path) -> None:
+    source = tmp_path / "scenario_results.json"
+    source.write_text("[]", encoding="utf-8")
+    (tmp_path / ".scenario_publication_pending").write_text("interrupted", encoding="utf-8")
+    with pytest.raises(ValueError, match="Interrupted or active"):
+        export_run_audit_workbook(source, tmp_path / "audit.xlsx", "scenario")
+    assert not (tmp_path / "audit.xlsx").exists()
 
 
-def test_failed_rollback_retains_pending_marker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    with staged_run(tmp_path, "design") as stage:
-        _write_run(stage, "first")
-    replace = Path.replace
+def test_writer_failure_before_publication(tmp_path: Path) -> None:
+    destination = tmp_path / "run"
 
-    def fail_replace(path: Path, target: Path) -> Path:
-        if path.name == "design_results.md" and (
-            path.parent.name.startswith(".design_stage_") or path.parent.name == "previous"
-        ):
-            msg = "injected failure"
+    def fail_writer(stage: Path) -> None:
+        (stage / "design_results.json").write_text("{}", encoding="utf-8")
+        msg = "injected writer failure"
+        raise RuntimeError(msg)
+
+    with pytest.raises(RuntimeError, match="injected"), staged_run(destination, "design") as stage:
+        fail_writer(stage)
+    assert not list(destination.iterdir())
+
+
+def test_failed_rollback_preserves_marker_and_refuses_reuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    destination = tmp_path / "run"
+    destination.mkdir()
+    (destination / "unrelated.txt").write_text("keep", encoding="utf-8")
+    link = os.link
+    unlink = Path.unlink
+
+    def fail_second(source: Path, target: Path) -> None:
+        if target.name == "rating_curve.csv":
+            msg = "injected publication failure"
             raise OSError(msg)
-        return replace(path, target)
+        link(source, target)
 
-    monkeypatch.setattr(Path, "replace", fail_replace)
-    with pytest.raises(OSError, match="injected"), staged_run(tmp_path, "design") as stage:
-        _write_run(stage, "second")
-    marker = tmp_path / ".design_publication.pending"
-    backup = tmp_path / marker.read_text(encoding="utf-8").strip() / "previous"
-    assert (backup / "design_results.md").read_text(encoding="utf-8") == "first"
-    with pytest.raises(ValueError, match="Incomplete or active"):
-        read_verified_manifest(tmp_path, "design")
+    def fail_cleanup(path: Path, missing_ok: bool = False) -> None:
+        if path == destination / "rating_curve.json":
+            msg = "injected rollback failure"
+            raise OSError(msg)
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(os, "link", fail_second)
+    monkeypatch.setattr(Path, "unlink", fail_cleanup)
+    with pytest.raises(OSError, match="injected rollback failure"), staged_run(destination, "rating") as stage:
+        _seal(stage, "rating", [])
+    marker = destination / ".rating_publication_pending"
+    assert marker.is_file()
+    source = destination / "rating_curve.json"
+    assert source.is_file()
+    assert (destination / "unrelated.txt").read_text(encoding="utf-8") == "keep"
+    assert not (destination / "rating_manifest.json").exists()
+    with pytest.raises(ValueError, match="Interrupted or active"):
+        export_run_audit_workbook(source, destination / "rating_audit.xlsx", "rating")
+    with pytest.raises(FileExistsError), staged_run(destination, "rating"):
+        pytest.fail("Interrupted run must not be overwritten.")

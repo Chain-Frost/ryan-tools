@@ -52,7 +52,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TypeVar, cast
 
-WRAPPER_VERSION = "2026-12-19.1"
+WRAPPER_VERSION = "2026-12-20.2"
 
 WORKING_DIR: Path = Path(__file__).absolute().parent
 DEFAULT_PROJECT_FILE = Path("culvert_project.json")
@@ -84,7 +84,7 @@ from ryan_library.classes.culvert import (
     ScenarioResult,
     UncertaintyStudy,
 )
-from ryan_library.functions.culvert.audit_workbook import export_culvert_audit_workbook
+from ryan_library.functions.culvert.audit_workbook import export_run_audit_workbook, export_scenario_audit_workbook
 from ryan_library.functions.culvert.candidate_generation import (
     generate_circular_candidates,
     generate_rectangular_candidates,
@@ -100,12 +100,11 @@ from ryan_library.functions.culvert.export import (
     export_scenario_results_json,
 )
 from ryan_library.functions.culvert.run_manifest import (
+    WORKFLOW_OUTPUTS,
     InputArtifact,
     capture_input,
-    read_verified_manifest,
     staged_run,
-    workflow_outputs,
-    write_legacy_scenario_markdown,
+    verified_scenario_manifest,
     write_run_manifest,
     write_scenario_manifest,
 )
@@ -167,43 +166,46 @@ def _write_scenario_outputs(
     write_scenario_manifest(project, output_directory, input_artifacts=input_artifacts, execution=execution)
 
 
-def _render_saved_report(
-    output_directory: Path,
-    *,
-    audit_workbook: bool | None = None,
-    workflow: str = DEFAULT_REPORT_WORKFLOW,
-) -> None:
-    names = workflow_outputs(workflow)
-    source = output_directory / names[0]
-    payload = source.read_bytes()
-    verified = read_verified_manifest(
-        output_directory,
-        workflow,
-        source_bytes=payload,
-        allow_legacy=workflow == "scenario",
-    )
-    if DEFAULT_AUDIT_WORKBOOK if audit_workbook is None else audit_workbook:
-        export_culvert_audit_workbook(source, output_directory / f"{workflow}_audit.xlsx", workflow=workflow)
-    if verified is not None:
-        # The saved Markdown (where present) is already bound to this run.
-        # Do not regenerate it in place and invalidate the manifest.
-        markdown_name = next((name for name in names if name.endswith(".md")), None)
-        if markdown_name is not None:
-            print((output_directory / markdown_name).read_text(encoding="utf-8"))
-        else:
-            print(f"Verified saved {workflow} results: {source}")
-        return
-    _render_legacy_scenario_report(output_directory, payload)
-
-
-def _render_legacy_scenario_report(output_directory: Path, payload: bytes) -> None:
-    records: object = json.loads(payload)
-    if not isinstance(records, list) or not all(isinstance(item, dict) for item in cast("list[object]", records)):
-        msg = "Saved scenario results must contain an array of objects."
+def _render_saved_report(output_directory: Path, *, audit_workbook: bool | None = None) -> None:
+    source = output_directory / "scenario_results.json"
+    raw = source.read_bytes()
+    verified = verified_scenario_manifest(source, raw)
+    payload = cast(object, json.loads(raw))
+    if not isinstance(payload, list):
+        msg = f"{source} must contain an array of scenario-result objects."
         raise ValueError(msg)
-    markdown = render_scenario_records_markdown(cast("list[dict[str, object]]", records))
-    write_legacy_scenario_markdown(output_directory, payload, markdown)
+    records: list[dict[str, object]] = []
+    for item in cast("list[object]", payload):
+        if not isinstance(item, dict):
+            msg = f"{source} must contain only scenario-result objects."
+            raise ValueError(msg)
+        records.append(cast("dict[str, object]", item))
+    markdown = render_scenario_records_markdown(records)
+    target = output_directory / "scenario_results.md"
+    if DEFAULT_AUDIT_WORKBOOK if audit_workbook is None else audit_workbook:
+        export_scenario_audit_workbook(source, output_directory / "scenario_audit.xlsx")
+    # A sealed Markdown report is an input to verification, never a regeneration target.
+    if verified is None:
+        target.write_text(markdown, encoding="utf-8")
     print(markdown)
+
+
+def _report_saved_workflow(resolved_output: Path, report_workflow: str | None, audit_workbook: bool | None) -> None:
+    workflow = report_workflow or DEFAULT_REPORT_WORKFLOW
+    if workflow == "scenario":
+        _render_saved_report(resolved_output, audit_workbook=audit_workbook)
+    else:
+        if workflow not in WORKFLOW_OUTPUTS:
+            msg = "Unsupported report workflow."
+            raise ValueError(msg)
+        if not (DEFAULT_AUDIT_WORKBOOK if audit_workbook is None else audit_workbook):
+            msg = "Design, rating and uncertainty report modes require --audit-workbook."
+            raise ValueError(msg)
+        export_run_audit_workbook(
+            resolved_output / WORKFLOW_OUTPUTS[workflow][0],
+            resolved_output / f"{workflow}_audit.xlsx",
+            workflow,
+        )
 
 
 def _run_design(
@@ -321,7 +323,7 @@ def _run_rating(
     rating_path = output_directory / "rating_curve.csv"
     export_crossing_rating_csv(result, rating_path)
     export_crossing_rating_json(result, output_directory / "rating_curve.json")
-    print(f"Computed {len(result.rating_curve.points)} rating points.")
+    print(f"Calculated {len(result.rating_curve.points)} rating points.")
     return {"crossing": crossing.name, "scenario": scenario.name, "discharges_m3s": list(discharges)}
 
 
@@ -458,57 +460,58 @@ def main(
     with setup_logger(console_log_level=console_log_level or CONSOLE_LOG_LEVEL):
         try:
             if command == "report":
-                _render_saved_report(
-                    resolved_output, audit_workbook=audit_workbook, workflow=report_workflow or DEFAULT_REPORT_WORKFLOW
-                )
+                _report_saved_workflow(resolved_output, report_workflow, audit_workbook)
                 logger.success("Culvert report completed; outputs: {}", resolved_output)
                 return 0
             raw, artifact = capture_input(project_path, "project")
             project = parse_project_bytes(raw, project_path.suffix)
             input_artifacts = [artifact]
-            workflow = "scenario" if command in {"solve", "analyse", "compare"} else command
-            with staged_run(resolved_output, workflow) as stage:
-                if command == "uncertainty":
-                    return _run_uncertainty_command(
+            if command == "uncertainty":
+                with staged_run(resolved_output, "uncertainty") as run_output:
+                    result = _run_uncertainty_command(
                         project,
                         study_name=study_name,
                         event_file=event_file,
                         input_artifacts=input_artifacts,
                         working_directory=target_directory,
-                        output_directory=stage,
+                        output_directory=run_output,
                         crossing_name=crossing_name,
                         scenario_name=scenario_name,
                     )
+                logger.success("Culvert workflow completed; outputs: {}", resolved_output)
+                return result
 
-                crossing: CrossingDefinition = _select_named(
-                    project.crossings,
-                    crossing_name,
-                    get_name=lambda item: item.name,
+            crossing: CrossingDefinition = _select_named(
+                project.crossings,
+                crossing_name,
+                get_name=lambda item: item.name,
+            )
+            if event_file is not None:
+                event_path = event_file if event_file.is_absolute() else target_directory / event_file
+                event_raw, event_artifact = capture_input(event_path, "events")
+                input_artifacts.append(event_artifact)
+                events = parse_event_csv_bytes(event_raw)
+                project = replace(
+                    project,
+                    scenarios=materialize_event_scenarios(
+                        events,
+                        crossing,
+                        default_tailwater=project.scenarios[0].tailwater,
+                    ),
                 )
-                if event_file is not None:
-                    event_path = event_file if event_file.is_absolute() else target_directory / event_file
-                    event_raw, event_artifact = capture_input(event_path, "events")
-                    input_artifacts.append(event_artifact)
-                    events = parse_event_csv_bytes(event_raw)
-                    project = replace(
-                        project,
-                        scenarios=materialize_event_scenarios(
-                            events,
-                            crossing,
-                            default_tailwater=project.scenarios[0].tailwater,
-                        ),
-                    )
-                scenario: Scenario = _select_named(
-                    project.scenarios,
-                    scenario_name,
-                    get_name=lambda item: item.name,
-                )
+            scenario: Scenario = _select_named(
+                project.scenarios,
+                scenario_name,
+                get_name=lambda item: item.name,
+            )
 
+            workflow = {"solve": "scenario", "analyse": "scenario", "compare": "scenario"}.get(command, command)
+            with staged_run(resolved_output, workflow) as run_output:
                 if command == "solve":
                     results = (solve_crossing_scenario(crossing, scenario),)
                     _write_scenario_outputs(
                         results,
-                        stage,
+                        run_output,
                         project,
                         input_artifacts,
                         {"command": command, "crossing": crossing.name, "scenario": scenario.name},
@@ -518,7 +521,7 @@ def main(
                     results = analyse_project(project)
                     _write_scenario_outputs(
                         results,
-                        stage,
+                        run_output,
                         project,
                         input_artifacts,
                         {
@@ -531,7 +534,7 @@ def main(
                     execution = _run_design(
                         crossing=crossing,
                         scenarios=project.scenarios,
-                        output_directory=stage,
+                        output_directory=run_output,
                         diameters_mm=diameters_mm,
                         spans_mm=spans_mm,
                         rises_mm=rises_mm,
@@ -544,7 +547,7 @@ def main(
                     )
                     write_run_manifest(
                         project,
-                        stage,
+                        run_output,
                         "design",
                         ("design_results.json", "design_results.md"),
                         input_artifacts=input_artifacts,
@@ -554,14 +557,14 @@ def main(
                     execution = _run_rating(
                         crossing=crossing,
                         scenario=scenario,
-                        output_directory=stage,
+                        output_directory=run_output,
                         minimum_discharge=minimum_rating_discharge,
                         maximum_discharge=maximum_rating_discharge,
                         points=rating_points,
                     )
                     write_run_manifest(
                         project,
-                        stage,
+                        run_output,
                         "rating",
                         ("rating_curve.csv", "rating_curve.json"),
                         input_artifacts=input_artifacts,
@@ -591,8 +594,8 @@ def _parse_cli_arguments() -> argparse.Namespace:
     )
     parser.add_argument(
         "--report-workflow",
-        choices=("scenario", "design", "rating", "uncertainty"),
-        help="In report mode, select the saved output family; default: scenario.",
+        choices=tuple(WORKFLOW_OUTPUTS),
+        help="Saved run to report; default: scenario. Other workflows require --audit-workbook.",
     )
     parser.add_argument("--study", help="Named uncertainty study; default: editable setting or first configured study.")
     parser.add_argument("--project", type=Path, help="Versioned project JSON or TOML; default: culvert_project.json.")

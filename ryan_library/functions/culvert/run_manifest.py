@@ -2,13 +2,13 @@
 
 import hashlib
 import json
+import os
 import platform
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from shutil import rmtree
-from tempfile import NamedTemporaryFile, mkdtemp
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import cast
 
 from ...classes.culvert.project import CulvertProject
@@ -16,7 +16,7 @@ from ..versioning import get_tools_version
 from .config import project_record
 
 SCENARIO_OUTPUTS = ("scenario_results.json", "scenario_results.csv", "scenario_results.md")
-WORKFLOW_OUTPUTS: dict[str, tuple[str, ...]] = {
+WORKFLOW_OUTPUTS = {
     "scenario": SCENARIO_OUTPUTS,
     "design": ("design_results.json", "design_results.md"),
     "rating": ("rating_curve.json", "rating_curve.csv"),
@@ -27,166 +27,6 @@ WORKFLOW_OUTPUTS: dict[str, tuple[str, ...]] = {
         "uncertainty_results.md",
     ),
 }
-
-
-def workflow_outputs(workflow: str) -> tuple[str, ...]:
-    """Return the fixed output set for a supported workflow."""
-    if workflow not in WORKFLOW_OUTPUTS:
-        msg = f"Unknown culvert report workflow: {workflow}"
-        raise ValueError(msg)
-    return WORKFLOW_OUTPUTS[workflow]
-
-
-def _pending_path(directory: Path, workflow: str) -> Path:
-    workflow_outputs(workflow)
-    return directory / f".{workflow}_publication.pending"
-
-
-def ensure_no_pending_publication(directory: Path, workflow: str) -> None:
-    """Refuse to treat an interrupted publication as a completed run."""
-    marker = _pending_path(directory, workflow)
-    if marker.exists() or marker.is_symlink():
-        msg = f"Incomplete or active {workflow} publication: {marker}. Use a new output directory or recover the interrupted run."
-        raise ValueError(msg)
-
-
-def read_verified_manifest(
-    directory: Path,
-    workflow: str,
-    *,
-    source_bytes: bytes | None = None,
-    allow_legacy: bool = False,
-) -> tuple[dict[str, object], str] | None:
-    """Verify all output files and effective configuration against a completed manifest.
-
-    An optional source snapshot is the exact JSON bytes being reported.
-    Legacy scenario results without a manifest are allowed only explicitly.
-    """
-    names = workflow_outputs(workflow)
-    ensure_no_pending_publication(directory, workflow)
-    path = directory / f"{workflow}_manifest.json"
-    if not path.exists() and not path.is_symlink() and allow_legacy:
-        return None
-    raw = path.read_bytes()
-    decoded: object = json.loads(raw)
-    if not isinstance(decoded, dict):
-        msg = "Run manifest must be an object."
-        raise ValueError(msg)
-    manifest = cast("dict[str, object]", decoded)
-    outputs = manifest.get("output_sha256")
-    if not isinstance(outputs, dict):
-        msg = "Run manifest is missing output checksums."
-        raise ValueError(msg)
-    checksums = cast("dict[str, object]", outputs)
-    if source_bytes is not None and checksums.get(names[0]) != hashlib.sha256(source_bytes).hexdigest():
-        msg = "Saved results do not match the run manifest."
-        raise ValueError(msg)
-    if (
-        set(checksums) != set(names)
-        or manifest.get("manifest_version") != 1
-        or manifest.get("status") != "outputs_written"
-        or manifest.get("workflow") != workflow
-    ):
-        msg = "Saved outputs do not match the run manifest workflow or completion status."
-        raise ValueError(msg)
-    for name in names:
-        if hashlib.sha256((directory / name).read_bytes()).hexdigest() != checksums[name]:
-            msg = f"Saved output {name} does not match the run manifest."
-            raise ValueError(msg)
-    canonical = json.dumps(
-        manifest.get("effective_project"), sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
-    if manifest.get("effective_project_sha256") != hashlib.sha256(canonical).hexdigest():
-        msg = "Effective project does not match the run manifest."
-        raise ValueError(msg)
-    ensure_no_pending_publication(directory, workflow)
-    if path.read_bytes() != raw:
-        msg = "Run manifest changed during verification."
-        raise ValueError(msg)
-    return manifest, hashlib.sha256(raw).hexdigest()
-
-
-def write_legacy_scenario_markdown(directory: Path, source_bytes: bytes, markdown: str) -> None:
-    """Regenerate an unmanifested legacy report without racing a run publisher."""
-    marker = _pending_path(directory, "scenario")
-    with marker.open("x", encoding="utf-8") as stream:
-        try:
-            stream.write("legacy report regeneration\n")
-            if (directory / "scenario_manifest.json").exists() or (
-                directory / SCENARIO_OUTPUTS[0]
-            ).read_bytes() != source_bytes:
-                msg = "Saved scenario results changed during legacy report regeneration."
-                raise ValueError(msg)
-            target = directory / SCENARIO_OUTPUTS[2]
-            if target.is_symlink() or (target.exists() and not target.is_file()):
-                msg = f"Refusing to replace a linked or non-file legacy report: {target}"
-                raise ValueError(msg)
-            _write_atomic_text(target, markdown)
-        finally:
-            # On Windows the exclusive marker must be closed before removal.
-            stream.close()
-            marker.unlink()
-
-
-@contextmanager
-def staged_run(directory: Path, workflow: str) -> Generator[Path]:
-    """Stage one workflow and publish its fixed outputs with the manifest last.
-
-    Existing outputs are replaced only after staging succeeds. On ordinary
-    publication failure the old set is restored. A marker and stage directory
-    remain after an interrupted publication or failed rollback, preventing
-    reports from treating a partial set as a completed run. Other workflows and
-    existing audit workbooks are not touched.
-    """
-    names = (*workflow_outputs(workflow), f"{workflow}_manifest.json")
-    directory.mkdir(parents=True, exist_ok=True)
-    ensure_no_pending_publication(directory, workflow)
-    stage = Path(mkdtemp(prefix=f".{workflow}_stage_", dir=directory))
-    marker = _pending_path(directory, workflow)
-    preserve_stage = False
-    try:
-        yield stage
-        read_verified_manifest(stage, workflow)
-        with marker.open("x", encoding="utf-8") as stream:
-            preserve_stage = True
-            stream.write(stage.name + "\n")
-        _publish_staged_files(stage, directory, names)
-        marker.unlink()
-        preserve_stage = False
-    finally:
-        if not preserve_stage:
-            rmtree(stage)
-
-
-def _publish_staged_files(stage: Path, directory: Path, names: Sequence[str]) -> None:
-    """Replace known names, rolling back all completed mutations on failure."""
-    backup = stage / "previous"
-    backup.mkdir()
-    moved: list[str] = []
-    published: list[str] = []
-    try:
-        for name in names:
-            target = directory / name
-            if target.is_symlink() or (target.exists() and not target.is_file()):
-                msg = f"Refusing to replace a linked or non-file output: {target}"
-                raise ValueError(msg)
-        for name in names:
-            target = directory / name
-            if target.exists():
-                target.replace(backup / name)
-                moved.append(name)
-            (stage / name).replace(target)
-            published.append(name)
-    except BaseException:
-        for name in reversed(published):
-            (directory / name).unlink()
-        for name in reversed(moved):
-            (backup / name).replace(directory / name)
-        # The caller may safely clear the pending marker after a complete rollback.
-        # Keep it and the backup if a rollback operation itself raises.
-        _pending_path(directory, names[-1].removesuffix("_manifest.json")).unlink()
-        rmtree(stage)
-        raise
 
 
 @dataclass(frozen=True)
@@ -223,6 +63,82 @@ def write_scenario_manifest(
     )
 
 
+def project_digest(config: dict[str, object]) -> str:
+    """Hash the same canonical effective inputs during publication and review."""
+    canonical = json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def verified_scenario_manifest(source: Path, payload: bytes) -> tuple[dict[str, object], str] | None:
+    """Check a complete scenario run before rendering, allowing legacy standalone JSON."""
+    return verified_run_manifest(source, payload, "scenario", allow_legacy=True)
+
+
+def verified_run_manifest(
+    source: Path, payload: bytes, workflow: str, *, allow_legacy: bool = False
+) -> tuple[dict[str, object], str] | None:
+    """Verify every expected output and effective input record before report generation."""
+    if workflow not in WORKFLOW_OUTPUTS or (allow_legacy and workflow != "scenario"):
+        msg = "Unsupported audit workflow."
+        raise ValueError(msg)
+    expected = WORKFLOW_OUTPUTS[workflow]
+    path = _manifest_path(source, workflow, allow_legacy)
+    if path is None:
+        return None
+    raw = path.read_bytes()
+    manifest = _object(json.loads(raw))
+    outputs = _object(manifest.get("output_sha256"))
+    if source.name != expected[0] or outputs.get(source.name) != hashlib.sha256(payload).hexdigest():
+        msg = f"Saved {workflow} results do not match the run manifest."
+        raise ValueError(msg)
+    if (
+        manifest.get("manifest_version") != 1
+        or manifest.get("workflow") != workflow
+        or manifest.get("status") != "outputs_written"
+        or set(outputs) != set(expected)
+    ):
+        msg = f"Invalid or incomplete {workflow} output manifest."
+        raise ValueError(msg)
+    config = _object(manifest.get("effective_project"))
+    if project_digest(config) != manifest.get("effective_project_sha256"):
+        msg = "Effective project does not match the run manifest."
+        raise ValueError(msg)
+    for name in expected:
+        target = source.with_name(name)
+        if (
+            target.is_symlink()
+            or not target.is_file()
+            or hashlib.sha256(target.read_bytes()).hexdigest() != outputs[name]
+        ):
+            msg = f"Missing or changed {workflow} output: {name}"
+            raise ValueError(msg)
+    return manifest, hashlib.sha256(raw).hexdigest()
+
+
+def _manifest_path(source: Path, workflow: str, allow_legacy: bool) -> Path | None:
+    pending = source.with_name(f".{workflow}_publication_pending")
+    if pending.exists() or pending.is_symlink():
+        msg = f"Interrupted or active {workflow} publication; review and move the incomplete output set."
+        raise ValueError(msg)
+    path = source.with_name(f"{workflow}_manifest.json")
+    if path.is_symlink() or source.is_symlink():
+        msg = f"{workflow.capitalize()} manifest and source cannot be symlinks."
+        raise ValueError(msg)
+    if not path.exists():
+        if allow_legacy:
+            return None
+        msg = f"Missing {workflow} run manifest."
+        raise ValueError(msg)
+    return path
+
+
+def _object(value: object) -> dict[str, object]:
+    if not isinstance(value, dict):
+        msg = "Invalid object in scenario manifest."
+        raise ValueError(msg)
+    return cast("dict[str, object]", value)
+
+
 def write_run_manifest(
     project: CulvertProject,
     output_directory: Path,
@@ -234,7 +150,6 @@ def write_run_manifest(
 ) -> Path:
     """Bind original inputs, effective project, execution selections and outputs."""
     config = project_record(project)
-    canonical = json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     outputs = {name: hashlib.sha256((output_directory / name).read_bytes()).hexdigest() for name in output_names}
     manifest: dict[str, object] = {
         "manifest_version": 1,
@@ -248,22 +163,77 @@ def write_run_manifest(
             "ryan-culverts": get_tools_version("ryan-culverts"),
         },
         "effective_project": config,
-        "effective_project_sha256": hashlib.sha256(canonical).hexdigest(),
+        "effective_project_sha256": project_digest(config),
         "output_sha256": outputs,
     }
     destination = output_directory / f"{workflow}_manifest.json"
-    # Publish the manifest last and atomically, never advertise completion early.
-    _write_atomic_text(destination, json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
-    return destination
-
-
-def _write_atomic_text(destination: Path, content: str) -> None:
+    # The existing scenario workflow replaces its own output filenames. Publish
+    # the corresponding manifest last and atomically, never advertise completion early.
     temp: Path | None = None
     try:
-        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=destination.parent, delete=False) as stream:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=output_directory, delete=False) as stream:
             temp = Path(stream.name)
-            stream.write(content)
+            stream.write(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
         temp.replace(destination)
     finally:
         if temp is not None:
             temp.unlink(missing_ok=True)
+    return destination
+
+
+def _check_new_outputs(directory: Path, names: Sequence[str]) -> None:
+    existing = [name for name in names if (directory / name).exists() or (directory / name).is_symlink()]
+    if existing:
+        msg = f"Run output already exists: {', '.join(existing)}. Choose a new output directory or move the old set."
+        raise FileExistsError(msg)
+
+
+def _publish_run(staged: Path, directory: Path, workflow: str) -> None:
+    expected = WORKFLOW_OUTPUTS[workflow]
+    names = (*expected, f"{workflow}_manifest.json")
+    source = staged / expected[0]
+    verified_run_manifest(source, source.read_bytes(), workflow)
+    _check_new_outputs(directory, (*names, f"{workflow}_audit.xlsx"))
+    pending = directory / f".{workflow}_publication_pending"
+    # Distinguish an interrupted first publication from legacy standalone JSON
+    # and prevent competing writers for this workflow.
+    with pending.open("x", encoding="utf-8") as stream:
+        stream.write("Publication incomplete until this marker is removed. Do not edit or reuse this run.\n")
+    published: list[str] = []
+    try:
+        # Files are staged on the destination filesystem; publish manifest last.
+        for name in names:
+            os.link(staged / name, directory / name)
+            published.append(name)
+    except BaseException as exc:
+        # Roll back only our own hard links. Retain the pending marker if cleanup fails.
+        for name in reversed(published):
+            target = directory / name
+            if target.exists() or target.is_symlink():
+                if target.is_symlink() or not target.samefile(staged / name):
+                    msg = f"Published output was replaced during recovery: {target}"
+                    raise RuntimeError(msg) from exc
+                target.unlink()
+        pending.unlink()
+        raise
+    pending.unlink()
+
+
+@contextmanager
+def staged_run(directory: Path, workflow: str) -> Generator[Path, None, None]:
+    """Stage and seal a run without overwriting existing results or audit workbooks."""
+    if workflow not in WORKFLOW_OUTPUTS:
+        msg = "Unsupported run workflow."
+        raise ValueError(msg)
+    names = (
+        *WORKFLOW_OUTPUTS[workflow],
+        f"{workflow}_manifest.json",
+        f"{workflow}_audit.xlsx",
+        f".{workflow}_publication_pending",
+    )
+    _check_new_outputs(directory, names)
+    directory.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=f".{workflow}-stage-", dir=directory) as temporary:
+        staged = Path(temporary)
+        yield staged
+        _publish_run(staged, directory, workflow)

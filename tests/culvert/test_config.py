@@ -220,6 +220,8 @@ notes = "Concept design"
 
 [[crossings]]
 name = "Existing"
+source = "Crossing schedule"
+notes = "Existing works"
 [[crossings.groups]]
 name = "Pipes"
 quantity = 2
@@ -255,6 +257,10 @@ right_side_slope_h_to_v = 2.0
 
     assert project.schema_version == 1
     assert project.source == "Design brief"
+    assert project.notes == "Concept design"
+    assert project.crossings[0].source == "Crossing schedule"
+    assert project.crossings[0].notes == "Existing works"
+    assert project.scenarios[0].source == "External hydrology"
     assert project.scenarios[0].aep_percent == 1.0
     assert isinstance(project.scenarios[0].tailwater, ManningChannelTailwater)
 

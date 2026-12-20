@@ -201,61 +201,31 @@ solve reports the target-headwater residual (`solved HW - requested HW`) so the 
 performs no hydrology.
 
 The maintained wrapper accepts the table through `--events-csv`. A `compare` run evaluates the same complete
-alternative/scenario matrix as `analyse` and writes deterministic comparison outputs. All execution commands
-publish a run manifest with the effective project (including materialised events), execution selections,
-package/interpreter versions, SHA-256 and byte counts for the original project/event files, and exact output
-digests. No separate source evidence or field investigation is required. Optional existing `source` and
-`notes` fields on the project, crossing, alternative and event are retained; no invented source is assigned
-to an unspecified user input. Adopted hydraulic defaults and explicit overrides remain distinct.
+alternative/scenario matrix as `analyse` and writes deterministic comparison outputs. A later `report` command reads
+the saved `scenario_results.json` and prints a Markdown summary without loading a project or rerunning hydraulics.
+With a scenario manifest it verifies the effective project and all three saved outputs before rendering
+and leaves the original Markdown unchanged. A missing or changed member requires restoring the original
+run or creating a fresh run. Standalone historical JSON without a manifest still generates Markdown.
+With `--audit-workbook`, this also writes `scenario_audit.xlsx` using the shared Excel exporter. It includes
+summary results, inputs, adopted parameters, warnings and applicability, the saved calculation trace, a deduplicated
+reference register with result/field links, run metadata and a data dictionary. The JSON remains the authoritative result.
 
-### Saved reports and audit workbooks
-
-Run `report` without loading the original project or rerunning hydraulics. The default report workflow is
-`scenario`; select another family explicitly:
-
-```console
-python culvert.py report --audit-workbook --no-pause
-python culvert.py report --report-workflow design --audit-workbook --no-pause
-python culvert.py report --report-workflow rating --audit-workbook --no-pause
-python culvert.py report --report-workflow uncertainty --audit-workbook --no-pause
-```
-
-| Execution commands | Manifest | Optional audit workbook |
-| --- | --- | --- |
-| Solve, analyse, compare | scenario_manifest.json | scenario_audit.xlsx |
-| Design | design_manifest.json | design_audit.xlsx |
-| Rating | rating_manifest.json | rating_audit.xlsx |
-| Uncertainty | uncertainty_manifest.json | uncertainty_audit.xlsx |
-
-The shared Excel exporter provides summary, result inputs, effective run inputs, adopted parameters,
-warnings and applicability, calculation trace, reference links and deduplicated references, run metadata
-and data dictionary. Design reports retain criteria and candidate rejection reasons; uncertainty reports
-include separate summary and metric tables with eligible and excluded counts. Rating includes the exact
-adopted group roughness values, selection basis and source from the solver crossing, as well as point
-status and tailwater evidence. The rating solver returns reduced point summaries, not full per-point
-inlet/outlet loss or convergence traces; those unavailable details are not reconstructed or claimed.
-The saved JSON remains authoritative.
-
-The report verifies all files named in the run manifest and the effective configuration digest before
-rendering. Verified Markdown is displayed without modifying it. Older scenario JSON lacking a manifest
-can still regenerate its Markdown, and its workbook explicitly records that verification is unavailable.
-Existing workbooks are never overwritten; use a different output directory or move the old workbook
-before regeneration.
-
-### Publication and recovery
-
-Calculation outputs are prepared and verified in a temporary directory next to the destination.
-Only that workflow's fixed result filenames are replaced, with its manifest published last.
-An ordinary publication failure (for example an open file in Excel) restores the prior result set
-if rollback succeeds. A pending marker records an active or interrupted publication; reports and new
-runs refuse that family's output directory while the marker exists. Other workflows and existing
-audit workbooks are not changed. An old workbook may describe a prior run; check its saved-results digest.
-
-If the process is interrupted or rollback itself fails, keep the pending marker and the stage directory
-named in it (including any `previous` backups). Safest recovery is to rerun into a new output directory
-and retain the interrupted folder for review. Do not remove the marker or manually mix output files
-unless the complete original or new set and manifest have been recovered and verified. This is a
-completion-marker and rollback protocol, not a database transaction or a power-loss durability guarantee.
+`solve`, `analyse` and `compare` write `scenario_manifest.json`; design, rating and uncertainty write
+`design_manifest.json`, `rating_manifest.json` and `uncertainty_manifest.json`, respectively. Each manifest
+contains the effective parsed project (including materialised events), its canonical JSON SHA-256,
+the execution selections, package/interpreter versions and exact output digests. The original project and optional
+event CSV are read once, recording their paths, SHA-256 and byte counts for the exact bytes parsed.
+The effective project digest is distinct from the original file digests. The audit workbook validates its source
+JSON against the scenario manifest when present and includes the original input receipts.
+Run Metadata shows supplied project source and notes. Inputs includes crossing and event notes,
+discharge, target and override information. Adopted Parameters lists effective Manning roughness,
+selection basis and supplied references. Notes are optional and do not affect hydraulic calculations.
+These receipts identify the files used; they do not independently certify the engineering source of every input.
+The audit workbook uses shared literal-text and staged verification options: formula-like and Excel error-like strings
+remain text without an added apostrophe, numeric zero stays distinct from missing values, and changed or truncated
+cells prevent publication. Staged publication requires a destination filesystem supporting hard links; see the
+[shared export safety contract](../ryan_library/functions/excel_export.md). Existing audit workbooks
+are not overwritten; select a new output directory or explicitly move the old workbook before regenerating.
 
 ## Hydraulic boundary
 
@@ -344,4 +314,10 @@ warning/failure cells), `uncertainty_summary.csv` (one row per metric with denom
 IDs) and `uncertainty_results.md` (concise review summary). A completed study returns exit code 0 even when failed,
 unresolved, approximate or otherwise excluded outcomes are retained for engineering review; the wrapper emits a warning
 for those outcomes. Exit code 1 means a configuration, execution or export failure. Invalid CLI arguments retain
-`argparse` exit code 2. Existing files at these output names are overwritten, as with the other wrapper commands.
+`argparse` exit code 2. Existing files at these output names are never overwritten; use a fresh output directory.
+
+### Audit workbooks for sealed runs and publication recovery
+
+Run `python culvert.py report --report-workflow design --audit-workbook --no-pause` (or `rating` or `uncertainty`) against the output directory from a completed run. These commands do not rerun hydraulics. The effective project, execution selections, saved result summaries, failures, trace and references are retained; JSON remains authoritative. Rating records retain each solver group's adopted Manning roughness, selection basis, source and notices, alongside each point's status and tailwater evidence. The workbook does not infer missing per-point inlet or loss coefficients or convergence evidence; optional upstream retention is tracked by [Ryan Culverts #48](https://github.com/Chain-Frost/ryan-culverts/issues/48). Uncertainty eligibility is reported by saved status, with metric-specific eligible counts in the recorded statistics.
+
+All calculation commands now stage their result family and validate its manifest before exclusive publication. Existing results or audit workbooks are not overwritten; use a fresh directory or move the old output set. Publication uses hard links on the destination filesystem and publishes the manifest last. A `.<workflow>_publication_pending` marker rejects interrupted or active reports. If interrupted, preserve the partial set for diagnosis and move it to a separate directory before retrying; do not simply delete the marker. This is not power-failure durability or atomic group rename. Legacy standalone scenario JSON can still be reported when no pending marker or manifest exists.

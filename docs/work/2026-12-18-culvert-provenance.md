@@ -5,7 +5,7 @@
 | Status | Active |
 | Owner | ChatGPT |
 | Created | 2026-12-18 |
-| Updated | 2026-12-19 |
+| Updated | 2026-12-20 |
 | Next review | 2026-12-25 |
 | Baseline | main `922927a26bad1272d7a008109c289f2b6e471f2f` |
 
@@ -32,13 +32,9 @@ and report formats remain supported.
 [Ryan Culverts #47](https://github.com/Chain-Frost/ryan-culverts/pull/47) generates the engineering parameter
 manual from public records in MkDocs; no copied parameter constants.
 
-The follow-up scope in [#402](https://github.com/Chain-Frost/ryan-tools/issues/402) is deliberately limited to
-existing optional input source descriptions and adopted parameter evidence. No field testing, survey verification
-or mandatory per-field source schema is required. The user clarified that no field testing will occur.
-[#403](https://github.com/Chain-Frost/ryan-tools/issues/403) adds audit workbooks for design, rating and
-uncertainty, verifies complete saved output sets, and stages publication with rollback and a fail-closed
-pending marker. Rating retains the actual adopted roughness selections from the solver crossing;
-the reduced rating point contract does not provide detailed per-point loss/convergence traces.
+Remaining work is tracked by [#402](https://github.com/Chain-Frost/ryan-tools/issues/402) (optional user-supplied source notes and adopted parameter trace; no mandatory field-level provenance) and
+[#403](https://github.com/Chain-Frost/ryan-tools/issues/403) (non-scenario audit workbooks and transactional
+publication/recovery).
 Dedicated numeric design acceptance criteria checks remain distinct from solver notices.
 No numerical solver changes, source-table changes or automatic engineering acceptance.
 
@@ -55,16 +51,35 @@ including ellipse, design, event import and all manifest output families. Ruff a
 changed runtime files. The subsequent hosted run passed Ruff, Policy, Package and POSIX checks, but a legacy
 internal uncertainty helper call lacked the new optional input-artifact parameter. Restored that calling
 convention; the expanded culvert suite (all 15 test modules observed at the hosted boundary and wrapper)
-passed 115 tests on the Linux overlay. Hosted CI run 50285288144 passed every job on exact head
-`0b59e03ffe581d011687ef63790cdc7d4f3818d5`; #401 is ready for review (#404).
+passed 115 tests on the Linux overlay. Hosted Windows acceptance must be confirmed at the new head.
 Core #47 passed hosted CI at `16d520da1041b4e4abc6940512eadb0123978347` and is ready for review.
-
-The follow-up changes passed 124 focused culvert tests on the Linux overlay, including all four report
-families, optional source notes, changed output refusal, staging failure, successful replacement, rollback,
-and retained-marker refusal when rollback fails. Ruff and strict Pyright passed. Hosted CI and the normal
-package build remain the authoritative acceptance gates. Existing MCP catalogue already exposes the
-maintained culvert wrapper; no new MCP endpoint is needed.
 
 ## Next action
 
-Verify the follow-up PR's hosted CI; review #401, core #47 and the follow-up in dependency order.
+#401 merged at `00b304bdbabb645e8ce0143e5d5b7302374054ff` with seven passing hosted jobs.
+#413 is reconciled against main at `1026d96da52ad3d5ac1ab7d859877defae4f9062` and awaits fresh CI/review.
+The stacked follow-up adopts the existing WorkbookOptions literal and verification path; three focused audit tests
+pass on Python 3.12.16 over Ryan Tools 26.12.20.2, with the exact shared exporter blob preserved. Ruff and
+focused strict Pyright pass. Confirm hosted package and Windows tests. Continue #403 with design, rating,
+uncertainty and interrupted-publication recovery; native Excel and SMB checks are separate.
+
+### 2026-12-20 – #403 implementation candidate
+
+#413 merged at `a2a6c39e`, #402 closed. #414 was reconciled at `d24cb948` and awaits fresh CI. The stacked #403 candidate adds sealed-design, rating and uncertainty audit workbooks and non-overwriting staged run publication. Actual wrapper report tests passed individually on Python 3.12.16; the four focused publication cases ran before the combined process was terminated. Subsequent executor disconnection prevented final formatting, strict typing, full build and complete suite verification. Candidate was reconstructed through GitHub and requires exact-head hosted verification; no native Excel/SMB acceptance claim. Retain #403 until all gates pass.
+
+### 2026-12-20 – #405 reconciliation with #418
+
+Exact-head hosted CI passed for #414 (`2d3e6746`) and #418 (`f9d60699`).
+Reconcile #405 with #418's shared workbook and exclusive publication implementation, preserving both
+PR histories and avoiding duplicate reporting/publication code. Retain the four #405 rating
+result/serializer/orchestrator/test blobs: actual solver group roughness, selection basis, references
+and notices, without extra solves. Use #418's no-overwrite policy rather than #405's replacement
+protocol; add interrupted-cleanup regression and correct the old overwrite documentation.
+Optional upstream detailed point-level evidence is Ryan Culverts #48, independently tracked.
+
+Linux Python 3.12.16 installed-source overlay (Ryan Tools 26.12.20.2, Ryan Culverts 26.12.20.1):
+21 focused audit, rating, publication and wrapper tests passed; the expanded publication module
+passed five tests, adding one failed-cleanup case (22 distinct tests). Ruff lint and formatting
+passed. Fresh hosted package, strict typing, Windows and review gates are still required for
+the reconciled #405 head; native Excel/SMB acceptance remains separate. Retain #403 until the
+stack passes and merges; preserve Git history by merging #405 into #418 before the latter lands.
