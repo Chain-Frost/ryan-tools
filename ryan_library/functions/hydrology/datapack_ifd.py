@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from .nested_storms import DepthAnchor, RainfallCurve
+from .nested_storms import DepthAnchor, GridEvidence, NativeBand, RainfallCurve
 from .spatial_ifd import GridSpec
 from .spatial_ifd_catchments import catchment_weights
 
@@ -114,14 +114,7 @@ def _bands(dataset: Any) -> dict[tuple[str, int], tuple[str, int]]:
     return bands
 
 
-def read_wa_curves(
-    path: Path, sites: dict[str, BaseGeometry], tokens: tuple[str, ...], durations: tuple[int, ...]
-) -> dict[tuple[str, str], RainfallCurve]:
-    """Read exact native events for points or polygons. Verify the file once per batch.
-
-    Tokens are original strings including leading zeroes. Use the source convention
-    explicitly downstream. A missing contributing cell invalidates the curve.
-    """
+def _validate_request(sites: dict[str, BaseGeometry], tokens: tuple[str, ...], durations: tuple[int, ...]) -> None:
     if not sites or any(not name.strip() for name in sites) or not tokens or len(set(tokens)) != len(tokens):
         msg = "Provide named sites and unique probability tokens"
         raise ValueError(msg)
@@ -132,6 +125,26 @@ def read_wa_curves(
     ):
         msg = "Durations must be strictly increasing integer minutes"
         raise ValueError(msg)
+
+
+def read_wa_curves(
+    path: Path,
+    sites: dict[str, BaseGeometry],
+    tokens: tuple[str, ...],
+    durations: tuple[int, ...],
+    *,
+    include_evidence: bool = False,
+) -> dict[tuple[str, str], RainfallCurve]:
+    """Read exact native events for points or polygons. Verify the file once per batch.
+
+    Tokens are original strings including leading zeroes. Use the source convention
+    explicitly downstream. A missing contributing cell invalidates the curve.
+    Set include_evidence=True to retain the native window, geometry fingerprint,
+    positive cell count, weighting basis and band packing in each curve. Index
+    stops are exclusive. Point weights are dimensionless. Store the exact input
+    geometry separately to reproduce a polygon extraction.
+    """
+    _validate_request(sites, tokens, durations)
     result: dict[tuple[str, str], RainfallCurve] = {}
     with path.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != SHA256:
@@ -147,23 +160,39 @@ def read_wa_curves(
                     raise ValueError(msg)
                 for token in tokens:
                     anchors: list[DepthAnchor] = []
+                    packing: list[NativeBand] = []
                     for duration in durations:
                         if (token, duration) not in bands:
                             msg = f"Unknown native event {token!r} at {duration} minutes"
                             raise ValueError(msg)
                         name, index = bands[token, duration]
                         grid = dataset[name]
-                        depth = unpack_weighted_depth(
-                            grid[index, rows, cols],
-                            areas,
-                            int(grid.attrs["_FillValue"].item()),
-                            float(grid.attrs["scale_factor"].item()),
-                        )
+                        fill = int(grid.attrs["_FillValue"].item())
+                        scale = float(grid.attrs["scale_factor"].item())
+                        depth = unpack_weighted_depth(grid[index, rows, cols], areas, fill, scale)
+                        if include_evidence:
+                            packing.append(NativeBand(duration, name, index, fill, scale))
                         anchors.append(DepthAnchor(duration, depth))
+                    evidence = None
+                    if include_evidence:
+                        point = geometry.geom_type == "Point"
+                        evidence = GridEvidence(
+                            RESOURCE,
+                            SHA256,
+                            geometry.geom_type,
+                            hashlib.sha256(geometry.wkb).hexdigest(),
+                            (rows.start, rows.stop),
+                            (cols.start, cols.stop),
+                            int(np.count_nonzero(areas > 0)),
+                            "containing cell" if point else "ellipsoidal intersection area",
+                            None if point else float(areas.sum()),
+                            tuple(packing),
+                        )
                     result[site, token] = RainfallCurve(
                         token,
                         f"{RESOURCE} sha256={SHA256} {site}",
                         tuple(anchors),
+                        evidence=evidence,
                         cautions=("Unadjusted 1961-1990 reference. No ARF. Not historical ARR87 IFD.",),
                     )
     return result

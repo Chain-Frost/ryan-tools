@@ -38,3 +38,31 @@ The six supported denominators are 2, 5, 10, 20, 50 and 100. For example, 2 deno
 Do not apply this conversion to percentages already displayed by the UI, unrelated JSON arrays or
 other model versions. Keep flow and both confidence limits on their original row. Validate event
 completeness, duplicates and interval ordering separately. See the [calculation standard](ENGINEERING_CALCULATION_STANDARD.md).
+
+## Optional evidence for hydrology comparisons
+
+Use `--evidence` on the managed RFFE wrapper or `run_batch(inp, out, include_evidence=True)` to
+write rffe_evidence.json alongside the usual outputs. Keep it with the private project files.
+It contains the submitted coordinates and area, URL, package version, input hash, UTC start and
+finish for each attempt, row counts, errors and SHA-256 digests of saved responses and CSVs.
+A failed fetch has no response file. A failed parse retains the response digest. Check the exit
+status and failure count even when the file exists. This local record cannot verify the provider
+model, replace an engineering review or serve as a historical capture receipt.
+
+For rainfall inputs, the existing hydrology adapters can carry source evidence to the TUFLOW
+event manifest. Keep source files alongside the results.
+
+- Use `datapack_ifd.read_wa_curves(path, sites, tokens, durations, include_evidence=True)`.
+  Each curve carries the original token and anchors. Its evidence records the grid digest,
+  GDA94 geometry WKB digest, zero-based stop-exclusive window, contributing cells, weighting
+  and native band packing. Retain the exact geometry for reproducibility. A point has no area.
+- Use `nested_storm_sources.curve_from_arr_file(path, "1%", arf_override=1)` for a saved ARR
+  response when an ARF of one is intended. Omit the override for normal ARF selection.
+  Inspect the file digest, supplied version, coordinate echo and available layers in
+  `curve.evidence`. Echoed fields are unverified. The curve retains the chosen baseline,
+  scenario and factors. The loss selection carries its own source and preburst layer.
+  Reading a file performs no live request.
+
+The bundle writer serialises this evidence under each event's curve. Ordinary curves without
+evidence keep the original manifest keys. A replayable input is still subject to the project's
+coverage, calibration and applicability checks.

@@ -19,6 +19,7 @@ from pandas import DataFrame
 from .event_frequency import aep_from_one_in_x
 
 RFFE_URL: Final[str] = "https://rffe.arr-software.org"
+REQUEST_FAILED: Final[str] = "fetch failed"
 REQUEST_TIMEOUT: Final[int] = 30  # seconds
 
 Record = Mapping[Hashable, Any]
@@ -102,7 +103,7 @@ class Catchment:
     def process(self, session: requests.Session, out_dir: Path) -> tuple[DataFrame, DataFrame, str | None]:
         response = self.fetch(session)
         if response is None:
-            return pd.DataFrame(), pd.DataFrame(), "fetch failed"
+            return pd.DataFrame(), pd.DataFrame(), REQUEST_FAILED
         with (out_dir / f"{self.name}_rffe.txt").open("xb") as stream:
             stream.write(response.content)
         try:
