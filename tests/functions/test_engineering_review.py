@@ -41,7 +41,7 @@ def _pomm() -> pd.DataFrame:
             "PeakFlow": "AbsMax",
         }
     )
-    frame["Type"] = "Q"
+    frame["Type"] = "Flow"
     frame["duration_text"] = frame["duration_numeric"].astype(str) + "m"
     frame["tp_text"] = "TP" + frame["tp_numeric"].astype(str).str.zfill(2)
     return frame.astype({"duration_numeric": "Int32", "tp_numeric": "Int32", "AbsMax": "Float32"})
@@ -117,3 +117,15 @@ def test_combined_workbook(tmp_path: Path) -> None:
     with pytest.raises(FileExistsError):
         write_review_workbook(target, tables)
     assert target.read_bytes() == original
+
+
+def test_discharge_types_do_not_pool_even_with_identical_site_and_run_ids() -> None:
+    flow = _pomm()
+    kinds = ("Flow", "Structure Flow", "Flow into Region", "Flow out of Region", "Q")
+    ensemble = pd.concat([flow.assign(Type=kind) for kind in kinds])
+    tables = review_peak_ensemble(ensemble, model="TUFLOW", durations_min=PLAN, tps=TPS)
+    counts = tables["Duration review"]["peak_basis"].value_counts().to_dict()
+    assert counts == {"Q | absolute Qmax": 2, **{f"{kind} | AbsMax": 2 for kind in kinds[:-1]}}
+    assert len(tables["Single omissions"]) == 100
+    with pytest.raises(ValueError, match="missing"):
+        review_peak_ensemble(ensemble.iloc[1:], model="TUFLOW", durations_min=PLAN, tps=TPS)

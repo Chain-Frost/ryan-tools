@@ -82,6 +82,16 @@ def _records(
         )
 
 
+def _tuflow_basis(value: object) -> str:
+    kind = _label(value, "Type")
+    if kind == "Q":
+        return "Q | absolute Qmax"
+    if kind in {"Flow", "Structure Flow", "Flow into Region", "Flow out of Region"}:
+        return f"{kind} | AbsMax"
+    msg = f"Expected a supported discharge Type, received {kind!r}"
+    raise ValueError(msg)
+
+
 def review_peak_ensemble(
     peaks: DataFrame, *, model: Literal["RORB", "TUFLOW"], durations_min: Sequence[int], tps: Sequence[int]
 ) -> dict[str, DataFrame]:
@@ -93,9 +103,9 @@ def review_peak_ensemble(
         One discharge in m³/s per run and location. RORB uses Model, Location, AEP,
         RunID, Duration (minutes), TP and PeakFlow from calculate_peak_flows.
         TUFLOW uses trim_runcode, Location, aep_text, internalName, duration_numeric
-        (minutes), tp_numeric and AbsMax. Supply Type Q only. Filter to a common plan.
+        (minutes), tp_numeric and AbsMax. Keep the discharge Type. Filter to a common plan.
     model
-        RORB uses positive peaks. TUFLOW uses the absolute discharge extremum.
+        RORB uses nonnegative peaks. TUFLOW keeps each discharge type distinct.
     durations_min, tps
         Independent planned minute and TP identifiers, e.g. [30, 60] and range(1, 11).
 
@@ -114,19 +124,26 @@ def review_peak_ensemble(
     if model == "RORB":
         columns = ["Model", "Location", "AEP", "RunID", "Duration", "TP", "PeakFlow"]
     elif model == "TUFLOW":
-        columns = ["trim_runcode", "Location", "aep_text", "internalName", "duration_numeric", "tp_numeric", "AbsMax"]
-        if "Type" not in peaks or not peaks.columns.is_unique or not peaks["Type"].eq("Q").fillna(False).all():
-            msg = "Supply only TUFLOW Type Q discharge rows"
-            raise ValueError(msg)
+        columns = [
+            "trim_runcode",
+            "Location",
+            "aep_text",
+            "internalName",
+            "duration_numeric",
+            "tp_numeric",
+            "AbsMax",
+            "Type",
+        ]
     else:
         msg = "Choose RORB or TUFLOW"
         raise ValueError(msg)
     if peaks.empty or not peaks.columns.is_unique or not set(columns).issubset(peaks.columns):
         msg = f"Expected nonempty {model} peaks with unique columns including {columns}"
         raise ValueError(msg)
-    groups: dict[tuple[str, str, str], list[StormPeak]] = {}
+    groups: dict[tuple[str, str, str, str], list[StormPeak]] = {}
     for row in peaks[columns].itertuples(index=False, name=None):
-        key = (_label(row[0], columns[0]), _label(row[1], columns[1]), _label(row[2], columns[2]))
+        basis = "PeakFlow" if model == "RORB" else _tuflow_basis(row[7])
+        key = (_label(row[0], columns[0]), _label(row[1], columns[1]), _label(row[2], columns[2]), basis)
         groups.setdefault(key, []).append(
             StormPeak(
                 repr(key),
@@ -149,7 +166,7 @@ def review_peak_ensemble(
             "scenario": key[0],
             "location": key[1],
             "event_label": key[2],
-            "peak_basis": columns[-1],
+            "peak_basis": key[3],
         }
         _records(review, identity, ranking, influence)
     return {"Duration review": DataFrame(ranking, dtype=object), "Single omissions": DataFrame(influence, dtype=object)}

@@ -21,7 +21,13 @@ different plans before calling this function.
 | Source | Cohort fields | Run fields | Discharge in m³/s |
 | --- | --- | --- | --- |
 | RORB | Model, Location, AEP | RunID, Duration in minutes, TP | PeakFlow from [calculate_peak_flows](../../ryan_library/functions/RORB/ensemble_analysis.py) grouped by all six identifiers |
-| TUFLOW | trim_runcode, Location, aep_text | internalName, duration_numeric in minutes, tp_numeric | AbsMax for Type Q in the [POMM event table](../../ryan_library/functions/tuflow/pomm_utils.py) |
+| TUFLOW | trim_runcode, Location, aep_text, Type | internalName, duration_numeric in minutes, tp_numeric | AbsMax in the [POMM event table](../../ryan_library/functions/tuflow/pomm_utils.py) |
+
+Keep POMM Flow, Structure Flow, Flow into Region and Flow out of Region separate.
+For RLL_Qmx the aggregated Q row contains the magnitude of the signed maximum.
+That value cannot recover a missing minimum. A Q row stays separate even where
+all site and event identifiers match a POMM Flow record. Filter out levels,
+velocities and volumes. Missing duration or TP metadata prevents comparison.
 
 Use unique run IDs within each cohort and positive integer TP IDs. Preserve the source
 frequency basis. Convert duration units explicitly before supplying RORB records.
@@ -119,8 +125,8 @@ The transfer omits the incubation CLI. The destination adds model adapters, pair
 ranking methods, review tables and shared verified Excel export.
 
 20 December 2026. Linux CPython 3.12.16, Ruff 0.16.6 and strict Pyright. The focused
-source suite passed 59 checks with existing RORB and POMM tests. The locally built
-partial wheel passed all 42 new tests. The base library came from the 26.12.20.5
+source suite passed 60 checks with existing RORB and POMM tests. The locally built
+partial wheel passed all 43 new tests. The base library came from the 26.12.20.5
 wheel. Use hosted CI for a full build. An independent enumeration of 729 synthetic
 plans verified 4,374 individual omission results using sums and extrema.
 

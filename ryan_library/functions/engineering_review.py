@@ -18,7 +18,7 @@ _FIELDS = {
     "scenario": "RORB model or TUFLOW trimmed run code.",
     "location": "Source reporting point.",
     "event_label": "Original frequency label without probability conversion.",
-    "peak_basis": "RORB maximum discharge or TUFLOW absolute discharge extremum.",
+    "peak_basis": "PeakFlow, POMM absolute extremum by flow type, or RLL magnitude of signed Qmax.",
     "duration_min": "Storm duration in minutes.",
     "median_m3s": "Arithmetic median discharge in m³/s.",
     "critical_by_median": "Highest arithmetic median, including exact ties.",
