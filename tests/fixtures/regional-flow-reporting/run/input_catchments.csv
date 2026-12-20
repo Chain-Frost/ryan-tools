@@ -1,0 +1,4 @@
+﻿Catchment,AreaKm2,OutletX,OutletY,CentroidX,CentroidY
+NODE,1000.0,118.6,-22.4,118.5,-22.5
+SMALL,10.0,118.6,-22.4,118.5,-22.5
+NOT_PILBARA,1000.0,121.1,-30.1,121.0,-30.0
