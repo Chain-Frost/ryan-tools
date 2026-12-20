@@ -85,8 +85,11 @@ def _event_manifest(storm: StormResult, kind: RainKind) -> dict[str, object]:
         msg = "Missing rainfall series"
         raise ValueError(msg)
     initial, continuing = _loss_values(storm, kind)
+    curve = asdict(storm.curve)
+    if storm.curve.evidence is None:
+        del curve["evidence"]
     return {
-        "curve": asdict(storm.curve),
+        "curve": curve,
         "duration_min": storm.duration_min,
         "timestep_min": storm.timestep_min,
         "loading": storm.loading,

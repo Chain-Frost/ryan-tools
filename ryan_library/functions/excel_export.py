@@ -11,12 +11,13 @@ from uuid import uuid4
 
 __lazy_modules__: list[str] = ["openpyxl", "pandas"]
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Literal, TypedDict
 
 import pandas as pd
 from loguru import logger
+from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
@@ -43,6 +44,27 @@ class RawTableExport:
     file_name: str
     dataframe: pd.DataFrame
     format: Literal["parquet", "csv"]
+
+
+@dataclass(frozen=True)
+class WorkbookOptions:
+    """Opt in to literal frame text and staged publication of every workbook.
+
+    Formula-like and Excel error strings in headers, data and dictionary rows
+    are stored as text. Numeric cells retain their types. A trusted customise
+    callback receives the populated openpyxl workbook and may add charts,
+    grouping or formatting. It owns the safety of any new cells it writes.
+    A trusted verify callback receives the closed, staged file path. Read it
+    without modifying it, close all handles and raise on any discrepancy.
+    Each callback runs once per workbook. Neither may publish outputs.
+
+    Supply registry with include_data_dictionary=True to use project definitions.
+    These options require an Excel target for every report.
+    """
+
+    registry: ColumnMetadataRegistry | None = None
+    customise: Callable[[Workbook], None] | None = None
+    verify: Callable[[Path], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -164,6 +186,7 @@ class ExcelExporter:
         parquet_compression: ParquetCompression = "gzip",
         include_data_dictionary: bool = False,
         data_dictionary_metadata: Mapping[str, str] | None = None,
+        workbook_options: WorkbookOptions | None = None,
         raw_exports: Sequence[RawTableExport] = (),
     ) -> None:
         """Export reports as a batch without replacing existing files.
@@ -210,6 +233,10 @@ class ExcelExporter:
             include_data_dictionary (bool, optional):
                 Add a ``data-dictionary`` worksheet describing every exported Excel
                 column. Parquet-only exports are unchanged. Defaults to ``False``.
+            workbook_options (WorkbookOptions | None, optional):
+                Request literal text, staged Excel publication and optional
+                customisation and verification. Incompatible with Parquet-only
+                output and automatic oversize fallback. Omit for legacy behaviour.
             data_dictionary_metadata (Mapping[str, str] | None, optional):
                 Additional metadata rows to place before the column definitions.
             raw_exports (Sequence[RawTableExport], optional):
@@ -244,6 +271,13 @@ class ExcelExporter:
             include_data_dictionary,
             raw_exports,
         )
+        if workbook_options is not None:
+            if not export_dict or sum(target.kind == "excel" for target in targets) != len(export_dict):
+                msg = "Workbook options require an Excel workbook for every report"
+                raise ValueError(msg)
+            if workbook_options.registry is not None and not include_data_dictionary:
+                msg = "A workbook registry requires include_data_dictionary=True"
+                raise ValueError(msg)
         published: list[Path] = []
         pending: tuple[Path, os.stat_result] | None = None
         try:
@@ -268,10 +302,13 @@ class ExcelExporter:
                         parquet_compression,
                         include_data_dictionary,
                         data_dictionary_metadata,
+                        workbook_options=workbook_options,
                     )
                     if not _same_report_identity(temporary, identity) or not temporary.stat().st_size:
                         msg = f"Export did not create a complete staged report for {target.path}"
                         raise OSError(msg)
+                    if target.kind == "excel" and workbook_options is not None and workbook_options.verify is not None:
+                        workbook_options.verify(temporary)
                     staged.append((temporary, target.path, identity))
                 for temporary, destination, identity in staged:
                     # Track the attempt before rename/link, including interruption after publication.
@@ -418,6 +455,8 @@ class ExcelExporter:
         compression: ParquetCompression,
         include_data_dictionary: bool,
         metadata: Mapping[str, str] | None,
+        *,
+        workbook_options: WorkbookOptions | None = None,
     ) -> None:
         logger.debug("Staging {} report for {}", target.kind, target.path)
         if target.kind == "parquet":
@@ -434,7 +473,11 @@ class ExcelExporter:
             }
             rows.update(metadata or {})
             frames.append(
-                build_data_dictionary(sheet_frames=dict(zip(sheets, frames, strict=True)), metadata_rows=rows)
+                build_data_dictionary(
+                    sheet_frames=dict(zip(sheets, frames, strict=True)),
+                    metadata_rows=rows,
+                    registry=workbook_options.registry if workbook_options else None,
+                )
             )
             sheets.append(DATA_DICTIONARY_SHEET_NAME)
         with (
@@ -447,11 +490,21 @@ class ExcelExporter:
             for frame, sheet in zip(frames, sheets, strict=True):
                 frame.to_excel(excel_writer=writer, sheet_name=sheet, merge_cells=False, index=False)  # pyright: ignore[reportUnknownMemberType]
                 worksheet: Worksheet = writer.sheets[sheet]
+                if workbook_options is not None:
+                    # pandas has already assigned cell types. Change only strings
+                    # inferred as formulae or errors, including header labels.
+                    for row in worksheet.iter_rows():
+                        for cell in row:
+                            if cell.data_type in {"f", "e"} and isinstance(cell.value, str):
+                                cell.data_type = "s"
                 if auto_adjust_width:
                     self.auto_adjust_column_widths(worksheet, self.calculate_column_widths(frame))
                     self._apply_default_column_widths(worksheet, frame, sheet)
                 if column_widths and sheet in column_widths:
                     self.set_column_widths(worksheet, frame, sheet, column_widths[sheet])
+
+            if workbook_options is not None and workbook_options.customise is not None:
+                workbook_options.customise(writer.book)
 
     def _exceeds_excel_limits(self, dataframes: list[pd.DataFrame]) -> bool:
         """Return True if any dataframe exceeds Excel's size limits."""
@@ -516,6 +569,7 @@ class ExcelExporter:
         parquet_compression: ParquetCompression = "gzip",
         include_data_dictionary: bool = False,
         data_dictionary_metadata: Mapping[str, str] | None = None,
+        workbook_options: WorkbookOptions | None = None,
     ) -> None:
         """Export a single DataFrame to an Excel file with a single sheet and optional column widths.
 
@@ -545,6 +599,10 @@ class ExcelExporter:
                 ``"gzip"``.
             include_data_dictionary (bool, optional):
                 Add a ``data-dictionary`` worksheet to Excel output.
+            workbook_options (WorkbookOptions | None, optional):
+                Request literal text, staged Excel publication and optional
+                customisation and verification. Incompatible with Parquet-only
+                output and automatic oversize fallback. Omit for legacy behaviour.
             data_dictionary_metadata (Mapping[str, str] | None, optional):
                 Additional metadata rows for the data dictionary.
         """
@@ -565,6 +623,7 @@ class ExcelExporter:
             parquet_compression=parquet_compression,
             include_data_dictionary=include_data_dictionary,
             data_dictionary_metadata=data_dictionary_metadata,
+            workbook_options=workbook_options,
         )
 
     def calculate_column_widths(self, df: pd.DataFrame) -> dict[str, float]:

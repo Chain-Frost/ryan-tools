@@ -1,0 +1,33 @@
+{
+  "comparison_version": "0.1.0-review",
+  "comparison": "PILBARA_RFFP_WORKBOOK_MAX",
+  "source_workflow_version": "0.1.0-review",
+  "source_manifest_sha256": "ac68583816bf738bd669ae06d32b78aa7537786707ca5f50c21e58dc2cb04df2",
+  "source_output_hashes": {
+    "calculation_records.json": "4d9516ce80f024460ca4fbec370a9631a7603e1239fdd7efd11915bbefa281f0",
+    "catchments.csv": "f7eb27ae1d2a2e084a71e42989e6716510721d5b0efca6a6bb0103aaaae1af10",
+    "flow_comparison.csv": "51305ff38dcac0bc7ee24651fd116a25add8cd4761e39c67652f8da7a223b0e7",
+    "input_catchments.csv": "0a72288494b96ff640dcd85636a9a246c075693c4cf5e83a7550d9267f91c8ce",
+    "rffe_request_manifest.csv": "4c8ee52920104391731437950f2171b850aa170e6be6ddb17fdb9ade86c54c41",
+    "rffe_review_template.csv": "7f80e2e2c6a68b6e7346f3670e144c314924d68813943cc298aa2b9d3ddeb2fc"
+  },
+  "source_input_sha256": "fbad93aea2115b0f93329fe76584a05ada71e495ae2efb5de8dc4c519c3aa55b",
+  "source_allow_extrapolation": false,
+  "source_reference": "Flavell (2012), doi:10.7158/W11-865.2012.16.1",
+  "workbook_reference": "Chain-Frost/excel-resources Regional Method Flow v2.xlsx; RFFP2006 Pilbara!Q14,Q15:V16,Q18:V18; LFS SHA-256 8867d72b4a28512d77642cc660e11157b3e05394fcd4f2a343f9800645d1f1a1",
+  "engineering_status": "INPUT_ENGINEERING_REVIEW_UNVERIFIED",
+  "units": "m3/s",
+  "source_row_number_basis": "CSV data records, one-based, header excluded",
+  "source_trace_key": [
+    "catchment_id",
+    "method"
+  ],
+  "rows": 24,
+  "status_counts": {
+    "DIAGNOSTIC_REVIEW": 6,
+    "UNAVAILABLE": 18
+  },
+  "outputs": {
+    "pilbara_rffp_comparison.csv": "545c168bea0caaf8f4a53a91aa90484b0c52a08f1475fe68d9b8fc996e44a440"
+  }
+}

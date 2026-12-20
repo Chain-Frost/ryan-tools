@@ -1,0 +1,2 @@
+catchment_id,area_km2,outlet_lon_deg,outlet_lat_deg,centroid_lon_deg,centroid_lat_deg,coordinate_crs,geometry_source
+SYNTHETIC_A,120,118.6,-23.4,118.5,-23.5,EPSG:4326,Fabricated test inputs only; not from GIS

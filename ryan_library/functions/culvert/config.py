@@ -2,11 +2,13 @@
 
 import json
 import tomllib
+from dataclasses import asdict
 from pathlib import Path
 from typing import cast
 
 from culvert_solver import (
     BoundedParameterSpec,
+    CspCorrugation,
     HydraulicResultStatus,
     HydraulicUncertaintyParameter,
     HydraulicUncertaintyUnit,
@@ -106,6 +108,25 @@ def _metadata(data: dict[str, object]) -> tuple[str | None, str]:
     return source, notes
 
 
+def _parse_source(value: object, name: str) -> SourceReference:
+    source = _mapping(value, name)
+    _reject_unknown(source, {"source_id", "publication", "edition", "locator", "url", "applicability", "notes"}, name)
+    _, notes = _metadata({"notes": source.get("notes", "")})
+    return SourceReference(
+        source_id=_text(source, "source_id"),
+        publication=_text(source, "publication"),
+        edition=_text(source, "edition"),
+        locator=_text(source, "locator"),
+        url=_optional_text(source, "url"),
+        applicability=_text(source, "applicability"),
+        notes=notes,
+    )
+
+
+def _optional_source(data: dict[str, object], key: str) -> SourceReference | None:
+    return None if data.get(key) is None else _parse_source(data[key], key)
+
+
 def _parse_barrel(
     value: object,
 ) -> RectangularBarrelDefinition | CircularBarrelDefinition | HorizontalEllipseBarrelDefinition:
@@ -117,6 +138,7 @@ def _parse_barrel(
         "inlet_invert_elevation_m",
         "outlet_invert_elevation_m",
         "roughness_manning_n",
+        "roughness_source",
         "label",
     }
     shape = _text(data, "shape")
@@ -125,7 +147,7 @@ def _parse_barrel(
     elif shape == "horizontal_ellipse":
         dimensions = {"span_mm", "rise_mm", "physical_inlet"}
     elif shape == "circular":
-        dimensions = {"diameter_mm"}
+        dimensions = {"diameter_mm", "csp_corrugation", "allow_documented_fallback"}
     else:
         msg = "barrel shape must be 'rectangular', 'circular' or 'horizontal_ellipse'."
         raise ValueError(msg)
@@ -138,6 +160,24 @@ def _parse_barrel(
     length = _number(data, "length_m")
     inlet_invert = _number(data, "inlet_invert_elevation_m")
     outlet_invert = _number(data, "outlet_invert_elevation_m")
+    if shape == "circular":
+        fallback = data.get("allow_documented_fallback", False)
+        if not isinstance(fallback, bool):
+            msg = "allow_documented_fallback must be a boolean."
+            raise ValueError(msg)
+        corrugation = _optional_text(data, "csp_corrugation")
+        return CircularBarrelDefinition(
+            diameter_mm=_number(data, "diameter_mm"),
+            length=length,
+            inlet_invert=inlet_invert,
+            outlet_invert=outlet_invert,
+            roughness=_optional_number(data, "roughness_manning_n"),
+            material=material,
+            label=label,
+            roughness_source=_optional_source(data, "roughness_source"),
+            csp_corrugation=None if corrugation is None else CspCorrugation(corrugation),
+            allow_documented_fallback=fallback,
+        )
     roughness = _number(data, "roughness_manning_n")
 
     if shape == "horizontal_ellipse":
@@ -149,26 +189,18 @@ def _parse_barrel(
             inlet_invert=inlet_invert,
             outlet_invert=outlet_invert,
             roughness=roughness,
+            roughness_source=_optional_source(data, "roughness_source"),
             material=material,
             label=label,
         )
-    if shape == "rectangular":
-        return RectangularBarrelDefinition(
-            span_mm=_number(data, "span_mm"),
-            rise_mm=_number(data, "rise_mm"),
-            length=length,
-            inlet_invert=inlet_invert,
-            outlet_invert=outlet_invert,
-            roughness=roughness,
-            material=material,
-            label=label,
-        )
-    return CircularBarrelDefinition(
-        diameter_mm=_number(data, "diameter_mm"),
+    return RectangularBarrelDefinition(
+        span_mm=_number(data, "span_mm"),
+        rise_mm=_number(data, "rise_mm"),
         length=length,
         inlet_invert=inlet_invert,
         outlet_invert=outlet_invert,
         roughness=roughness,
+        roughness_source=_optional_source(data, "roughness_source"),
         material=material,
         label=label,
     )
@@ -291,6 +323,10 @@ def _parse_tailwater(value: object) -> TailwaterCondition | ManningChannelTailwa
             "roughness_manning_n",
             "friction_slope",
             "section",
+            "roughness_source",
+            "slope_source",
+            "geometry_source",
+            "channel_invert_source",
         },
         "tailwater",
     )
@@ -323,6 +359,10 @@ def _parse_tailwater(value: object) -> TailwaterCondition | ManningChannelTailwa
         channel_invert_elevation=_number(data, "channel_invert_elevation_m"),
         roughness=_number(data, "roughness_manning_n"),
         friction_slope=_number(data, "friction_slope"),
+        roughness_source=_optional_source(data, "roughness_source"),
+        slope_source=_optional_source(data, "slope_source"),
+        geometry_source=_optional_source(data, "geometry_source"),
+        channel_invert_source=_optional_source(data, "channel_invert_source"),
     )
 
 
@@ -385,20 +425,7 @@ def _parse_parameter(value: object, mode: UncertaintySamplingMode) -> Uncertaint
     _reject_unknown(data, {"parameter", "bounds", "source"}, "uncertainty parameter")
     bounds = _mapping(data.get("bounds"), "parameter bounds")
     _reject_unknown(bounds, {"lower", "upper", "unit"}, "parameter bounds")
-    source = _mapping(data.get("source"), "parameter source")
-    _reject_unknown(
-        source, {"source_id", "publication", "edition", "locator", "url", "applicability", "notes"}, "parameter source"
-    )
-    _, notes = _metadata({"notes": source.get("notes", "")})
-    reference = SourceReference(
-        source_id=_text(source, "source_id"),
-        publication=_text(source, "publication"),
-        edition=_text(source, "edition"),
-        locator=_text(source, "locator"),
-        url=_optional_text(source, "url"),
-        applicability=_text(source, "applicability"),
-        notes=notes,
-    )
+    reference = _parse_source(data.get("source"), "parameter source")
     spec_type = BoundedParameterSpec if mode is UncertaintySamplingMode.BOUNDED_SWEEP else UniformParameterSpec
     return spec_type(
         parameter=HydraulicUncertaintyParameter(_text(data, "parameter")),
@@ -569,11 +596,15 @@ def _parse_project(raw: object) -> CulvertProject:
 def load_project(path: Path) -> CulvertProject:
     """Load a strict schema-versioned JSON or TOML culvert project."""
     source = Path(path)
-    if source.suffix.lower() == ".json":
-        payload = cast(object, json.loads(source.read_text(encoding="utf-8")))
-    elif source.suffix.lower() == ".toml":
-        with source.open("rb") as stream:
-            payload = cast(object, tomllib.load(stream))
+    return parse_project_bytes(source.read_bytes(), source.suffix)
+
+
+def parse_project_bytes(raw: bytes, suffix: str) -> CulvertProject:
+    """Parse the same input bytes that are fingerprinted in a run manifest."""
+    if suffix.lower() == ".json":
+        payload = cast(object, json.loads(raw.decode("utf-8")))
+    elif suffix.lower() == ".toml":
+        payload = cast(object, tomllib.loads(raw.decode("utf-8")))
     else:
         msg = "Culvert project files must use a .json or .toml extension."
         raise ValueError(msg)
@@ -614,6 +645,16 @@ def _tailwater_record(tailwater: object) -> dict[str, object]:
             "roughness_manning_n": tailwater.roughness,
             "friction_slope": tailwater.friction_slope,
             "section": section_record,
+            **{
+                key: asdict(source)
+                for key, source in (
+                    ("roughness_source", tailwater.roughness_source),
+                    ("slope_source", tailwater.slope_source),
+                    ("geometry_source", tailwater.geometry_source),
+                    ("channel_invert_source", tailwater.channel_invert_source),
+                )
+                if source is not None
+            },
         }
     if isinstance(tailwater, bool) or not isinstance(tailwater, (float, int)):
         msg = f"Unsupported tailwater type for serialization: {type(tailwater).__name__}."
@@ -649,6 +690,15 @@ def _roadway_record(roadway: RoadwayOvertoppingDefinition) -> dict[str, object]:
     }
 
 
+def _add_circular_roughness_record(record: dict[str, object], barrel: CircularBarrelDefinition) -> None:
+    if barrel.roughness is None:
+        del record["roughness_manning_n"]
+    if barrel.csp_corrugation is not None:
+        record["csp_corrugation"] = barrel.csp_corrugation.value
+    if barrel.allow_documented_fallback:
+        record["allow_documented_fallback"] = True
+
+
 def _crossing_record(crossing: CrossingDefinition) -> dict[str, object]:
     groups: list[dict[str, object]] = []
     for group in crossing.groups:
@@ -662,8 +712,11 @@ def _crossing_record(crossing: CrossingDefinition) -> dict[str, object]:
         }
         if barrel.label:
             record["label"] = barrel.label
+        if barrel.roughness_source is not None:
+            record["roughness_source"] = asdict(barrel.roughness_source)
         if isinstance(barrel, CircularBarrelDefinition):
             record.update(shape="circular", diameter_mm=barrel.diameter_mm)
+            _add_circular_roughness_record(record, barrel)
         elif isinstance(barrel, HorizontalEllipseBarrelDefinition):
             record.update(
                 shape="horizontal_ellipse",

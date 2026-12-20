@@ -15,9 +15,12 @@ the TUFLOW QGIS plugin. It does not style these layers by default.
 
 ## Input checker reports
 
-The simulation runner reports input findings with the run number, TCF and
-event/scenario flags, command-list source, owning control file and physical
-line number, full parsed model command, input reference and lookup details.
+The simulation runner reports matching input findings once across runs, with
+affected run numbers shown as ranges where possible. Each warning gives the TCF,
+command-list source, owning control file and line, parsed model command, input
+reference and lookup details. For a finding affecting one run, it also shows
+that run's event/scenario flags and command-list line. The statistics and
+`check_tuflow_inputs.py --report` CSV retain the individual findings.
 Paths within each run's working directory are shown relative to that directory.
 Launch commands, export destinations, CSV-history locations and configured-file
 warnings also use paths relative to the runner working directory where possible.
@@ -51,9 +54,11 @@ runtime as `HH:MM:SS` and the last observed model clock in hours. Unknown model
 time is `Model --`; launch failures without a process show `Runtime --`.
 Delayed completion messages retain the recorded finish time and that run's
 own log observation. The process exit code still determines success.
-The dashboard shows event/scenario values in separate `e1`...`e9` and `s1`...`s9`
-columns alongside the original run number. The TCF appears once as the heading
-of its own boxed run list, with no repeated `Model` column. Batches using multiple
+The dashboard shows varying event/scenario values in separate `e1`...`e9` and
+`s1`...`s9` columns alongside the original run number. Values shared by all
+proposed runs of a TCF appear once on a `Common:` line below its heading instead
+of in repeated columns. The TCF appears once as the heading of its own boxed
+run list, with no repeated `Model` column. Batches using multiple
 TCFs have separate boxes; repeated basenames include their relative/full paths
 to distinguish them. This is presentation grouping only: launch order is unchanged.
 `LIVE_MAX_ROWS` remains a global task-row limit across all boxes, and short terminals
@@ -291,10 +296,18 @@ multiple `INPUT_FILES` are consumed in the listed order. Duplicate effective
 selections retain only their first occurrence. In `BOTH` mode, imported
 selections precede generated combinations.
 
-The dashboard computes separate `e1` through `e9` and `s1` through `s9` columns
-from the flags present anywhere in the proposed plan, before Resume filtering.
-Only present flags get columns, in event-then-scenario order. Missing values are
-blank and the column layout stays fixed throughout the batch.
+The dashboard computes its event/scenario layout once from the complete proposed
+plan, before Resume filtering. Within each TCF containing multiple runs, flags
+present with exactly the same value in every proposed run move to the
+`Common:` line (for example, `e4=PMP | s1=EXG`). Other present flags retain
+their columns in event-then-scenario order, with missing values blank. The
+layout stays fixed throughout the batch, even when only one pending run remains.
+If two TCFs in the proposed plan share a filename, their headings include a
+directory qualifier. The remaining heading keeps its qualifier when Resume
+skips every run of the other TCF.
+Very narrow terminals may ellipsize the common line; the full run selections
+remain in the startup plan preview, exported commands and execution history.
+Launch arguments, ordering and Resume identity are unchanged.
 
 The shipped `OPERATION = params.OP.RUN` runs pending simulations using
 the licensed solver and may overwrite existing model outputs. The default
