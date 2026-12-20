@@ -3,10 +3,12 @@
 # Unit tests intentionally exercise the implementation helpers under test.
 # pyright: reportPrivateUsage=false
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
+from run_hy8 import Hy8FileWriter, RoadwayShape, load_project_from_hy8
 
 from ryan_library.functions.hy8 import run_hy8_bridge
 
@@ -130,3 +132,58 @@ class TestHelpers:
 
         flow = run_hy8_bridge._build_flow(record, options)
         assert flow.design >= 10.0
+
+
+@pytest.mark.parametrize(
+    ("options", "width", "crest"),
+    [
+        (run_hy8_bridge.Hy8CulvertOptions(), 9.0, 6.5),
+        (run_hy8_bridge.Hy8CulvertOptions(roadway_width_multiplier=1.0, roadway_crest_offset=2.0), 5.0, 8.0),
+        (
+            run_hy8_bridge.Hy8CulvertOptions(
+                roadway_width_builder=lambda _record, _options: 12.0,
+                roadway_crest_builder=lambda _record, _options: 20.0,
+            ),
+            12.0,
+            20.0,
+        ),
+    ],
+)
+def test_maximums_project_constant_roadway_roundtrip(
+    tmp_path: Path, options: run_hy8_bridge.Hy8CulvertOptions, width: float, crest: float
+) -> None:
+    """Use the actual published HY-8 model, writer and reader without executing HY-8."""
+    maximums = pd.DataFrame(
+        [
+            {
+                "internalName": "Scenario",
+                "Chan ID": "Culvert1",
+                "Q": 2.0,
+                "DS_h": 5.0,
+                "DS Invert": 2.0,
+                "US Invert": 3.0,
+                "US_h": 6.0,
+                "Height": 1.5,
+                "Length": 20.0,
+                "Flags": "C",
+                "n or Cd": 0.013,
+            }
+        ]
+    )
+    project = run_hy8_bridge.maximums_dataframe_to_project(maximums, project_title="Roadway test", options=options)
+    assert len(project.crossings) == 1
+    roadway = project.crossings[0].roadway
+    assert roadway.shape == RoadwayShape.CONSTANT
+    assert roadway.width == width
+    assert roadway.stations == [-width / 2, width / 2]
+    assert roadway.elevations == [crest, crest]
+    project.assert_valid()
+
+    path = Hy8FileWriter(project).write(tmp_path / "roadway.hy8")
+    reloaded = load_project_from_hy8(path)
+    reloaded.assert_valid()
+    saved = reloaded.crossings[0].roadway
+    assert saved.shape == RoadwayShape.CONSTANT
+    assert saved.width == pytest.approx(width)
+    assert saved.stations == pytest.approx(roadway.stations)
+    assert saved.elevations == pytest.approx(roadway.elevations)

@@ -327,8 +327,9 @@ def _configure_roadway(crossing: CulvertCrossing, record: CulvertMaximumRecord, 
     crossing.roadway.width = width
     crossing.roadway.surface = RoadwaySurface.PAVED
     half_width: float = width / 2.0
-    crossing.roadway.stations = [-half_width, 0.0, half_width]
-    crossing.roadway.elevations = [crest, crest, crest]
+    # HY-8 constant roadways require exactly two equal-height endpoints.
+    crossing.roadway.stations = [-half_width, half_width]
+    crossing.roadway.elevations = [crest, crest]
 
 
 def _default_roadway_width(record: CulvertMaximumRecord, options: Hy8CulvertOptions) -> float:
