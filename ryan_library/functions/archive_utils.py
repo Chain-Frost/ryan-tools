@@ -15,10 +15,14 @@ from pathlib import Path
 from typing import Literal
 
 
+def _archive_staging_prefix(archive: Path) -> str:
+    return f".{archive.name}.staging-"
+
+
 @contextmanager
 def _archive_staging_directory(output_archive: Path) -> Generator[str, None, None]:
     """Stage beside the destination, inheriting Windows share permissions."""
-    prefix = f".{output_archive.name}.staging-"
+    prefix = _archive_staging_prefix(output_archive)
     if os.name != "nt":
         with tempfile.TemporaryDirectory(prefix=prefix, dir=output_archive.parent) as directory:
             yield directory
@@ -59,6 +63,48 @@ def archive_path_for_folder(folder: Path) -> Path:
         msg = f"Cannot name an archive for a filesystem root: {folder}"
         raise ValueError(msg)
     return folder.with_name(f"{folder.name}.7z")
+
+
+def plan_folder_archives(folders: Sequence[Path]) -> dict[Path, Path]:
+    """Return sibling archive paths in input order, rejecting aliased destinations.
+
+    The caller selects the source folders. Resolve the parent only for
+    collision identity, preserving the supplied path spelling in the plan.
+    """
+    plan: dict[Path, Path] = {}
+    owners: dict[tuple[str, str], Path] = {}
+    for folder in dict.fromkeys(folders):
+        destination = archive_path_for_folder(folder)
+        identity = (str(destination.parent.resolve()).casefold(), destination.name.casefold())
+        if (previous := owners.get(identity)) is not None:
+            msg = (
+                f"Multiple selected folders would publish to the same archive: {previous} and {folder} -> {destination}"
+            )
+            raise ValueError(msg)
+        owners[identity] = folder
+        plan[folder] = destination
+    return plan
+
+
+def staged_archive_output_size(archive: Path, *, started_at: float) -> int:
+    """Measure new staging output, including 7-Zip temporary volume files."""
+    prefix = _archive_staging_prefix(archive)
+    total = 0
+    try:
+        for directory in archive.parent.iterdir():
+            if not directory.name.startswith(prefix):
+                continue
+            try:
+                if directory.stat().st_mtime < started_at:
+                    continue
+                for path in directory.iterdir():
+                    if path.is_file() and path.name.startswith(archive.name):
+                        total += path.stat().st_size
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return total
 
 
 def _existing_archive_artifact(archive: Path) -> Path | None:
