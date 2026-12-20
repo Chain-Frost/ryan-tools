@@ -309,3 +309,41 @@ overlay is not a complete verified source checkout. Ruff format/lint and compila
 Strict typing and complete pinned-source verification are delegated to hosted PR checks;
 local Pyright is unavailable. No native Windows/SMB, licensed application or full-suite
 qualification is claimed. Keep #228 open for remaining fixture and independent report-oracle work.
+
+## 2026-12-20 — File-count bounded PO export and sampled reduction (#229)
+
+The new `bounded_po` Python API processes one input CSV at a time using the
+existing selected-location parser, retaining complete within-file source health.
+`export_po_parquet` streams each processed frame into an existing-format sealed
+Parquet directory; the shared stream writer stages each member and its source
+fingerprint, rechecks hashes/source freshness, then atomically publishes the new
+directory without overwriting. No combined full-series frame or central processor
+collection is required. Failure or cancellation cleans the owned staging
+directory and leaves existing outputs intact.
+
+`build_sampled_po_closure_tables` reduces each input file before collecting
+event-threshold records, rejects duplicate event groups across different inputs,
+and uses the existing exact ensemble summary. Finite negative/zero thresholds
+and threshold repetitions are preserved; NaN/infinity are refused. Legacy
+parallel report defaults and chronological interval/annualisation workflows
+remain unchanged. No alternative dependency or repeated performance benchmark
+was added at maintainer direction. A single CSV is still fully parsed;
+this is bounded file-count processing, not a fixed byte-budget or pre-expansion
+summary calculation. Compact event tables and manifest memory continue to grow
+with the population; full bundle restoration remains collection-based.
+
+Fixture tests cover all/selected-location exact frame round trips, sampled
+raw-and-summary equality, released previous processor references, late failure,
+interruption, freshness, no-clobber, empty selection and duplicate/nonfinite
+input refusal. See PR validation for exact test/environment receipts. Native
+Windows/SMB acceptance and full-scale resource measurements are not claimed.
+
+Linux CPython 3.12.16, NumPy 2.3.5 and Arrow 26.0.1: the focused suite
+passed 77 tests with one existing platform-dependent skip on both pandas
+2.2.3 and 3.0.3. Three heterogeneous snapshot tests initially failed under
+pandas 2.2.3 before the fix, and reproduced unchanged on the verified main
+wheel: shallow copying a DataFrame then assigning its column-axis name
+mutated the original shared Index. Assigning a new axis corrects the shared
+portable writer; an explicit source-axis invariance assertion now passes.
+Ruff format/lint and compilation passed. The prior TLF test PR #424 is merged
+and issue #228 is closed.
