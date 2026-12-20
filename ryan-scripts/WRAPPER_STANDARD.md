@@ -148,6 +148,8 @@ legacy or experimental scripts solely to add this warning.
 Print the same two identities again after `main()` returns. The opening banner
 records what is about to run; the closing banner remains visible beside the
 completion status and interactive pause, even after lengthy console output.
+The TUFLOW runner suppresses both banners for `--compact` and `--json`.
+Its JSON results include the wrapper and library versions for a configured batch.
 
 Do not use the file-system modified timestamp as the wrapper identity. Copying,
 extracting or synchronising a file can change that timestamp even when its

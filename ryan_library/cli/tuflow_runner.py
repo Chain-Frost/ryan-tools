@@ -121,10 +121,18 @@ def json_enabled(args: argparse.Namespace, defaults: Defaults) -> bool:
     return _value(args.json, defaults["JSON_OUTPUT"]) is True
 
 
+def compact_enabled(args: argparse.Namespace, defaults: Defaults) -> bool:
+    return _value(args.compact, defaults.get("COMPACT_OUTPUT", False)) is True
+
+
+def show_banner(args: argparse.Namespace, defaults: Defaults) -> bool:
+    return not (json_enabled(args, defaults) or compact_enabled(args, defaults))
+
+
 def should_pause(args: argparse.Namespace, defaults: Defaults) -> bool:
     """Release the signal handler, advisory checks, CSV lock and sinks before pausing."""
     configured = not args.installed and defaults["PAUSE_ON_FINISH"] is True
-    return (args.pause or configured) and not args.no_pause and not json_enabled(args, defaults)
+    return (args.pause or configured) and not args.no_pause and show_banner(args, defaults)
 
 
 def settings(args: argparse.Namespace, *, wrapper_file: Path, defaults: Defaults) -> RunnerSettings:
@@ -139,6 +147,7 @@ def settings(args: argparse.Namespace, *, wrapper_file: Path, defaults: Defaults
         "COMPUTATIONAL_PRIORITY", _value(args.priority, defaults["COMPUTATIONAL_PRIORITY"]), params.PRIO
     )
     live = inputs.boolean("USE_LIVE_DASHBOARD", _value(args.live_dashboard, defaults["USE_LIVE_DASHBOARD"]))
+    compact = inputs.boolean("COMPACT_OUTPUT", _value(args.compact, defaults.get("COMPACT_OUTPUT", False)))
     return RunnerSettings(
         wrapper_file=wrapper_file,
         output_stem=_output_stem(_value(args.batch_name, defaults["BATCH_NAME"]), directory, installed=args.installed),
@@ -164,7 +173,8 @@ def settings(args: argparse.Namespace, *, wrapper_file: Path, defaults: Defaults
         wait_time_after_run=inputs.finite_number(
             "WAIT_TIME_AFTER_RUN", _value(args.launch_delay, defaults["WAIT_TIME_AFTER_RUN"]), positive=False
         ),
-        use_live_dashboard=live and not json_enabled(args, defaults),
+        use_live_dashboard=live and not (compact or json_enabled(args, defaults)),
+        compact_output=compact,
         redirect_solver_stdout=json_enabled(args, defaults),
         live_refresh_per_second=inputs.finite_number(
             "LIVE_REFRESH_PER_SECOND",
@@ -227,7 +237,7 @@ def interruption_flag() -> Generator[Event]:
         signal.signal(signal.SIGINT, previous)
 
 
-def run_follow_up(path: Path, working_directory: Path) -> bool:
+def run_follow_up(path: Path, working_directory: Path, *, compact: bool = False) -> bool:
     target = path if path.is_absolute() else (working_directory / path).absolute()
     if not target.is_file():
         logger.error("Configured follow-up not found: {}", display_runner_path(target, working_directory))
@@ -237,7 +247,7 @@ def run_follow_up(path: Path, working_directory: Path) -> bool:
             [sys.executable, str(target)],
             cwd=str(working_directory),
             check=False,
-            stdout=sys.stderr if sys.stdout is sys.stderr else None,
+            stdout=subprocess.DEVNULL if compact else (sys.stderr if sys.stdout is sys.stderr else None),
         )
     except OSError:
         logger.exception(
@@ -275,7 +285,7 @@ def _log_controls(controls: WorkflowControls, *, follow_up: Path | None, level: 
     )
 
 
-def _finish(outcome: WorkflowOutcome, follow_up: Path | None, directory: Path) -> int:
+def _finish(outcome: WorkflowOutcome, follow_up: Path | None, directory: Path, *, compact: bool) -> int:
     result = outcome.batch
     if result is None:
         return outcome.exit_code
@@ -294,7 +304,7 @@ def _finish(outcome: WorkflowOutcome, follow_up: Path | None, directory: Path) -
         sum(not item.successful for item in result.outcomes),
     )
     # Preserve chaining after a normal batch even if a child failed.
-    if follow_up is not None and not run_follow_up(path=follow_up, working_directory=directory):
+    if follow_up is not None and not run_follow_up(path=follow_up, working_directory=directory, compact=compact):
         return 1
     return outcome.exit_code
 
@@ -303,18 +313,23 @@ def _finish(outcome: WorkflowOutcome, follow_up: Path | None, directory: Path) -
 def execute(args: argparse.Namespace, *, wrapper_file: Path, defaults: Defaults) -> int:
     """Run once, keeping stdout machine-readable even on planning or solver failures."""
     machine = json_enabled(args, defaults)
-    report = RunnerReport()
+    compact = compact_enabled(args, defaults)
+    report = RunnerReport(compact=compact)
     code = 1
     with redirect_stdout(sys.stderr) if machine else nullcontext():
         try:
             level = inputs.choice(
                 "CONSOLE_LOG_LEVEL", _value(args.console_log_level, defaults["CONSOLE_LOG_LEVEL"]), params.LOG
             )
+            console_level = "WARNING" if machine and args.console_log_level is None else level.value
+            if compact and console_level not in {"ERROR", "CRITICAL"}:
+                console_level = "WARNING"
             configure_serial_logging(
-                console_log_level="WARNING" if machine and args.console_log_level is None else level.value,
+                console_log_level=console_level,
+                console_sink=report.compact_console if compact else None,
                 console_format="{time:HH:mm:ss} | <level>{level:<7}</level> | <level>{message}</level>",
             )
-            if machine:
+            if machine or compact:
                 report.attach()
             inputs.boolean("JSON_OUTPUT", _value(args.json, defaults["JSON_OUTPUT"]))
             inputs.boolean("PAUSE_ON_FINISH", defaults["PAUSE_ON_FINISH"])
@@ -322,12 +337,13 @@ def execute(args: argparse.Namespace, *, wrapper_file: Path, defaults: Defaults)
             controls = _controls(args, defaults, config.working_directory)
             next_file = defaults["NEXT_RUN_FILE"]
             follow_up = _checked_path("NEXT_RUN_FILE", next_file, ".py") if next_file is not None else None
-            _log_controls(controls, follow_up=follow_up, level=level.value, pause=should_pause(args, defaults))
-            if machine:
+            if not compact:
+                _log_controls(controls, follow_up=follow_up, level=level.value, pause=should_pause(args, defaults))
+            if machine or compact:
                 report.configure(config, controls, wrapper_version=str(defaults["WRAPPER_VERSION"]))
             outcome = run_simulation_workflow(config, controls, follow_up=follow_up, interruption=interruption_flag)
-            code = _finish(outcome, follow_up, config.working_directory)
-            if machine:
+            code = _finish(outcome, follow_up, config.working_directory, compact=compact)
+            if machine or compact:
                 report.record(outcome, config)
         except (OSError, ValueError) as exc:
             code = 1
@@ -343,8 +359,8 @@ def execute(args: argparse.Namespace, *, wrapper_file: Path, defaults: Defaults)
             logger.exception("Unexpected runner failure.")
         finally:
             report.detach()
-    if machine:
-        print(report.to_json(code))
+    if machine or compact:
+        print(report.to_json(code) if machine else report.to_text(code))
     return code
 
 
@@ -352,10 +368,13 @@ class _RunnerParser(argparse.ArgumentParser):
     """Return the usual argparse exit code with a parseable error for agents."""
 
     machine_errors = False
+    compact_errors = False
 
     def error(self, message: str) -> NoReturn:
         if self.machine_errors:
             print(json.dumps({"schema_version": 1, "exit_code": 2, "error": message}))
+        if self.compact_errors:
+            self.exit(2, None if self.machine_errors else f"{self.prog}: {message}\n")
         super().error(message)
 
 
@@ -364,10 +383,12 @@ def parse_arguments(argv: list[str] | None = None, *, installed: bool = False) -
     parser = _RunnerParser(
         description="Plan, check, export or run TUFLOW simulations. The shipped default is a read-only preview.",
         allow_abbrev=False,
-        epilog='Preview a batch with --tcf "runs/Model_~e1~.tcf" --e1 Q20 Q100 --gpu 0 1 --dry-run --json. '
+        epilog='Preview with --tcf "runs/Model_~e1~.tcf" --e1 Q20 Q100 --gpu 0 1 --dry-run --compact --json. '
         "Use --input-file runs.bat for a command list. Leave RUN_VARIABLES_RAW and INPUT_FILES at None for CLI selections.",
     )
-    parser.machine_errors = "--json" in (argv if argv is not None else sys.argv[1:])
+    tokens = argv if argv is not None else sys.argv[1:]
+    parser.machine_errors = "--json" in tokens
+    parser.compact_errors = "--compact" in tokens
     parser.set_defaults(installed=installed)
     add_execution_cli_arguments(parser)
     parser.add_argument(
@@ -414,6 +435,12 @@ def parse_arguments(argv: list[str] | None = None, *, installed: bool = False) -
     )
     parser.add_argument("--priority", type=str.upper, choices=tuple(params.PRIO), help="Child process priority.")
     parser.add_argument("--minimize", action=argparse.BooleanOptionalAction, help="Start solver windows minimized.")
+    parser.add_argument(
+        "--compact",
+        action=argparse.BooleanOptionalAction,
+        help="Show batch totals and sample failures. Hide run lists, dashboard, pause and child stdout. "
+        "Combine with --json for agents. Child stderr and CSV history are preserved.",
+    )
     parser.add_argument(
         "--json",
         action=argparse.BooleanOptionalAction,

@@ -97,6 +97,7 @@ class RunnerSettings:
     show_progress_diagnostics: bool = True
     output_stem: Path | None = None
     redirect_solver_stdout: bool = False
+    compact_output: bool = False
 
     @property
     def history_path(self) -> Path:
@@ -461,7 +462,8 @@ def prepare_plan(settings: RunnerSettings) -> CommandPlan:
                 ignored.line,
             )
     _warn_unusual_flag_values(result)
-    _log_plan_preview(result, settings)
+    if not settings.compact_output:
+        _log_plan_preview(result, settings)
     return result
 
 
@@ -1378,6 +1380,12 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
     stop: Event = interrupted if interrupted is not None else Event()
     # This cast applies to the genuine stdlib constructor, never to a fake.
     factory: _ProcessFactory = popen if popen is not None else cast(_ProcessFactory, subprocess.Popen)
+    # Python stdout redirection alone cannot isolate inherited OS handles.
+    streams: dict[str, object] = {}
+    if settings.compact_output:
+        streams["stdout"] = subprocess.DEVNULL
+    elif settings.redirect_solver_stdout:
+        streams["stdout"] = sys.stderr
     queue: deque[PlannedRun] = deque(plan.runs)
     active: list[_OwnedChild] = []
     owned_slots: set[int] = set()
@@ -1442,7 +1450,7 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
     # Resume keeps the original logical indices. The renderer owns separate,
     # contiguous display slots and shows original indices through metadata.
     display_indices = {run.index: index for index, run in enumerate(plan.runs, 1)}
-    launch_flag_layout = _launch_flag_layout(plan)
+    launch_flag_layout = None if settings.compact_output else _launch_flag_layout(plan)
 
     def close_progress() -> None:
         nonlocal progress_monitor
@@ -1509,6 +1517,9 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
         outcomes.append(result)
         if on_observed_completion is not None:
             on_observed_completion(result)
+        if settings.compact_output:
+            # The summary uses observed results directly. No console ordering buffer is needed.
+            return
         progress_update = finish_progress(result)
         ordered[result.run.index] = (result, progress_update)
         # Presentation can be ordered, but the lifecycle callback above cannot.
@@ -1565,7 +1576,7 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
             any_finished = True
         return any_finished
 
-    if settings.use_live_dashboard:
+    if settings.use_live_dashboard and not settings.compact_output:
         from ...functions.live_dashboard import LiveWorkflowDashboard, WorkflowColumn
 
         # Include any actual launch selection not supplied by the caller's
@@ -1728,8 +1739,7 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
                             cwd=str(settings.working_directory),
                             creationflags=subprocess.CREATE_NEW_CONSOLE if sys.platform == "win32" else 0,
                             startupinfo=_startupinfo(settings.minimize_on_launch),
-                            # Python stdout redirection alone cannot isolate inherited OS handles.
-                            **({"stdout": sys.stderr} if settings.redirect_solver_stdout else {}),
+                            **streams,
                         )
                     except OSError as exc:
                         observed(
@@ -1762,18 +1772,19 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
                         _apply_priority(process.pid, settings.computational_priority)
                     except Exception as exc:  # noqa: BLE001 - keep ownership after Popen succeeds
                         logger.warning("PID {} launched but process priority could not be set: {}", process.pid, exc)
-                    changing_flags, constant_flags = _launch_flag_text(run, launch_flag_layout)
-                    logger.opt(colors=True).info(
-                        "Run {} / {} | {}{}<dim>{}</dim> | PID {} [{}] | {}",
-                        f"{run.index:0{len(str(len(plan.runs)))}d}",
-                        len(plan.runs),
-                        changing_flags,
-                        " | " if changing_flags and constant_flags else "",
-                        constant_flags,
-                        process.pid,
-                        " ".join(group) or "Auto",
-                        display_runner_path(args[-1], settings.working_directory),
-                    )
+                    if launch_flag_layout is not None:
+                        changing_flags, constant_flags = _launch_flag_text(run, launch_flag_layout)
+                        logger.opt(colors=True).info(
+                            "Run {} / {} | {}{}<dim>{}</dim> | PID {} [{}] | {}",
+                            f"{run.index:0{len(str(len(plan.runs)))}d}",
+                            len(plan.runs),
+                            changing_flags,
+                            " | " if changing_flags and constant_flags else "",
+                            constant_flags,
+                            process.pid,
+                            " ".join(group) or "Auto",
+                            display_runner_path(args[-1], settings.working_directory),
+                        )
                     if dashboard is not None:
                         dashboard.mark_running(
                             index=display_indices[run.index],

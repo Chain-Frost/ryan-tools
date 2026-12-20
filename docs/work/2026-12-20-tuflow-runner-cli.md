@@ -13,7 +13,7 @@
 
 The installed command, module invocation and copied wrapper share one process
 boundary and the existing planner, GPU scheduler and Resume implementation.
-The editable file is 91 lines. Both selection fields and TCF ship unset.
+The editable file is 92 lines. Both selection fields and TCF ship unset.
 The shipped operation previews the full batch before Resume. An explicit
 launch can consume licences and overwrite outputs. Installed runs use the
 working directory for their CSV, with optional versioned names. Unnamed copies
@@ -31,13 +31,34 @@ remains authoritative. The MCP catalogue exposes a read-only preview and
 retains privileged execution. It suppresses runner commands for wrappers too
 old to understand the new flags.
 
-## Validation of the compact CLI on 2026-12-20
+## Compact output
+
+Revision `2026-12-20.3` adds `--compact` for text and `--compact --json` for
+agents. The copied wrapper defaults to `COMPACT_OUTPUT = False`. The MCP
+examples request compact summaries. Keep `--dry-run` and omit `--compact`
+to inspect individual commands. During execution, read the existing CSV for
+all observed outcomes. Compact output omits the dashboard, per-run logs,
+solver and follow-up stdout, banners and pause. It retains child stderr and
+reports up to five diagnostics and five sample failures with exact totals.
+
+The focused suite including all of `tests/mcp` on CPython 3.12.16 passed
+(646 passed, 20 Windows or opt-in GIS skips). Ruff, Windows-targeted strict
+Pyright, compilation, logging and documentation checks passed. The no-bump
+wheel was tested outside the checkout on Linux CPython 3.11.18 and 3.12.16.
+The 420-run preview on 3.12 went from 360,433 to 1,363 bytes of JSON stdout
+in a temporary project. The text summary was one line. Paths affect byte counts.
+Both installations recorded all four synthetic child outcomes in compact
+mode and then skipped all four in detailed Resume without changing the CSV.
+Strict compact preflight with pinned PyTUFLOW failed when the Q100/DES grid
+was missing and passed after it was restored. No licensed solver was used.
+
+## Validation of the event and GPU options on 2026-12-20
 
 The focused suite below with all of `tests/mcp` passed on Linux CPython
 3.12.16 with MCP 2.4.0 (638 passed and 20 Windows or opt-in GIS skips).
 Ruff, strict Pyright targeting Windows, compilation and a verified no-bump
 wheel passed. Separate CPython 3.11.18 and 3.12.16 installations exercised
-the console command, module, copied wrapper and MCP preview. Compact and legacy
+the console command, module, copied wrapper and MCP preview. Named and legacy
 commands gave identical JSON across the 420 former example runs, including
 ordered flags and run keys. Both previews left the project directory empty.
 

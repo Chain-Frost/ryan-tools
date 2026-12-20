@@ -618,7 +618,8 @@ def test_failed_child_still_chains_but_keeps_failure_exit_code(
             tuple(RunOutcome(run, 1, datetime.now(), datetime.now(), 123) for run in selected),
         )
 
-    def post(path: Path, working_directory: Path) -> bool:
+    def post(path: Path, working_directory: Path, *, compact: bool) -> bool:
+        assert not compact
         assert path == Path("post.py")
         assert working_directory == tmp_path
         calls.append("post")
@@ -763,7 +764,7 @@ def test_cli_closes_logging_before_optional_pause(
     """The UI prompt must outlive main's decorated resource contexts."""
     module = sys.modules["tested_runner_wrapper"]
     events: list[str] = []
-    arguments = argparse.Namespace(pause=pause_flag, no_pause=no_pause, installed=False, json=None)
+    arguments = argparse.Namespace(pause=pause_flag, no_pause=no_pause, installed=False, json=None, compact=None)
 
     def parsed_args(*, installed: bool) -> argparse.Namespace:
         assert not installed

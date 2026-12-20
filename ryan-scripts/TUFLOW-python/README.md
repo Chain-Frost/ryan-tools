@@ -54,6 +54,7 @@ to avoid leaving partial panels in terminal scrollback. See the
 [logging guide](../../docs/LOGGING.md#live-dashboards-and-copied-wrappers).
 Library upgrades apply to the next Python process, not an active batch. For future
 unattended runs, `--no-live-dashboard` selects ordinary console logging.
+Use [`--compact`](#agent-results) to suppress both the dashboard and the run list.
 Each launch log line groups flags that change across the selected plan first,
 then shows constant flags together in dim text. This includes constant event
 flags and changing scenario flags. Columns stay aligned within each group;
@@ -183,7 +184,7 @@ monitoring cannot change GPU assignments, execution order, exit codes or Resume.
 The [local validation handoff](../../docs/TUFLOW_RUNNER_PROGRESS_HANDOFF.md)
 records the required Windows/SMB and live-solver checks and supported fixture evidence.
 
-At `INFO` level, startup prints the effective runner settings and the complete
+With the default detailed output at `INFO`, startup prints the settings and the complete
 deduplicated simulation plan, including every run's flags, TCF and source location.
 
 The startup advisory reports explicitly declared SGS ON/OFF, target distance or
@@ -254,7 +255,7 @@ actual inputs. From PowerShell in the project folder, preview two events
 under two scenarios with
 
 ```powershell
-tuflow-runner --tcf "runs/Model_~e1~_~s1~.tcf" --e1 Q20 Q100 --s1 EXG DES --gpu 0 1 --dry-run --json
+tuflow-runner --tcf "runs/Model_~e1~_~s1~.tcf" --e1 Q20 Q100 --s1 EXG DES --gpu 0 1 --dry-run --compact --json
 ```
 
 The four runs are Q20/EXG, Q20/DES, Q100/EXG and Q100/DES. Use `--e1` through
@@ -270,9 +271,9 @@ A TCF without placeholders can run once with no variables. Use repeated
 below are separate alternatives.
 
 ```powershell
-tuflow-runner --input-file first.bat --input-file extra.txt --dry-run --json
+tuflow-runner --input-file first.bat --input-file extra.txt --dry-run --compact --json
 $selection = @('--tcf', 'runs/Model_~e1~_~s1~.tcf', '--e1', 'Q20', 'Q100', '--s1', 'EXG', 'DES', '--batch-name', 'Model_v03')
-tuflow-runner @selection --preflight-only --preflight-report reports/findings.csv --json
+tuflow-runner @selection --preflight-only --preflight-report reports/findings.csv --compact --json
 tuflow-runner @selection --export-only
 ```
 
@@ -298,7 +299,7 @@ concurrency and leaves the event and scenario combinations unchanged.
 To preview a single TUFLOW HPC simulation using both GPUs, run
 
 ```powershell
-tuflow-runner --tcf "runs/Model_~e1~_~s1~.tcf" --e1 Q20 --s1 EXG --gpu "0,1" --dry-run --json
+tuflow-runner --tcf "runs/Model_~e1~_~s1~.tcf" --e1 Q20 --s1 EXG --gpu "0,1" --dry-run --compact --json
 ```
 
 The preview shows `"gpu_slots":[["-pu0","-pu1"]]`. At launch the runner passes
@@ -314,16 +315,42 @@ selection, solver path, output locations and batch name first. Only launch after
 approval. Repeating the same command resumes the same batch.
 
 ```powershell
-tuflow-runner @selection --solver-exe 'C:\TUFLOW\tuflow-2026.3\TUFLOW_iSP_w64.exe' --gpu 0 1 --run-simulations --json
+tuflow-runner @selection --solver-exe 'C:\TUFLOW\tuflow-2026.3\TUFLOW_iSP_w64.exe' --gpu 0 1 --run-simulations --compact --json
 ```
 
 ### Agent results
 
-Use `--json` for a single schema-version-1 object on stdout. Keep stderr separate.
-JSON disables the pause and live display, including live TLF polling. Diagnostics
-and solver console output go to stderr. For ongoing progress, add
-`--console-log-level INFO`. Capture stdout in a project file for large batches.
-The CSV is the durable source of observed process outcomes during a run.
+Choose the amount of detail independently of the batch operation.
+
+| Options | Output |
+| --- | --- |
+| `--compact --json` | One JSON summary for an agent, with counts, GPU slots, diagnostics and sample failures |
+| `--compact` | Short text summary, sample failures and relevant file paths |
+| `--json` | One detailed JSON object including all ordered `runs` |
+| `--no-live-dashboard` | Ordinary console logging, including the run list at the default log level |
+
+For a copied wrapper set `COMPACT_OUTPUT = True` to prefer the summary.
+Use `--no-compact` to restore detail for one invocation. Both compact and JSON
+output disable banners, interactive pauses, the dashboard and live TLF polling.
+Compact mode also suppresses routine logs, even at `INFO`, and discards solver
+and follow-up stdout. Child stderr remains visible. With detailed JSON, child
+stdout also goes to stderr. Keep stderr separate when parsing JSON.
+
+Compact JSON replaces the input lists with `input_file_count` and
+`variable_counts`. It omits `runs` and includes up to five `failure_examples`
+in completion order with original indices, flags and exit details. It samples
+up to five runner warnings or errors of up to 500 characters each.
+`failures_omitted` and `diagnostics_omitted` give the remaining counts.
+CSV history, exports, input checks, scheduling and Resume are unchanged.
+
+To inspect every planned command, save a detailed preview. For completed
+processes, read the CSV at `history_path` without relaunching the batch.
+
+```powershell
+tuflow-runner @selection --dry-run --no-compact --json > plan.json
+```
+
+Both JSON formats use schema version 1.
 
 - Check `exit_code` first. A zero means the requested operation succeeded.
   A preview success says nothing about solver or hydraulic validity. A failure
@@ -333,9 +360,9 @@ The CSV is the durable source of observed process outcomes during a run.
   present before files exist. Use a unique `--batch-name` for each model version.
 - Inspect `planned`, `duplicates_dropped`, `skipped`, `succeeded`, `failed`,
   `unobserved`, `interrupted`, `preflight_passed` and `advisory_status`.
-  A missing or incomplete check gives no all-clear. The first 20 warning/error
+  A missing or incomplete check gives no all-clear. In detailed JSON, the first 20 warning/error
   messages (up to 1,000 characters each) accompany `diagnostic_count`.
-- `runs` stays in original plan order. Each row gives `run_index`, `run_key`,
+- In detailed JSON, `runs` stays in original plan order. Each row gives `run_index`, `run_key`,
   `tcf`, `flags`, planned arguments and source lines. Match `run_key` to the CSV.
   Observed outcomes add PID, actual GPU flags, timestamps, return code and error.
   Status distinguishes `planned`, `skipped`, `succeeded`, `failed`, `launch_error`

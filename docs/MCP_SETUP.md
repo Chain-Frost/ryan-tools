@@ -23,25 +23,29 @@ For GDAL recompression, the curated workflow includes a source-replacing
 `--replace --yes` scenario and therefore now requires the `privileged` profile
 and explicit approval. Users can continue to invoke the underlying audit-only
 script outside MCP without replacement flags. MCP suppresses help for the legacy duplicate deletion script.
-TUFLOW planning and execution commands require runner revision `2026-12-20.2`
+TUFLOW planning and execution commands require runner revision `2026-12-20.3`
 or later. An older or unidentified wrapper may ignore safety flags, so the
 catalogue withholds its commands without executing the file.
 
 ## TUFLOW model batches
 
 Use `plan_tuflow_batch` to discover the [maintained runner](../ryan-scripts/TUFLOW-python/README.md#simulation-runner-inputs-and-launch-settings)
-in the analysis or default profile. Its scenarios use `--dry-run --json --no-pause`
+in the analysis or default profile. Its scenarios use `--dry-run --compact --json --no-pause`
 and accept a TCF with event and scenario values or inert `--input-file` lists.
 The installed command is `tuflow-runner`. Leave both saved selection fields at
 `None`. Pass each value as a separate argument. For example, `--e1 Q20 Q100 --s1 EXG DES`
 selects four simulations. In an argument array, `["--gpu", "0", "1"]` allows two
 parallel simulations and `["--gpu", "0,1"]` assigns both GPUs to each simulation
-in turn. Inspect `gpu_slots`, the ordered runs and warnings before proceeding.
+in turn. Inspect `planned`, `variable_counts`, `gpu_slots` and `diagnostics`.
+To review the ordered `runs` and flags, keep `--dry-run --json` and omit
+`--compact`. Redirect stdout to a file if the plan is large.
 Use `--preflight-only --no-export` for a separate strict input check.
 
 `run_tuflow_batch` remains privileged and requires explicit approval. Use the
 same working directory, versioned batch name and selection when resuming.
-Inspect `exit_code`, `failed`, `skipped`, `unobserved`, `runs` and `history_path`.
+Inspect `exit_code`, `failed`, `skipped`, `unobserved` and `failure_examples`.
+Read the CSV at `history_path` for individual results without relaunching.
+Compact mode omits the dashboard, per-run output and child stdout.
 Preserve stderr separately. Solver exits establish process outcomes only.
 
 ## Default tools

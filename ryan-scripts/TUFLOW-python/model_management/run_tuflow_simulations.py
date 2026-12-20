@@ -1,12 +1,12 @@
 r"""Plan, check, export or run TUFLOW batches with the installed ryan-tools library.
 
 Agents can use tuflow-runner --help directly. Preview a copied script with
-python run_tuflow_simulations.py --tcf "runs/Model_~e1~.tcf" --e1 Q20 Q100 --gpu 0 1 --dry-run --json
+python run_tuflow_simulations.py --tcf "runs/Model_~e1~.tcf" --e1 Q20 Q100 --gpu 0 1 --dry-run --compact --json
 """
 
 from ryan_library.functions.tuflow import runner_settings as params
 
-WRAPPER_VERSION = "2026-12-20.2"
+WRAPPER_VERSION = "2026-12-20.3"
 
 # Leave both selections at None for CLI use. For editable examples see the TUFLOW README.
 RUN_VARIABLES_RAW: dict[str, str | list[str]] | None = None  # e.g. {"e1": "Q20 Q100", "s1": "EXG"}
@@ -39,6 +39,7 @@ PROGRESS_POLL_INTERVAL_SECONDS = 10.0
 SHOW_PROGRESS_DIAGNOSTICS = True
 CONSOLE_LOG_LEVEL: params.LogLevel = params.LOG.INFO
 PAUSE_ON_FINISH = True
+COMPACT_OUTPUT = False  # Summary only. Hide the run list, dashboard, pause and child stdout.
 JSON_OUTPUT = False  # One result on stdout, diagnostics on stderr, no dashboard or pause.
 
 import argparse  # noqa: I001, RUF100
@@ -62,13 +63,13 @@ def _banner(*, closing: bool = False) -> None:
 def main(argv: list[str] | None = None, *, _parsed_arguments: argparse.Namespace | None = None) -> int:
     """Use this copy's settings and location without modifying the script."""
     arguments = _parsed_arguments if _parsed_arguments is not None else runner.parse_arguments(argv)
-    human = not runner.json_enabled(arguments, globals())
-    if human:
+    show_banner = runner.show_banner(arguments, globals())
+    if show_banner:
         _banner()
     try:
         return runner.execute(arguments, wrapper_file=Path(__file__).absolute(), defaults=globals())
     finally:
-        if human:
+        if show_banner:
             _banner(closing=True)
 
 

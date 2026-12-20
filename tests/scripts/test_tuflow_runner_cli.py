@@ -24,11 +24,12 @@ SCRIPTS = ROOT / "ryan-scripts/TUFLOW-python"
 SCRIPT = SCRIPTS / "model_management/run_tuflow_simulations.py"
 
 
-def _command(work: Path, *flags: str) -> subprocess.CompletedProcess[str]:
+def _command(work: Path, *flags: str, machine: bool = True) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["PYTHONPATH"] = os.pathsep.join([str(ROOT), str(SCRIPTS)])
+    output = ["--json"] if machine else []
     return subprocess.run(
-        [sys.executable, "-m", "model_management.run_tuflow_simulations", "--json", *flags],
+        [sys.executable, "-m", "model_management.run_tuflow_simulations", *output, *flags],
         cwd=work,
         env=env,
         capture_output=True,
@@ -88,6 +89,125 @@ def test_cli_uses_a_clean_read_only_plan_with_explicit_order_and_no_script_edits
     assert len({row["run_key"] for row in report["runs"]}) == 4
     assert not list(tmp_path.iterdir())
     assert SCRIPT.read_bytes() == before
+
+
+def test_compact_preview_omits_the_full_selection_and_routine_logs(tmp_path: Path) -> None:
+    events = [f"Q{i}" for i in range(200)]
+    flags = ["--tcf", "site_~e1~_~s1~.tcf", "--e1", *events, "--s1", "EXG", "DES", "--gpu", "0", "1", "--dry-run"]
+    result = _command(tmp_path, *flags, "--compact", "--live-dashboard", "--console-log-level", "INFO")
+    report = _report(result, 0)
+    assert report["compact"]
+    assert report["planned"] == 400
+    assert report["variable_counts"] == {"e1": 200, "s1": 2}
+    assert report["input_file_count"] == 0
+    assert report["gpu_slots"] == [["-pu0"], ["-pu1"]]
+    assert not {"runs", "input_files", "run_variables"}.intersection(report)
+    assert "Q199" not in result.stdout + result.stderr
+    assert "Run controls" not in result.stderr
+    assert report["failure_examples"] == []
+    assert report["failures_omitted"] == 0
+    assert len(result.stdout) < 4000
+    assert not list(tmp_path.iterdir())
+
+
+def test_compact_text_has_one_summary_and_short_argument_errors(tmp_path: Path) -> None:
+    result = _command(tmp_path, "--compact", "--tcf", "test.tcf", "--e1", "Q20", "Q50", "--pause", machine=False)
+    assert result.returncode == 0
+    assert result.stdout.startswith("TUFLOW operation=plan planned=2 ")
+    assert len(result.stdout.splitlines()) == 1
+    assert "exit_code=0" in result.stdout
+    assert "Q20" not in result.stdout + result.stderr
+    assert "usage:" not in _command(tmp_path, "--compact", "--e1", machine=False).stderr
+    malformed = _command(tmp_path, "--compact", "--e1")
+    assert "--e1" in _report(malformed, 2)["error"]
+    assert not malformed.stderr
+    assert not list(tmp_path.iterdir())
+
+
+def test_compact_wrapper_default_and_explicit_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    defaults = runpy.run_path(str(SCRIPT))
+    assert defaults["COMPACT_OUTPUT"] is False
+    defaults["COMPACT_OUTPUT"] = True
+    args = cli.parse_arguments(["--tcf", "model.tcf", "--pause", "--live-dashboard"])
+    wrapper = tmp_path / "batch.py"
+    assert not cli.should_pause(args, defaults)
+    assert not cli.show_banner(args, defaults)
+    assert not cli.settings(args, wrapper_file=wrapper, defaults=defaults).use_live_dashboard
+    with monkeypatch.context() as guard:
+
+        def forbid_manifest(*_args: object) -> None:
+            pytest.fail("A compact preview built the per-run manifest")
+
+        guard.setattr(CommandPlan, "manifest", forbid_manifest)
+        assert cli.execute(args, wrapper_file=wrapper, defaults=defaults) == 0
+        assert "planned=1" in capsys.readouterr().out
+    detailed = cli.parse_arguments(["--tcf", "model.tcf", "--no-compact"])
+    assert cli.should_pause(detailed, defaults)
+    assert cli.show_banner(detailed, defaults)
+    assert cli.settings(detailed, wrapper_file=wrapper, defaults=defaults).use_live_dashboard
+    defaults["COMPACT_OUTPUT"] = "False"
+    with pytest.raises(ValueError, match="COMPACT_OUTPUT"):
+        cli.settings(args, wrapper_file=wrapper, defaults=defaults)
+    del defaults["COMPACT_OUTPUT"]  # Earlier copied scripts have no compact setting.
+    assert not cli.settings(args, wrapper_file=wrapper, defaults=defaults).compact_output
+
+
+def test_compact_bounds_warnings_and_failures_separately_and_retains_csv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "solver.exe").touch()
+    (tmp_path / "model.tcf").touch()
+
+    def fail_all(
+        plan: CommandPlan,
+        config: RunnerSettings,
+        *,
+        on_before_launch: Callable[[PlannedRun], None],
+        on_observed_completion: Callable[[RunOutcome], None],
+        **_kwargs: object,
+    ) -> BatchOutcome:
+        assert config.compact_output
+        assert not config.use_live_dashboard
+        results: list[RunOutcome] = []
+        for run in plan.runs:
+            on_before_launch(run)
+            now = datetime.now()
+            item = RunOutcome(run, 7, now, now, run.index)
+            on_observed_completion(item)
+            results.append(item)
+        return BatchOutcome(plan.runs, tuple(results))
+
+    monkeypatch.setattr(workflow, "launch_plan", fail_all)
+    args = cli.parse_arguments(
+        [
+            "--json",
+            "--compact",
+            "--run-simulations",
+            "--no-preflight",
+            "--no-export",
+            "--solver-exe",
+            "solver.exe",
+            "--tcf",
+            "model.tcf",
+            "--s1",
+            *[f"Site {i}" for i in range(9)],
+        ]
+    )
+    assert cli.execute(args, wrapper_file=tmp_path / "batch.py", defaults=runpy.run_path(str(SCRIPT))) == 1
+    console = capsys.readouterr()
+    report = json.loads(console.out)
+    assert report["diagnostic_count"] > 5
+    assert len(report["diagnostics"]) == 5
+    assert report["diagnostics_omitted"] == report["diagnostic_count"] - 5
+    assert console.err.count("Further runner diagnostics suppressed") == 1
+    assert "Site 8" not in console.out + console.err
+    assert report["failed"] == 9
+    assert report["failures_omitted"] == 4
+    assert [row["run_index"] for row in report["failure_examples"]] == [1, 2, 3, 4, 5]
+    assert report["failure_examples"][0]["flags"] == {"s1": "Site 0"}
+    assert "Site 8" in Path(report["history_path"]).read_text(encoding="utf-8")
 
 
 def test_all_numbered_event_and_scenario_options_reach_the_solver_plan(tmp_path: Path) -> None:
@@ -160,6 +280,9 @@ def test_cli_imports_only_inert_sources_and_can_explicitly_combine_them(tmp_path
     imported = _report(_command(tmp_path, *flags), 0)
     assert imported["mode"] == "textfiles"
     assert [row["source_file"] for row in imported["runs"]] == [str(source), str(extra)]
+    summary = _report(_command(tmp_path, *flags, "--compact"), 0)
+    assert summary["input_file_count"] == summary["planned"] == 2
+    assert "input_files" not in summary
     combined = _report(
         _command(
             tmp_path,
@@ -296,15 +419,19 @@ def test_installed_cli_records_actual_exits_retries_and_skips_by_original_index(
     assert second["skipped"] == 1
     assert not (tmp_path / "tuflow_runner.txt").exists()
     snapshot = history.read_bytes()
+    args.compact = True
     third = run(0)
+    assert "runs" not in third
+    assert third["unobserved"] == 0
     assert third["skipped"] == 2
     assert third["succeeded"] == third["failed"] == 0
     assert history.read_bytes() == snapshot
     assert calls == [[1, 2], [2]]
 
 
+@pytest.mark.parametrize("compact", [False, True])
 def test_interruption_preserves_unobserved_runs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], compact: bool
 ) -> None:
     (tmp_path / "solver.exe").touch()
 
@@ -315,6 +442,7 @@ def test_interruption_preserves_unobserved_runs(
     args = cli.parse_arguments(
         [
             "--json",
+            "--compact" if compact else "--no-compact",
             "--tcf",
             "model.tcf",
             "--solver-exe",
@@ -328,11 +456,16 @@ def test_interruption_preserves_unobserved_runs(
     report = json.loads(capsys.readouterr().out)
     assert report["interrupted"]
     assert report["unobserved"] == 1
-    assert report["runs"][0]["status"] == "unobserved"
     assert report["skipped"] == 0
+    if compact:
+        assert "runs" not in report
+        assert report["failure_examples"] == []
+    else:
+        assert report["runs"][0]["status"] == "unobserved"
 
 
-def test_solver_output_cannot_corrupt_json(tmp_path: Path) -> None:
+@pytest.mark.parametrize("compact", [False, True])
+def test_solver_output_cannot_corrupt_json(tmp_path: Path, compact: bool) -> None:
     # With automatic GPU placement the exact argv is "-b test.tcf", also
     # valid for CPython. Exercise a real child without needing a licence.
     if sys.platform == "win32":
@@ -340,7 +473,10 @@ def test_solver_output_cannot_corrupt_json(tmp_path: Path) -> None:
     else:
         solver = tmp_path / "test.exe"
         solver.symlink_to(sys.executable)
-    (tmp_path / "test.tcf").write_text("print('noisy solver')\nraise SystemExit(7)\n", encoding="utf-8")
+    (tmp_path / "test.tcf").write_text(
+        "import sys\nprint('solver stderr', file=sys.stderr)\nprint('noisy solver')\nraise SystemExit(7)\n",
+        encoding="utf-8",
+    )
     result = _command(
         tmp_path,
         "--tcf",
@@ -353,12 +489,53 @@ def test_solver_output_cannot_corrupt_json(tmp_path: Path) -> None:
         "--launch-delay",
         "0",
         "--no-preflight",
+        "--compact" if compact else "--no-compact",
     )
     report = _report(result, 1)
-    assert "noisy solver" in result.stderr
+    assert ("noisy solver" in result.stderr) is not compact
+    assert "solver stderr" in result.stderr
     assert report["failed"] == 1
-    assert report["runs"][0]["return_code"] == 7
-    assert report["runs"][0]["gpu_flags"] == []
+    row = report["failure_examples" if compact else "runs"][0]
+    assert row["run_index"] == 1
+    assert row["return_code"] == 7
+    assert row["gpu_flags"] == []
+    assert Path(report["history_path"]).is_file()
+
+
+def test_compact_text_reports_a_launch_error_and_runs_the_follow_up_quietly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "solver.exe").touch()
+    (tmp_path / "model.tcf").touch()
+    (tmp_path / "post.py").write_text(
+        "import sys\nprint('post output')\nprint('post warning', file=sys.stderr)\n", encoding="utf-8"
+    )
+    defaults = runpy.run_path(str(SCRIPT))
+    defaults["NEXT_RUN_FILE"] = "post.py"
+
+    def fail_launch(plan: CommandPlan, _settings: RunnerSettings, **_kwargs: object) -> BatchOutcome:
+        return BatchOutcome(plan.runs, (RunOutcome(plan.runs[0], None, None, datetime.now(), None, "access denied"),))
+
+    monkeypatch.setattr(workflow, "launch_plan", fail_launch)
+    args = cli.parse_arguments(
+        [
+            "--compact",
+            "--run-simulations",
+            "--tcf",
+            "model.tcf",
+            "--solver-exe",
+            "solver.exe",
+            "--no-preflight",
+            "--no-export",
+        ]
+    )
+    assert cli.execute(args, wrapper_file=tmp_path / "batch.py", defaults=defaults) == 1
+    console = capfd.readouterr()
+    assert "failed=1" in console.out
+    assert "run=1 access denied tcf=model.tcf" in console.out
+    assert f"history_path={tmp_path / 'batch_runs.csv'}" in console.out
+    assert "post output" not in console.out + console.err
+    assert "post warning" in console.err
 
 
 def test_named_batch_refuses_to_replace_its_input_and_preserves_linked_working_path(tmp_path: Path) -> None:
