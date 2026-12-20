@@ -2,15 +2,18 @@
 
 ## Current delivery status — 2026-12-20
 
-**Status** — Windows parallel validation proposed on `ci/fast-feedback` from `32bb36d`.
+**Status** — #450 merged at `5ad6d093`. The Windows comparison matched all 5,043 JUnit cases per endpoint.
+The [merged workflow](https://github.com/Chain-Frost/ryan-tools/actions/runs/50642529176) passed.
 
-**Next review** — 2026-12-23. Compare both Windows endpoints against
-[main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/50636265107) before merging.
-Check the union of JUnit case identities, skips and timing. Local portable preflight passed 52 tests and
-real-Git routing passed 57. The [environment guide](../ENVIRONMENTS.md#hosted-test-and-package-boundaries)
-describes the two complementary selections and required routing gate. Keep the full dependency installation,
-existing exclusions, selected Python versions and release validation. Track architectural options separately in
-[#449](https://github.com/Chain-Frost/ryan-tools/issues/449).
+**Next review** — 2026-12-23. Review [#452](https://github.com/Chain-Frost/ryan-tools/pull/452).
+The [reader ownership review](https://github.com/Chain-Frost/ryan-tools/issues/449#issuecomment-7889237611)
+identified duplicate parser coverage. The consumer branch retains 53 of 127 function cases and the
+[reader guide](../../ryan_library/functions/RORB/README.md#reader-test-ownership) records the split.
+All 53 passed locally. All 74 removed case names were present in 163 passing PyRORB cases.
+The [paired Windows trial](https://github.com/Chain-Frost/ryan-tools/issues/451#issuecomment-7889733556)
+matched 4,912 hosted and profiling cases per profile on each endpoint. Omitting PyVista and its dependencies
+saved about 319 MB of recorded files per job. The accepted parser still requires it, so the trial matrix
+was removed. Keep normal CI and the user installation fully resolved.
 
 #272/#274 merged in main and #251 delivered at `23fca34f`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed. Retain #292's earlier inventory check, mandatory outcome gate, coverage and wheel checks. Further dependency experiments are deferred unless selected.
 
