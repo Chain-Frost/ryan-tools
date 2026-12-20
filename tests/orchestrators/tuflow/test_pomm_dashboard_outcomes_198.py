@@ -106,15 +106,21 @@ def test_pomm_partial_input_never_exports(kind: str, enabled: bool, incomplete: 
 def test_pomm_file_accounting_reaches_shared_executor(tmp_path: Path) -> None:
     """Preserve the file-level contract through all three POMM helpers."""
     progress = FileBatchProgress()
+    dashboard = LiveWorkflowDashboard(title="POMM peak reports")
+    csv_path = tmp_path / "run_POMM.csv"
     with (
-        patch.object(pomm_utils, "collect_files", return_value=[tmp_path / "run_POMM.csv"]),
+        patch.object(pomm_utils, "collect_files", return_value=[csv_path]),
         patch.object(pomm_utils, "process_files_in_parallel", return_value=ProcessorCollection()) as process,
     ):
-        result = pomm_utils.aggregated_from_paths(paths=[tmp_path], log_queue=MagicMock(), batch_progress=progress)
+        result = pomm_utils.aggregated_from_paths(
+            paths=[tmp_path], log_queue=MagicMock(), batch_progress=progress, dashboard=dashboard
+        )
 
     assert result.empty
     assert process.call_args is not None
     assert process.call_args.kwargs["batch_progress"] is progress
+    assert process.call_args.kwargs["dashboard"] is dashboard
+    assert process.call_args.kwargs["file_list"] == [csv_path]
 
 
 def test_pomm_empty_scan_clears_reused_file_accounting(tmp_path: Path) -> None:

@@ -131,7 +131,8 @@ def test_discovered_mean_inputs_match_expected_pixel_values(raster_test_data: Pa
     assert calculated[3, 3] == pytest.approx(expected["cell_3_3_mean"])
 
 
-def test_configurable_max_search_discovers_both_filename_styles(raster_test_data: Path) -> None:
+@pytest.mark.parametrize("write_source", [False, True])
+def test_configurable_max_search_discovers_both_filename_styles(raster_test_data: Path, write_source: bool) -> None:
     searches = build_max_searches(
         input_glob_template="{scenario}/{event}/grids/*_{result_type}.tif",
         output_filename_template="Synthetic_{scenario}_{event}_{result_type}.tif",
@@ -140,8 +141,43 @@ def test_configurable_max_search_discovers_both_filename_styles(raster_test_data
     jobs = discover_search_max_jobs(
         search_root=raster_test_data / "tuflow_statistics" / "max_search",
         searches=searches,
+        write_source=write_source,
     )
 
     assert len(jobs) == 6
     assert all(len(job.input_files) == 2 for job in jobs)
+    assert all(job.write_source == write_source for job in jobs)
     assert any("+" in path.name for job in jobs for path in job.input_files)
+
+
+@pytest.mark.parametrize("write_source", [False, True])
+def test_configurable_max_search_excludes_planned_provenance_rasters(tmp_path: Path, write_source: bool) -> None:
+    searches = build_max_searches(
+        input_glob_template="{prefix}*.tif",
+        output_filename_template="{prefix}_maximum.tif",
+        template_axes={"prefix": ("depth", "depth_dev")},
+    )
+    originals = (tmp_path / "depth_run.tif", tmp_path / "depth_dev_run.tif")
+    for path in (
+        *originals,
+        tmp_path / "depth_maximum.tif",
+        tmp_path / "depth_maximum_src.tif",
+        tmp_path / "depth_dev_maximum.tif",
+        tmp_path / "depth_dev_maximum_src.tif",
+    ):
+        path.touch()
+
+    broad_job, dev_job = discover_search_max_jobs(search_root=tmp_path, searches=searches, write_source=write_source)
+
+    assert broad_job.input_files == tuple(sorted(originals))
+    assert dev_job.input_files == (originals[1],)
+
+
+def test_maximum_search_rejects_source_and_value_output_collision(tmp_path: Path) -> None:
+    searches = build_max_searches(
+        input_glob_template="run_{name}*.tif",
+        output_filename_template="{name}.tif",
+        template_axes={"name": ("depth", "depth_src")},
+    )
+    with pytest.raises(ValueError, match="Multiple raster products"):
+        discover_search_max_jobs(search_root=tmp_path, searches=searches, write_source=True)

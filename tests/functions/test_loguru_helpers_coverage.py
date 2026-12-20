@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import pickle
+import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -130,4 +134,49 @@ def test_setup_logger_passes_both_sink_levels() -> None:
     kwargs = mock_context.call_args.kwargs
     assert kwargs["console_log_level"] == "INFO"
     assert kwargs["file_log_level"] == "TRACE"
+    assert kwargs["console_in_parent"] is False
     assert str(kwargs["log_file"]).endswith("test.log")
+
+
+@pytest.mark.parametrize(("mode", "relay"), [("normal", "direct"), ("normal", "relay"), ("slow", "direct")])
+def test_spawn_normal_shutdown_preserves_each_record(tmp_path: Path, mode: str, relay: str) -> None:
+    """File DEBUG capture is complete while independently configured console stays concise."""
+    path = tmp_path / "shutdown.log"
+    result = _shutdown_harness(mode, path, relay)
+    assert result.stderr == ""
+    assert result.stdout.count("SHUTDOWN_COMPLETE") == 1
+    assert "SHUTDOWN_RECORD" not in result.stdout
+    records = [
+        line.split("SHUTDOWN_RECORD ", 1)[1].split()[:2]
+        for line in path.read_text().splitlines()
+        if "SHUTDOWN_RECORD " in line
+    ]
+    assert len(records) == 400
+    assert {tuple(pair) for pair in records} == {(str(item), str(index)) for item in range(4) for index in range(100)}
+
+
+@pytest.mark.parametrize("mode", ["dead", "stalled", "dead-pool", "stalled-pool"])
+@pytest.mark.parametrize("relay", ["direct", "relay"])
+def test_spawn_failed_listener_shutdown_is_bounded_and_recoverable(tmp_path: Path, mode: str, relay: str) -> None:
+    """A failed listener must not leave a joining feeder waiting on an unread queue."""
+    result = _shutdown_harness(mode, tmp_path / "unused.log", relay)
+    assert "Logging listener did not stop cleanly" in result.stderr
+    assert "queued records may be lost" in result.stderr
+    if mode.endswith("-pool"):
+        assert "draining completed workers" in result.stderr
+    assert result.stdout.count("SHUTDOWN_RECOVERED") == 1
+
+
+def _shutdown_harness(mode: str, path: Path, relay: str) -> subprocess.CompletedProcess[str]:
+    root = Path(__file__).resolve().parents[2]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(root)
+    return subprocess.run(
+        [sys.executable, str(root / "tests/support/logging_shutdown_harness.py"), mode, str(path), relay],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=True,
+    )

@@ -4,16 +4,16 @@
 from __future__ import annotations
 
 import os
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime
-from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 __lazy_modules__: list[str] = ["openpyxl", "pandas"]
 import re
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import BinaryIO, Literal, TypedDict
+from typing import Literal, TypedDict
 
 import pandas as pd
 from loguru import logger
@@ -59,7 +59,7 @@ class WorkbookOptions:
     Each callback runs once per workbook. Neither may publish outputs.
 
     Supply registry with include_data_dictionary=True to use project definitions.
-    These options require an Excel target for every report and hard-link support.
+    These options require an Excel target for every report.
     """
 
     registry: ColumnMetadataRegistry | None = None
@@ -74,6 +74,34 @@ class _ExportTarget:
     dataframes: list[pd.DataFrame]
     sheets: list[str]
     parquet_index: bool | None = False
+
+
+def _same_report_identity(path: Path, original: os.stat_result) -> bool:
+    """Check the identity of an owned staged or published file without following links."""
+    try:
+        current = path.lstat()
+    except FileNotFoundError:
+        return False
+    return bool(original.st_ino and current.st_ino == original.st_ino and current.st_dev == original.st_dev)
+
+
+def _remove_report_stage(path: Path, original: os.stat_result) -> None:
+    try:
+        if _same_report_identity(path, original):
+            path.unlink()
+    except OSError:
+        logger.warning("Could not remove report staging file: {}", path)
+
+
+def _publish_staged_report(staged: Path, destination: Path) -> None:
+    """Publish a completed sibling file without replacing a concurrent creator."""
+    if any(child.name.casefold() == destination.name.casefold() for child in destination.parent.iterdir()):
+        msg = f"Report already exists: {destination}"
+        raise FileExistsError(msg)
+    if os.name == "nt":
+        staged.rename(destination)
+    else:
+        os.link(staged, destination)
 
 
 def build_data_dictionary(
@@ -163,9 +191,8 @@ class ExcelExporter:
     ) -> None:
         """Export reports as a batch without replacing existing files.
 
-        Standalone Excel workbooks without workbook options use direct creation.
-        Multi-output batches retain staged, exclusive publication. Existing
-        reports are never replaced.
+        All outputs, including a single Excel workbook, are staged in sibling files
+        before exclusive publication. Existing reports are never replaced.
 
         Args:
             export_dict (dict[str, ExportContent]):
@@ -251,44 +278,22 @@ class ExcelExporter:
             if workbook_options.registry is not None and not include_data_dictionary:
                 msg = "A workbook registry requires include_data_dictionary=True"
                 raise ValueError(msg)
-        # A legacy standalone workbook needs no staging subdirectory. Creating it
-        # directly also avoids newly-created SMB directories with restrictive ACLs.
-        if workbook_options is None and len(targets) == 1 and targets[0].kind == "excel":
-            target = targets[0]
-            target.path.parent.mkdir(parents=True, exist_ok=True)
-            created = False
-            try:
-                with target.path.open("xb") as handle:
-                    created = True
-                    self._write_target(
-                        target,
-                        target.path,
-                        column_widths,
-                        auto_adjust_width,
-                        parquet_compression,
-                        include_data_dictionary,
-                        data_dictionary_metadata,
-                        existing_handle=handle,
-                    )
-            except BaseException:
-                if created:
-                    try:
-                        target.path.unlink()
-                    except OSError:
-                        logger.warning("Could not remove incomplete report: {}", target.path)
-                raise
-            logger.success("Exported report to {}", target.path)
-            return
-
         published: list[Path] = []
+        pending: tuple[Path, os.stat_result] | None = None
         try:
-            # Stage the complete batch before publishing: writer failures expose no partial reports.
             with ExitStack() as stack:
-                staged: list[tuple[Path, Path]] = []
+                staged: list[tuple[Path, Path, os.stat_result]] = []
                 for target in targets:
                     target.path.parent.mkdir(parents=True, exist_ok=True)
-                    directory = stack.enter_context(TemporaryDirectory(prefix=".ryan-export-", dir=target.path.parent))
-                    temporary = Path(directory) / target.path.name
+                    # Sibling files avoid creating restricted-ACL directories on Windows SMB shares.
+                    # Exclusive creation retains the ordinary umask and inherited file ACL.
+                    temporary = target.path.with_name(f".ryan-export-{uuid4().hex}{target.path.suffix}")
+                    with temporary.open("xb"):
+                        identity = temporary.lstat()
+                        stack.callback(_remove_report_stage, temporary, identity)
+                    if not identity.st_ino:
+                        msg = f"Cannot establish stable staging file identity for {target.path}"
+                        raise OSError(msg)
                     self._write_target(
                         target,
                         temporary,
@@ -299,26 +304,37 @@ class ExcelExporter:
                         data_dictionary_metadata,
                         workbook_options=workbook_options,
                     )
-                    if not temporary.is_file():
-                        msg = f"Export did not create the staged report for {target.path}"
+                    if not _same_report_identity(temporary, identity) or not temporary.stat().st_size:
+                        msg = f"Export did not create a complete staged report for {target.path}"
                         raise OSError(msg)
                     if target.kind == "excel" and workbook_options is not None and workbook_options.verify is not None:
                         workbook_options.verify(temporary)
-                    staged.append((temporary, target.path))
-                for temporary, destination in staged:
-                    # Atomic no-replace publication also refuses a concurrently created file or symlink.
-                    # Filesystems without hard-link support fail closed; there is no overwrite fallback.
-                    os.link(temporary, destination)
+                    staged.append((temporary, target.path, identity))
+                for temporary, destination, identity in staged:
+                    # Track the attempt before rename/link, including interruption after publication.
+                    pending = (destination, identity)
+                    _publish_staged_report(temporary, destination)
                     published.append(destination)
+                    pending = None
         except BaseException as exc:
+            if pending is not None and pending[0] not in published:
+                try:
+                    if _same_report_identity(*pending):
+                        published.append(pending[0])
+                except OSError:
+                    exc.add_note(f"Could not verify publication outcome for {pending[0]}")
             if published:
                 paths = ", ".join(str(path) for path in published)
                 detail = f"Export incomplete; already published reports retained: {paths}"
                 exc.add_note(detail)
                 logger.error("{}", detail)
             raise
-        for destination in published:
-            logger.success("Exported report to {}", destination)
+        if len(published) == 1:
+            logger.success("Exported report to {}", published[0])
+        elif published:
+            for destination in published:
+                logger.info("Exported report to {}", destination)
+            logger.success("Exported {} report files", len(published))
 
     def _plan_exports(
         self,
@@ -401,14 +417,28 @@ class ExcelExporter:
                                 self._build_output_path(f"{base}.csv", output_directory), "csv", [frame], [sheet]
                             )
                         )
-        identities: set[str] = set()
+        identities: set[Path] = set()
+        parents_by_name: dict[str, list[Path]] = {}
         for target in targets:
             # Follow links deliberately for physical destination aliases, including linked parent directories.
-            identity = str(target.path.resolve()).casefold()
-            if identity in identities:
+            identity = Path(str(target.path.resolve()).casefold())
+            if identity in identities or any(
+                identity in previous.parents or previous in identity.parents for previous in identities
+            ):
                 msg = f"Export destinations collide: {target.path}"
                 raise ValueError(msg)
             identities.add(identity)
+            parent = target.path.parent
+            for ancestor in (parent, *parent.parents):
+                if os.path.lexists(ancestor) and not ancestor.is_dir():
+                    msg = f"Report destination parent is not a directory: {ancestor}"
+                    raise NotADirectoryError(msg)
+            # Compare existing parent directory identities as well as resolved path spellings.
+            parents = parents_by_name.setdefault(target.path.name.casefold(), [])
+            if parent.is_dir() and any(other.is_dir() and parent.samefile(other) for other in parents):
+                msg = f"Export destinations collide: {target.path}"
+                raise ValueError(msg)
+            parents.append(parent)
             if os.path.lexists(target.path):
                 msg = f"Report already exists: {target.path}"
                 raise FileExistsError(msg)
@@ -430,7 +460,6 @@ class ExcelExporter:
         include_data_dictionary: bool,
         metadata: Mapping[str, str] | None,
         *,
-        existing_handle: BinaryIO | None = None,
         workbook_options: WorkbookOptions | None = None,
     ) -> None:
         logger.debug("Staging {} report for {}", target.kind, target.path)
@@ -456,7 +485,7 @@ class ExcelExporter:
             )
             sheets.append(DATA_DICTIONARY_SHEET_NAME)
         with (
-            nullcontext(existing_handle) if existing_handle is not None else temporary.open("xb") as handle,
+            temporary.open("wb") as handle,
             pd.ExcelWriter(path=handle, engine="openpyxl") as writer,
         ):
             # Keep a valid sheet even if the first DataFrame write fails, so close preserves the original error.

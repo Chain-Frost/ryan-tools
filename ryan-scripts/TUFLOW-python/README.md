@@ -13,6 +13,16 @@ The `gis_processing/apply_qgis_styles_to_results.py` wrapper leaves `1d_ccA`
 layers, including those inside `Results1D.gpkg`, to the built-in styling in
 the TUFLOW QGIS plugin. It does not style these layers by default.
 
+## Raster source provenance
+
+The configurable maximum wrapper accepts `--source` / `--no-source`; its
+editable `WRITE_SOURCE_RASTERS` default is false. The maintained median wrapper
+also accepts `--style-source` to create adjacent QGIS duration styles from the
+original-input legends. Styling is opt-in, refuses existing QML files and only
+uses outputs planned by that run. See the
+[native raster operation guide](../../docs/ASC_TO_ASC_NATIVE_OPERATIONS.md)
+for source selection, NoData and partial-failure behaviour.
+
 ## Input checker reports
 
 The simulation runner reports matching input findings once across runs, with
@@ -660,7 +670,11 @@ are reported individually with their full path and recorded diagnostic reason,
 and the partial report retains those diagnostic rows. `--no-live-dashboard`
 retains ordinary logging without changing file selection, result calculations
 or export formats.
-An empty selection or no matching data is a successful skip without output.
+Use `--paths-to-process` to select one or more input roots, with relative paths
+based on `WORKING_DIR`. A missing or non-directory root fails the scan, including
+when other roots are valid. Stability accepts `PO`, `Q`, and `all` for
+`--result-types`. An unsupported family fails discovery.
+A valid scan with no matching files is a successful skip without output.
 Worker or exporter failures are logged, marked FAILED, and give nonzero exit
 without claiming a completed report. Existing output collisions remain protected
 by the shared exporter. Headless use adds `--no-pause`; do not confuse console
@@ -670,7 +684,7 @@ pausing with live-render enablement.
 
 PO and POMM combinations refuse export when any discovered input fails or its
 processing outcome is missing. The shared worker pipeline logs every failed CSV
-with its full source path and available input-health/rejection reason; one-task
+with its full source path and available input-health/rejection reason. The
 closure-duration and POMM mean/median reports print a full-path failure
 summary before returning failure. Successfully filtered-out files remain skips.
 The combination dashboard keeps names and details to a single ellipsized line
@@ -694,11 +708,11 @@ publication. An empty report is SKIPPED (exit 0); a processing/export
 exception is FAILED (nonzero exit). Existing mean/median selection, closure
 duration mathematics, filenames and raw CSV/Parquet sidecars are unchanged.
 
-The POMM and closure workflows currently display **one overall task**, not
-unverified per-file success counts. Complete partial-input failure attribution
-awaits the shared processor/discovery outcome contracts in #195/#219/#223,
-and calculation correctness remains owned by #216/#217/#215. Do not interpret
-a workflow SUCCESS as independent native TUFLOW or project-data acceptance.
+Each discovered CSV gets a row with its processing outcome and asynchronously
+collected file size. Files excluded by a location filter can produce a valid
+skip. A failed or missing file outcome blocks report publication and the
+console retains the full source diagnostics. The workflow status is reported
+after aggregation and export.
 
 ## Culvert, PO and POMM result dashboards
 
@@ -1161,6 +1175,17 @@ or change `ROOT_DIR` in the script.
   **Do not enable both apply and restore mode at once.** The script refuses to run when both
   switches are `True`, before reading manifests or changing files. Reset both switches to
   `False` before a fresh scan.
+- Fresh scans also compare eligible `.gpkg` pairs whose filenames share the same stem after replacing one unambiguous
+  `TPnn` token and removing a trailing `_Check` filename suffix. Layer names must carry those exact filename-derived
+  prefixes; all remaining layer names must map one-to-one. The read-only comparison checks SQLite schema and CRS
+  metadata, non-layer metadata, typed row multisets (including `NULL`s and repeated rows), and geometry values after
+  validating GeoPackage geometry headers and normalizing WKB byte order. Valid `gpkg_contents.last_change` timestamps
+  and RTree internal node storage are the only exclusions. Unsupported content, ambiguous names, SQLite sidecars or
+  comparison errors are reported as unproven. Cleanly closed WAL-mode databases are also refused before SQLite opens
+  them; compare quiescent rollback-journal files only. Unsupported geometry dimensions are refused rather than
+  silently dropping ordinates. These matches appear in a separate report section and never enter
+  deletion proposals, placeholders, apply or restore workflows. Rows stream in batches to a temporary disk-backed
+  index to bound memory; large files and network paths may take substantial time.
 - **Default `COMPARE_ACROSS_CHECK_FOLDERS = True`:** keep one copy of each content group across all scanned
   folders. With `False`, keep one representative in each check folder instead.
 - **Default `INCLUDE_RASTER_FILES = True`:** GeoTIFFs and auxiliary files are included. Set `False` to
@@ -1288,8 +1313,7 @@ same-minute generated filenames and sanitized sheet-name collisions. All files
 are staged before publication; writer failures produce no completed reports. A
 later publication failure retains and identifies any reports already published,
 and the wrapper returns failure. Choose another output directory/name or move
-previous reports before rerunning. Publication requires filesystem hard-link
-support; live mapped/UNC acceptance is separate. See the
+previous reports before rerunning. Publication uses Windows no-replace rename or POSIX hard links; unsupported filesystems fail closed. See the
 [shared output contract](../../ryan_library/functions/excel_export.md) and
 [#194 work record](../../docs/work/2026-11-04-result-export-safety-194.md).
 

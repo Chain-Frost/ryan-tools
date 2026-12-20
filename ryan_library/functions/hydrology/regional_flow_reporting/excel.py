@@ -13,6 +13,10 @@ from tempfile import TemporaryDirectory
 from typing import Any, cast
 from zipfile import ZipFile
 
+import pandas as pd
+
+from ...excel_export import ExcelExporter, WorkbookOptions
+from .presentation import NEW_COLUMNS, design_report, event_label
 from .report import (
     BLOCKED_STATUSES,
     METHOD_LABELS,
@@ -25,7 +29,7 @@ from .report import (
     sha,
 )
 
-REPORT_VERSION = "0.1.1-review"
+REPORT_VERSION = "0.1.2-review"
 NAME = "regional_flow_report.xlsx"
 MANIFEST = "report_manifest.json"
 HEADER_ROW = 4
@@ -64,6 +68,13 @@ def put(cell: Any, value: Cell) -> None:
 # The source keys remain stable. Only workbook headings and initial visibility change.
 HEADINGS = {
     "catchment_id": "Catchment",
+    "event": "Event",
+    "rffe_flow_m3s": "RFFE import (m³/s)",
+    "recorded_value": "Recorded value / constant",
+    "reference_id": "Reference ID / location",
+    "source_link": "Source URL",
+    "evidence_status": "Role and evidence status",
+    "location": "Page / section / equation",
     "method": "Method ID",
     "method_label": "Method",
     "summary_review": "Review",
@@ -133,7 +144,7 @@ HEADINGS = {
 def heading(key: str) -> str:
     match = re.fullmatch(r"(Q|status)_(\d+)_(source_ARI_yr|annual_AEP_pct)(?:_m3s)?", key)
     if match:
-        event = match[2] + (" yr" if match[3] == "source_ARI_yr" else "%")
+        event = event_label(int(match[2]) if match[3] == "source_ARI_yr" else 100 // int(match[2]))
         return event if match[1] == "Q" else event + " status code"
     return HEADINGS.get(key, key.replace("_", " ").capitalize())
 
@@ -170,7 +181,7 @@ def presentation(sheet: Sheet) -> tuple[Sheet, int]:
     elif sheet.name == "Optional RFFP Max":
         front = (
             "catchment_id",
-            "source_ari_years",
+            "event",
             "flow_2000_m3s",
             "flow_2006_m3s",
             "combined_flow_m3s",
@@ -180,6 +191,8 @@ def presentation(sheet: Sheet) -> tuple[Sheet, int]:
         )
     elif sheet.name == "RFFE Requests":
         front = ("catchment_id", "status_label", "reason")
+    elif sheet.name in {"Flavell 2000", "Flavell 2006"}:
+        return sheet, len(keys) - 2
     else:
         return sheet, len(keys)
     columns = (*front, *(key for key in keys if key not in front))
@@ -194,6 +207,8 @@ def presentation(sheet: Sheet) -> tuple[Sheet, int]:
         record["status_label"] = STATUS_LABELS.get(str(status), status)
         record["controller_label"] = METHOD_LABELS.get(str(controller), controller)
         record["region_label"] = region.replace("_", " ").capitalize() if isinstance(region, str) else region
+        if sheet.name == "Optional RFFP Max":
+            record["event"] = event_label(int(float(str(record["source_ari_years"]))))
         result.append(tuple(record[key] for key in columns))
     note = sheet.note
     if sheet.name not in {"Flavell Summary", "RFFE Summary"}:
@@ -218,15 +233,18 @@ def same(actual: Cell, expected: Cell) -> bool:
     return actual == expected and (expected is not None or actual is None)
 
 
-def write_workbook(report: Report, path: Path) -> str:  # noqa: C901 - retain the benchmarked validation and calculation order
-    """Create and independently reopen the source snapshot in a private staging directory."""
-    if path.exists():
-        raise FileExistsError(path)
-    xlsx = dependencies()
+TAB_COLOURS = {
+    **dict.fromkeys(("Regional Flow Summary", "Review", "Optional RFFP Max"), "24777D"),
+    **dict.fromkeys(("Catchments", "Flavell 2000", "Flavell 2006", "Method notes"), "637B93"),
+    **dict.fromkeys(("Method inventory", "Held screening"), "BD8737"),
+    "References": "756A95",
+}
+
+
+def _style_workbook(report: Report, book: Any) -> None:  # noqa: C901 - preserve the reviewed presentation layout
+    """Apply the reviewed layout to the shared writer's populated workbook."""
     styles: Any = import_module("openpyxl.styles")
     utils: Any = import_module("openpyxl.utils")
-    book = xlsx.Workbook()
-    book.remove(book.active)
     book.properties.creator = "Regional Flow Reporting (experimental)"
     book.properties.title = "Regional flow comparison — engineering review required"
     for original in report.sheets:
@@ -234,24 +252,26 @@ def write_workbook(report: Report, path: Path) -> str:  # noqa: C901 - retain th
         if len(sheet.rows) + HEADER_ROW > MAX_ROWS or len(sheet.columns) > MAX_COLUMNS:
             msg = f"{sheet.name}: exceeds Excel limits; no alternate format silently substituted"
             raise ValueError(msg)
-        ws = book.create_sheet(sheet.name)
+        ws = book[sheet.name]
+        ws.insert_rows(1, HEADER_ROW - 1)
         ws.sheet_view.showGridLines = False
         ws.freeze_panes = "C5" if visible > 3 else "B5"
         ws.sheet_view.zoomScale = 90
-        ws.sheet_properties.tabColor = (
-            "267C83" if sheet.name.endswith("Summary") else ("C58F3C" if sheet.name == "Review" else "8499A7")
-        )
+        colour = TAB_COLOURS.get(sheet.name, "A4A4A4")
+        ws.sheet_properties.tabColor = colour
         ws.sheet_properties.outlinePr.summaryRight = False
         ws.sheet_view.showOutlineSymbols = True
         put(ws.cell(1, 1), sheet.name)
-        ws.cell(1, 1).font = styles.Font(name="Calibri", size=14, bold=True, color="17324D")
-        ws.row_dimensions[1].height = 22
+        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=visible)
+        ws.cell(1, 1).font = styles.Font(name="Calibri", size=16, bold=True, color="FFFFFF")
+        ws.cell(1, 1).fill = styles.PatternFill("solid", fgColor=colour)
+        ws.row_dimensions[1].height = 30
         ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=visible)
         put(ws.cell(2, 1), sheet.note)
         ws.cell(2, 1).font = styles.Font(name="Calibri", size=10, bold=True, color="9C0006")
         ws.cell(2, 1).alignment = styles.Alignment(wrap_text=True, vertical="center")
-        ws.row_dimensions[2].height = 34 if sheet.name.endswith("Summary") else 38
-        ws.row_dimensions[HEADER_ROW].height = 24 if sheet.name.endswith("Summary") else 36
+        ws.row_dimensions[2].height = 46 if sheet.name.endswith("Summary") else 42
+        ws.row_dimensions[HEADER_ROW].height = 36
         for col, label in enumerate(sheet.columns, 1):
             values = [r[col - 1] for r in sheet.rows]
             width = min(
@@ -261,7 +281,23 @@ def write_workbook(report: Report, path: Path) -> str:  # noqa: C901 - retain th
                 ),
             )
             if label.startswith("Q_"):
-                width = 12
+                width = 16
+            elif label == "event":
+                width = 18
+            elif label == "section":
+                width = 25
+            elif label == "symbol":
+                width = 13
+            elif label == "unit":
+                width = 16
+            elif label == "recorded_value":
+                width = 20
+            elif label == "description":
+                width = 46
+            elif label == "equation":
+                width = 47
+            elif label == "reference_id":
+                width = 25
             elif label == "catchment_id" or label == "method_label":
                 width = min(24, max(17, width))
             elif label == "summary_review":
@@ -294,34 +330,47 @@ def write_workbook(report: Report, path: Path) -> str:  # noqa: C901 - retain th
             lines = 1
             for col, value in enumerate(row, 1):
                 cell = ws.cell(n, col)
-                put(cell, value)
+                if n == HEADER_ROW:
+                    put(cell, value)
                 cell.font = styles.Font(name="Calibri", size=10, color="243746")
                 cell.alignment = styles.Alignment(vertical="center", wrap_text=True)
                 label = sheet.columns[col - 1]
                 if n == HEADER_ROW:
-                    primary = sheet.name.endswith("Summary") and col <= visible
-                    cell.fill = styles.PatternFill("solid", fgColor="267C83" if primary else "D9E5ED")
+                    primary = col <= visible
+                    cell.fill = styles.PatternFill("solid", fgColor=colour if primary else "D9E5ED")
                     cell.font = styles.Font(name="Calibri", size=10, bold=True, color="FFFFFF" if primary else "17324D")
-                elif isinstance(value, float):
+                else:
+                    cell.fill = styles.PatternFill("solid", fgColor="F0F4F5" if n % 2 == 0 else "FFFFFF")
+                if n > HEADER_ROW and isinstance(value, float):
                     # Display readable flow precision; never round stored numbers.
                     if value != 0.0 and (abs(value) < 0.0001 or (label.endswith("_m3s") and abs(value) < 0.001)):
                         cell.number_format = "0.000000E+00"
-                    elif label.startswith("Q_") and abs(value) >= 1.0:
+                    elif (
+                        label.startswith("Q_") or (sheet.name == "Regional Flow Summary" and label.endswith("_m3s"))
+                    ) and abs(value) >= 1.0:
                         # The front table is report-ready; exact numbers stay in detail and in stored cells.
                         cell.number_format = "#,##0.0"
                     elif label.startswith("Q_") or label.endswith("_m3s"):
                         cell.number_format = "#,##0.000"
                     else:
                         cell.number_format = "General"
-                elif value is None and label.startswith("Q_"):
+                elif n > HEADER_ROW and value is None and (label.startswith("Q_") or label.endswith("_m3s")):
                     cell.fill = styles.PatternFill("solid", fgColor="FFF0CF")
-                elif label == "summary_review" and isinstance(value, str):
-                    if value.startswith("No results:") or "/6 available:" in value or "Extrapolated" in value:
+                elif n > HEADER_ROW and label == "summary_review" and isinstance(value, str):
+                    if (
+                        value.startswith("No results:")
+                        or "/6 available:" in value
+                        or "Extrapolated" in value
+                        or (
+                            sheet.name == "Regional Flow Summary"
+                            and any(row[i] is None for i, key in enumerate(sheet.columns) if key.endswith("_m3s"))
+                        )
+                    ):
                         cell.fill = styles.PatternFill("solid", fgColor="FFF0CF")
                         cell.font = styles.Font(name="Calibri", size=10, bold=True, color="864600")
                     else:
                         cell.fill = styles.PatternFill("solid", fgColor="EAF0F4")
-                elif isinstance(value, str) and ("status" in label or value == REPORT_STATUS):
+                elif n > HEADER_ROW and isinstance(value, str) and ("status" in label or value == REPORT_STATUS):
                     if value in {
                         "CALCULATED_REVIEW",
                         "EXTERNAL_RESULT_REVIEW",
@@ -347,6 +396,11 @@ def write_workbook(report: Report, path: Path) -> str:  # noqa: C901 - retain th
                     and row[0] != sheet.rows[n - HEADER_ROW - 2][0]
                 ):
                     cell.border = styles.Border(top=styles.Side(style="thin", color="B8CBD1"))
+                if n > HEADER_ROW + 1 and "section" in sheet.columns:
+                    index = sheet.columns.index("section")
+                    previous = sheet.rows[n - HEADER_ROW - 2]
+                    if row[index] != previous[index] or (sheet.columns[0] == "catchment_id" and row[0] != previous[0]):
+                        cell.border = styles.Border(top=styles.Side(style="medium", color=colour))
                 if n > HEADER_ROW and isinstance(value, str) and col <= visible:
                     width = ws.column_dimensions[utils.get_column_letter(col)].width
                     lines = max(
@@ -363,13 +417,38 @@ def write_workbook(report: Report, path: Path) -> str:  # noqa: C901 - retain th
         ws.page_setup.orientation = "landscape"
         ws.page_setup.fitToWidth = 1
         ws.page_setup.fitToHeight = 0
-    book.save(path)
-    book.close()
-    verify_workbook(report, path)
+
+
+def write_workbook(report: Report, path: Path) -> str:
+    """Use the shared verified exporter and retain the regional layout/round-trip contract."""
+    if path.exists() or path.is_symlink():
+        raise FileExistsError(path)
+    xlsx = dependencies()
+    sheets = [presentation(original)[0] for original in report.sheets]
+    for sheet in sheets:
+        if len(sheet.rows) + HEADER_ROW > MAX_ROWS or len(sheet.columns) > MAX_COLUMNS:
+            msg = f"{sheet.name}: exceeds Excel limits; no alternate format silently substituted"
+            raise ValueError(msg)
+    frames = [
+        pd.DataFrame(
+            [[literal(value) for value in row] for row in sheet.rows], columns=list(sheet.columns), dtype=object
+        )
+        for sheet in sheets
+    ]
+    ExcelExporter().export_dataframes(
+        {"regional": {"dataframes": frames, "sheets": [sheet.name for sheet in sheets]}},
+        output_directory=path.parent,
+        file_name=path.name,
+        auto_adjust_width=False,
+        workbook_options=WorkbookOptions(
+            customise=lambda book: _style_workbook(report, book),
+            verify=lambda staged: verify_workbook(report, staged),
+        ),
+    )
     return str(xlsx.__version__)
 
 
-def verify_workbook(report: Report, path: Path) -> None:  # noqa: C901 - retain the benchmarked validation and calculation order
+def verify_workbook(report: Report, path: Path) -> None:  # noqa: C901 - preserve the reviewed validation order
     """Verify all headings and data, types, pane/filter structure, and absence of executable cells."""
     xlsx = dependencies()
     with ZipFile(path) as archive:
@@ -380,6 +459,9 @@ def verify_workbook(report: Report, path: Path) -> None:  # noqa: C901 - retain 
     try:
         if book.sheetnames != [s.name for s in report.sheets]:
             msg = "exported sheet names/order mismatch"
+            raise ValueError(msg)
+        if "Regional Flow Summary" in book.sheetnames and book.active.title != "Regional Flow Summary":
+            msg = "generated report must open on Regional Flow Summary"
             raise ValueError(msg)
         for original in report.sheets:
             sheet, visible = presentation(original)
@@ -415,6 +497,29 @@ def verify_workbook(report: Report, path: Path) -> None:  # noqa: C901 - retain 
         book.close()
 
 
+def presentation_dictionary(report: Report) -> Sheet:
+    """Reuse the upstream builder for every original source sheet; describe new view-only keys locally."""
+    from .dictionary import dictionary_sheet
+
+    displayed = tuple(presentation(s)[0] for s in report.sheets)
+    originals = tuple(
+        replace(s, columns=tuple(k for k in s.columns if k not in NEW_COLUMNS), rows=())
+        for s in displayed
+        if any(k not in NEW_COLUMNS for k in s.columns)
+    )
+    dictionary = dictionary_sheet(originals, heading)
+    original_rows = {(row[0], row[2]): row for row in dictionary.rows}
+    rows: list[tuple[Cell, ...]] = []
+    for sheet in displayed:
+        for key in sheet.columns:
+            if key in NEW_COLUMNS:
+                description, value_type = NEW_COLUMNS[key]
+                rows.append((sheet.name, heading(key), key, description, value_type))
+            else:
+                rows.append(original_rows[sheet.name, key])
+    return replace(dictionary, rows=tuple(rows))
+
+
 def export(
     source: Path,
     output: Path,
@@ -442,10 +547,9 @@ def export(
 
         sheets, review_hash = review_sheets(integration_results, source_report.manifest_sha256)
         report = replace(report, sheets=(*report.sheets, *sheets))
+    report = design_report(report)
     if data_dictionary:
-        from .dictionary import dictionary_sheet
-
-        dictionary = dictionary_sheet(tuple(presentation(s)[0] for s in report.sheets), heading)
+        dictionary = presentation_dictionary(report)
         report = replace(report, sheets=(*report.sheets, dictionary))
     with TemporaryDirectory(prefix="regional-flow-report-") as temporary:
         staged = Path(temporary) / NAME

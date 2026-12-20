@@ -83,3 +83,7 @@ passed five tests, adding one failed-cleanup case (22 distinct tests). Ruff lint
 passed. Fresh hosted package, strict typing, Windows and review gates are still required for
 the reconciled #405 head; native Excel/SMB acceptance remains separate. Retain #403 until the
 stack passes and merges; preserve Git history by merging #405 into #418 before the latter lands.
+
+### 2026-12-20 – stack integration
+
+#405 exact-head independent review passed, and its 22 focused Linux tests and Ruff checks passed in the preceding session. No separate hosted run appeared on the stacked PR. Squash-merged into #418 at `0b849f28` (repository prohibits merge commits through the PR merge endpoint). Regional workbook #419 has merged. Reconcile the entire culvert stack against main `89b27cf224d0b07a70bd01d87ac4550701312031` with only the fourteen intended paths changed; retain all main-only files and both programme register rows. Final integrated main-target CI and review are required before merging #414 to main. Native Excel/SMB remains separate; #48 is not a gate.

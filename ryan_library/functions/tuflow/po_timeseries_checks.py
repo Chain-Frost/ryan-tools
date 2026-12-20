@@ -19,6 +19,7 @@ from pandas import DataFrame, Series
 from ryan_library.classes import tuflow_string_classes as tsc
 
 from .sample_validity import clean_hydraulic_samples
+from .wrapper_helpers import validate_discovery_settings
 
 # TODO: make it more like the other orchestrators for options etc. I don't think it is using the common pipeline either.
 
@@ -237,7 +238,9 @@ def _rejection_summary(reasons: dict[str, int]) -> str:
     return ", ".join(f"{reason}={count}" for reason, count in sorted(reasons.items()) if count)
 
 
-def _parse_po_csv(path: Path) -> tuple[PoCsvData | None, str | None, bool]:
+def _parse_po_csv(
+    path: Path, config: PeakCheckConfig | StabilityCheckConfig | None = None
+) -> tuple[PoCsvData | None, str | None, bool]:
     try:
         if path.stat().st_size == 0:
             return None, "EMPTY_FILE", True
@@ -247,14 +250,46 @@ def _parse_po_csv(path: Path) -> tuple[PoCsvData | None, str | None, bool]:
     try:
         if _has_malformed_width(path):
             return None, "MALFORMED_ROW", True
-        df: DataFrame = pd.read_csv(
-            filepath_or_buffer=path,
-            header=[0, 1],
-            low_memory=False,
-            dtype=str,
-            on_bad_lines="error",
-            engine="c",
-        )
+        if config is None:
+            df: DataFrame = pd.read_csv(
+                filepath_or_buffer=path,
+                header=[0, 1],
+                low_memory=False,
+                dtype=str,
+                on_bad_lines="error",
+                engine="c",
+            )
+        else:
+            # QA reports diagnose only requested series, unlike POProcessor's
+            # whole-file rejection accounting. Preserve pandas' two-row header
+            # labels (including duplicate/unnamed labels) before projecting.
+            header = pd.read_csv(path, header=[0, 1], nrows=0, dtype=str, engine="c")
+            if not isinstance(header.columns, pd.MultiIndex):
+                return None, "BAD_HEADER", True
+            dtype_include = _normalize_filter(config.datatype_include, config.datatype_case_sensitive)
+            loc_include = _normalize_filter(config.location_include, config.location_case_sensitive)
+            loc_exclude = _normalize_filter(config.location_exclude, config.location_case_sensitive)
+            # Retain descriptor and time even when there are no matching
+            # measurements, so malformed clocks cannot become normal skips.
+            positions = list(range(min(2, len(header.columns))))
+            for j, (dtype_name, loc_name) in enumerate(header.columns[2:], start=2):
+                dtype_str = "" if pd.isna(dtype_name) else str(dtype_name).strip()
+                loc_str = "" if pd.isna(loc_name) else str(loc_name).strip()
+                if _datatype_allowed(dtype_str, dtype_include, config.datatype_case_sensitive) and _location_allowed(
+                    loc_str, loc_include, loc_exclude, config.location_case_sensitive
+                ):
+                    positions.append(j)
+            # Read the original two header records as ordinary rows. Dropping
+            # those records rather than using physical-line skiprows preserves
+            # quoted multiline fields and the parser's blank-line handling.
+            df = (
+                pd.read_csv(
+                    path, header=None, usecols=positions, dtype=str, low_memory=False, on_bad_lines="error", engine="c"
+                )
+                .iloc[2:]
+                .reset_index(drop=True)
+            )
+            df.columns = header.columns[positions]
     except pd.errors.EmptyDataError:
         return None, "NO_COLUMNS", True
     except UnicodeDecodeError:
@@ -564,7 +599,7 @@ def analyze_peak_csv(path: Path, config: PeakCheckConfig) -> list[PeakCheckResul
     run_meta: dict[str, str] = parse_run_meta_from_filename(path)
     run_code: str = run_meta.get("trim_run_code", path.stem)
 
-    parsed, parse_status, emit_row = _parse_po_csv(path=path)
+    parsed, parse_status, emit_row = _parse_po_csv(path=path, config=config)
     if parsed is None:
         if parse_status is not None and emit_row:
             results.append(
@@ -731,7 +766,7 @@ def analyze_stability_csv(path: Path, config: StabilityCheckConfig) -> list[Stab
     run_meta: dict[str, str] = parse_run_meta_from_filename(path)
     run_code: str = run_meta.get("trim_run_code", path.stem)
 
-    parsed, parse_status, emit_row = _parse_po_csv(path=path)
+    parsed, parse_status, emit_row = _parse_po_csv(path=path, config=config)
     if parsed is None:
         if parse_status is not None and emit_row:
             results.append(
@@ -866,10 +901,10 @@ def _flatten_result(result: PeakCheckResult | StabilityCheckResult) -> dict[str,
 
 
 def normalize_result_types(
-    result_types: Sequence[str] | None, accepted: tuple[str, ...], default: tuple[str, ...]
+    result_types: Sequence[str] | None, accepted: tuple[str, ...], default: tuple[str, ...], *, strict: bool = False
 ) -> tuple[str, ...]:
-    """Normalize and validate a list of result types (e.g. ['PO', 'Q'])."""
-    if not result_types:
+    """Normalize result families, rejecting explicit empty or invalid selections in strict mode."""
+    if result_types is None:
         return default
 
     normalized: list[str] = []
@@ -885,11 +920,19 @@ def normalize_result_types(
             continue
         canonical: str | None = accepted_lookup.get(value.lower())
         if canonical is None:
-            logger.warning(f"Skipping unsupported result type '{value}'. Accepted values: {', '.join(accepted)}, all.")
+            if strict:
+                message = f"Unsupported timeseries result type {value!r}; accepted: {', '.join(accepted)}, all"
+                raise ValueError(message)
+            logger.warning(
+                "Skipping unsupported result type '{}'. Accepted values: {}, all.", value, ", ".join(accepted)
+            )
             continue
         if canonical not in normalized:
             normalized.append(canonical)
 
+    if strict and not normalized:
+        message = "No timeseries result types selected"
+        raise ValueError(message)
     return tuple(normalized) or default
 
 
@@ -898,14 +941,17 @@ def collect_timeseries_files(
     result_types: Sequence[str],
     result_type_globs: dict[str, str],
 ) -> list[tuple[Path, str]]:
-    """Find timeseries files across multiple result types."""
+    """Find timeseries files across multiple result types, rejecting invalid input roots."""
+    validate_discovery_settings(
+        paths_to_process=paths_to_process,
+        selected_data_types=result_types,
+        accepted_data_types=result_type_globs.keys(),
+        context="TUFLOW timeseries CSV discovery",
+    )
     files: list[tuple[Path, str]] = []
     seen: set[tuple[Path, str]] = set()
     for root in paths_to_process:
-        path = Path(root)
-        if not path.is_dir():
-            logger.warning(f"Skipping non-directory path: {path}")
-            continue
+        path = Path(root).expanduser()
         for result_type in result_types:
             csv_glob: str = result_type_globs.get(result_type, "")
             if not csv_glob:
@@ -921,19 +967,7 @@ def collect_timeseries_files(
 
 def collect_po_csv_files(paths_to_process: Sequence[Path], csv_glob: str) -> list[Path]:
     """Find PO CSV files matching a glob."""
-    files: list[Path] = []
-    seen: set[Path] = set()
-    for root in paths_to_process:
-        path = Path(root)
-        if not path.is_dir():
-            logger.warning(f"Skipping non-directory path: {path}")
-            continue
-        for match in path.rglob(csv_glob):
-            if match in seen:
-                continue
-            seen.add(match)
-            files.append(match)
-    return sorted(files)
+    return [path for path, _ in collect_timeseries_files(paths_to_process, ("PO",), {"PO": csv_glob})]
 
 
 def order_dataframe_columns(df: pd.DataFrame, first_cols: list[str]) -> pd.DataFrame:

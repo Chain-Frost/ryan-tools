@@ -15,8 +15,9 @@ import threading
 import traceback
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
-from multiprocessing import Process, Queue
+from multiprocessing import Event, Process, Queue, RawValue
 from pathlib import Path
+from queue import Empty
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, ClassVar, TypedDict, cast
 
@@ -26,6 +27,7 @@ LOG_FORMAT = "{time:YYYY-MM-DD HH:mm:ss.SSS} | {level:<8} | {module}:{function}:
 CONSOLE_FORMAT = "<green>{time:HH:mm:ss}</green> | <level>{level}</level> | {module}:{function}:{line} - {message}"
 FILE_FORMAT = "{time:YYYY-MM-DD HH:mm:ss.SSS} | {level:<8} | {module}:{function}:{line} - {message}"
 FORWARDED_CONSOLE_FORMAT = "<green>{time:HH:mm:ss}</green> | <level>{level}</level> | {message}"
+COMPACT_FORWARDED_CONSOLE_FORMAT = "<green>{time:HH:mm:ss}</green> | <level>{level}</level> | {extra[console_message]}"
 FORWARDED_FILE_FORMAT = "{time:YYYY-MM-DD HH:mm:ss.SSS} | {level:<8} | {message}"
 NOTEBOOK_FORMAT = "<level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan> - <level>{message}</level>"
 CONSOLE_COLORIZE = True
@@ -34,9 +36,11 @@ RETENTION = "10 days"
 COMPRESSION = "zip"
 DIAGNOSE = False
 LISTENER_SHUTDOWN_TIMEOUT_SECONDS = 5.0
+_LISTENER_HEARTBEAT = b"\x00"
 
 
 if TYPE_CHECKING:
+    from multiprocessing.pool import Pool as WorkerPool
     from multiprocessing.queues import Queue as MPQueue
 
 
@@ -54,9 +58,13 @@ class SerializedLogRecord(TypedDict):
 class LogQueue:
     """Picklable queue plus the minimum level required by downstream sinks."""
 
-    def __init__(self, *, capture_log_level: str) -> None:
+    def __init__(self, *, capture_log_level: str, console_flush_event: Any | None = None) -> None:
         self.capture_log_level: str = normalize_log_level(capture_log_level)
         self._queue: MPQueue[bytes | None] = cast("MPQueue[bytes | None]", Queue())
+        self._console_flush_event: Any | None = console_flush_event
+        # Listener is the only writer. Lock-free progress avoids introducing
+        # another lock that a failed listener could permanently hold.
+        self._listener_progress = RawValue("L", 0)
 
     def put(self, item: bytes | None) -> None:
         """Put a serialized record or shutdown sentinel on the queue."""
@@ -66,6 +74,42 @@ class LogQueue:
         """Return the next serialized record or shutdown sentinel."""
         return self._queue.get()
 
+    def listener_progress(self) -> int:
+        """Return the listener's consumed-record counter for shutdown monitoring."""
+        return int(self._listener_progress.value)
+
+    def note_listener_progress(self) -> None:
+        """Record progress from the sole listener process."""
+        self._listener_progress.value += 1
+
+    def request_listener_heartbeat(self) -> None:
+        """Request a silent acknowledgement even when no real records are queued."""
+        self.put(_LISTENER_HEARTBEAT)
+
+    def flush_console(self, *, timeout_seconds: float = LISTENER_SHUTDOWN_TIMEOUT_SECONDS) -> bool:
+        """Wait for prior logs to reach the parent's terminal sink, if enabled.
+
+        This barrier is issued only after workers have finished producing their
+        records; otherwise cross-process producer ordering is not guaranteed.
+        """
+        if self._console_flush_event is None:
+            return True
+        self._console_flush_event.clear()
+        self.put(b"")  # Reserved flush marker; real Loguru records are nonempty pickle payloads.
+        return bool(self._console_flush_event.wait(timeout=timeout_seconds))
+
+    @contextmanager
+    def drain_console_on_exit(self) -> Generator[None]:
+        """Drain outstanding console lines before Rich releases its live frame."""
+        try:
+            yield
+        finally:
+            self.flush_console()
+
+    def notify_console_flushed(self) -> None:
+        if self._console_flush_event is not None:
+            self._console_flush_event.set()
+
     def close(self) -> None:
         """Close the producer side of the queue."""
         self._queue.close()
@@ -73,6 +117,10 @@ class LogQueue:
     def join_thread(self) -> None:
         """Wait for the queue feeder thread to flush pending records."""
         self._queue.join_thread()
+
+    def cancel_join_thread(self) -> None:
+        """Abandon pending records when their receiving process has failed."""
+        self._queue.cancel_join_thread()
 
 
 def normalize_log_level(level: str) -> str:
@@ -281,33 +329,115 @@ def configure_notebook_logging(
         add_file_sink(log_file=log_file, file_log_level=normalized_file_level)
 
 
+class _ParentConsoleQueueSink:
+    """Send listener-formatted console messages back to the parent process."""
+
+    def __init__(self, output_queue: MPQueue[str | bytes | None], *, is_terminal: bool) -> None:
+        self.output_queue: MPQueue[str | bytes | None] = output_queue
+        self._is_terminal: bool = is_terminal
+
+    def write(self, message: str) -> None:
+        self.output_queue.put(message)
+
+    def flush(self) -> None:
+        """Satisfy Loguru's file-like sink interface."""
+
+    def isatty(self) -> bool:
+        """Preserve the parent's ANSI capability while formatting in the listener."""
+        return self._is_terminal
+
+
+def _relay_parent_console(output_queue: MPQueue[str | bytes | None], queue: LogQueue) -> None:
+    """Serialize listener messages through Rich, coalescing short bursts.
+
+    Formatting and order are preserved. Eight queued records share one Rich
+    redraw at most, preventing thousands of full-panel redraws for large runs.
+    Control markers are handled only after every preceding line is printed.
+    """
+    while True:
+        message = output_queue.get()
+        if message is None:
+            return
+        if isinstance(message, bytes):
+            queue.notify_console_flushed()
+            continue
+
+        records: list[str] = [message]
+        control: object = object()
+        for _ in range(7):
+            try:
+                next_message = output_queue.get_nowait()
+            except Empty:
+                break
+            if isinstance(next_message, str):
+                records.append(next_message)
+            else:
+                control = next_message
+                break
+
+        _write_stdout("".join(records))
+        if control is None:
+            return
+        if isinstance(control, bytes):
+            queue.notify_console_flushed()
+
+
 def listener_process(
     queue: LogQueue,
     log_file: str | None = None,
     console_log_level: str = "INFO",
     file_log_level: str = "INFO",
+    *,
+    console_include_source: bool = True,
+    console_output_queue: MPQueue[str | bytes | None] | None = None,
+    console_is_terminal: bool = False,
 ) -> None:
-    """Receive trusted worker records and render them through listener sinks."""
+    """Receive worker records and render file/console sinks independently."""
     reset_logging()
     if log_file:
         _add_file_sink(log_file=log_file, level=file_log_level, forwarded=True)
-    _add_console_sink(level=console_log_level, forwarded=True)
+    _add_console_sink(
+        level=console_log_level,
+        forwarded=True,
+        format_string=None if console_include_source else COMPACT_FORWARDED_CONSOLE_FORMAT,
+        sink=(
+            _ParentConsoleQueueSink(console_output_queue, is_terminal=console_is_terminal)
+            if console_output_queue is not None
+            else None
+        ),
+    )
 
     while True:
         try:
             queue_item: bytes | None = queue.get()
             if queue_item is None:
                 break
+            queue.note_listener_progress()
+            if queue_item == _LISTENER_HEARTBEAT:
+                continue
+            if queue_item == b"":
+                # Listener is the only producer of the parent-console queue.
+                # Its empty-byte acknowledgement follows all earlier log lines.
+                if console_output_queue is not None:
+                    console_output_queue.put(b"")
+                else:
+                    queue.notify_console_flushed()
+                continue
 
             record: SerializedLogRecord = cast(
                 "SerializedLogRecord",
                 pickle.loads(queue_item),  # noqa: S301 - queue contains records from trusted local workers
             )
-            formatted_message: str = f"{record['module']}:{record['function']}:{record['line']} - {record['message']}"
+            console_message: str = record["message"]
             exception_text: str | None = record["exception"]
             if exception_text:
-                formatted_message = f"{formatted_message}\n{exception_text.rstrip()}"
-            logger.log(record["level"], formatted_message)
+                console_message = f"{console_message}\n{exception_text.rstrip()}"
+            formatted_message: str = f"{record['module']}:{record['function']}:{record['line']} - {console_message}"
+            if console_include_source:
+                logger.log(record["level"], formatted_message)
+            else:
+                # File sinks still receive the full source-rich message.
+                logger.bind(console_message=console_message).log(record["level"], formatted_message)
         except Exception:
             print("Error in logging listener:", file=sys.stderr)
             traceback.print_exc(file=sys.stderr)
@@ -376,13 +506,25 @@ class LoguruMultiprocessingLogger:
         with cls._context_lock:
             return cls._active_context is not None
 
+    @classmethod
+    def listener_for_queue(cls, queue: LogQueue) -> Process | None:
+        """Return the managed listener only for its own producer queue."""
+        with cls._context_lock:
+            active = cls._active_context
+            return active.listener if active is not None and active.queue is queue else None
+
     def __init__(
         self,
         log_file: str | None = None,
         console_log_level: str = "INFO",
         file_log_level: str = "INFO",
+        *,
+        console_include_source: bool = True,
+        console_in_parent: bool = False,
     ) -> None:
         self.log_file: str | None = log_file
+        self.console_include_source: bool = console_include_source
+        self.console_in_parent: bool = console_in_parent
         self.console_log_level: str = normalize_log_level(console_log_level)
         self.file_log_level: str = normalize_log_level(file_log_level)
         active_levels: list[str] = [self.console_log_level]
@@ -391,6 +533,8 @@ class LoguruMultiprocessingLogger:
         self.capture_log_level: str = minimum_log_level(*active_levels)
         self.queue: LogQueue | None = None
         self.listener: Process | None = None
+        self._console_output_queue: MPQueue[str | bytes | None] | None = None
+        self._console_thread: threading.Thread | None = None
         self._entered: bool = False
         self._shutdown: bool = False
         self._atexit_callback: Any = self.shutdown
@@ -407,18 +551,42 @@ class LoguruMultiprocessingLogger:
             self._entered = True
 
         try:
-            self.queue = LogQueue(capture_log_level=self.capture_log_level)
+            self.queue = LogQueue(
+                capture_log_level=self.capture_log_level,
+                console_flush_event=Event() if self.console_in_parent else None,
+            )
+            if self.console_in_parent:
+                self._console_output_queue = cast("MPQueue[str | bytes | None]", Queue())
+                self._console_thread = threading.Thread(
+                    target=_relay_parent_console,
+                    args=(self._console_output_queue, self.queue),
+                    name="ryan-log-console-relay",
+                    daemon=True,
+                )
             self.listener = Process(
                 target=listener_process,
                 args=(self.queue, self.log_file, self.console_log_level, self.file_log_level),
+                kwargs={
+                    "console_include_source": self.console_include_source,
+                    "console_output_queue": self._console_output_queue,
+                    "console_is_terminal": bool(getattr(sys.stdout, "isatty", lambda: False)()),
+                },
             )
             self.listener.start()
+            if self._console_thread is not None:
+                # Start the relay after spawning the listener: never fork a
+                # process while a console writer thread is already running.
+                self._console_thread.start()
             worker_configurer(queue=self.queue)
             atexit.register(self._atexit_callback)
             return self.queue
         except BaseException:
-            self._release_active_context()
-            self._close_queue()
+            self._terminate_listener()
+            try:
+                self._close_queue(discard_pending=True)
+            finally:
+                self._close_console_relay(discard_pending=True)
+                self._release_active_context()
             raise
 
     def __exit__(
@@ -434,48 +602,163 @@ class LoguruMultiprocessingLogger:
             if type(self)._active_context is self:
                 type(self)._active_context = None
 
-    def _close_queue(self) -> None:
+    def _close_queue(self, *, discard_pending: bool) -> None:
         if self.queue is None:
             return
+        # A terminated or failed listener cannot read remaining records. Its
+        # pipe may be full, or a terminated producer may own its write lock.
+        # Waiting for the feeder in either case would hang the process exit.
+        if discard_pending:
+            self.queue.cancel_join_thread()
         self.queue.close()
-        self.queue.join_thread()
+        if not discard_pending:
+            self.queue.join_thread()
         self.queue = None
+
+    def _close_console_relay(self, *, discard_pending: bool) -> None:
+        """Stop the parent-side writer only after the listener has finished."""
+        output_queue = self._console_output_queue
+        if output_queue is None:
+            return
+        output_queue.put(None)
+        if self._console_thread is not None:
+            if self._console_thread.ident is not None:
+                self._console_thread.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+                if self._console_thread.is_alive():
+                    sys.stderr.write(
+                        "Logging console relay did not stop cleanly; queued console messages may be lost.\n"
+                    )
+                    discard_pending = True
+            else:
+                discard_pending = True
+            self._console_thread = None
+        if discard_pending:
+            output_queue.cancel_join_thread()
+        output_queue.close()
+        if not discard_pending:
+            output_queue.join_thread()
+        self._console_output_queue = None
+
+    def _stop_listener(self) -> bool:
+        """Return whether the listener consumed its shutdown sentinel normally."""
+        if self.listener is None or self.queue is None:
+            return False
+        # Disable the current producer before sending its final queue marker.
+        reset_logging()
+        if self.listener.is_alive():
+            self.queue.put(None)
+            self.listener.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+            if self.listener.exitcode == 0:
+                return True
+        sys.stderr.write(
+            "Logging listener did not stop cleanly; terminating it if still running and some queued records may be lost.\n"
+        )
+        self._terminate_listener()
+        return False
+
+    def _terminate_listener(self) -> None:
+        """Reap even a POSIX listener that ignores SIGTERM before interpreter exit."""
+        listener = self.listener
+        if listener is None or not listener.is_alive():
+            return
+        listener.terminate()
+        listener.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+        if listener.is_alive():
+            listener.kill()
+            listener.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+            if listener.is_alive():
+                sys.stderr.write("Logging listener remained alive after forced shutdown.\n")
 
     def shutdown(self) -> None:
         """Drain and close logging resources; repeated calls are harmless."""
         if self._shutdown:
             return
         self._shutdown = True
+        clean_shutdown = False
         try:
             atexit.unregister(self._atexit_callback)
-            if self.listener is not None and self.listener.is_alive() and self.queue is not None:
-                self.queue.put(None)
-                self.listener.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
-                if self.listener.is_alive():
-                    sys.stderr.write(
-                        "Logging listener did not stop cleanly; terminating it and some queued records may be lost.\n"
-                    )
-                    self.listener.terminate()
-                    self.listener.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+            clean_shutdown = self._stop_listener()
             self.listener = None
-            reset_logging()
-            self._close_queue()
+            self._close_queue(discard_pending=not clean_shutdown)
         finally:
-            self._release_active_context()
+            try:
+                self._close_console_relay(discard_pending=not clean_shutdown)
+            finally:
+                self._release_active_context()
+
+
+def finish_worker_pool(pool: WorkerPool, log_queue: LogQueue | None) -> None:
+    """Finish a successful pool and preserve logs unless its listener stops responding.
+
+    Do not time-limit task processing or a healthy, progressing shutdown. This
+    monitor starts only after task results have been collected.
+    """
+    pool.close()
+    listener = LoguruMultiprocessingLogger.listener_for_queue(log_queue) if log_queue is not None else None
+    if listener is None or log_queue is None:
+        pool.join()
+        return
+
+    join_errors: list[BaseException] = []
+
+    def join_pool() -> None:
+        try:
+            pool.join()
+        except BaseException as error:
+            join_errors.append(error)
+
+    waiter = threading.Thread(target=join_pool, name="ryan-worker-pool-drain", daemon=True)
+    waiter.start()
+    # A heartbeat is consumed even when all workers have already stopped
+    # logging. A slow but progressing listener does not trigger termination.
+    progress = log_queue.listener_progress()
+    while waiter.is_alive() and listener.is_alive():
+        log_queue.request_listener_heartbeat()
+        waiter.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+        if not waiter.is_alive():
+            break
+        current = log_queue.listener_progress()
+        if current == progress:
+            break
+        progress = current
+
+    if waiter.is_alive():
+        sys.stderr.write(
+            "Logging listener stopped making progress while draining completed workers; "
+            "terminating their pool and some queued records may be lost.\n"
+        )
+        pool.terminate()
+        waiter.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+        if waiter.is_alive():
+            msg = "Worker pool did not stop after failed logging listener shutdown."
+            raise RuntimeError(msg)
+
+    if join_errors:
+        raise join_errors[0]
 
 
 def setup_logger(
     console_log_level: str = "INFO",
     log_file: str | None = None,
     file_log_level: str = "INFO",
+    *,
+    console_include_source: bool = True,
+    console_in_parent: bool = False,
 ) -> LoguruMultiprocessingLogger:
-    """Return a multiprocessing logging context with independent sink levels."""
+    """Configure independently formatted sinks and optional Rich-safe console relay.
+
+    The relay sends each formatted line from the listener process to a parent
+    thread that follows the current stdout. Rich's FileProxy then coordinates
+    console output with the active Live display. File logs stay in the listener.
+    """
     if log_file and not Path(log_file).is_absolute():
         log_file = str(Path.cwd() / log_file)
     return LoguruMultiprocessingLogger(
         log_file=log_file,
         console_log_level=console_log_level,
         file_log_level=file_log_level,
+        console_include_source=console_include_source,
+        console_in_parent=console_in_parent,
     )
 
 

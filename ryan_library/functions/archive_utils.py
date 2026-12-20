@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 import uuid
@@ -62,13 +63,7 @@ def archive_path_for_folder(folder: Path) -> Path:
 
 def _existing_archive_artifact(archive: Path) -> Path | None:
     """Detect archive and volume collisions, including case aliases and broken links."""
-    base = archive.name.casefold()
-    prefix = f"{base}."
-    for candidate in sorted(archive.parent.iterdir(), key=lambda path: path.name.casefold()):
-        name = candidate.name.casefold()
-        if name == base or (name.startswith(prefix) and name[len(prefix) :].isdigit()):
-            return candidate
-    return None
+    return min(_archive_artifacts(archive), key=lambda path: path.name.casefold(), default=None)
 
 
 def _same_file_identity(path: Path, original: os.stat_result) -> bool:
@@ -107,51 +102,124 @@ def _run_7zip_to_stage(
     staged_archive: Path,
     inputs: Sequence[str | Path],
     exclusions: Sequence[str],
-    max_part_size_gib: int | None,
+    max_part_size_bytes: int | None,
+    zip_format: bool,
+    show_progress: bool,
 ) -> None:
-    volume_switch = [] if max_part_size_gib is None else [f"-v{max_part_size_gib * 1024**3}b"]
+    volume_switch = [] if max_part_size_bytes is None else [f"-v{max_part_size_bytes}b"]
     command = [
         str(executable),
         "a",
+        *(["-tzip"] if zip_format else []),
         "-mx=5",
-        "-mmt=1",
+        "-mmt=on" if zip_format else "-mmt=1",
+        *(["-bsp1"] if zip_format and show_progress else []),
         *volume_switch,
         str(staged_archive),
         *(str(value) for value in inputs),
         *exclusions,
     ]
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    result = subprocess.run(command, capture_output=not zip_format, text=True, check=False)
     if result.returncode != 0:
-        diagnostic = result.stderr.strip() or result.stdout.strip()
+        diagnostic = (result.stderr or "").strip() or (result.stdout or "").strip() or "see console output"
         msg = f"7z exit code {result.returncode}: {diagnostic}"
         raise RuntimeError(msg)
 
 
-def _staged_archive_outputs(staged_archive: Path, *, split: bool, destination: Path) -> tuple[Path, ...]:
+def _staged_archive_outputs(
+    staged_archive: Path, *, split: bool, destination: Path, max_part_size_bytes: int | None = None
+) -> tuple[Path, ...]:
     prefix = f"{staged_archive.name}."
-    outputs = (
-        tuple(
-            sorted(
-                (
-                    path
-                    for path in staged_archive.parent.iterdir()
-                    if path.name.startswith(prefix) and path.name[len(prefix) :].isdigit()
-                ),
-                key=lambda path: int(path.name[len(prefix) :]),
-            )
-        )
-        if split
-        else (staged_archive,)
-    )
-    if not outputs or any(not output.is_file() or output.stat().st_size == 0 for output in outputs):
-        msg = f"7-Zip did not create a non-empty archive: {destination}"
-        raise RuntimeError(msg)
     if split:
-        numbers = [int(output.name[len(prefix) :]) for output in outputs]
-        if numbers != list(range(1, len(outputs) + 1)):
+        candidates = [
+            path for path in staged_archive.parent.iterdir() if path.name.casefold().startswith(prefix.casefold())
+        ]
+        if os.path.lexists(staged_archive) or any(
+            not path.name.startswith(prefix)
+            or not path.name[len(prefix) :].isascii()
+            or not path.name[len(prefix) :].isdigit()
+            for path in candidates
+        ):
+            msg = f"7-Zip produced ambiguous volume names: {destination}"
+            raise RuntimeError(msg)
+        outputs = tuple(sorted(candidates, key=lambda path: int(path.name[len(prefix) :])))
+        if any(path.name != f"{prefix}{number:03d}" for number, path in enumerate(outputs, start=1)):
             msg = f"7-Zip produced incomplete or non-sequential volume names: {destination}"
             raise RuntimeError(msg)
+    else:
+        outputs = (staged_archive,)
+    if not outputs:
+        msg = f"7-Zip did not create a non-empty archive: {destination}"
+        raise RuntimeError(msg)
+    for output in outputs:
+        if not os.path.lexists(output):
+            msg = f"7-Zip did not create a non-empty archive: {destination}"
+            raise RuntimeError(msg)
+        info = output.lstat()
+        if not stat.S_ISREG(info.st_mode) or not info.st_size or not info.st_ino:
+            msg = f"7-Zip did not create a non-empty regular archive with stable identity: {destination}"
+            raise RuntimeError(msg)
+        if max_part_size_bytes is not None and info.st_size > max_part_size_bytes:
+            msg = f"Archive volume exceeds the size limit: {output}"
+            raise RuntimeError(msg)
     return outputs
+
+
+def _validated_volume_limit(max_part_size_gib: int | None, max_part_size_bytes: int | None) -> int | None:
+    if max_part_size_gib is not None and max_part_size_gib < 1:
+        msg = f"Maximum archive part size must be at least 1 GiB, got {max_part_size_gib}."
+        raise ValueError(msg)
+
+    if max_part_size_gib is not None:
+        if max_part_size_bytes is not None:
+            msg = "Specify only one archive part size."
+            raise ValueError(msg)
+        max_part_size_bytes = max_part_size_gib * 1024**3
+    if max_part_size_bytes is not None and max_part_size_bytes < 1:
+        msg = "Maximum archive part size must be positive."
+        raise ValueError(msg)
+    return max_part_size_bytes
+
+
+def _rollback_archive_parts(published: Sequence[tuple[Path, os.stat_result]], exc: BaseException) -> None:
+    for destination, identity in reversed(published):
+        try:
+            if _same_file_identity(destination, identity):
+                destination.unlink()
+        except OSError as rollback_error:
+            exc.add_note(f"Could not roll back archive part {destination}: {rollback_error}")
+
+
+def _archive_artifacts(archive: Path) -> list[Path]:
+    base = archive.name.casefold()
+    prefix = f"{base}."
+    result: list[Path] = []
+    for path in archive.parent.iterdir():
+        name = path.name.casefold()
+        if name == base or (name.startswith(prefix) and name[len(prefix) :].isdigit()):
+            result.append(path)
+    return result
+
+
+def _publish_archive_set(
+    stages: Sequence[Path],
+    output_archive: Path,
+    *,
+    zip_format: bool,
+    published: list[tuple[Path, os.stat_result]],
+) -> None:
+    for stage in stages:
+        destination = output_archive if zip_format and len(stages) == 1 else output_archive.parent / stage.name
+        stage_identity = stage.lstat()
+        # Register before publication so an interrupt immediately after rename/link is covered.
+        published.append((destination, stage_identity))
+        _publish_archive_part(stage, destination)
+    expected = {path.name for path, _identity in published}
+    if {path.name for path in _archive_artifacts(output_archive)} != expected or any(
+        not _same_file_identity(path, identity) for path, identity in published
+    ):
+        msg = f"Archive output set changed during publication: {output_archive}"
+        raise FileExistsError(msg)
 
 
 def create_7zip_archive(
@@ -161,6 +229,8 @@ def create_7zip_archive(
     inputs: Sequence[str | Path],
     exclusions: Sequence[str] = (),
     max_part_size_gib: int | None = None,
+    max_part_size_bytes: int | None = None,
+    show_progress: bool = False,
 ) -> tuple[Path, ...]:
     """Create complete archive/volumes in owned staging and publish without overwrite.
 
@@ -168,16 +238,18 @@ def create_7zip_archive(
     only parts with the same filesystem identity as this invocation's staging.
     A machine/process crash during multi-volume publication may leave a partial
     set requiring operator inspection; publishing several files is not atomic.
+    A .zip destination preserves ZIP format, automatic threading, streamed
+    diagnostics and the original single-volume .zip naming convention. Supply
+    at most one volume-size option.
     """
-    if max_part_size_gib is not None and max_part_size_gib < 1:
-        msg = f"Maximum archive part size must be at least 1 GiB, got {max_part_size_gib}."
-        raise ValueError(msg)
+    max_part_size_bytes = _validated_volume_limit(max_part_size_gib, max_part_size_bytes)
+    zip_format = output_archive.suffix.casefold() == ".zip"
 
     if existing := _existing_archive_artifact(output_archive):
         msg = f"Output archive already exists: {existing}"
         raise FileExistsError(msg)
 
-    lock_path = output_archive.with_name(f".{output_archive.name}.writing")
+    lock_path = output_archive.with_name(f".{output_archive.name.casefold()}.writing")
     try:
         lock = lock_path.open("x+b")
     except FileExistsError as exc:
@@ -197,28 +269,25 @@ def create_7zip_archive(
                 staged_archive=staged_archive,
                 inputs=inputs,
                 exclusions=exclusions,
-                max_part_size_gib=max_part_size_gib,
+                max_part_size_bytes=max_part_size_bytes,
+                zip_format=zip_format,
+                show_progress=show_progress,
             )
             stages = _staged_archive_outputs(
                 staged_archive,
-                split=max_part_size_gib is not None,
+                split=max_part_size_bytes is not None,
                 destination=output_archive,
+                max_part_size_bytes=max_part_size_bytes,
             )
 
             if existing := _existing_archive_artifact(output_archive):
                 msg = f"Output archive already exists: {existing}"
                 raise FileExistsError(msg)
 
-            for stage in stages:
-                destination = output_archive.parent / stage.name
-                stage_identity = stage.lstat()
-                _publish_archive_part(stage, destination)
-                published.append((destination, stage_identity))
+            _publish_archive_set(stages, output_archive, zip_format=zip_format, published=published)
             return tuple(path for path, _identity in published)
-    except BaseException:
-        for destination, identity in reversed(published):
-            if _same_file_identity(destination, identity):
-                destination.unlink()
+    except BaseException as exc:
+        _rollback_archive_parts(published, exc)
         raise
     finally:
         if _same_file_identity(lock_path, lock_identity):
