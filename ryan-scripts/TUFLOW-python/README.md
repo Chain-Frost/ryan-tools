@@ -660,7 +660,11 @@ are reported individually with their full path and recorded diagnostic reason,
 and the partial report retains those diagnostic rows. `--no-live-dashboard`
 retains ordinary logging without changing file selection, result calculations
 or export formats.
-An empty selection or no matching data is a successful skip without output.
+Use `--paths-to-process` to select one or more input roots, with relative paths
+based on `WORKING_DIR`. A missing or non-directory root fails the scan, including
+when other roots are valid. Stability accepts `PO`, `Q`, and `all` for
+`--result-types`. An unsupported family fails discovery.
+A valid scan with no matching files is a successful skip without output.
 Worker or exporter failures are logged, marked FAILED, and give nonzero exit
 without claiming a completed report. Existing output collisions remain protected
 by the shared exporter. Headless use adds `--no-pause`; do not confuse console
@@ -670,7 +674,7 @@ pausing with live-render enablement.
 
 PO and POMM combinations refuse export when any discovered input fails or its
 processing outcome is missing. The shared worker pipeline logs every failed CSV
-with its full source path and available input-health/rejection reason; one-task
+with its full source path and available input-health/rejection reason. The
 closure-duration and POMM mean/median reports print a full-path failure
 summary before returning failure. Successfully filtered-out files remain skips.
 The combination dashboard keeps names and details to a single ellipsized line
@@ -694,11 +698,11 @@ publication. An empty report is SKIPPED (exit 0); a processing/export
 exception is FAILED (nonzero exit). Existing mean/median selection, closure
 duration mathematics, filenames and raw CSV/Parquet sidecars are unchanged.
 
-The POMM and closure workflows currently display **one overall task**, not
-unverified per-file success counts. Complete partial-input failure attribution
-awaits the shared processor/discovery outcome contracts in #195/#219/#223,
-and calculation correctness remains owned by #216/#217/#215. Do not interpret
-a workflow SUCCESS as independent native TUFLOW or project-data acceptance.
+Each discovered CSV gets a row with its processing outcome and asynchronously
+collected file size. Files excluded by a location filter can produce a valid
+skip. A failed or missing file outcome blocks report publication and the
+console retains the full source diagnostics. The workflow status is reported
+after aggregation and export.
 
 ## Culvert, PO and POMM result dashboards
 

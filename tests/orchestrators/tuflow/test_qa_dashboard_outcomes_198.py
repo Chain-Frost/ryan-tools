@@ -18,6 +18,38 @@ from ryan_library.orchestrators.tuflow import tuflow_timeseries_stability as sta
 
 
 @pytest.mark.parametrize("workflow", ["peak", "stability"])
+@pytest.mark.parametrize("enabled", [False, True])
+def test_qa_rejects_mixed_valid_and_missing_roots(tmp_path: Path, workflow: str, enabled: bool) -> None:
+    module = peak if workflow == "peak" else stability
+    (tmp_path / "candidate_PO.csv").touch()
+    missing = tmp_path / "missing-root"
+    with (
+        patch.object(module.cf, "ProcessPoolExecutor") as pool,
+        patch.object(module, "ExcelExporter") as exporter,
+        patch.object(LiveWorkflowDashboard, "finish", autospec=True) as finish,
+        pytest.raises(FileNotFoundError, match="missing-root"),
+    ):
+        module.main_processing(paths_to_process=[tmp_path, missing], use_live_dashboard=enabled)
+    pool.assert_not_called()
+    exporter.assert_not_called()
+    assert finish.call_args is not None
+    assert finish.call_args.kwargs["outcome"] == "FAILED"
+
+
+@pytest.mark.parametrize("result_types", [(), ("Q", "invalid")])
+def test_stability_rejects_invalid_result_selection(tmp_path: Path, result_types: tuple[str, ...]) -> None:
+    with (
+        patch.object(stability, "collect_timeseries_files") as collect,
+        patch.object(LiveWorkflowDashboard, "finish", autospec=True) as finish,
+        pytest.raises(ValueError, match="timeseries result type"),
+    ):
+        stability.main_processing(paths_to_process=[tmp_path], result_types=result_types)
+    collect.assert_not_called()
+    assert finish.call_args is not None
+    assert finish.call_args.kwargs["outcome"] == "FAILED"
+
+
+@pytest.mark.parametrize("workflow", ["peak", "stability"])
 def test_qa_dashboard_refreshes_during_slow_ordered_worker(tmp_path: Path, workflow: str) -> None:
     """The coordinator must refresh while the next pool result is blocked."""
     started = Event()
