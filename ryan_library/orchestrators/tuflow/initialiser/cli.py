@@ -43,6 +43,9 @@ STREAM_AREA_M2 = 100_000.0
 FILL_DEPRESSIONS = False
 MAX_FILL_DEPTH_M = 2.0
 GENERATE_CATCHMENTS = False
+TERRAIN_OUTER_MARGIN_M: float | None = None  # None keeps uncropped hydraulic terrain.
+TERRAIN_SEAM_BUFFER_M = 50.0
+TERRAIN_PLANNING_RESOLUTION_M = 10.0
 
 TGC_FILE: Path | None = None
 TGC_SCENARIOS: list[str] = []
@@ -106,6 +109,9 @@ def _parser() -> argparse.ArgumentParser:
     make.add_argument("--ryan-tools-scripts", type=Path)
     make.add_argument("--copy-utilities", action=argparse.BooleanOptionalAction, default=None)
     make.add_argument("--catchments", action=argparse.BooleanOptionalAction, default=None)
+    make.add_argument("--terrain-outer-margin-m", type=float, help="Enable native cropping around 2d_loc (metres)")
+    make.add_argument("--terrain-seam-buffer-m", type=float, help="Overlap retained between terrain sources (metres)")
+    make.add_argument("--terrain-planning-resolution-m", type=float, help="Coverage decision grid, not DEM resolution")
 
     catchments = commands.add_parser("catchments", help="Write catchment GeoPackage only; no TUFLOW project")
     terrain_source = catchments.add_mutually_exclusive_group(required=not TERRAIN_RASTERS and TGC_FILE is None)
@@ -166,6 +172,11 @@ def main() -> int:
                 utility_source_root=_configured(args.ryan_tools_scripts, UTILITY_SOURCE_ROOT),
                 copy_utilities=_configured(args.copy_utilities, COPY_UTILITIES),
                 generate_catchments=_configured(args.catchments, GENERATE_CATCHMENTS),
+                terrain_outer_margin_m=_configured(args.terrain_outer_margin_m, TERRAIN_OUTER_MARGIN_M),
+                terrain_seam_buffer_m=_configured(args.terrain_seam_buffer_m, TERRAIN_SEAM_BUFFER_M),
+                terrain_planning_resolution_m=_configured(
+                    args.terrain_planning_resolution_m, TERRAIN_PLANNING_RESOLUTION_M
+                ),
             )
         )
     elif args.command == "catchments":
