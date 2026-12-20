@@ -329,8 +329,12 @@ class ExcelExporter:
                 exc.add_note(detail)
                 logger.error("{}", detail)
             raise
-        for destination in published:
-            logger.success("Exported report to {}", destination)
+        if len(published) == 1:
+            logger.success("Exported report to {}", published[0])
+        elif published:
+            for destination in published:
+                logger.info("Exported report to {}", destination)
+            logger.success("Exported {} report files", len(published))
 
     def _plan_exports(
         self,
