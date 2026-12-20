@@ -107,6 +107,8 @@ def _process_hydrographs(
             initargs=(log_queue,),
         ) as pool:
             results = pool.map(func=_analyze_job, iterable=jobs)
+            pool.close()
+            pool.join()
 
     populated_results: list[DataFrame] = [result for result in results if not result.empty]
     return pd.concat(objs=populated_results, ignore_index=True) if populated_results else pd.DataFrame()

@@ -100,6 +100,8 @@ def run_parallel(files: list[Path], level: str = "INFO") -> None:
                 # This main process log will also go to the queue if we configured it?
                 # setup_logger configures the main process too.
                 logger.info(f"{name}: rows processed={rows}")
+            pool.close()
+            pool.join()
 
 
 def run_threaded(files: list[Path], level: str = "INFO") -> None:
@@ -154,6 +156,9 @@ def main(use_parallel: bool = True, use_threaded: bool = False, level: str = "IN
 if __name__ == "__main__":
     import argparse
 
+    # Match setup_logger's default multiprocessing context to the explicit
+    # spawn pool on POSIX as well as Windows.
+    mp.set_start_method("spawn", force=True)
     parser = argparse.ArgumentParser(description="Run logging harness.")
     parser.add_argument("--level", default="INFO", help="Logging level (default: INFO)")
     parser.add_argument("--no-parallel", action="store_true", help="Disable parallel run")

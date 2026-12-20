@@ -71,6 +71,8 @@ def main() -> None:
             initargs=(queue,),
         ) as pool:
             results: list[int] = pool.map(worker_task, range(4))
+            pool.close()
+            pool.join()
 
         logger.success("Multiprocessing complete. Results: {}", results)
 

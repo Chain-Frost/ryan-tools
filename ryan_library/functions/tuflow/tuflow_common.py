@@ -407,6 +407,9 @@ def process_files_in_parallel(
                         )
                     if proc and proc.processed:
                         coll.add_processor(processor=proc)
+            # Flush worker log feeders before Pool.__exit__ can terminate them.
+            pool.close()
+            pool.join()
             return coll
     except (MaybeEncodingError, OSError) as exc:
         logger.warning(

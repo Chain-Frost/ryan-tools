@@ -101,6 +101,10 @@ class LogQueue:
         """Wait for the queue feeder thread to flush pending records."""
         self._queue.join_thread()
 
+    def cancel_join_thread(self) -> None:
+        """Abandon pending records when their receiving process has failed."""
+        self._queue.cancel_join_thread()
+
 
 def normalize_log_level(level: str) -> str:
     """Return a canonical Loguru level name or raise a clear ``ValueError``."""
@@ -553,9 +557,11 @@ class LoguruMultiprocessingLogger:
             if self.listener is not None and self.listener.is_alive():
                 self.listener.terminate()
                 self.listener.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
-            self._close_console_relay()
-            self._release_active_context()
-            self._close_queue()
+            try:
+                self._close_queue(discard_pending=True)
+            finally:
+                self._close_console_relay(discard_pending=True)
+                self._release_active_context()
             raise
 
     def __exit__(
@@ -571,14 +577,20 @@ class LoguruMultiprocessingLogger:
             if type(self)._active_context is self:
                 type(self)._active_context = None
 
-    def _close_queue(self) -> None:
+    def _close_queue(self, *, discard_pending: bool) -> None:
         if self.queue is None:
             return
+        # A terminated or failed listener cannot read remaining records. Its
+        # pipe may be full, or a terminated producer may own its write lock.
+        # Waiting for the feeder in either case would hang the process exit.
+        if discard_pending:
+            self.queue.cancel_join_thread()
         self.queue.close()
-        self.queue.join_thread()
+        if not discard_pending:
+            self.queue.join_thread()
         self.queue = None
 
-    def _close_console_relay(self) -> None:
+    def _close_console_relay(self, *, discard_pending: bool) -> None:
         """Stop the parent-side writer only after the listener has finished."""
         output_queue = self._console_output_queue
         if output_queue is None:
@@ -587,33 +599,56 @@ class LoguruMultiprocessingLogger:
         if self._console_thread is not None:
             if self._console_thread.ident is not None:
                 self._console_thread.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+                if self._console_thread.is_alive():
+                    sys.stderr.write(
+                        "Logging console relay did not stop cleanly; queued console messages may be lost.\n"
+                    )
+                    discard_pending = True
+            else:
+                discard_pending = True
             self._console_thread = None
+        if discard_pending:
+            output_queue.cancel_join_thread()
         output_queue.close()
-        output_queue.join_thread()
+        if not discard_pending:
+            output_queue.join_thread()
         self._console_output_queue = None
+
+    def _stop_listener(self) -> bool:
+        """Return whether the listener consumed its shutdown sentinel normally."""
+        if self.listener is None or self.queue is None:
+            return False
+        # Disable the current producer before sending its final queue marker.
+        reset_logging()
+        if self.listener.is_alive():
+            self.queue.put(None)
+            self.listener.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+            if self.listener.exitcode == 0:
+                return True
+        sys.stderr.write(
+            "Logging listener did not stop cleanly; terminating it if still running and some queued records may be lost.\n"
+        )
+        if self.listener.is_alive():
+            self.listener.terminate()
+            self.listener.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+        return False
 
     def shutdown(self) -> None:
         """Drain and close logging resources; repeated calls are harmless."""
         if self._shutdown:
             return
         self._shutdown = True
+        clean_shutdown = False
         try:
             atexit.unregister(self._atexit_callback)
-            if self.listener is not None and self.listener.is_alive() and self.queue is not None:
-                self.queue.put(None)
-                self.listener.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
-                if self.listener.is_alive():
-                    sys.stderr.write(
-                        "Logging listener did not stop cleanly; terminating it and some queued records may be lost.\n"
-                    )
-                    self.listener.terminate()
-                    self.listener.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+            clean_shutdown = self._stop_listener()
             self.listener = None
-            reset_logging()
-            self._close_queue()
+            self._close_queue(discard_pending=not clean_shutdown)
         finally:
-            self._close_console_relay()
-            self._release_active_context()
+            try:
+                self._close_console_relay(discard_pending=not clean_shutdown)
+            finally:
+                self._release_active_context()
 
 
 def setup_logger(

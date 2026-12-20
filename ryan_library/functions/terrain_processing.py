@@ -219,3 +219,5 @@ def parallel_process_multiple_terrain(
                 desc="Processing files",
             )
         )
+        pool.close()
+        pool.join()
