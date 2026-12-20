@@ -19,20 +19,20 @@ The table lists default inputs. A registered processor alone does not imply repo
 
 | Script | MCP ID suffix | Input and selection | Result | Output |
 | --- | --- | --- | --- | --- |
-| `combine_po_results.py` | `po_combine` | PO by location | Sorted time series | Selectable |
-| `combine_pomm_results.py` | `pomm_combine` | POMM and RLL_Qmx by location | Combined source extrema | Selectable |
-| `create_pomm_mean_peak_report.py` | `pomm_mean_peaks` | POMM and RLL_Qmx by location and type | Observed peak nearest the TP mean for each duration, then largest representative | Excel |
-| `create_pomm_median_peak_report.py` | `pomm_median_peaks` | POMM and RLL_Qmx by location and type | Upper-middle observed TP peak per duration, then largest representative | Excel |
-| `calculate_po_closure_durations.py` | `closure_durations` | PO by location and threshold | Sampled closure duration by default | Selectable plus raw CSV and compressed Parquet |
-| `check_po_timeseries_peaks.py` | `timeseries_peak_check` | PO, Flow by default | Peak timing checks | Selectable |
-| `check_timeseries_stability.py` | `timeseries_stability` | PO and Q, datatype and location filters | Whole-record significant changes and flatness checks | Selectable |
-| `combine_culvert_timeseries.py` | `culvert_timeseries` | Q, V, H, CF, Chan and EOF by channel | Time series with channel attributes and flow regimes | Selectable |
-| `combine_culvert_maximums.py` | `culvert_maximums` | Nmx, Cmx, Chan, ccA, RLL_Qmx and EOF by channel | Independent extrema and attributes | Selectable |
-| `create_mean_culvert_peak_report.py` | `culvert_mean_peaks` | Same inputs as culvert maximums | Highest duration mean discharge by AEP and culvert | Excel |
-| `create_median_culvert_peak_report.py` | `culvert_median_peaks` | Same inputs as culvert maximums | Highest duration upper-middle discharge by AEP and culvert | Excel |
-| `create_log_summary_report.py` | `log_summary` | TLF files under the selected root | Completed simulation summaries | Excel |
-| `append_log_summary_to_master_workbook.py` | `log_summary_append_master` | TLF files and an existing master | New completed rows only | Updates the selected XLSX |
-| `plot_water_level_profiles.py` | `water_level_profiles` | GeoPackage lines, terrain and selected AEP water-level rasters | Sampled profiles along lines | PNG per profile |
+| [combine_po_results.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/combine_po_results.py) | `po_combine` | PO by location | Sorted time series | Selectable |
+| [combine_pomm_results.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/combine_pomm_results.py) | `pomm_combine` | POMM and RLL_Qmx by location | Combined source extrema | Selectable |
+| [create_pomm_mean_peak_report.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/create_pomm_mean_peak_report.py) | `pomm_mean_peaks` | POMM and RLL_Qmx by location and type | Observed peak nearest the TP mean for each duration, then largest representative | Excel |
+| [create_pomm_median_peak_report.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/create_pomm_median_peak_report.py) | `pomm_median_peaks` | POMM and RLL_Qmx by location and type | Upper-middle observed TP peak per duration, then largest representative | Excel |
+| [calculate_po_closure_durations.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/calculate_po_closure_durations.py) | `closure_durations` | PO by location and threshold | Sampled closure duration by default | Selectable plus raw CSV and compressed Parquet |
+| [check_po_timeseries_peaks.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/check_po_timeseries_peaks.py) | `timeseries_peak_check` | PO, Flow by default | Peak timing checks | Selectable |
+| [check_timeseries_stability.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/check_timeseries_stability.py) | `timeseries_stability` | PO and Q, datatype and location filters | Whole-record significant changes and flatness checks | Selectable |
+| [combine_culvert_timeseries.py](../../../ryan-scripts/TUFLOW-python/culvert_results/combine_culvert_timeseries.py) | `culvert_timeseries` | Q, V, H, CF, Chan and EOF by channel | Time series with channel attributes and flow regimes | Selectable |
+| [combine_culvert_maximums.py](../../../ryan-scripts/TUFLOW-python/culvert_results/combine_culvert_maximums.py) | `culvert_maximums` | Nmx, Cmx, Chan, ccA, RLL_Qmx and EOF by channel | Independent extrema and attributes | Selectable |
+| [create_mean_culvert_peak_report.py](../../../ryan-scripts/TUFLOW-python/culvert_results/create_mean_culvert_peak_report.py) | `culvert_mean_peaks` | Same inputs as culvert maximums | Highest duration mean discharge by AEP and culvert | Excel |
+| [create_median_culvert_peak_report.py](../../../ryan-scripts/TUFLOW-python/culvert_results/create_median_culvert_peak_report.py) | `culvert_median_peaks` | Same inputs as culvert maximums | Highest duration upper-middle discharge by AEP and culvert | Excel |
+| [create_log_summary_report.py](../../../ryan-scripts/TUFLOW-python/log_processing/create_log_summary_report.py) | `log_summary` | TLF files under the selected root | Completed simulation summaries | Excel |
+| [append_log_summary_to_master_workbook.py](../../../ryan-scripts/TUFLOW-python/log_processing/append_log_summary_to_master_workbook.py) | `log_summary_append_master` | TLF files and an existing master | New completed rows only | Updates the selected XLSX |
+| [plot_water_level_profiles.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/plot_water_level_profiles.py) | `water_level_profiles` | GeoPackage lines, terrain and selected AEP water-level rasters | Sampled profiles along lines | PNG per profile |
 
 **Selectable** means `--export-mode excel`, `parquet` or `both`. For example, use the POMM
 combination to export source rows to Parquet. The POMM peak wrappers produce workbooks.
