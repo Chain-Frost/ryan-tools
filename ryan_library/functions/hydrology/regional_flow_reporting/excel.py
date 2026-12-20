@@ -418,6 +418,7 @@ def _style_workbook(report: Report, book: Any) -> None:  # noqa: C901 - preserve
         ws.page_setup.fitToWidth = 1
         ws.page_setup.fitToHeight = 0
 
+
 def write_workbook(report: Report, path: Path) -> str:
     """Use the shared verified exporter and retain the regional layout/round-trip contract."""
     if path.exists() or path.is_symlink():
@@ -429,7 +430,9 @@ def write_workbook(report: Report, path: Path) -> str:
             msg = f"{sheet.name}: exceeds Excel limits; no alternate format silently substituted"
             raise ValueError(msg)
     frames = [
-        pd.DataFrame([[literal(value) for value in row] for row in sheet.rows], columns=list(sheet.columns), dtype=object)
+        pd.DataFrame(
+            [[literal(value) for value in row] for row in sheet.rows], columns=list(sheet.columns), dtype=object
+        )
         for sheet in sheets
     ]
     ExcelExporter().export_dataframes(
