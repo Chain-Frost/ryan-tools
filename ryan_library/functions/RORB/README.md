@@ -175,3 +175,12 @@ event labels unchanged. No probability conversion is required for grouping.
 
 Compare the flagged event with the original summary before using a new
 dataset. The function cannot reconstruct storms missing from the input.
+
+## Reader test ownership
+
+[PyRORB](https://github.com/Chain-Frost/pyrorb/tree/main/tests) owns the format grammar, the 6.45 manifest
+audit and the full association checks for 490 and 640 events. Add parser regressions there. Ryan Tools tests
+the published package through the six existing import paths, checks representative original reports and
+preserves DataFrame errors, nulls, clocks, saved settings and workflow behaviour. Its dedicated reader
+workflow checks out four public files at the pinned revision. The broader integration suite still uses
+the test-data submodule, including a real 80-event batch for closure analysis.

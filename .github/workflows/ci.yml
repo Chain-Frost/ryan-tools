@@ -337,7 +337,7 @@ jobs:
     needs: [fast-checks]
     # Unknown scope requests full validation; a failed required preflight blocks merging.
     if: ${{ !cancelled() && needs.fast-checks.result == 'success' && needs.fast-checks.outputs.full != 'false' }}
-    name: Hosted tests (${{ matrix.python-version }}, ${{ matrix.suite }})
+    name: Hosted tests (${{ matrix.python-version }}, ${{ matrix.suite }}, ${{ matrix.profile }})
     outputs:
       mcp_contracts: ${{ steps.mcp-contracts.outputs.passed }}
     runs-on: windows-latest
@@ -351,6 +351,8 @@ jobs:
       fail-fast: false
       matrix:
         suite: [tuflow, general]
+        # Temporary #451 paired trial, removed after measuring both endpoints.
+        profile: [full, without-viz]
         # Minimum on ordinary PRs; qualify changed CI and main at both endpoints.
         python-version: ${{ fromJSON(needs.fast-checks.outputs.runtime_versions) }}
 
@@ -398,13 +400,30 @@ jobs:
           $h5pyOptions = @(python -c "import sys; sys.path.insert(0, 'repo-scripts'); from install_latest_wheel import python315_h5py_options; print('\n'.join(python315_h5py_options()))")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $h5pyOptions = @($h5pyOptions | Where-Object { $_ })
-          python -m pip install --only-binary=h5py --only-binary=lazrs @h5pyOptions -r repo-scripts/ci-test-requirements.txt
+          if ('${{ matrix.profile }}' -eq 'full') {
+            python -m pip install --only-binary=h5py --only-binary=lazrs @h5pyOptions -r repo-scripts/ci-test-requirements.txt
+          } else {
+            # Disposable CI experiment. Install only these two distributions without
+            # resolution, then resolve all declared requirements except PyVista.
+            python -m pip install --no-deps -r repo-scripts/pytuflow-requirement.txt -e .
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $roots = @(python -c "import tomllib,importlib.metadata as m; p=tomllib.load(open('pyproject.toml','rb'))['project']; print(*[r for r in p['dependencies'] if not r.startswith('pytuflow')], *p['optional-dependencies']['mcp'], *[r for r in m.requires('pytuflow') if not r.startswith('pyvista')], sep='\n')")
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $roots | Set-Content "$env:RUNNER_TEMP/roots.txt"
+            python -m pip install --only-binary=h5py,lazrs,lxml @h5pyOptions -r "$env:RUNNER_TEMP/roots.txt" -r repo-scripts/ci-helper-requirements.txt python-docx
+          }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify installed parser wheel origin and SHA-256
         shell: pwsh
         run: |
           python repo-scripts/vendor_pytuflow_wheel.py --installed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Compare dependency footprint and exercise the accepted parser
+        shell: pwsh
+        run: |
+          python -c "from importlib.util import find_spec; import importlib.metadata as m; ds=list(m.distributions()); print('footprint',len(ds),sum(f.size or 0 for d in ds for f in (d.files or []))); print('versions', sorted((d.name,d.version) for d in ds)); assert all((find_spec(n) is not None)==('${{ matrix.profile }}'=='full') for n in ('pyvista','vtk','vtkmodules')); from pytuflow import TCF,TGC; from pytuflow.arr.engine import ArrEngine; from ryan_library.functions.tuflow.pytuflow_compatibility import require_validation_api; require_validation_api()"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Preserve the focused profiling regression excluded by the broad GIS boundary
@@ -495,7 +514,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: hosted-test-report-${{ matrix.python-version }}-${{ matrix.suite }}
+          name: hosted-test-report-${{ matrix.python-version }}-${{ matrix.suite }}-${{ matrix.profile }}
           retention-days: 7
           path: |
             test-results/current/*.xml
