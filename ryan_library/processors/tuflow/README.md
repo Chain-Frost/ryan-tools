@@ -595,3 +595,49 @@ CSV-native numerical/report parity. Dedicated GPKG is not the legacy
 support must not be inferred. Benchmark selected reads and RSS/disk I/O
 under #229 before claiming a performance benefit. No dependency repin,
 new TPC parser or unsupported native format claim is made here.
+
+## File-count bounded PO export and sampled closure summaries (#229)
+
+For many PO CSV runs, the serial bounded path retains one processed file at
+a time instead of combining every retained time series in a large DataFrame.
+The existing selected-location parsing and source-health checks still apply;
+each CSV is fully validated, so this does not cap individual-file memory or
+promise a reduction in bytes scanned.
+
+```python
+from pathlib import Path
+
+from ryan_library.orchestrators.tuflow.bounded_po import (
+    build_sampled_po_closure_tables,
+    export_po_parquet,
+)
+
+roots = [Path("TUFLOW/results")]
+locations = ["A", "B"]
+
+partitions = export_po_parquet(roots, "selected_po.parquetdir", locations=locations)
+observations, summary = build_sampled_po_closure_tables(
+    roots, [0.0, 1.0, 2.0], measurement_type="Q", locations=locations
+)
+```
+
+The partition export uses the existing version-2 processor bundle manifest,
+source/member checksums and atomic no-overwrite directory publication. Each
+input file gets one Zstandard-compressed Parquet member; no combined full
+series is constructed. A failed input, interrupted generation or changed
+source prevents publication. A valid selection without retained PO rows
+raises rather than publishing an empty directory. Read individual members
+for bounded data inspection (see the manifest for identity and schema).
+`ProcessorCollection.from_parquet` restores the full selected collection and
+is not a bounded reader for a large dataset.
+
+The separate sampled closure API reduces each file using the existing strict
+sample-count-above-threshold and timestep rules, then applies the existing
+exact TP/duration summary to the complete reduced population. Its thresholds
+must be finite; negative and zero values are valid. It refuses duplicate
+event groups across source files and does not implement chronological
+intervals, annualisation or a median of partition medians. The ordinary
+parallel reports and their output names/options are unchanged. Both bounded
+APIs are directly callable from Python; request a smaller location selection
+if a single source CSV is too large. The compact observations, summary and
+manifest still grow with the number of retained events.
