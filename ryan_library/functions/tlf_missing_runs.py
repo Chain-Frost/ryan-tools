@@ -95,7 +95,7 @@ def _normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
         data={
             "AEP": df[cols["aep"]],
             "Duration": df[cols["duration"]],
-            "TP": df[cols["tp"]].map(func=_standardize_tp),
+            "TP": df[cols["tp"]].map(_standardize_tp),
             "trim_run_code": df[cols[trc_key]],
         }
     )
