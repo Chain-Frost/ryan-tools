@@ -82,7 +82,7 @@ def discover_max_jobs(
         msg = "No maximum searches were configured"
         raise ValueError(msg)
 
-    planned_outputs: list[tuple[MaxSearch, Path, Path]] = []
+    planned_outputs: list[tuple[MaxSearch, Path]] = []
     seen_outputs: set[Path] = set()
     for search in searches:
         if Path(search.input_glob).is_absolute():
@@ -95,14 +95,22 @@ def discover_max_jobs(
             msg = f"Multiple searches produce the same output: {output_file}"
             raise ValueError(msg)
         seen_outputs.add(normalized_output)
-        planned_outputs.append((search, output_file, normalized_output))
+        planned_outputs.append((search, output_file))
 
-    # Compare resolved paths to exclude links to provenance files left by earlier runs,
-    # including when a different search produced them or source writing is disabled.
-    source_outputs = {source_output_paths(str(output_file))[0].resolve() for _, output_file, _ in planned_outputs}
+    # A broad glob can match another job's old maximum as well as its source IDs.
+    # All jobs in this stage must read only the original inputs, even on reruns.
+    excluded_outputs = seen_outputs.copy()
+    for _, output_file in planned_outputs:
+        source_path, legend_path = source_output_paths(str(output_file))
+        for generated in (source_path, legend_path):
+            resolved = generated.resolve()
+            if write_source and resolved in excluded_outputs:
+                msg = f"Multiple raster products target the same output: {generated}"
+                raise ValueError(msg)
+            excluded_outputs.add(resolved)
+
     jobs: list[RasterOperationJob] = []
-    for search, output_file, normalized_output in planned_outputs:
-        excluded_outputs = source_outputs | {normalized_output}
+    for search, output_file in planned_outputs:
         input_files: tuple[Path, ...] = tuple(
             sorted(
                 path

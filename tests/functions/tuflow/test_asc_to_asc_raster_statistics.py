@@ -162,6 +162,7 @@ def test_configurable_max_search_excludes_planned_provenance_rasters(tmp_path: P
         *originals,
         tmp_path / "depth_maximum.tif",
         tmp_path / "depth_maximum_src.tif",
+        tmp_path / "depth_dev_maximum.tif",
         tmp_path / "depth_dev_maximum_src.tif",
     ):
         path.touch()
@@ -170,3 +171,13 @@ def test_configurable_max_search_excludes_planned_provenance_rasters(tmp_path: P
 
     assert broad_job.input_files == tuple(sorted(originals))
     assert dev_job.input_files == (originals[1],)
+
+
+def test_maximum_search_rejects_source_and_value_output_collision(tmp_path: Path) -> None:
+    searches = build_max_searches(
+        input_glob_template="run_{name}*.tif",
+        output_filename_template="{name}.tif",
+        template_axes={"name": ("depth", "depth_src")},
+    )
+    with pytest.raises(ValueError, match="Multiple raster products"):
+        discover_search_max_jobs(search_root=tmp_path, searches=searches, write_source=True)
