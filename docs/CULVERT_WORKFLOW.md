@@ -221,7 +221,10 @@ Run Metadata shows supplied project source and notes. Inputs includes crossing a
 discharge, target and override information. Adopted Parameters lists effective Manning roughness,
 selection basis and supplied references. Notes are optional and do not affect hydraulic calculations.
 These receipts identify the files used; they do not independently certify the engineering source of every input.
-Existing audit workbooks
+The audit workbook uses shared literal-text and staged verification options: formula-like and Excel error-like strings
+remain text without an added apostrophe, numeric zero stays distinct from missing values, and changed or truncated
+cells prevent publication. Staged publication requires a destination filesystem supporting hard links; see the
+[shared export safety contract](../ryan_library/functions/excel_export.md). Existing audit workbooks
 are not overwritten; select a new output directory or explicitly move the old workbook before regenerating.
 
 ## Hydraulic boundary
@@ -311,4 +314,10 @@ warning/failure cells), `uncertainty_summary.csv` (one row per metric with denom
 IDs) and `uncertainty_results.md` (concise review summary). A completed study returns exit code 0 even when failed,
 unresolved, approximate or otherwise excluded outcomes are retained for engineering review; the wrapper emits a warning
 for those outcomes. Exit code 1 means a configuration, execution or export failure. Invalid CLI arguments retain
-`argparse` exit code 2. Existing files at these output names are overwritten, as with the other wrapper commands.
+`argparse` exit code 2. Existing files at these output names are never overwritten; use a fresh output directory.
+
+### Audit workbooks for sealed runs and publication recovery
+
+Run `python culvert.py report --report-workflow design --audit-workbook --no-pause` (or `rating` or `uncertainty`) against the output directory from a completed run. These commands do not rerun hydraulics. The effective project, execution selections, saved result summaries, failures, trace and references are retained; JSON remains authoritative. Rating records retain each solver group's adopted Manning roughness, selection basis, source and notices, alongside each point's status and tailwater evidence. The workbook does not infer missing per-point inlet or loss coefficients or convergence evidence; optional upstream retention is tracked by [Ryan Culverts #48](https://github.com/Chain-Frost/ryan-culverts/issues/48). Uncertainty eligibility is reported by saved status, with metric-specific eligible counts in the recorded statistics.
+
+All calculation commands now stage their result family and validate its manifest before exclusive publication. Existing results or audit workbooks are not overwritten; use a fresh directory or move the old output set. Publication uses hard links on the destination filesystem and publishes the manifest last. A `.<workflow>_publication_pending` marker rejects interrupted or active reports. If interrupted, preserve the partial set for diagnosis and move it to a separate directory before retrying; do not simply delete the marker. This is not power-failure durability or atomic group rename. Legacy standalone scenario JSON can still be reported when no pending marker or manifest exists.
