@@ -10,10 +10,33 @@ from typing import Any
 from pandas import DataFrame
 
 from ..classes.column_definitions import ColumnDefinition, ColumnMetadataRegistry
+from .dependency_revisions import RevisionReview as DependencyReview
 from .excel_export import ExcelExporter, WorkbookOptions
 from .project_criteria import Assessment
+from .result_revisions import RevisionReview as ResultReview
 
 _FIELDS = {
+    "revision": "Revision identifier supplied by the reviewer.",
+    "side": "Previous or current revision.",
+    "logical_run": "Stable scenario, event and variant identifier across revisions.",
+    "dependency": "Reviewed dependency role within this logical run.",
+    "locator": "Reviewed source label. May include layer or occurrence.",
+    "sha256": "Supplied SHA-256 digest of the reviewed source. Blank when unknown.",
+    "active": "Reviewed declaration only. Blank if unknown. Does not prove use.",
+    "evidence_ref": "Reference to the independent review ledger.",
+    "gaps": "Unresolved evidence across the pair, including missing or unplanned roles.",
+    "coverage": "Presence against the expected item roster for this side. Unchecked without a roster.",
+    "mapping": "Link availability on this side. One row per deliverable or one placeholder.",
+    "deliverable": "Table, figure or other reference in this revision.",
+    "result_run": "Physical run ID from the result extract.",
+    "result_kind": "Peak or parameter as supplied.",
+    "result_location": "Location from the reviewed extract.",
+    "result_scenario": "Scenario from the reviewed extract.",
+    "result_quantity": "Quantity from the reviewed extract.",
+    "result_aep_pct": "Annual exceedance probability in percent when applicable.",
+    "result_value": "Original result text. No rounding or unit conversion.",
+    "result_unit": "Unit as supplied in this revision.",
+    "result_reference": "Original extract evidence reference.",
     "check": "Review performed. Absent checks were not requested.",
     "population": "Number examined in the stated unit.",
     "review_count": "Records meeting this review condition. Counts may overlap.",
@@ -142,7 +165,7 @@ def _format(book: Any) -> None:
 
 
 def write_review_workbook(path: Path, tables: Mapping[str, DataFrame]) -> None:
-    """Publish a new verified XLSX from review_peak_ensemble and/or criteria_table."""
+    """Publish a new verified XLSX with registered review columns."""
     if path.suffix.lower() != ".xlsx" or not tables:
         msg = "Supply review tables and a new XLSX path"
         raise ValueError(msg)
@@ -165,3 +188,101 @@ def write_review_workbook(path: Path, tables: Mapping[str, DataFrame]) -> None:
             verify=lambda staged: _verify(staged, tables),
         ),
     )
+
+
+def _dependency_table(review: DependencyReview) -> DataFrame:
+    rows: list[dict[str, object]] = []
+    for pair in review.rows:
+        for side, revision, record in (
+            ("Previous", review.baseline, pair.before),
+            ("Current", review.candidate, pair.after),
+        ):
+            rows.append(
+                {
+                    "logical_run": pair.role.run,
+                    "dependency": pair.role.dependency,
+                    "side": side,
+                    "revision": revision,
+                    "differences": ", ".join(pair.changes) or None,
+                    "gaps": ", ".join(pair.gaps) or None,
+                    "locator": record.source if record else None,
+                    "sha256": record.sha256 if record else None,
+                    "active": record.active if record else None,
+                    "evidence_ref": record.evidence_ref if record else None,
+                }
+            )
+    return DataFrame(rows, dtype=object)
+
+
+def _result_table(review: ResultReview) -> DataFrame:
+    rows: list[dict[str, object]] = []
+    observed = {pair.item: pair for pair in review.rows}
+    planned = set(review.expected_items or ())
+    if len(observed) != review.compared_items:
+        msg = "Export requires complete result rows from compare_revisions"
+        raise ValueError(msg)
+    for item in sorted(planned | observed.keys()):
+        pair = observed.get(item)
+        for side, revision, entry, links in (
+            (
+                "Previous",
+                review.previous_revision,
+                pair.previous if pair else None,
+                pair.previous_links if pair else (),
+            ),
+            ("Current", review.current_revision, pair.current if pair else None, pair.current_links if pair else ()),
+        ):
+            if review.expected_items is None:
+                coverage = "Unchecked"
+            elif item in planned:
+                coverage = "Present" if entry else "Missing"
+            else:
+                coverage = "Unexpected" if entry else "Outside plan and absent"
+            for link in links or (None,):
+                rows.append(
+                    {
+                        "item": item,
+                        "side": side,
+                        "revision": revision,
+                        "coverage": coverage,
+                        "differences": (", ".join(pair.differences) or None) if pair else None,
+                        "mapping": ("Mapped" if link else "Unmapped") if entry else "No record",
+                        "deliverable": link,
+                        "result_kind": entry.kind if entry else None,
+                        "result_location": entry.location if entry else None,
+                        "result_scenario": entry.scenario if entry else None,
+                        "result_run": entry.run_id if entry else None,
+                        "result_quantity": entry.quantity if entry else None,
+                        "result_aep_pct": entry.aep_pct or None if entry else None,
+                        "result_value": entry.value if entry else None,
+                        "result_unit": entry.unit if entry else None,
+                        "result_reference": entry.reference if entry else None,
+                    }
+                )
+    return DataFrame(rows, dtype=object)
+
+
+def revision_tables(
+    *, dependencies: DependencyReview | None = None, results: ResultReview | None = None
+) -> dict[str, DataFrame]:
+    """Prepare independent evidence sheets for write_review_workbook without inferring causation.
+
+    When both reviews are provided, the ordered revision labels must agree.
+    Inspect coverage and mapping separately from the pairwise differences.
+    """
+    if dependencies is None and results is None:
+        msg = "Supply at least one revision review"
+        raise ValueError(msg)
+    if (
+        dependencies
+        and results
+        and (dependencies.baseline, dependencies.candidate) != (results.previous_revision, results.current_revision)
+    ):
+        msg = "Revision labels must agree in both reviews"
+        raise ValueError(msg)
+    tables: dict[str, DataFrame] = {}
+    if dependencies:
+        tables["Dependency revisions"] = _dependency_table(dependencies)
+    if results:
+        tables["Result revisions"] = _result_table(results)
+    return tables
