@@ -22,25 +22,22 @@ from typing import Any, Literal, cast
 
 from ryan_library.functions.hydrology.nested_storm_sources import (
     ArrResponse,
-    apply_arr_loss_factors,
-    constant_preburst_increments,
     curve_from_arr_response,
     curve_from_bom_file,
     fetch_arr_response,
     read_arr_response,
-    regional_storm_losses,
-    selected_preburst_ratio,
+)
+from ryan_library.functions.hydrology.nested_storm_sources import (
+    arr_event_losses as _loss_options,
 )
 from ryan_library.functions.hydrology.nested_storm_tuflow import write_tuflow_bundle
 from ryan_library.functions.hydrology.nested_storms import (
     DepthAnchor,
-    EventLosses,
     RainfallCurve,
     StormResult,
     generate_storm,
     write_tuflow_csv,
 )
-from ryan_library.functions.hydrology.rainfall_loss_screening import LossSpec
 
 ResponseCache = dict[Path | tuple[float, float, bool], ArrResponse]
 
@@ -128,90 +125,6 @@ def _source_curve(
         msg = "Source kind must be arr or bom"
         raise ValueError(msg)
     return curve, response, climate
-
-
-def _select_loss_spec(data: dict[str, Any], response: ArrResponse | None, aep: str, *, regional: bool) -> None:
-    if regional:
-        if response is None or "spec" in data:
-            msg = "Regional losses require ARR data and no user spec"
-            raise ValueError(msg)
-        timing = data.pop("continuing_loss_timing", "fractional")
-        spec, source = regional_storm_losses(response, aep, continuing_loss_timing=timing)
-        data["spec"], data["source"] = spec, source
-        data.setdefault("mode", "storm_reduce")
-        if data["mode"] == "burst":
-            msg = "Regional losses are full-storm losses; choose storm_reduce or complete"
-            raise ValueError(msg)
-        if data["mode"] == "storm_reduce" and not any(
-            key in data for key in ("arr_preburst_percentile", "preburst_ratio", "preburst_depth_mm")
-        ):
-            data["arr_preburst_percentile"] = "recommended"
-    else:
-        if "spec" not in data:
-            msg = "Supply user loss spec or explicitly opt in to arr_regional_losses"
-            raise ValueError(msg)
-        data["spec"] = LossSpec(**data["spec"])
-
-
-def _select_preburst(
-    data: dict[str, Any], response: ArrResponse | None, curve: RainfallCurve, duration: int, timestep: int
-) -> None:
-    if "preburst_increments_mm" in data:
-        data["preburst_increments_mm"] = tuple(data["preburst_increments_mm"])
-    percentile = data.pop("arr_preburst_percentile", None)
-    prefix_duration = data.pop("preburst_duration_min", None)
-    if percentile is None:
-        if prefix_duration is not None:
-            msg = "Constant preburst duration requires an ARR preburst percentile"
-            raise ValueError(msg)
-        return
-    if response is None or any(
-        key in data for key in ("preburst_ratio", "preburst_depth_mm", "preburst_increments_mm")
-    ):
-        msg = "ARR percentile requires a response and no additional PB depth, ratio or increments"
-        raise ValueError(msg)
-    ratio, layer = selected_preburst_ratio(response, curve.aep, duration, percentile=percentile)
-    data["preburst_source"] = f"ARR {layer}"
-    if data.get("mode") == "complete":
-        if prefix_duration is None:
-            msg = "Complete storm with ARR percentile requires explicit preburst_duration_min"
-            raise ValueError(msg)
-        data["preburst_increments_mm"] = constant_preburst_increments(
-            curve, duration, timestep_min=timestep, preburst_duration_min=prefix_duration, ratio=ratio
-        )
-    elif prefix_duration is not None:
-        msg = "Preburst duration is only applicable to complete storms"
-        raise ValueError(msg)
-    else:
-        data["preburst_ratio"] = ratio
-
-
-def _loss_options(
-    data: dict[str, Any],
-    response: ArrResponse | None,
-    climate: tuple[int, str] | None,
-    curve: RainfallCurve,
-    duration: int,
-    timestep: int,
-) -> EventLosses:
-    data = dict(data)
-    regional = data.pop("arr_regional_losses", False)
-    if not isinstance(regional, bool):
-        msg = "arr_regional_losses must be a boolean"
-        raise ValueError(msg)
-    _select_loss_spec(data, response, curve.aep, regional=regional)
-    _select_preburst(data, response, curve, duration, timestep)
-    adjust = data.pop("arr_climate_loss_factors", regional and climate is not None)
-    if not isinstance(adjust, bool):
-        msg = "arr_climate_loss_factors must be a boolean"
-        raise ValueError(msg)
-    losses = EventLosses(**data)
-    if adjust:
-        if response is None or climate is None:
-            msg = "ARR climate loss factors require ARR response and selected scenario"
-            raise ValueError(msg)
-        losses = apply_arr_loss_factors(response, losses, climate)
-    return losses
 
 
 def _event(raw: dict[str, Any], directory: Path, cache: ResponseCache, *, allow_network: bool) -> StormResult:

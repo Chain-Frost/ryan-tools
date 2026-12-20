@@ -67,7 +67,10 @@ def test_parquet_directory_restores_real_heterogeneous_processors_and_dtypes(
     collection: ProcessorCollection, tmp_path: Path
 ) -> None:
     path = tmp_path / "collection.parquetdir"
+    original_axes = [processor.df.columns.copy(deep=True) for processor in collection.processors]
     collection.to_parquet(path)
+    for original_axis, processor in zip(original_axes, collection.processors, strict=True):
+        pd.testing.assert_index_equal(processor.df.columns, original_axis)
     assert path.is_dir()
     assert {p.relative_to(path).as_posix() for p in path.rglob("*.parquet")} == {
         "processors/000000.parquet",

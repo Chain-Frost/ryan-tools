@@ -20,7 +20,7 @@ import stat
 import sys
 import tempfile
 import uuid
-from collections.abc import Collection, Generator
+from collections.abc import Collection, Generator, Iterable
 from contextlib import ExitStack, contextmanager, suppress
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -89,7 +89,8 @@ def _portable_frame(frame: DataFrame) -> DataFrame:
     else:
         column_name: object = portable.columns.name
         if column_name is not None:
-            portable.columns.name = str(column_name)
+            # Assign a new axis; shallow copies may share the original Index.
+            portable.columns = portable.columns.set_names([str(column_name)])
     return portable
 
 
@@ -453,7 +454,7 @@ def _all_sources_unchanged(entries: list[dict[str, Any]]) -> None:
         _check_source(entry)
 
 
-def _validate_destination(collection: ProcessorCollection, destination: Path, *, overwrite: bool) -> None:
+def _validate_destination(processors: Iterable[BaseProcessor], destination: Path, *, overwrite: bool) -> None:
     if destination.suffix.casefold() in {".parquet", ".rtparquet"}:
         message = "Collection snapshots require a directory (e.g. results.parquetdir), not a Parquet file"
         raise ValueError(message)
@@ -466,7 +467,7 @@ def _validate_destination(collection: ProcessorCollection, destination: Path, *,
     if destination.exists() and not overwrite:
         message = f"Parquet directory already exists (set overwrite=True): {destination}"
         raise FileExistsError(message)
-    for processor in collection.processors:
+    for processor in processors:
         # WP04 retains source-present wholly rejected, processed-empty selections.
         valid_empty_invalid = processor.selected_unusable and processor.input_health == "INVALID"
         if not processor.processed or (processor.df.empty and not valid_empty_invalid):
@@ -482,13 +483,17 @@ def _validate_destination(collection: ProcessorCollection, destination: Path, *,
             raise ValueError(message)
 
 
+def _stage_processor(stage: Path, entry: dict[str, Any], processor: BaseProcessor) -> None:
+    table = stage / cast("str", entry["member"])
+    _portable_frame(processor.df).to_parquet(table, engine="pyarrow", compression="zstd", index=None)
+    entry.update(_sha_file(table))
+
+
 def _stage_tables(collection: ProcessorCollection, stage: Path, entries: list[dict[str, Any]]) -> dict[str, Any] | None:
     members = stage / "processors"
     members.mkdir()
     for entry, processor in zip(entries, collection.processors, strict=True):
-        table = stage / cast("str", entry["member"])
-        _portable_frame(processor.df).to_parquet(table, engine="pyarrow", compression="zstd", index=None)
-        entry.update(_sha_file(table))
+        _stage_processor(stage, entry, processor)
     if collection.basic_info_lookup is None:
         return None
     lookup_path = stage / _LOOKUP
@@ -1061,7 +1066,7 @@ def write_collection_bundle(
 ) -> None:
     """Write a complete Parquet dataset directory, preserving the previous snapshot."""
     destination = Path(directory).absolute()
-    _validate_destination(collection, destination, overwrite=overwrite)
+    _validate_destination(collection.processors, destination, overwrite=overwrite)
     destination.parent.mkdir(parents=True, exist_ok=True)
     entries = [_source_entry(processor, index) for index, processor in enumerate(collection.processors)]
     if verify_sources:
@@ -1091,6 +1096,47 @@ def write_collection_bundle(
                 verify_sources=verify_sources,
             )
         published = True
+    finally:
+        if not published:
+            shutil.rmtree(stage, ignore_errors=True)
+
+
+def write_processor_stream(
+    processors: Iterable[BaseProcessor],
+    directory: Path | str,
+) -> int:
+    """Publish a new bundle incrementally, retaining only manifest metadata.
+
+    Each processor must be fully processed, with its original source fingerprint.
+    This fresh-source operation is intentionally no-overwrite and excludes
+    collection-wide lookup tables. Failure or interruption cannot publish a
+    partial population. The producer must yield processors without retaining them.
+    """
+    destination = Path(directory).absolute()
+    _validate_destination((), destination, overwrite=False)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=f".{destination.name}.", suffix=".staging", dir=destination.parent))
+    entries: list[dict[str, Any]] = []
+    published = False
+    try:
+        (stage / "processors").mkdir()
+        for processor in processors:
+            _validate_destination((processor,), destination, overwrite=False)
+            entry = _source_entry(processor, len(entries))
+            _check_source(entry)
+            _stage_processor(stage, entry, processor)
+            entries.append(entry)
+            del processor
+        if not entries:
+            message = "No processed input partitions; no Parquet directory published"
+            raise ValueError(message)
+        _recheck_staged(stage, entries, None)
+        _all_sources_unchanged(entries)
+        _write_durable(stage / _MANIFEST, _manifest_bytes(entries, None, ".", verified=True))
+        _all_sources_unchanged(entries)
+        _publish_new_directory(stage, destination)
+        published = True
+        return len(entries)
     finally:
         if not published:
             shutil.rmtree(stage, ignore_errors=True)

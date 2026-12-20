@@ -24,7 +24,9 @@ def test_saved_scenario_workbook_references_and_no_overwrite(tmp_path: Path) -> 
     records = [
         {
             "crossing": "=unsafe",
-            "scenario": "Design",
+            "alternative": "001",
+            "scenario": "#N/A",
+            "discharge_m3s": 0.0,
             "group_results": [
                 {"adopted_roughness_manning_n": 0.02, "roughness_source": reference},
                 {"adopted_roughness_manning_n": 0.018, "roughness_source": reference},
@@ -45,14 +47,18 @@ def test_saved_scenario_workbook_references_and_no_overwrite(tmp_path: Path) -> 
             "data-dictionary",
         } <= set(book.sheetnames)
         summary = list(book["Summary"].values)
-        assert summary[1][1] == "'=unsafe"
+        assert summary[1][1:4] == ("=unsafe", "001", "#N/A")
+        assert summary[1][4] is None
+        assert summary[1][5] == 0.0
+        assert [cell.data_type for cell in book["Summary"][2][1:4]] == ["s", "s", "s"]
         trace = list(book["Calculation Trace"].values)
         assert (1, "group_results[0].adopted_roughness_manning_n", 0.02) in trace
         assert len(list(book["References"].values)) == 2
         assert len(list(book["Reference Links"].values)) == 3
-        assert ("saved_results_sha256", hashlib.sha256(source.read_bytes()).hexdigest()) in list(
-            book["Run Metadata"].values
-        )
+        assert (
+            "saved_results_sha256",
+            hashlib.sha256(source.read_bytes()).hexdigest(),
+        ) in list(book["Run Metadata"].values)
     finally:
         book.close()
     manifest = source.with_name("scenario_manifest.json")
@@ -69,10 +75,22 @@ def test_saved_scenario_workbook_references_and_no_overwrite(tmp_path: Path) -> 
 def test_verified_project_notes_and_stale_inputs(tmp_path: Path) -> None:
     source = tmp_path / "scenario_results.json"
     source.write_text(
-        json.dumps([{"crossing_definition": {"source": "Schedule"}, "scenario_notes": "Trial", "discharge_m3s": 4.0}])
+        json.dumps(
+            [
+                {
+                    "crossing_definition": {"source": "Schedule"},
+                    "scenario_notes": "Trial",
+                    "discharge_m3s": 4.0,
+                }
+            ]
+        )
     )
     outputs = {}
-    for name in ("scenario_results.json", "scenario_results.md", "scenario_results.csv"):
+    for name in (
+        "scenario_results.json",
+        "scenario_results.md",
+        "scenario_results.csv",
+    ):
         member = tmp_path / name
         member.touch()
         outputs[name] = hashlib.sha256(member.read_bytes()).hexdigest()
@@ -104,3 +122,14 @@ def test_verified_project_notes_and_stale_inputs(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Effective project"):
         export_scenario_audit_workbook(source, tmp_path / "changed.xlsx")
     assert not (tmp_path / "changed.xlsx").exists()
+
+
+def test_audit_workbook_rejects_truncated_text_before_publication(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "scenario_results.json"
+    source.write_text(json.dumps([{"crossing": "x" * 32768}]), encoding="utf-8")
+    target = tmp_path / "audit.xlsx"
+    with pytest.raises(ValueError, match="Saved audit cell differs"):
+        export_scenario_audit_workbook(source, target)
+    assert not target.exists()

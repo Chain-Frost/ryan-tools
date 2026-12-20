@@ -63,6 +63,8 @@ def test_rating_exports_retain_hydraulic_details(tmp_path: Path) -> None:
     csv_path = export_crossing_rating_csv(result, tmp_path / "rating.csv")
     payload = json.loads(json_path.read_text(encoding="utf-8"))
 
+    assert payload[0]["group_roughness"][0]["adopted_roughness_manning_n"] == 0.013
+    assert payload[0]["group_roughness"][0]["roughness_selection_basis"] == "user_override"
     assert payload[0]["control_type"]
     assert payload[0]["flow_regime"]
     assert payload[0]["tailwater_resolution"]["method"] == "fixed_elevation"

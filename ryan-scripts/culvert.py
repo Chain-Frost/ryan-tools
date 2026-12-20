@@ -52,13 +52,14 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TypeVar, cast
 
-WRAPPER_VERSION = "2026-12-20.1"
+WRAPPER_VERSION = "2026-12-20.2"
 
 WORKING_DIR: Path = Path(__file__).absolute().parent
 DEFAULT_PROJECT_FILE = Path("culvert_project.json")
 DEFAULT_OUTPUT_DIRECTORY = Path("culvert_results")
 DEFAULT_RATING_POINTS = 11
 DEFAULT_AUDIT_WORKBOOK = False
+DEFAULT_REPORT_WORKFLOW = "scenario"
 DEFAULT_UNCERTAINTY_STUDY: str | None = None
 UNCERTAINTY_JSON_FILENAME = "uncertainty_results.json"
 UNCERTAINTY_CSV_FILENAME = "uncertainty_results.csv"
@@ -83,7 +84,7 @@ from ryan_library.classes.culvert import (
     ScenarioResult,
     UncertaintyStudy,
 )
-from ryan_library.functions.culvert.audit_workbook import export_scenario_audit_workbook
+from ryan_library.functions.culvert.audit_workbook import export_run_audit_workbook, export_scenario_audit_workbook
 from ryan_library.functions.culvert.candidate_generation import (
     generate_circular_candidates,
     generate_rectangular_candidates,
@@ -99,8 +100,10 @@ from ryan_library.functions.culvert.export import (
     export_scenario_results_json,
 )
 from ryan_library.functions.culvert.run_manifest import (
+    WORKFLOW_OUTPUTS,
     InputArtifact,
     capture_input,
+    staged_run,
     verified_scenario_manifest,
     write_run_manifest,
     write_scenario_manifest,
@@ -185,6 +188,24 @@ def _render_saved_report(output_directory: Path, *, audit_workbook: bool | None 
     if verified is None:
         target.write_text(markdown, encoding="utf-8")
     print(markdown)
+
+
+def _report_saved_workflow(resolved_output: Path, report_workflow: str | None, audit_workbook: bool | None) -> None:
+    workflow = report_workflow or DEFAULT_REPORT_WORKFLOW
+    if workflow == "scenario":
+        _render_saved_report(resolved_output, audit_workbook=audit_workbook)
+    else:
+        if workflow not in WORKFLOW_OUTPUTS:
+            msg = "Unsupported report workflow."
+            raise ValueError(msg)
+        if not (DEFAULT_AUDIT_WORKBOOK if audit_workbook is None else audit_workbook):
+            msg = "Design, rating and uncertainty report modes require --audit-workbook."
+            raise ValueError(msg)
+        export_run_audit_workbook(
+            resolved_output / WORKFLOW_OUTPUTS[workflow][0],
+            resolved_output / f"{workflow}_audit.xlsx",
+            workflow,
+        )
 
 
 def _run_design(
@@ -302,7 +323,7 @@ def _run_rating(
     rating_path = output_directory / "rating_curve.csv"
     export_crossing_rating_csv(result, rating_path)
     export_crossing_rating_json(result, output_directory / "rating_curve.json")
-    print(f"Wrote {len(result.rating_curve.points)} rating points to {rating_path}")
+    print(f"Calculated {len(result.rating_curve.points)} rating points.")
     return {"crossing": crossing.name, "scenario": scenario.name, "discharges_m3s": list(discharges)}
 
 
@@ -334,7 +355,7 @@ def _run_uncertainty(
         input_artifacts=input_artifacts,
         execution={"study": study.name},
     )
-    logger.success("Evaluated {} uncertainty evaluations; outputs: {}", len(result.evaluations), output_directory)
+    logger.success("Evaluated {} uncertainty evaluations.", len(result.evaluations))
     incomplete = sum(
         evaluation.failure is not None or evaluation.status not in study.aggregation_statuses
         for evaluation in result.evaluations
@@ -421,6 +442,7 @@ def main(
     event_file: Path | None = None,
     study_name: str | None = None,
     audit_workbook: bool | None = None,
+    report_workflow: str | None = None,
 ) -> int:
     """Resolve wrapper settings and execute the requested shared culvert workflow."""
     print_wrapper_banner(wrapper_source="culvert.py", wrapper_file=Path(__file__), wrapper_version=WRAPPER_VERSION)
@@ -438,23 +460,26 @@ def main(
     with setup_logger(console_log_level=console_log_level or CONSOLE_LOG_LEVEL):
         try:
             if command == "report":
-                _render_saved_report(resolved_output, audit_workbook=audit_workbook)
+                _report_saved_workflow(resolved_output, report_workflow, audit_workbook)
                 logger.success("Culvert report completed; outputs: {}", resolved_output)
                 return 0
             raw, artifact = capture_input(project_path, "project")
             project = parse_project_bytes(raw, project_path.suffix)
             input_artifacts = [artifact]
             if command == "uncertainty":
-                return _run_uncertainty_command(
-                    project,
-                    study_name=study_name,
-                    event_file=event_file,
-                    input_artifacts=input_artifacts,
-                    working_directory=target_directory,
-                    output_directory=resolved_output,
-                    crossing_name=crossing_name,
-                    scenario_name=scenario_name,
-                )
+                with staged_run(resolved_output, "uncertainty") as run_output:
+                    result = _run_uncertainty_command(
+                        project,
+                        study_name=study_name,
+                        event_file=event_file,
+                        input_artifacts=input_artifacts,
+                        working_directory=target_directory,
+                        output_directory=run_output,
+                        crossing_name=crossing_name,
+                        scenario_name=scenario_name,
+                    )
+                logger.success("Culvert workflow completed; outputs: {}", resolved_output)
+                return result
 
             crossing: CrossingDefinition = _select_named(
                 project.crossings,
@@ -480,69 +505,74 @@ def main(
                 get_name=lambda item: item.name,
             )
 
-            if command == "solve":
-                results = (solve_crossing_scenario(crossing, scenario),)
-                _write_scenario_outputs(
-                    results,
-                    resolved_output,
-                    project,
-                    input_artifacts,
-                    {"command": command, "crossing": crossing.name, "scenario": scenario.name},
-                )
-                print(render_scenario_markdown(results))
-            elif command in {"analyse", "compare"}:
-                results = analyse_project(project)
-                _write_scenario_outputs(
-                    results,
-                    resolved_output,
-                    project,
-                    input_artifacts,
-                    {"command": command, "event_reference_crossing": crossing.name if event_file is not None else None},
-                )
-                print(render_scenario_markdown(results))
-            elif command == "design":
-                execution = _run_design(
-                    crossing=crossing,
-                    scenarios=project.scenarios,
-                    output_directory=resolved_output,
-                    diameters_mm=diameters_mm,
-                    spans_mm=spans_mm,
-                    rises_mm=rises_mm,
-                    quantities=quantities,
-                    maximum_headwater_elevation=maximum_headwater_elevation,
-                    maximum_headwater_depth=maximum_headwater_depth,
-                    maximum_outlet_velocity=maximum_outlet_velocity,
-                    maximum_roadway_discharge=maximum_roadway_discharge,
-                    configured_criteria=project.design_criteria,
-                )
-                write_run_manifest(
-                    project,
-                    resolved_output,
-                    "design",
-                    ("design_results.json", "design_results.md"),
-                    input_artifacts=input_artifacts,
-                    execution=execution,
-                )
-            elif command == "rating":
-                execution = _run_rating(
-                    crossing=crossing,
-                    scenario=scenario,
-                    output_directory=resolved_output,
-                    minimum_discharge=minimum_rating_discharge,
-                    maximum_discharge=maximum_rating_discharge,
-                    points=rating_points,
-                )
-                write_run_manifest(
-                    project,
-                    resolved_output,
-                    "rating",
-                    ("rating_curve.csv", "rating_curve.json"),
-                    input_artifacts=input_artifacts,
-                    execution=execution,
-                )
-            else:
-                msg = f"Unsupported command: {command}"
-                raise ValueError(msg)
+            workflow = {"solve": "scenario", "analyse": "scenario", "compare": "scenario"}.get(command, command)
+            with staged_run(resolved_output, workflow) as run_output:
+                if command == "solve":
+                    results = (solve_crossing_scenario(crossing, scenario),)
+                    _write_scenario_outputs(
+                        results,
+                        run_output,
+                        project,
+                        input_artifacts,
+                        {"command": command, "crossing": crossing.name, "scenario": scenario.name},
+                    )
+                    print(render_scenario_markdown(results))
+                elif command in {"analyse", "compare"}:
+                    results = analyse_project(project)
+                    _write_scenario_outputs(
+                        results,
+                        run_output,
+                        project,
+                        input_artifacts,
+                        {
+                            "command": command,
+                            "event_reference_crossing": crossing.name if event_file is not None else None,
+                        },
+                    )
+                    print(render_scenario_markdown(results))
+                elif command == "design":
+                    execution = _run_design(
+                        crossing=crossing,
+                        scenarios=project.scenarios,
+                        output_directory=run_output,
+                        diameters_mm=diameters_mm,
+                        spans_mm=spans_mm,
+                        rises_mm=rises_mm,
+                        quantities=quantities,
+                        maximum_headwater_elevation=maximum_headwater_elevation,
+                        maximum_headwater_depth=maximum_headwater_depth,
+                        maximum_outlet_velocity=maximum_outlet_velocity,
+                        maximum_roadway_discharge=maximum_roadway_discharge,
+                        configured_criteria=project.design_criteria,
+                    )
+                    write_run_manifest(
+                        project,
+                        run_output,
+                        "design",
+                        ("design_results.json", "design_results.md"),
+                        input_artifacts=input_artifacts,
+                        execution=execution,
+                    )
+                elif command == "rating":
+                    execution = _run_rating(
+                        crossing=crossing,
+                        scenario=scenario,
+                        output_directory=run_output,
+                        minimum_discharge=minimum_rating_discharge,
+                        maximum_discharge=maximum_rating_discharge,
+                        points=rating_points,
+                    )
+                    write_run_manifest(
+                        project,
+                        run_output,
+                        "rating",
+                        ("rating_curve.csv", "rating_curve.json"),
+                        input_artifacts=input_artifacts,
+                        execution=execution,
+                    )
+                else:
+                    msg = f"Unsupported command: {command}"
+                    raise ValueError(msg)
             logger.success("Culvert workflow completed; outputs: {}", resolved_output)
         except (OSError, ValueError, RuntimeError):
             logger.exception("Culvert workflow failed.")
@@ -561,6 +591,11 @@ def _parse_cli_arguments() -> argparse.Namespace:
         action=argparse.BooleanOptionalAction,
         default=None,
         help="In report mode, also export a non-overwriting Excel audit workbook.",
+    )
+    parser.add_argument(
+        "--report-workflow",
+        choices=tuple(WORKFLOW_OUTPUTS),
+        help="Saved run to report; default: scenario. Other workflows require --audit-workbook.",
     )
     parser.add_argument("--study", help="Named uncertainty study; default: editable setting or first configured study.")
     parser.add_argument("--project", type=Path, help="Versioned project JSON or TOML; default: culvert_project.json.")
@@ -613,6 +648,7 @@ if __name__ == "__main__":
         event_file=args.events_csv,
         study_name=args.study,
         audit_workbook=args.audit_workbook,
+        report_workflow=args.report_workflow,
     )
     print_wrapper_banner(
         wrapper_source="culvert.py",

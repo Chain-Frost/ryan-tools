@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
-from culvert_solver import CrossingHydraulicResult, HydraulicResultStatus, RatingCurveResult
+from culvert_solver import CrossingHydraulicResult, HydraulicResultStatus, ManningRoughnessSelection, RatingCurveResult
 
 from .candidate import DesignCandidate
 from .crossing import CrossingDefinition
@@ -144,3 +144,4 @@ class CrossingRatingResult:
 
     crossing_name: str
     rating_curve: RatingCurveResult
+    roughness_selections: tuple[ManningRoughnessSelection | None, ...] = ()
