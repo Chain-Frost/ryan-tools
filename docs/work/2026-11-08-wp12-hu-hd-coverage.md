@@ -194,3 +194,75 @@ Acceptance before marking either suffix supported: real factory/dispatch, locati
 - **Historical authoring-phase limit:** No local native Windows test was performed in the GitHub-connector authoring environment. The later exact-source native NTFS/UNC/mapped happy-path tests and outstanding scale/lock/HDF gaps are documented above; no licensed solver was run.
 
 Historical next action (November 2026): verify final integrated #251 exact-head CI and independent review following WP07's shared workflow changes; reconcile remaining scale/precision with WP11 and shared #219 missing-value acceptance with WP04. The next separate ready #236 candidate is `_SQ.csv` / `_SHmx.csv` structure outputs (state at maximum upstream level), not a re-interpretation of independent maxima. Keep remaining formats staged and separately allocated. #237 remains open until actual reader/consumer parity and required validity are accepted; broad #236 remains open. Do not merge, release or change the PyTuflow pin.
+
+## 2026-12-20: current HU/HD reader and native-container qualification
+
+Current main `89b27cf2`; the merged #251 source settlement and #219 validity corrections supersede the
+historical draft-only statements above. Current repository PyTuflow pin is fork commit
+[`0121101650fd8e931af8d09cadb23bd43f6fefbd`](https://github.com/Chain-Frost/PyTuflow/tree/0121101650fd8e931af8d09cadb23bd43f6fefbd),
+wheel 1.3.1 SHA-256 `b223a803d5c900b85c50855fc18128855dde016ac60e191de63043b440538fc3`.
+Linux CPython 3.12.16/pandas 2.2.3 tests used the byte-verified pinned wheel and released Ryan Tools
+26.12.20.6 wheel, not the environment's default PyTuflow 1.4.1. The current EG02 test-data gitlink
+is `b7fca6986abb870564452c6ed8f886461e2e8a10`. All retrieved source fixtures were checked against Git blob hashes.
+
+| Source/product and consumer | Current disposition |
+| --- | --- |
+| Combined PO HU/HD | Supported; raw sentinels retained, derived AbsValue masked, both labels and 181 samples per side retained in collection/Parquet. |
+| POMM HU/HD | Supported source-summary extrema: signed/absolute maxima 40.7877/40.6995 m; raw Min -99999 remains provenance. #219 generic QA/dry/partial checks are merged; not fresh representative-project QA or plotting qualification. |
+| Split HU/HD through pinned TPC | Verified reader-only selection, independent timestamp/wet-value/dry-mask parity and joint selection. Not an additional registered Ryan Tools input family or ensemble population. |
+| Separate RLP/RLL/RLR, SQ/SHmx, split H/Q/V, L, TSMB, MB/MB1D/MB_HPC/MB_Node | Registered selected CSV products, distinct summaries/histories; delivered via #251 (including #287/#288/#290). Do not repeat. |
+| Native NetCDF and dedicated GPKG TPC | Authentic upstream reader access verified below. Not registered; source equivalence, reference epoch and early-selection criteria not met. |
+| Legacy Results.gpkg TS layer | Not an interchangeable full-resolution native time-series input; ccA extraction is separate. |
+
+HU/HD CSV: both 181-sample series contain 44 dry sentinels. All remaining wet values were compared
+against printed source floats; maximum absolute error was 1.904297e-6 m (HU) and 1.879883e-6 m (HD).
+All 362 relative timestamps match within 1.108094e-7 h. The existing reader stores float32; the
+new test's absolute bounds of 2e-6 m and 2e-7 h are **fixture-specific rounding evidence**, not
+a general hydraulic acceptance tolerance. Joint HU/HD selection returns two distinct columns
+identical to their single requests. All **7** focused source-test cases pass using the verified wheels.
+Ruff format/lint passed; strict typing and full exact-head checks remain hosted validation gates.
+
+### Authentic native TPC observations
+
+Fixtures at the pinned fork commit:
+[`tests/nc_ts`](https://github.com/Chain-Frost/PyTuflow/tree/0121101650fd8e931af8d09cadb23bd43f6fefbd/tests/nc_ts)
+and [`tests/tpc_gpkg`](https://github.com/Chain-Frost/PyTuflow/tree/0121101650fd8e931af8d09cadb23bd43f6fefbd/tests/tpc_gpkg).
+The original TPCs, companions and native files were read in scratch storage.
+NetCDF `EG15_001_TS.nc` Git blob `db2894fa82a1f1ece86853dbfef349d6150c76c9`;
+GPKG 1D `faf181dee346acb1b33cb5231ceeba9e845f7d14`, 2D `6e21fd67eac9f94f753ad94ed905926db34dfae3`,
+RL `cf6ed45de028bfa85da3704acae70d44fdebf028`.
+
+| First selected TPC call | Returned value cells | All cached time-series value cells | Cached pandas data/index bytes |
+| --- | ---: | ---: | ---: |
+| EG02 HU (CSV) | 181 | 543 | 4,344 |
+| EG15 channel flow (NetCDF) | 181 | 68,056 | 845,642 |
+| EG15 channel flow (dedicated GPKG) | 181 | 83,260 | 1,196,376 |
+
+The CSV call loaded QS/HU/HD with no `usecols` in actual pandas reads. Native totals count the
+reader's cached DataFrames across 1D/2D/RL after the first selected call, including nonnumeric
+regime cells where present. This is not whole-process RSS or physical disk I/O; no scale claim.
+The pinned source loads all listed products before applying public selection. #229 owns larger
+memory/compute work. Do not substitute TPC for a selective CSV reader merely because the return is small.
+
+Both native readers return 181 relative samples for tested EG15 selections. In the selected examples,
+1D channel flow, node water level and RL flow/level/volume differ by less than 0.0005 in their
+respective units; both RL-level masks have 30 missing observations and the selected channel regime
+matches 181/181. However, native 2D PO line flow differs by 8.658582 m³/s and point depth by
+0.008455 m. An independent read of NetCDF `flows_2d[0,:]` and SQLite
+`EG15_001_tsgpkg_TS_2D_L.Flow` at `ID='po_line'` matches each TPC's values and relative clock
+exactly. At 0.783333 h the two source values are 61.926582 and 53.268 m³/s.
+These are independent physical source differences, not TPC decoding errors. A matching run label
+does not establish an identical simulation or paired oracle; no arbitrary cross-format tolerance adopted.
+
+**Reader epoch gate:** NetCDF coordinate `time.units` explicitly declares
+`hours since 2000-01-01 00:00`, while pinned TPC 1.3.1 and installed 1.4.1 both report
+`has_reference_time=False` and return 1990-01-01 UTC for the first absolute timestamp.
+Dedicated GPKG metadata declares and TPC returns 2000-01-01. The incorrect NC reference time
+is a reader behavior, independent of the different 2D outputs.
+[Exact reproduction on #237](https://github.com/Chain-Frost/ryan-tools/issues/237#issuecomment-7886829631).
+Do not introduce a competing parser or invent dates.
+
+Remain open: (1) selected-read materialisation and large-workload measurement (#229); (2) correct
+native epoch handling and genuinely equivalent source-container/report parity; (3) separate owner
+decision if a dedicated split HU/HD consumer is needed instead of the accepted combined PO/POMM
+path. No dependency repin, new registration, native Windows/SMB acceptance, or licensed run.
