@@ -199,6 +199,18 @@ python gdal_flood_extent.py "D:\Imagery" --patterns "*.ecw" --recursive --input-
 python gdal_flood_extent.py "D:\Results" --patterns "*.tif" --recursive --cutoff 0.1 --sieve-pixels 8 --connectedness 8 --keep-intermediate-masks
 ```
 
+The flood extent workflow writes a `*_FE_*m.settings.json` receipt beside each completed pair. Reuse requires
+matching source name, cutoff, band, sieve and connectivity settings, raw mask request, raster profile and vector
+format. Source and product checks use file sizes and modification times, including source `.msk`, `.aux.xml`,
+`.hdr`, `.prj`, `.tfw` and `.wld` companions. A changed source or missing product in a recognised set triggers
+regeneration. Use a fresh folder for sources with external dependencies such as VRTs or changes that preserve
+both size and timestamp.
+
+Use separate working folders for different settings. Changed settings, edited products and older outputs
+without a matching receipt require a fresh folder or explicit `--overwrite`. Back up prior products before
+overwriting. A failed rebuild may leave partial outputs without a valid receipt. An old raw mask or vector
+of another format left in the directory is outside the new result. Avoid concurrent runs on the same files.
+
 ### Mosaics
 
 ```powershell
