@@ -524,7 +524,10 @@ def main(
                         run_output,
                         project,
                         input_artifacts,
-                        {"command": command, "event_reference_crossing": crossing.name if event_file is not None else None},
+                        {
+                            "command": command,
+                            "event_reference_crossing": crossing.name if event_file is not None else None,
+                        },
                     )
                     print(render_scenario_markdown(results))
                 elif command == "design":
