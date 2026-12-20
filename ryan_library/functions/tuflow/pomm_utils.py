@@ -32,6 +32,7 @@ from ryan_library.processors.tuflow.base_processor import BaseProcessor
 from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
 
 if TYPE_CHECKING:
+    from ryan_library.functions.live_dashboard import LiveWorkflowDashboard
     from ryan_library.functions.loguru_helpers import LogQueue
 
 
@@ -212,6 +213,7 @@ def combine_processors_from_paths(
     log_queue: LogQueue | None = None,
     *,
     batch_progress: FileBatchProgress | None = None,
+    dashboard: LiveWorkflowDashboard | None = None,
 ) -> ProcessorCollection:
     """Return a :class:`ProcessorCollection` for the provided directories."""
     if include_data_types is None:
@@ -240,12 +242,15 @@ def combine_processors_from_paths(
         if normalized_locations:
             logger.info("Applying location filter during processing for {} location(s).", len(normalized_locations))
 
+        if dashboard is not None:
+            dashboard.set_phase("Processing")
         results_set_local: ProcessorCollection = process_files_in_parallel(
             file_list=csv_file_list,
             log_queue=queue,
             log_level=console_log_level,
             entity_filters=normalized_locations or None,
             batch_progress=batch_progress,
+            dashboard=dashboard,
         )
         processed_count: int = len(results_set_local.processors)
         combined_rows: int = sum(len(processor.df) for processor in results_set_local.processors)
@@ -269,6 +274,7 @@ def combine_df_from_paths(
     log_queue: LogQueue | None = None,
     *,
     batch_progress: FileBatchProgress | None = None,
+    dashboard: LiveWorkflowDashboard | None = None,
 ) -> DataFrame:
     """Return an aggregated DataFrame for the given directories."""
     results_set: ProcessorCollection = combine_processors_from_paths(
@@ -278,11 +284,14 @@ def combine_df_from_paths(
         locations_to_include=locations_to_include,
         log_queue=log_queue,
         batch_progress=batch_progress,
+        dashboard=dashboard,
     )
 
     if not results_set.processors:
         return DataFrame()
 
+    if dashboard is not None:
+        dashboard.set_phase("Aggregating")
     # The requested input types have already been selected by collect_files().
     # pomm_combine() drops RLL_Qmx because its registered dataformat is Maximums.
     combined: DataFrame = results_set.combine_raw()
@@ -297,6 +306,7 @@ def aggregated_from_paths(
     log_queue: LogQueue | None = None,
     *,
     batch_progress: FileBatchProgress | None = None,
+    dashboard: LiveWorkflowDashboard | None = None,
 ) -> DataFrame:
     """Process directories and return a combined POMM DataFrame."""
     df: DataFrame = combine_df_from_paths(
@@ -305,6 +315,7 @@ def aggregated_from_paths(
         include_data_types=include_data_types,
         log_queue=log_queue,
         batch_progress=batch_progress,
+        dashboard=dashboard,
     )
 
     if df.empty:

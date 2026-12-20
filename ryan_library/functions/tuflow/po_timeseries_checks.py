@@ -19,6 +19,7 @@ from pandas import DataFrame, Series
 from ryan_library.classes import tuflow_string_classes as tsc
 
 from .sample_validity import clean_hydraulic_samples
+from .wrapper_helpers import validate_discovery_settings
 
 # TODO: make it more like the other orchestrators for options etc. I don't think it is using the common pipeline either.
 
@@ -900,10 +901,10 @@ def _flatten_result(result: PeakCheckResult | StabilityCheckResult) -> dict[str,
 
 
 def normalize_result_types(
-    result_types: Sequence[str] | None, accepted: tuple[str, ...], default: tuple[str, ...]
+    result_types: Sequence[str] | None, accepted: tuple[str, ...], default: tuple[str, ...], *, strict: bool = False
 ) -> tuple[str, ...]:
-    """Normalize and validate a list of result types (e.g. ['PO', 'Q'])."""
-    if not result_types:
+    """Normalize result families, rejecting explicit empty or invalid selections in strict mode."""
+    if result_types is None:
         return default
 
     normalized: list[str] = []
@@ -919,11 +920,19 @@ def normalize_result_types(
             continue
         canonical: str | None = accepted_lookup.get(value.lower())
         if canonical is None:
-            logger.warning(f"Skipping unsupported result type '{value}'. Accepted values: {', '.join(accepted)}, all.")
+            if strict:
+                message = f"Unsupported timeseries result type {value!r}; accepted: {', '.join(accepted)}, all"
+                raise ValueError(message)
+            logger.warning(
+                "Skipping unsupported result type '{}'. Accepted values: {}, all.", value, ", ".join(accepted)
+            )
             continue
         if canonical not in normalized:
             normalized.append(canonical)
 
+    if strict and not normalized:
+        message = "No timeseries result types selected"
+        raise ValueError(message)
     return tuple(normalized) or default
 
 
@@ -932,14 +941,17 @@ def collect_timeseries_files(
     result_types: Sequence[str],
     result_type_globs: dict[str, str],
 ) -> list[tuple[Path, str]]:
-    """Find timeseries files across multiple result types."""
+    """Find timeseries files across multiple result types, rejecting invalid input roots."""
+    validate_discovery_settings(
+        paths_to_process=paths_to_process,
+        selected_data_types=result_types,
+        accepted_data_types=result_type_globs.keys(),
+        context="TUFLOW timeseries CSV discovery",
+    )
     files: list[tuple[Path, str]] = []
     seen: set[tuple[Path, str]] = set()
     for root in paths_to_process:
-        path = Path(root)
-        if not path.is_dir():
-            logger.warning(f"Skipping non-directory path: {path}")
-            continue
+        path = Path(root).expanduser()
         for result_type in result_types:
             csv_glob: str = result_type_globs.get(result_type, "")
             if not csv_glob:
@@ -955,19 +967,7 @@ def collect_timeseries_files(
 
 def collect_po_csv_files(paths_to_process: Sequence[Path], csv_glob: str) -> list[Path]:
     """Find PO CSV files matching a glob."""
-    files: list[Path] = []
-    seen: set[Path] = set()
-    for root in paths_to_process:
-        path = Path(root)
-        if not path.is_dir():
-            logger.warning(f"Skipping non-directory path: {path}")
-            continue
-        for match in path.rglob(csv_glob):
-            if match in seen:
-                continue
-            seen.add(match)
-            files.append(match)
-    return sorted(files)
+    return [path for path, _ in collect_timeseries_files(paths_to_process, ("PO",), {"PO": csv_glob})]
 
 
 def order_dataframe_columns(df: pd.DataFrame, first_cols: list[str]) -> pd.DataFrame:
