@@ -1,9 +1,9 @@
 # TUFLOW maximum raster pipeline (PR #119)
 
-**Status:** Windows synthetic acceptance passed; final hosted review and RTIO evidence pending.
+**Status:** Windows synthetic acceptance passed on earlier head; PAM correction locally checked; final hosted review and RTIO evidence pending.
 **Owner:** ChatGPT / maintainer review
-**Updated:** 2026-12-05
-**Next review:** 2026-12-08
+**Updated:** 2026-12-20
+**Next review:** 2027-01-03
 **Delivery:** [PR #119](https://github.com/Chain-Frost/ryan-tools/pull/119); original [PR #112](https://github.com/Chain-Frost/ryan-tools/pull/112) closed without merging as superseded.
 
 ## Scope and decisions
@@ -42,7 +42,7 @@
 - Initial CI runs highlighted imported/format and architecture issues; subsequent commits addressed those and extracted the orchestrator.
 - The Python GDAL environment and proprietary RTIO project data are unavailable in this connected session. No claim of production pixel parity or packaged-wheel readiness is made.
 
-**Next action:** Verify hosted CI and review for the mask correction. Obtain authorized original inputs and reference outputs for production qualification.
+**Next action:** Verify final hosted CI and review for the mask/PAM corrections. Obtain authorized original inputs and reference outputs for production qualification.
 
 ## Phase 2 coordination — 2026-12-02
 
@@ -76,3 +76,11 @@ A subsequent review reproduced destination aliasing. The physical-path and file-
 ## External output mask review — 2026-12-06
 
 Final-head review reproduced stale `.msk` validity attached to a replacement TIFF. Refuse existing destination masks before any incremental decision or build and recheck both staged and destination masks before moving any output. Do not delete the existing mask or imply multi-file atomicity. Clean up owned temporary masks on failure. Added four focused refusal cases covering existing and staged masks, overwrite and normal incremental decisions, and unchanged bytes. Native source-mask acceptance and RTIO production-data limits are unchanged; fresh hosted review and CI required.
+
+## External output PAM review — 2026-12-20
+
+The review on `b6e04de980a5e401816dd0f1a47b6ac3a89af5ea` reproduced an old PAM `.aux.xml` geotransform overriding a replacement TIFF. Extend the existing external-mask guard to refuse all unverified output PAM sidecars, including orphaned sidecars, before incremental reuse, overview refresh or rebuild, and recheck staged and destination rasters before publication. Do not detach, delete or parse-and-trust existing sidecars. Clean up owned temporary PAM files on failed builds. Source PAM support and source fingerprints remain unchanged.
+
+- Native Linux Python 3.13 / GDAL 3.10.3: 13 focused tests passed, including eight new destination/staged PAM, existing/orphaned and overwrite/non-overwrite cases. Actual GDAL readback confirmed the PAM geotransform override; refusal preserved all test-file bytes. The rollback and original mask refusal checks also passed. The 24 other tests were deselected; native pixel-function maxima need GDAL 3.12+.
+- Ruff lint and format, and Python compilation passed on both modified Python files. Strict Pyright unavailable in the connected environment. No-bump package build attempted but blocked by the missing build frontend; the source overlay is not a full checkout. Hosted CI and final compatible Windows/native installed-wheel checks remain required.
+- Continue the existing PR without merging until its documented project-data and final qualification gates are satisfied. Obtain original RTIO v06/v07 inputs, zone GeoPackages and independent references; no production or Windows parity is claimed for this correction.

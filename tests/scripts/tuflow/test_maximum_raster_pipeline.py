@@ -341,6 +341,62 @@ def test_existing_output_mask_refuses_incremental_processing(tmp_path: Path, ove
     assert mask.read_bytes() == b"existing mask"
 
 
+@pytest.mark.parametrize("existing_destination", [False, True])
+@pytest.mark.parametrize("pam_owner", ["destination", "temporary"])
+def test_publish_refuses_external_pam_without_mutation(
+    tmp_path: Path, existing_destination: bool, pam_owner: str
+) -> None:
+    destination = tmp_path / "result.tif"
+    temporary = tmp_path / "new.tif"
+    make_raster(temporary, np.ones((2, 2)), origin_x=600000)
+    if existing_destination:
+        make_raster(destination, np.zeros((2, 2)), origin_x=500000)
+        maximum_rasters.overview_path(destination).write_bytes(b"previous overview")
+    maximum_rasters.overview_path(temporary).write_bytes(b"new overview")
+    owner = destination if pam_owner == "destination" else temporary
+    pam = Path(f"{owner}.aux.xml")
+    pam.write_text(
+        "<PAMDataset><GeoTransform>500010, 1, 0, 2, 0, -1</GeoTransform></PAMDataset>",
+        encoding="utf-8",
+    )
+    if owner.is_file():
+        dataset = gdal.Open(str(owner), gdal.GA_ReadOnly)
+        assert dataset is not None
+        assert dataset.GetGeoTransform()[0] == 500010
+        dataset = None
+
+    before = {path: path.read_bytes() for path in tmp_path.iterdir()}
+    with pytest.raises(RuntimeError, match="External PAM sidecar"):
+        maximum_rasters.publish_output(temporary, destination, build_overviews=True)
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == before
+
+
+@pytest.mark.parametrize("existing_destination", [False, True])
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_existing_or_orphaned_pam_refuses_incremental_processing(
+    tmp_path: Path, existing_destination: bool, overwrite: bool
+) -> None:
+    source = tmp_path / "source.tif"
+    zone = tmp_path / "zones.gpkg"
+    output = tmp_path / "result.tif"
+    source.write_bytes(b"source")
+    zone.write_bytes(b"zone")
+    if existing_destination:
+        output.write_bytes(b"existing raster")
+    pam = Path(f"{output}.aux.xml")
+    pam.write_text("<PAMDataset/>", encoding="utf-8")
+    catalog = maximum_rasters.ZoneCatalog(zone, "zones", "Model", {"gd01": "GD01"})
+    job = maximum_rasters.Job("v06", "GD01", "01.0p", "V_Max", (source,), output, catalog)
+    before = {path: path.read_bytes() for path in tmp_path.iterdir()}
+    with pytest.raises(RuntimeError, match="External PAM sidecar"):
+        maximum_rasters.determine_action(job, "tuflow", True, overwrite)
+    with pytest.raises(RuntimeError, match="External PAM sidecar"):
+        maximum_rasters.build_external_overviews(output, "tuflow")
+    with pytest.raises(RuntimeError, match="External PAM sidecar"):
+        maximum_rasters.run_build(job, "tuflow", False, "", "")
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == before
+
+
 def test_colliding_output_template_is_rejected_before_any_writes(tmp_path: Path) -> None:
     pipeline = load_pipeline()
     root = tmp_path / "results"

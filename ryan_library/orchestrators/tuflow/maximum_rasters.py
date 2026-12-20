@@ -495,11 +495,14 @@ def overview_path(raster: Path) -> Path:
     return Path(f"{raster}.ovr")
 
 
-def _refuse_external_output_mask(raster: Path) -> None:
-    mask = Path(f"{raster}.msk")
-    if mask.exists() or mask.is_symlink():
-        msg = f"External mask sidecar requires manual review before using this output: {mask}"
-        raise RuntimeError(msg)
+def _refuse_external_output_sidecars(raster: Path) -> None:
+    # Output PAM metadata can override the TIFF's own georeferencing, NoData,
+    # and other attributes. Do not reuse or detach any unverified sidecar.
+    for suffix, description in ((".msk", "mask"), (".aux.xml", "PAM")):
+        sidecar = Path(f"{raster}{suffix}")
+        if sidecar.exists() or sidecar.is_symlink():
+            msg = f"External {description} sidecar requires manual review before using this output: {sidecar}"
+            raise RuntimeError(msg)
 
 
 def overviews_are_current(raster: Path) -> bool:
@@ -520,7 +523,7 @@ def determine_action(
     build_overviews: bool,
     overwrite: bool,
 ) -> tuple[str, str, str, str]:
-    _refuse_external_output_mask(job.output)
+    _refuse_external_output_sidecars(job.output)
     sources_hash = source_signature(job.sources)
     zones_hash = zone_signature(job.zones.path)
 
@@ -836,6 +839,7 @@ def clip_bounds_and_crs(
 
 def build_external_overviews(raster: Path, profile: RasterProfile) -> None:
     """Retry the shared GDAL overview helper for slow network file shares."""
+    _refuse_external_output_sidecars(raster)
     sidecar = overview_path(raster)
     sidecar_existed = sidecar.is_file()
     failures: list[str] = []
@@ -925,8 +929,8 @@ def publish_output(temporary: Path, destination: Path, build_overviews: bool) ->
     previous consistent generation rather than leave a new TIFF with an old
     overview. Hard power loss still needs manual recovery.
     """
-    _refuse_external_output_mask(destination)
-    _refuse_external_output_mask(temporary)
+    _refuse_external_output_sidecars(destination)
+    _refuse_external_output_sidecars(temporary)
     temporary_overview = overview_path(temporary)
     destination_overview = overview_path(destination)
     if not temporary.is_file():
@@ -979,7 +983,7 @@ def run_build(
     sources_hash: str,
     zones_hash: str,
 ) -> tuple[float, float]:
-    _refuse_external_output_mask(job.output)
+    _refuse_external_output_sidecars(job.output)
     started = time.perf_counter()
     temporary = temporary_tif(job.output)
     virtual_path = ""
@@ -1012,6 +1016,7 @@ def run_build(
         temporary.unlink(missing_ok=True)
         overview_path(temporary).unlink(missing_ok=True)
         Path(f"{temporary}.msk").unlink(missing_ok=True)
+        Path(f"{temporary}.aux.xml").unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------
