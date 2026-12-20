@@ -39,6 +39,16 @@ combination to export source rows to Parquet. The POMM peak wrappers produce wor
 Keep POMM Flow and RLL Q separate. POMM can use both signed extrema, whereas RLL_Qmx
 provides only the reported signed maximum. Its magnitude cannot recover a missing minimum.
 
+### Installed scripts without MCP workflows
+
+Two other scripts in the [result audit](https://github.com/Chain-Frost/ryan-tools/issues/212)
+are available from the wheel for direct use. Neither has a workflow ID.
+
+| Script | Selection and result | Output and failure handling |
+| --- | --- | --- |
+| [plot_po_scenario_timeseries.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/plot_po_scenario_timeseries.py) | PO CSVs or a verified plot cache. Select scenarios, locations and measurement types. Each location and measurement has its own time-series figure. | Interactive figures or PNGs. A failed CSV batch prevents cache publication. Cache mode checks the source inventory and settings before reading. |
+| [generate_2d_po_label_list.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/generate_2d_po_label_list.py) | Select a 2d_po GeoPackage and optionally a layer. Extract labels for a Python list. | Prints the list and creates an adjacent text file. Missing inputs, invalid layers and existing output files cause a nonzero exit. |
+
 ### Interpreting a run
 
 - Combination, peak and closure reports skip valid empty selections. Check failures before
