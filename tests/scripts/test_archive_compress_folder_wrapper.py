@@ -223,14 +223,26 @@ def test_wrapper_rejects_physical_output_aliases_before_dispatch(
     )
 
 
-def test_staged_output_size_includes_split_temporary_files(wrapper: ModuleType, tmp_path: Path) -> None:
+def test_archive_plan_preserves_folder_order_and_dotted_names(tmp_path: Path) -> None:
+    first, second = tmp_path / "model.v1", tmp_path / "model.v2"
+
+    plan = archive_utils.plan_folder_archives([second, first, second])
+
+    assert list(plan.items()) == [
+        (second, tmp_path / "model.v2.7z"),
+        (first, tmp_path / "model.v1.7z"),
+    ]
+
+
+def test_staged_output_size_includes_split_temporary_files(tmp_path: Path) -> None:
     archive = tmp_path / "result.7z"
     staging = tmp_path / ".result.7z.staging-test"
     staging.mkdir()
     (staging / "result.7z.001").write_bytes(b"123")
     (staging / "result.7z.002.tmp").write_bytes(b"12345")
     (staging / "unrelated").write_bytes(b"ignored")
-    assert wrapper._staged_output_size(archive, 0) == 8
+    assert archive_utils.staged_archive_output_size(archive, started_at=0) == 8
+    assert archive_utils.staged_archive_output_size(archive, started_at=staging.stat().st_mtime + 1) == 0
 
 
 def test_active_log_is_excluded_for_its_source_folder(
