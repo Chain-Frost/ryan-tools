@@ -434,9 +434,6 @@ ignore = [
 "ryan-scripts/hydrology-python/combine_ifds_v2.py" = [
     "BLE001", # each input CSV is an isolation boundary across parsing, pandas conversion, and schema failures
 ]
-"ryan-scripts/hydrology-python/RFFE_Only_v6.py" = [
-    "ERA001", # commented input directory documents the editable project-directory alternative
-]
 "ryan-scripts/hydrology-python/ARF-calcs.py" = [
     "BLE001", # legacy public calculation helpers warn and return None for invalid or incompatible numeric inputs
     "C901", # the explicit ARR duration and area regions mirror the piecewise calculation definition
