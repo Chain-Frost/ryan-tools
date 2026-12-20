@@ -100,6 +100,9 @@ NoData removal and GeoPackage vacuuming.
 
 Stage-storage volumes are reported in cubic metres. The input DEM must have CRS metadata for a projected,
 metre-based coordinate system; geographic and non-metre projected CRSs are rejected.
+Bounds and volumes exclude non-finite values, masked cells and the effective NoData value. An explicit
+NoData override replaces only the numeric sentinel. Independent raster masks still apply. Both routines
+raise `ValueError` for a DEM with no valid cells. Valid terrain entirely above a stage gives zero volume.
 
 ## AI and automation discovery
 

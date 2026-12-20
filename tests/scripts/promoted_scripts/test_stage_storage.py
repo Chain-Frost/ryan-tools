@@ -11,11 +11,13 @@ import pytest
 import rasterio
 from rasterio.transform import from_origin
 
-from ryan_library.functions.gdal.stage_storage import compute_stage_storage
+from ryan_library.functions.gdal.stage_storage import compute_stage_storage, find_elevation_bounds
 
 
 class _RasterWriter(Protocol):
     def write(self, data: npt.NDArray[np.float32], indexes: int) -> None: ...
+
+    def write_mask(self, mask: npt.NDArray[np.uint8]) -> None: ...
 
     def close(self) -> None: ...
 
@@ -25,7 +27,13 @@ def _change_working_directory_succeeds(*, target_dir: Path) -> bool:
     return True
 
 
-def _write_dem(dem_path: Path, data: npt.NDArray[np.float32], crs: str | None = "EPSG:32750") -> None:
+def _write_dem(
+    dem_path: Path,
+    data: npt.NDArray[np.float32],
+    crs: str | None = "EPSG:32750",
+    *,
+    mask: npt.NDArray[np.uint8] | None = None,
+) -> None:
     destination = cast(
         "_RasterWriter",
         rasterio.open(
@@ -43,6 +51,8 @@ def _write_dem(dem_path: Path, data: npt.NDArray[np.float32], crs: str | None = 
     )
     try:
         destination.write(data, 1)
+        if mask is not None:
+            destination.write_mask(mask)
     finally:
         destination.close()
 
@@ -58,6 +68,45 @@ def test_compute_stage_storage_for_known_cells(tmp_path: Path) -> None:
     volumes = compute_stage_storage(dem_path, levels=[0.5, 1.5, 2.5, 3.5])
 
     assert volumes == {0.5: 0.0, 1.5: 2.5, 2.5: 12.5, 3.5: 37.5}
+
+
+def test_stage_storage_respects_mask_and_effective_nodata(tmp_path: Path) -> None:
+    dem_path = tmp_path / "masked.tif"
+    data = np.array([[99, 100, 101, -9999]], dtype=np.float32)
+    _write_dem(dem_path, data, mask=np.array([[0, 255, 255, 255]], dtype=np.uint8))
+
+    assert find_elevation_bounds(dem_path) == (100, 101)
+    assert compute_stage_storage(dem_path, [102]) == {102: 3}
+    # The override replaces the numeric sentinel but cannot restore the masked 99.
+    assert find_elevation_bounds(dem_path, nodata_value=101) == (-9999, 100)
+    assert compute_stage_storage(dem_path, [102], nodata_value=101) == {102: 10103}
+
+
+def test_stage_storage_override_replaces_metadata_only_mask(tmp_path: Path) -> None:
+    dem_path = tmp_path / "override.tif"
+    _write_dem(dem_path, np.array([[-9999, 100]], dtype=np.float32))
+
+    assert find_elevation_bounds(dem_path, nodata_value=100) == (-9999, -9999)
+    assert compute_stage_storage(dem_path, [-9998], nodata_value=100) == {-9998: 1}
+
+
+@pytest.mark.parametrize("value", [-9999, np.nan, 99])
+def test_stage_storage_rejects_empty_coverage(tmp_path: Path, value: float) -> None:
+    dem_path = tmp_path / "empty.tif"
+    mask = np.zeros((2, 2), dtype=np.uint8) if value == 99 else None
+    _write_dem(dem_path, np.full((2, 2), value, dtype=np.float32), mask=mask)
+
+    with pytest.raises(ValueError, match="no finite data cells"):
+        find_elevation_bounds(dem_path)
+    with pytest.raises(ValueError, match="no finite data cells"):
+        compute_stage_storage(dem_path, [102])
+
+
+def test_stage_storage_accepts_valid_dry_dem(tmp_path: Path) -> None:
+    dem_path = tmp_path / "dry.tif"
+    _write_dem(dem_path, np.full((2, 2), 103, dtype=np.float32))
+
+    assert compute_stage_storage(dem_path, [102]) == {102: 0}
 
 
 def test_compute_stage_storage_rejects_unsorted_or_duplicate_levels(tmp_path: Path) -> None:
