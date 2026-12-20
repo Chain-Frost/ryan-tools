@@ -4,7 +4,7 @@
 __lazy_modules__ = ["pandas"]
 
 from collections.abc import Callable
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 import pandas as pd
 from pandas import DataFrame
@@ -210,10 +210,17 @@ def calculate_median_statistics(
     max_stats_dict["count_duration"] = duration_bins
     max_stats_dict["count_duration_unusable"] = unusable_bins
     # Global ranges use the same finite TP population as every duration bin.
-    all_valid = finite_sorted_rows(group=thinned_df, value_column=stat_col)
+    # The global range needs values only, not another sorted copy of every
+    # event and its provenance. Include finite rows with missing duration,
+    # as the original whole-frame range did.
+    if stat_col in thinned_df.columns:
+        numeric = pd.to_numeric(thinned_df[stat_col], errors="coerce")
+        all_valid = numeric[numeric.notna() & numeric.abs().ne(float("inf"))]
+    else:
+        all_valid = pd.Series(dtype="float64")
     if not all_valid.empty:
-        max_stats_dict["low"] = float(all_valid[stat_col].iloc[0])
-        max_stats_dict["high"] = float(all_valid[stat_col].iloc[-1])
+        max_stats_dict["low"] = float(all_valid.min())
+        max_stats_dict["high"] = float(all_valid.max())
     elif "median" not in max_stats_dict:
         max_stats_dict["median"] = float("nan")
     return max_stats_dict, bin_stats_list
@@ -230,3 +237,103 @@ def median_calc(
 median_stats: Callable[[pd.DataFrame, str, str, str], tuple[MedianStatistics, list[MedianStatistics]]] = (
     calculate_median_statistics
 )
+
+
+def _review_closure_group(group: DataFrame) -> DataFrame:
+    """Use the production upper-middle ranking with a unique source-row index."""
+    stat = "Duration_Exceeding"
+    selected, _ = calculate_median_statistics(group, stat, "TP", "Duration")
+    review = DataFrame(index=group.index)
+    review["selection_status"] = "missing duration"
+    review["duration_representative"] = False
+    review["critical_duration_tie"] = False
+    review["selected_event"] = False
+    review["representative_tie"] = False
+    for duration, members in group.groupby("Duration"):
+        review.loc[members.index, "selection_status"] = "unusable statistic"
+        ordered = finite_sorted_rows(members, stat)
+        if ordered.empty:
+            continue
+        position = upper_middle_position(len(ordered))
+        chosen = ordered.index[position]
+        value = ordered[stat].iloc[position]
+        review.loc[ordered.index, "selection_status"] = "included"
+        review.loc[chosen, "duration_representative"] = True
+        tied = ordered.index[ordered[stat].eq(value)]
+        if len(tied) > 1:
+            review.loc[tied, "representative_tie"] = True
+        if value == selected.get("median"):
+            review.loc[chosen, "critical_duration_tie"] = True
+            if duration == selected.get("median_duration"):
+                review.loc[chosen, "selected_event"] = True
+    if review["critical_duration_tie"].sum() < 2:
+        review["critical_duration_tie"] = False
+    return review
+
+
+def review_closure_events(observations: DataFrame, *, model: Literal["RORB", "TUFLOW"]) -> DataFrame:
+    """Explain the existing critical closure-duration selection, preserving original event rows.
+
+    Parameters
+    ----------
+    observations : DataFrame
+        The unsummarised closure records. Include out_path, Location, ThresholdFlow,
+        AEP, Duration, TP and Duration_Exceeding in hours. TUFLOW groups also
+        distinguish trim_runcode when present. Keep the original event identifiers.
+    model : {"RORB", "TUFLOW"}
+        Use the corresponding grouping, missing-key and temporal-pattern tie rules.
+
+    Returns
+    -------
+    DataFrame
+        Original order, index and fields plus selection_status, duration_representative,
+        representative_tie, critical_duration_tie and selected_event. The representative
+        is the upper-middle finite member. A tied critical value keeps the first
+        duration in group order. No finite members means no selected event.
+
+    Raises
+    ------
+    ValueError
+        Unsupported model, missing required fields, duplicate or reserved columns.
+
+    Examples
+    --------
+    >>> frame = pd.DataFrame({"out_path":["A"], "Location":["01"], "ThresholdFlow":[1],
+    ... "AEP":["1%"], "Duration":[60], "TP":["01"], "Duration_Exceeding":[0.0]})
+    >>> review_closure_events(frame, model="TUFLOW")["selected_event"].tolist()
+    [True]
+    """
+    if model not in ("RORB", "TUFLOW"):
+        msg = "Choose RORB or TUFLOW"
+        raise ValueError(msg)
+    keys = ["out_path", "Location", "ThresholdFlow", "AEP"]
+    fields = [
+        "selection_status",
+        "duration_representative",
+        "representative_tie",
+        "critical_duration_tie",
+        "selected_event",
+    ]
+    needed = {*keys, "TP", "Duration", "Duration_Exceeding"}
+    if (
+        not observations.columns.is_unique
+        or not needed.issubset(observations.columns)
+        or set(fields).intersection(observations.columns)
+    ):
+        msg = "Expected unique closure event fields without existing selection columns"
+        raise ValueError(msg)
+    source = observations.reset_index(drop=True)
+    if model == "TUFLOW":
+        if "trim_runcode" in source.columns:
+            keys.insert(1, "trim_runcode")
+        source = source.assign(tp_text=source["TP"].astype("string"))
+    groups = source.groupby(keys, sort=False, dropna=model == "RORB", observed=True)
+    parts = [_review_closure_group(group) for _, group in groups]
+    flags = pd.concat(parts) if parts else DataFrame(columns=fields)
+    result = observations.copy()
+    result["selection_status"] = (
+        flags["selection_status"].reindex(source.index, fill_value="missing group key").to_numpy()
+    )
+    for field in fields[1:]:
+        result[field] = flags[field].reindex(source.index, fill_value=False).to_numpy(dtype=bool)
+    return result

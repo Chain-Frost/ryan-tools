@@ -74,6 +74,45 @@ class DepthAnchor:
 
 
 @dataclass(frozen=True, slots=True)
+class NativeBand:
+    """NetCDF variable, zero-based band, packing and original duration."""
+
+    duration_min: int
+    variable: str
+    index: int
+    fill: int
+    scale: float
+
+
+@dataclass(frozen=True, slots=True)
+class GridEvidence:
+    """GDA94 native extraction with zero-based, stop-exclusive index ranges."""
+
+    resource: str
+    sha256: str
+    geometry_type: str
+    geometry_wkb_sha256: str
+    rows: tuple[int, int]
+    columns: tuple[int, int]
+    contributing_cells: int
+    weighting: str
+    contributing_area_m2: float | None
+    bands: tuple[NativeBand, ...]
+    crs: str = "EPSG:4283"
+
+
+@dataclass(frozen=True, slots=True)
+class ArrFileEvidence:
+    """Identity and unverified input echo from one saved ARR Data Hub response."""
+
+    sha256: str
+    datahub_version: str | None
+    latitude: str | None
+    longitude: str | None
+    available_layers: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class RainfallCurve:
     """One site, exact source probability label, and climate scenario."""
 
@@ -85,6 +124,7 @@ class RainfallCurve:
     ifd_baseline_year: int | None = None
     area_km2: float | None = None
     source_arf_override: float | None = None
+    evidence: GridEvidence | ArrFileEvidence | None = None
 
     def __post_init__(self) -> None:
         if not self.aep.strip() or not self.source.strip() or not self.anchors:

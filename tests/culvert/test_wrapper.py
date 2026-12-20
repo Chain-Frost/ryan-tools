@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -84,6 +85,33 @@ def test_wrapper_analyse_writes_expected_outputs(tmp_path: Path) -> None:
     assert (tmp_path / "culvert_results" / "scenario_results.json").is_file()
     assert (tmp_path / "culvert_results" / "scenario_results.csv").is_file()
     assert (tmp_path / "culvert_results" / "scenario_results.md").is_file()
+    directory = tmp_path / "culvert_results"
+    manifest = json.loads((directory / "scenario_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["status"] == "outputs_written"
+    assert manifest["effective_project"]["name"] == "Smoke test"
+    assert manifest["execution"]["command"] == "analyse"
+    _assert_input_receipt(manifest["input_artifacts"][0], project_path, "project")
+    for name, digest in manifest["output_sha256"].items():
+        assert hashlib.sha256((directory / name).read_bytes()).hexdigest() == digest
+
+
+def _assert_input_receipt(receipt: dict[str, object], path: Path, role: str) -> None:
+    raw = path.read_bytes()
+    assert receipt == {
+        "role": role,
+        "path": str(path.absolute()),
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "byte_count": len(raw),
+    }
+
+
+def _assert_manifest(directory: Path, workflow: str, project_path: Path) -> dict[str, object]:
+    manifest = json.loads((directory / f"{workflow}_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["workflow"] == workflow
+    _assert_input_receipt(manifest["input_artifacts"][0], project_path, "project")
+    for name, digest in manifest["output_sha256"].items():
+        assert hashlib.sha256((directory / name).read_bytes()).hexdigest() == digest
+    return manifest
 
 
 def _add_uncertainty_study(path: Path) -> None:
@@ -147,6 +175,7 @@ def test_wrapper_uncertainty_writes_complete_study_outputs(tmp_path: Path) -> No
     assert len(payload["evaluations"]) == 2
     assert payload["summaries"][0]["eligible_count"] == 2
     assert "Evaluated 2 uncertainty evaluations" in completed.stdout + completed.stderr
+    _assert_manifest(output, "uncertainty", project_path)
 
 
 def test_wrapper_uncertainty_missing_study_returns_one(tmp_path: Path) -> None:
@@ -214,6 +243,7 @@ def test_wrapper_report_uses_saved_results_without_project_or_solve(tmp_path: Pa
             sys.executable,
             str(WRAPPER),
             "report",
+            "--audit-workbook",
             "--directory",
             str(tmp_path),
             "--project",
@@ -228,6 +258,7 @@ def test_wrapper_report_uses_saved_results_without_project_or_solve(tmp_path: Pa
 
     assert completed.returncode == 0, completed.stderr
     assert "Saved crossing" in (output / "scenario_results.md").read_text(encoding="utf-8")
+    assert (output / "scenario_audit.xlsx").is_file()
 
 
 def test_wrapper_rejects_invalid_console_log_level_without_traceback() -> None:
@@ -273,6 +304,52 @@ def test_wrapper_rating_defaults_support_low_flow_scenario(tmp_path: Path) -> No
     assert completed.returncode == 0, completed.stderr
     assert (tmp_path / "culvert_results" / "rating_curve.csv").is_file()
     assert (tmp_path / "culvert_results" / "rating_curve.json").is_file()
+    _assert_manifest(tmp_path / "culvert_results", "rating", project_path)
+
+
+def test_wrapper_design_manifest_records_criteria(tmp_path: Path) -> None:
+    project_path = _write_project(tmp_path / "project.json", discharge=4)
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(WRAPPER),
+            "design",
+            "--directory",
+            str(tmp_path),
+            "--project",
+            str(project_path),
+            "--diameters-mm",
+            "1200",
+            "1500",
+            "--max-headwater-elevation",
+            "12",
+            "--no-pause",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=_environment(),
+    )
+    assert completed.returncode == 0, completed.stderr
+    manifest = _assert_manifest(tmp_path / "culvert_results", "design", project_path)
+    assert manifest["execution"] == {
+        "crossing": "Crossing",
+        "criteria": {
+            "maximum_headwater_elevation_m": 12.0,
+            "maximum_headwater_depth_m": None,
+            "maximum_headwater_ratio": None,
+            "minimum_freeboard_m": None,
+            "maximum_outlet_velocity_ms": None,
+            "maximum_roadway_discharge_m3s": None,
+            "maximum_barrel_count": None,
+            "maximum_total_structure_width_m": None,
+            "require_resolved_result": True,
+        },
+        "quantities": [2],
+        "diameters_mm": [1200.0, 1500.0],
+        "spans_mm": None,
+        "rises_mm": None,
+    }
 
 
 def _write_target_headwater_uncertainty_project(path: Path, *, select_one: bool) -> Path:
@@ -381,6 +458,8 @@ def test_wrapper_uncertainty_target_event_uses_selected_study_crossing(tmp_path:
     evaluation = payload["evaluations"][0]
     assert evaluation["crossing"] == "Large"
     assert abs(evaluation["result"]["target_headwater_residual_m"]) < 1e-4
+    manifest = json.loads((tmp_path / "culvert_results" / "uncertainty_manifest.json").read_text(encoding="utf-8"))
+    _assert_input_receipt(manifest["input_artifacts"][1], events_path, "events")
 
 
 def test_wrapper_uncertainty_rejects_ambiguous_target_headwater_event(tmp_path: Path) -> None:
@@ -412,3 +491,21 @@ def test_wrapper_uncertainty_rejects_ambiguous_target_headwater_event(tmp_path: 
     assert completed.returncode == 1
     assert "exactly one crossing or alternative" in completed.stdout + completed.stderr
     assert not (tmp_path / "culvert_results" / "uncertainty_results.json").exists()
+
+
+def test_report_preserves_sealed_outputs_and_rejects_tampering(tmp_path: Path) -> None:
+    project = _write_project(tmp_path / "project.json", discharge=4.0)
+    args = ["--directory", str(tmp_path), "--project", str(project), "--no-pause"]
+    subprocess.run(
+        [sys.executable, str(WRAPPER), "analyse", *args], check=True, env=_environment(), capture_output=True
+    )
+    out = tmp_path / "culvert_results"
+    target = out / "scenario_results.md"
+    before = target.stat().st_mtime_ns
+    command = [sys.executable, str(WRAPPER), "report", *args]
+    subprocess.run(command, check=True, env=_environment(), capture_output=True)
+    assert target.stat().st_mtime_ns == before
+    (out / "scenario_results.csv").write_bytes(b"changed")
+    failed = subprocess.run([*command, "--audit-workbook"], check=False, env=_environment(), capture_output=True)
+    assert failed.returncode == 1
+    assert not (out / "scenario_audit.xlsx").exists()

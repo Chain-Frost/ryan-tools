@@ -25,9 +25,12 @@ for source selection, NoData and partial-failure behaviour.
 
 ## Input checker reports
 
-The simulation runner reports input findings with the run number, TCF and
-event/scenario flags, command-list source, owning control file and physical
-line number, full parsed model command, input reference and lookup details.
+The simulation runner reports matching input findings once across runs, with
+affected run numbers shown as ranges where possible. Each warning gives the TCF,
+command-list source, owning control file and line, parsed model command, input
+reference and lookup details. For a finding affecting one run, it also shows
+that run's event/scenario flags and command-list line. The statistics and
+`check_tuflow_inputs.py --report` CSV retain the individual findings.
 Paths within each run's working directory are shown relative to that directory.
 Launch commands, export destinations, CSV-history locations and configured-file
 warnings also use paths relative to the runner working directory where possible.
@@ -61,9 +64,11 @@ runtime as `HH:MM:SS` and the last observed model clock in hours. Unknown model
 time is `Model --`; launch failures without a process show `Runtime --`.
 Delayed completion messages retain the recorded finish time and that run's
 own log observation. The process exit code still determines success.
-The dashboard shows event/scenario values in separate `e1`...`e9` and `s1`...`s9`
-columns alongside the original run number. The TCF appears once as the heading
-of its own boxed run list, with no repeated `Model` column. Batches using multiple
+The dashboard shows varying event/scenario values in separate `e1`...`e9` and
+`s1`...`s9` columns alongside the original run number. Values shared by all
+proposed runs of a TCF appear once on a `Common:` line below its heading instead
+of in repeated columns. The TCF appears once as the heading of its own boxed
+run list, with no repeated `Model` column. Batches using multiple
 TCFs have separate boxes; repeated basenames include their relative/full paths
 to distinguish them. This is presentation grouping only: launch order is unchanged.
 `LIVE_MAX_ROWS` remains a global task-row limit across all boxes, and short terminals
@@ -301,10 +306,18 @@ multiple `INPUT_FILES` are consumed in the listed order. Duplicate effective
 selections retain only their first occurrence. In `BOTH` mode, imported
 selections precede generated combinations.
 
-The dashboard computes separate `e1` through `e9` and `s1` through `s9` columns
-from the flags present anywhere in the proposed plan, before Resume filtering.
-Only present flags get columns, in event-then-scenario order. Missing values are
-blank and the column layout stays fixed throughout the batch.
+The dashboard computes its event/scenario layout once from the complete proposed
+plan, before Resume filtering. Within each TCF containing multiple runs, flags
+present with exactly the same value in every proposed run move to the
+`Common:` line (for example, `e4=PMP | s1=EXG`). Other present flags retain
+their columns in event-then-scenario order, with missing values blank. The
+layout stays fixed throughout the batch, even when only one pending run remains.
+If two TCFs in the proposed plan share a filename, their headings include a
+directory qualifier. The remaining heading keeps its qualifier when Resume
+skips every run of the other TCF.
+Very narrow terminals may ellipsize the common line; the full run selections
+remain in the startup plan preview, exported commands and execution history.
+Launch arguments, ordering and Resume identity are unchanged.
 
 The shipped `OPERATION = params.OP.RUN` runs pending simulations using
 the licensed solver and may overwrite existing model outputs. The default
@@ -1158,6 +1171,17 @@ or change `ROOT_DIR` in the script.
   **Do not enable both apply and restore mode at once.** The script refuses to run when both
   switches are `True`, before reading manifests or changing files. Reset both switches to
   `False` before a fresh scan.
+- Fresh scans also compare eligible `.gpkg` pairs whose filenames share the same stem after replacing one unambiguous
+  `TPnn` token and removing a trailing `_Check` filename suffix. Layer names must carry those exact filename-derived
+  prefixes; all remaining layer names must map one-to-one. The read-only comparison checks SQLite schema and CRS
+  metadata, non-layer metadata, typed row multisets (including `NULL`s and repeated rows), and geometry values after
+  validating GeoPackage geometry headers and normalizing WKB byte order. Valid `gpkg_contents.last_change` timestamps
+  and RTree internal node storage are the only exclusions. Unsupported content, ambiguous names, SQLite sidecars or
+  comparison errors are reported as unproven. Cleanly closed WAL-mode databases are also refused before SQLite opens
+  them; compare quiescent rollback-journal files only. Unsupported geometry dimensions are refused rather than
+  silently dropping ordinates. These matches appear in a separate report section and never enter
+  deletion proposals, placeholders, apply or restore workflows. Rows stream in batches to a temporary disk-backed
+  index to bound memory; large files and network paths may take substantial time.
 - **Default `COMPARE_ACROSS_CHECK_FOLDERS = True`:** keep one copy of each content group across all scanned
   folders. With `False`, keep one representative in each check folder instead.
 - **Default `INCLUDE_RASTER_FILES = True`:** GeoTIFFs and auxiliary files are included. Set `False` to
@@ -1285,8 +1309,7 @@ same-minute generated filenames and sanitized sheet-name collisions. All files
 are staged before publication; writer failures produce no completed reports. A
 later publication failure retains and identifies any reports already published,
 and the wrapper returns failure. Choose another output directory/name or move
-previous reports before rerunning. Publication requires filesystem hard-link
-support; live mapped/UNC acceptance is separate. See the
+previous reports before rerunning. Publication uses Windows no-replace rename or POSIX hard links; unsupported filesystems fail closed. See the
 [shared output contract](../../ryan_library/functions/excel_export.md) and
 [#194 work record](../../docs/work/2026-11-04-result-export-safety-194.md).
 

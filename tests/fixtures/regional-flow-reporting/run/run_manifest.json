@@ -1,0 +1,30 @@
+{
+  "workflow_version": "0.1.0-review",
+  "utc": "2026-12-03T07:07:43.153569+00:00",
+  "engineering_status": "experimental; no design acceptance",
+  "input_file": "synthetic_inputs.csv",
+  "input_sha256": "fbad93aea2115b0f93329fe76584a05ada71e495ae2efb5de8dc4c519c3aa55b",
+  "rffe_import_sha256": "de0c0e4b9d32b416c2be8c15670f78dda32f63daadf99cfc1031831312d3d4f7",
+  "allow_extrapolation": false,
+  "catchments": 4,
+  "rows": 72,
+  "status_counts": {
+    "CALCULATED_REVIEW": 12,
+    "EXTERNAL_RESULT_REVIEW": 2,
+    "RFFE_NOT_IMPORTED": 16,
+    "OUTSIDE_SAMPLE": 12,
+    "UNSUITABLE_REGION": 12,
+    "MISSING_INPUT": 12,
+    "RFFE_INPUT_UNAVAILABLE": 6
+  },
+  "outputs": {
+    "calculation_records.json": "4d9516ce80f024460ca4fbec370a9631a7603e1239fdd7efd11915bbefa281f0",
+    "catchments.csv": "f7eb27ae1d2a2e084a71e42989e6716510721d5b0efca6a6bb0103aaaae1af10",
+    "flow_comparison.csv": "51305ff38dcac0bc7ee24651fd116a25add8cd4761e39c67652f8da7a223b0e7",
+    "input_catchments.csv": "0a72288494b96ff640dcd85636a9a246c075693c4cf5e83a7550d9267f91c8ce",
+    "rffe_request_manifest.csv": "4c8ee52920104391731437950f2171b850aa170e6be6ddb17fdb9ade86c54c41",
+    "rffe_review_template.csv": "7f80e2e2c6a68b6e7346f3670e144c314924d68813943cc298aa2b9d3ddeb2fc"
+  },
+  "source_reference": "Flavell (2012), doi:10.7158/W11-865.2012.16.1",
+  "probability_note": "nominal comparison labels are not exact common AEPs"
+}

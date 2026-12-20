@@ -1,0 +1,2 @@
+native_headers,id_column,aep_column,flow_column,lower_column,upper_column,aep_unit,flow_unit,confidence_level_percent,model_version,schema_evidence
+synthetic_aep|synthetic_flow|synthetic_lower|synthetic_upper|Catchment,Catchment,synthetic_aep,synthetic_flow,synthetic_lower,synthetic_upper,percent,m3/s,90,SYNTHETIC-NOT-SERVICE,Synthetic invented header mapping only
