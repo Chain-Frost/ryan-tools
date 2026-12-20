@@ -2,9 +2,15 @@
 
 ## Current delivery status — 2026-12-20
 
-**Status:** Merged required delivery; deferred optimization.
+**Status** — Windows parallel validation proposed on `ci/fast-feedback` from `32bb36d`.
 
-**Next review:** 2027-04-05 or when the specified evidence or owner decision becomes available.
+**Next review** — 2026-12-23. Compare both Windows endpoints against
+[main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/50636265107) before merging.
+Check the union of JUnit case identities, skips and timing. Local portable preflight passed 52 tests and
+real-Git routing passed 57. The [environment guide](../ENVIRONMENTS.md#hosted-test-and-package-boundaries)
+describes the two complementary selections and required routing gate. Keep the full dependency installation,
+existing exclusions, selected Python versions and release validation. Track architectural options separately in
+[#449](https://github.com/Chain-Frost/ryan-tools/issues/449).
 
 #272/#274 merged in main and #251 delivered at `23fca34f`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed. Retain #292's earlier inventory check, mandatory outcome gate, coverage and wheel checks. Further dependency experiments are deferred unless selected.
 
