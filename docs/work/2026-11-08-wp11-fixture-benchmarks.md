@@ -10,6 +10,23 @@
 | Baseline | #251 feature branch fix/tlf-hyphenated-variables-239 at dc6d74455e092d3611b975f0fc3975a977578ecc |
 | Tracking | [WP11 in #240](https://github.com/Chain-Frost/ryan-tools/issues/240), [fixtures #228](https://github.com/Chain-Frost/ryan-tools/issues/228), [scalability #229](https://github.com/Chain-Frost/ryan-tools/issues/229) |
 
+## 2026-12-20 follow-up — ensemble and flow regime report readback
+
+The public POMM workflows now have numerical checks from discovered CSVs through workbook and Parquet readback.
+Six synthetic runs span two durations. The checks distinguish zero flow, signed extrema, a fully dry water-level
+event, a partially usable population and a deliberate location-filter skip. POMM flow and RLL Qmax share a
+location label and retain separate groups. The mean and upper median select different governing flow runs,
+and their workbook rows must retain the source run and file as well as duration and TP counts.
+
+The bounded fixture manifest now covers the archived `EG02_013_1d_CF.csv`. Its paired Q/CF culvert export checks
+181 samples with time in simulation hours for `FC01.1_R` in Excel and Parquet, including a blank CF code at zero discharge.
+The workbook data dictionary describes CF as a categorical channel flow regime. See the
+[report tests](../../tests/orchestrators/tuflow/test_fixture_report_invariants_228_236.py).
+
+These are hosted parsing and report checks for [#228](https://github.com/Chain-Frost/ryan-tools/issues/228) and
+[#236](https://github.com/Chain-Frost/ryan-tools/issues/236). Dedicated NetCDF/GPKG time-series consumer parity,
+native filesystem acceptance and the remaining #228 format/version cases require separate evidence.
+
 ## #228 follow-up — enforce the bounded fixture contract in broad smoke testing
 
 The first-stage fixture manifest lists eight explicit outcomes, including the reproduced

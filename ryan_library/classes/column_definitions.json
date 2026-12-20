@@ -457,8 +457,8 @@
       "value_type": "float"
     },
     "CF": {
-      "description": "Conveyance or capacity factor reported by the 1d_CF timeseries output.",
-      "value_type": "float"
+      "description": "Categorical channel flow regime code reported by the 1d_CF timeseries output.",
+      "value_type": "string"
     },
     "HW_D": {
       "description": "Headwater-depth ratio calculated as upstream water depth above invert divided by culvert height.",
