@@ -380,7 +380,6 @@ def run_stat_then_max_workflow(
     if style_source and not write_source:
         print("ERROR: duration styling requires source raster output")
         return 1
-    logger.disable("ryan_library")
     try:
         rasters: list[ParsedRaster] = discover_rasters(
             search_root=search_root,
