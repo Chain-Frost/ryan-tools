@@ -100,3 +100,38 @@ def test_writer_failure_before_publication(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="injected"), staged_run(destination, "design") as stage:
         fail_writer(stage)
     assert not list(destination.iterdir())
+
+
+def test_failed_rollback_preserves_marker_and_refuses_reuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    destination = tmp_path / "run"
+    destination.mkdir()
+    (destination / "unrelated.txt").write_text("keep", encoding="utf-8")
+    link = os.link
+    unlink = Path.unlink
+
+    def fail_second(source: Path, target: Path) -> None:
+        if target.name == "rating_curve.csv":
+            msg = "injected publication failure"
+            raise OSError(msg)
+        link(source, target)
+
+    def fail_cleanup(path: Path, missing_ok: bool = False) -> None:
+        if path == destination / "rating_curve.json":
+            msg = "injected rollback failure"
+            raise OSError(msg)
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(os, "link", fail_second)
+    monkeypatch.setattr(Path, "unlink", fail_cleanup)
+    with pytest.raises(OSError, match="injected rollback failure"), staged_run(destination, "rating") as stage:
+        _seal(stage, "rating", [])
+    marker = destination / ".rating_publication_pending"
+    assert marker.is_file()
+    source = destination / "rating_curve.json"
+    assert source.is_file()
+    assert (destination / "unrelated.txt").read_text(encoding="utf-8") == "keep"
+    assert not (destination / "rating_manifest.json").exists()
+    with pytest.raises(ValueError, match="Interrupted or active"):
+        export_run_audit_workbook(source, destination / "rating_audit.xlsx", "rating")
+    with pytest.raises(FileExistsError), staged_run(destination, "rating"):
+        pytest.fail("Interrupted run must not be overwritten.")

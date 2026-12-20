@@ -66,3 +66,20 @@ uncertainty and interrupted-publication recovery; native Excel and SMB checks ar
 ### 2026-12-20 – #403 implementation candidate
 
 #413 merged at `a2a6c39e`, #402 closed. #414 was reconciled at `d24cb948` and awaits fresh CI. The stacked #403 candidate adds sealed-design, rating and uncertainty audit workbooks and non-overwriting staged run publication. Actual wrapper report tests passed individually on Python 3.12.16; the four focused publication cases ran before the combined process was terminated. Subsequent executor disconnection prevented final formatting, strict typing, full build and complete suite verification. Candidate was reconstructed through GitHub and requires exact-head hosted verification; no native Excel/SMB acceptance claim. Retain #403 until all gates pass.
+
+### 2026-12-20 – #405 reconciliation with #418
+
+Exact-head hosted CI passed for #414 (`2d3e6746`) and #418 (`f9d60699`).
+Reconcile #405 with #418's shared workbook and exclusive publication implementation, preserving both
+PR histories and avoiding duplicate reporting/publication code. Retain the four #405 rating
+result/serializer/orchestrator/test blobs: actual solver group roughness, selection basis, references
+and notices, without extra solves. Use #418's no-overwrite policy rather than #405's replacement
+protocol; add interrupted-cleanup regression and correct the old overwrite documentation.
+Optional upstream detailed point-level evidence is Ryan Culverts #48, independently tracked.
+
+Linux Python 3.12.16 installed-source overlay (Ryan Tools 26.12.20.2, Ryan Culverts 26.12.20.1):
+21 focused audit, rating, publication and wrapper tests passed; the expanded publication module
+passed five tests, adding one failed-cleanup case (22 distinct tests). Ruff lint and formatting
+passed. Fresh hosted package, strict typing, Windows and review gates are still required for
+the reconciled #405 head; native Excel/SMB acceptance remains separate. Retain #403 until the
+stack passes and merges; preserve Git history by merging #405 into #418 before the latter lands.

@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from openpyxl import load_workbook
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -284,8 +285,17 @@ def test_wrapper_rejects_invalid_console_log_level_without_traceback() -> None:
     assert "Traceback" not in completed.stderr
 
 
-def test_wrapper_rating_defaults_support_low_flow_scenario(tmp_path: Path) -> None:
+@pytest.mark.parametrize("use_default", [False, True])
+def test_wrapper_rating_defaults_support_low_flow_scenario(tmp_path: Path, use_default: bool) -> None:
     project_path = _write_project(tmp_path / "low-flow.json", discharge=0.005)
+    project = json.loads(project_path.read_text(encoding="utf-8"))
+    project["source"] = "Optional project source"
+    project["crossings"][0]["notes"] = "Optional crossing note"
+    if use_default:
+        barrel = project["crossings"][0]["groups"][0]["barrel"]
+        barrel.update(material="corrugated_steel", csp_corrugation="75x25")
+        del barrel["roughness_manning_n"]
+    project_path.write_text(json.dumps(project), encoding="utf-8")
 
     completed = subprocess.run(
         [
@@ -309,6 +319,34 @@ def test_wrapper_rating_defaults_support_low_flow_scenario(tmp_path: Path) -> No
     assert (tmp_path / "culvert_results" / "rating_curve.json").is_file()
     _assert_manifest(tmp_path / "culvert_results", "rating", project_path)
     _report_and_verify(tmp_path, "rating", "Summary", 11)
+    output = tmp_path / "culvert_results"
+    points = json.loads((output / "rating_curve.json").read_text(encoding="utf-8"))
+    selection = points[0]["group_roughness"][0]
+    assert all(point["group_roughness"][0] == selection for point in points)
+    if use_default:
+        assert selection["roughness_selection_basis"] == "mrwa_csp_table"
+        assert selection["roughness_source"]["source_id"]
+    else:
+        assert selection["roughness_selection_basis"] == "user_override"
+        assert selection["adopted_roughness_manning_n"] == 0.013
+    workbook = load_workbook(output / "rating_audit.xlsx", read_only=True)
+    try:
+        adopted = dict(workbook["Adopted Parameters"].values)
+        assert adopted["[0].group_roughness[0].adopted_roughness_manning_n"] == selection["adopted_roughness_manning_n"]
+        assert adopted["[0].group_roughness[0].roughness_selection_basis"] == selection["roughness_selection_basis"]
+        inputs = dict(workbook["Effective inputs"].values)
+        assert inputs["effective_project.source"] == "Optional project source"
+        assert inputs["effective_project.crossings[0].notes"] == "Optional crossing note"
+        if use_default:
+            assert (
+                adopted["[0].group_roughness[0].roughness_source.source_id"]
+                == selection["roughness_source"]["source_id"]
+            )
+            assert any(
+                "group_roughness[0].roughness_source" in str(row[0]) for row in workbook["Reference Links"].values
+            )
+    finally:
+        workbook.close()
 
 
 def test_wrapper_design_manifest_records_criteria(tmp_path: Path) -> None:
