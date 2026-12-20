@@ -15,7 +15,7 @@ import threading
 import traceback
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
-from multiprocessing import Event, Process, Queue
+from multiprocessing import Event, Process, Queue, RawValue
 from pathlib import Path
 from queue import Empty
 from types import TracebackType
@@ -36,9 +36,11 @@ RETENTION = "10 days"
 COMPRESSION = "zip"
 DIAGNOSE = False
 LISTENER_SHUTDOWN_TIMEOUT_SECONDS = 5.0
+_LISTENER_HEARTBEAT = b"\x00"
 
 
 if TYPE_CHECKING:
+    from multiprocessing.pool import Pool as WorkerPool
     from multiprocessing.queues import Queue as MPQueue
 
 
@@ -60,6 +62,9 @@ class LogQueue:
         self.capture_log_level: str = normalize_log_level(capture_log_level)
         self._queue: MPQueue[bytes | None] = cast("MPQueue[bytes | None]", Queue())
         self._console_flush_event: Any | None = console_flush_event
+        # Listener is the only writer. Lock-free progress avoids introducing
+        # another lock that a failed listener could permanently hold.
+        self._listener_progress = RawValue("L", 0)
 
     def put(self, item: bytes | None) -> None:
         """Put a serialized record or shutdown sentinel on the queue."""
@@ -68,6 +73,18 @@ class LogQueue:
     def get(self) -> bytes | None:
         """Return the next serialized record or shutdown sentinel."""
         return self._queue.get()
+
+    def listener_progress(self) -> int:
+        """Return the listener's consumed-record counter for shutdown monitoring."""
+        return int(self._listener_progress.value)
+
+    def note_listener_progress(self) -> None:
+        """Record progress from the sole listener process."""
+        self._listener_progress.value += 1
+
+    def request_listener_heartbeat(self) -> None:
+        """Request a silent acknowledgement even when no real records are queued."""
+        self.put(_LISTENER_HEARTBEAT)
 
     def flush_console(self, *, timeout_seconds: float = LISTENER_SHUTDOWN_TIMEOUT_SECONDS) -> bool:
         """Wait for prior logs to reach the parent's terminal sink, if enabled.
@@ -395,6 +412,9 @@ def listener_process(
             queue_item: bytes | None = queue.get()
             if queue_item is None:
                 break
+            queue.note_listener_progress()
+            if queue_item == _LISTENER_HEARTBEAT:
+                continue
             if queue_item == b"":
                 # Listener is the only producer of the parent-console queue.
                 # Its empty-byte acknowledgement follows all earlier log lines.
@@ -485,6 +505,12 @@ class LoguruMultiprocessingLogger:
         """Return whether this process currently owns a listener context."""
         with cls._context_lock:
             return cls._active_context is not None
+
+    @classmethod
+    def _listener_for_queue(cls, queue: LogQueue) -> Process | None:
+        with cls._context_lock:
+            active = cls._active_context
+            return active.listener if active is not None and active.queue is queue else None
 
     def __init__(
         self,
@@ -649,6 +675,56 @@ class LoguruMultiprocessingLogger:
                 self._close_console_relay(discard_pending=not clean_shutdown)
             finally:
                 self._release_active_context()
+
+
+def finish_worker_pool(pool: WorkerPool, log_queue: LogQueue | None) -> None:
+    """Finish a successful pool and preserve logs unless its listener stops responding.
+
+    Do not time-limit task processing or a healthy, progressing shutdown. This
+    monitor starts only after task results have been collected.
+    """
+    pool.close()
+    listener = LoguruMultiprocessingLogger._listener_for_queue(log_queue) if log_queue is not None else None
+    if listener is None or log_queue is None:
+        pool.join()
+        return
+
+    join_errors: list[BaseException] = []
+
+    def join_pool() -> None:
+        try:
+            pool.join()
+        except BaseException as error:
+            join_errors.append(error)
+
+    waiter = threading.Thread(target=join_pool, name="ryan-worker-pool-drain", daemon=True)
+    waiter.start()
+    # A heartbeat is consumed even when all workers have already stopped
+    # logging. A slow but progressing listener does not trigger termination.
+    progress = log_queue.listener_progress()
+    while waiter.is_alive() and listener.is_alive():
+        log_queue.request_listener_heartbeat()
+        waiter.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+        if not waiter.is_alive():
+            break
+        current = log_queue.listener_progress()
+        if current == progress:
+            break
+        progress = current
+
+    if waiter.is_alive():
+        sys.stderr.write(
+            "Logging listener stopped making progress while draining completed workers; "
+            "terminating their pool and some queued records may be lost.\n"
+        )
+        pool.terminate()
+        waiter.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+        if waiter.is_alive():
+            msg = "Worker pool did not stop after failed logging listener shutdown."
+            raise RuntimeError(msg)
+
+    if join_errors:
+        raise join_errors[0]
 
 
 def setup_logger(

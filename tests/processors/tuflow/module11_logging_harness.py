@@ -85,7 +85,7 @@ def run_serial(files: list[Path]) -> None:
 def run_parallel(files: list[Path], level: str = "INFO") -> None:
     """Run Nmx processing via multiprocessing to inspect listener formatting."""
 
-    from ryan_library.functions.loguru_helpers import setup_logger, worker_initializer
+    from ryan_library.functions.loguru_helpers import finish_worker_pool, setup_logger, worker_initializer
 
     logger.info("=== Multiprocessing run (spawn) ===")
 
@@ -100,8 +100,7 @@ def run_parallel(files: list[Path], level: str = "INFO") -> None:
                 # This main process log will also go to the queue if we configured it?
                 # setup_logger configures the main process too.
                 logger.info(f"{name}: rows processed={rows}")
-            pool.close()
-            pool.join()
+            finish_worker_pool(pool, queue)
 
 
 def run_threaded(files: list[Path], level: str = "INFO") -> None:

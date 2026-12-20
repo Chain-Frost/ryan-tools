@@ -138,11 +138,11 @@ def test_setup_logger_passes_both_sink_levels() -> None:
     assert str(kwargs["log_file"]).endswith("test.log")
 
 
-@pytest.mark.parametrize("relay", ["direct", "relay"])
-def test_spawn_normal_shutdown_preserves_each_record(tmp_path: Path, relay: str) -> None:
+@pytest.mark.parametrize(("mode", "relay"), [("normal", "direct"), ("normal", "relay"), ("slow", "direct")])
+def test_spawn_normal_shutdown_preserves_each_record(tmp_path: Path, mode: str, relay: str) -> None:
     """File DEBUG capture is complete while independently configured console stays concise."""
     path = tmp_path / "shutdown.log"
-    result = _shutdown_harness("normal", path, relay)
+    result = _shutdown_harness(mode, path, relay)
     assert result.stderr == ""
     assert result.stdout.count("SHUTDOWN_COMPLETE") == 1
     assert "SHUTDOWN_RECORD" not in result.stdout
@@ -155,13 +155,15 @@ def test_spawn_normal_shutdown_preserves_each_record(tmp_path: Path, relay: str)
     assert {tuple(pair) for pair in records} == {(str(item), str(index)) for item in range(4) for index in range(100)}
 
 
-@pytest.mark.parametrize("mode", ["dead", "stalled"])
+@pytest.mark.parametrize("mode", ["dead", "stalled", "dead-pool", "stalled-pool"])
 @pytest.mark.parametrize("relay", ["direct", "relay"])
 def test_spawn_failed_listener_shutdown_is_bounded_and_recoverable(tmp_path: Path, mode: str, relay: str) -> None:
     """A failed listener must not leave a joining feeder waiting on an unread queue."""
     result = _shutdown_harness(mode, tmp_path / "unused.log", relay)
     assert "Logging listener did not stop cleanly" in result.stderr
     assert "queued records may be lost" in result.stderr
+    if mode.endswith("-pool"):
+        assert "draining completed workers" in result.stderr
     assert result.stdout.count("SHUTDOWN_RECOVERED") == 1
 
 
