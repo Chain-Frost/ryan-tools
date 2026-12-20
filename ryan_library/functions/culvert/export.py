@@ -11,6 +11,7 @@ from culvert_solver import (
     ExitLossSelection,
     HeadLossComponents,
     InletCoefficientSelection,
+    ManningRoughnessSelection,
     SourceReference,
     TailwaterResolution,
 )
@@ -377,11 +378,26 @@ def export_design_result_json(
     return target
 
 
+def _rating_roughness_record(selection: ManningRoughnessSelection | None) -> dict[str, object] | None:
+    if selection is None:
+        return None
+    return {
+        "adopted_roughness_manning_n": selection.value,
+        "roughness_selection_basis": selection.basis.value,
+        "roughness_source": _source_record(selection.source),
+        "roughness_notices": [
+            {"code": notice.code.value, "message": notice.message, "source": _source_record(notice.source)}
+            for notice in selection.notices
+        ],
+    }
+
+
 def rating_point_record(result: CrossingRatingResult, index: int) -> dict[str, object]:
     """Serialize one complete rating point with warning and tailwater evidence."""
     point = result.rating_curve.points[index]
     return {
         "crossing": result.crossing_name,
+        "group_roughness": [_rating_roughness_record(selection) for selection in result.roughness_selections],
         "discharge_m3s": point.discharge,
         "headwater_elevation_m": point.headwater_elevation,
         "headwater_depth_m": point.headwater_depth,
