@@ -51,3 +51,10 @@ The [RFFE client](RFFE.md) owns service requests. The offline review command `py
 The [source revision](https://github.com/phantom-branch/improvement-opportunities/tree/fd5678b9bbadc4e5c1e9a43c934456cfb3e8c473) retains the original source reviews and the optional [native terrain bridge](https://github.com/phantom-branch/improvement-opportunities/tree/fd5678b9bbadc4e5c1e9a43c934456cfb3e8c473/docs/tools/catchment-characterisation). Use the reviewed external bridge only in its supported environment. Supply REGIONAL_GRASS and REGIONAL_BRIDGE_DIR for its optional test. Avoid installing both distributions into the same Python environment because their regional module paths overlap.
 
 Regenerate the manual from the repository root with `python -m ryan_library.orchestrators.hydrology.regional_manual`. Append `--check` to check for drift. Track adoption in [#406](https://github.com/Chain-Frost/ryan-tools/issues/406) and independent engineering outstanding items in [#41](https://github.com/phantom-branch/improvement-opportunities/issues/41).
+
+
+## Sealed project workbook layout
+
+The existing project-report wrapper `export_regional_flow_report.py` presents the approved regional layout from [improvement-opportunities #42](https://github.com/phantom-branch/improvement-opportunities/pull/42), merged at `802fba0e60e0016e29eb705f9432b167f5b67b88`. The first sheet is Regional Flow Summary, followed by applicable Flavell equation/trace sheets, method notes, references and complete audit tables. The RFFE inputs retain reciprocal annual AEP; published Flavell ARIs retain their original basis. Matching display labels do not establish identical probabilities. No calculation is repeated at report export.
+
+The maintained writer uses the shared ExcelExporter and WorkbookOptions for literal text, staged no-overwrite publication and a round-trip check of the original values and review layout. The specialised formatting and optional report data dictionary remain report-specific. The multi-method comparison batch remains distinct; this presentation does not restrict its 32-method catalogue. Native desktop Excel outline and visual review remain unperformed.
