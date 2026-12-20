@@ -15,9 +15,12 @@ the TUFLOW QGIS plugin. It does not style these layers by default.
 
 ## Input checker reports
 
-The simulation runner reports input findings with the run number, TCF and
-event/scenario flags, command-list source, owning control file and physical
-line number, full parsed model command, input reference and lookup details.
+The simulation runner reports matching input findings once across runs, with
+affected run numbers shown as ranges where possible. Each warning gives the TCF,
+command-list source, owning control file and line, parsed model command, input
+reference and lookup details. For a finding affecting one run, it also shows
+that run's event/scenario flags and command-list line. The statistics and
+`check_tuflow_inputs.py --report` CSV retain the individual findings.
 Paths within each run's working directory are shown relative to that directory.
 Launch commands, export destinations, CSV-history locations and configured-file
 warnings also use paths relative to the runner working directory where possible.
