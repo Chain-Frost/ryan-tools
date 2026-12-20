@@ -9,6 +9,7 @@ from typing import cast
 import pandas as pd
 
 from ..excel_export import ExcelExporter
+from .run_manifest import verified_scenario_manifest
 
 
 def _walk(value: object, path: str = "") -> Iterator[tuple[str, object]]:
@@ -54,25 +55,16 @@ def _metadata_rows(source: Path, payload: bytes) -> list[dict[str, object]]:
         {"field": "saved_results_file", "value": str(source)},
         {"field": "saved_results_sha256", "value": digest},
     ]
-    manifest_path = source.with_name("scenario_manifest.json")
-    if not manifest_path.is_file():
+    verified = verified_scenario_manifest(source, payload)
+    if verified is None:
         return rows
-    raw = manifest_path.read_bytes()
-    decoded: object = json.loads(raw)
-    if not isinstance(decoded, dict):
-        msg = "Scenario manifest must be an object."
-        raise ValueError(msg)
-    manifest = cast("dict[str, object]", decoded)
-    raw_outputs = manifest.get("output_sha256")
-    if not isinstance(raw_outputs, dict):
-        msg = "Scenario manifest is missing output checksums."
-        raise ValueError(msg)
-    outputs = cast("dict[str, object]", raw_outputs)
-    if outputs.get(source.name) != digest:
-        msg = "Saved scenario results do not match the run manifest."
-        raise ValueError(msg)
-    rows.append({"field": "run_manifest_sha256", "value": hashlib.sha256(raw).hexdigest()})
-    rows.append({"field": "effective_project_sha256", "value": manifest.get("effective_project_sha256")})
+    manifest, fingerprint = verified
+    rows.append({"field": "run_manifest_sha256", "value": fingerprint})
+    rows.append({"field": "effective_project_sha256", "value": manifest["effective_project_sha256"]})
+    config = cast("dict[str, object]", manifest["effective_project"])
+    for key in ("name", "source", "notes"):
+        if config.get(key):
+            rows.append({"field": f"project_{key}", "value": config[key]})
     raw_software = manifest.get("software", {})
     if not isinstance(raw_software, dict):
         msg = "Scenario manifest software metadata must be an object."
@@ -139,6 +131,10 @@ def export_scenario_audit_workbook(source: Path, target: Path) -> Path:
             row = {"result_id": result_id, "field": field, "value": value}
             trace.append(row)
             if field.startswith("crossing_definition.") or field in {
+                "discharge_m3s",
+                "target_headwater_elevation_m",
+                "tailwater_was_event_override",
+                "tailwater_override_elevation_m",
                 "scenario_source",
                 "scenario_notes",
                 "aep_percent",
@@ -149,6 +145,7 @@ def export_scenario_audit_workbook(source: Path, target: Path) -> Path:
                 for part in (
                     "adopted_roughness_",
                     "roughness_selection_basis",
+                    "roughness_source.",
                     "coefficient_selection",
                     "loss_selection",
                 )

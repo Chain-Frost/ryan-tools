@@ -202,7 +202,10 @@ performs no hydrology.
 
 The maintained wrapper accepts the table through `--events-csv`. A `compare` run evaluates the same complete
 alternative/scenario matrix as `analyse` and writes deterministic comparison outputs. A later `report` command reads
-the saved `scenario_results.json` and regenerates Markdown without loading a project or rerunning hydraulics.
+the saved `scenario_results.json` and prints a Markdown summary without loading a project or rerunning hydraulics.
+With a scenario manifest it verifies the effective project and all three saved outputs before rendering
+and leaves the original Markdown unchanged. A missing or changed member requires restoring the original
+run or creating a fresh run. Standalone historical JSON without a manifest still generates Markdown.
 With `--audit-workbook`, this also writes `scenario_audit.xlsx` using the shared Excel exporter. It includes
 summary results, inputs, adopted parameters, warnings and applicability, the saved calculation trace, a deduplicated
 reference register with result/field links, run metadata and a data dictionary. The JSON remains the authoritative result.
@@ -214,6 +217,9 @@ the execution selections, package/interpreter versions and exact output digests.
 event CSV are read once, recording their paths, SHA-256 and byte counts for the exact bytes parsed.
 The effective project digest is distinct from the original file digests. The audit workbook validates its source
 JSON against the scenario manifest when present and includes the original input receipts.
+Run Metadata shows supplied project source and notes. Inputs includes crossing and event notes,
+discharge, target and override information. Adopted Parameters lists effective Manning roughness,
+selection basis and supplied references. Notes are optional and do not affect hydraulic calculations.
 These receipts identify the files used; they do not independently certify the engineering source of every input.
 Existing audit workbooks
 are not overwritten; select a new output directory or explicitly move the old workbook before regenerating.
