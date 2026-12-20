@@ -221,7 +221,10 @@ Run Metadata shows supplied project source and notes. Inputs includes crossing a
 discharge, target and override information. Adopted Parameters lists effective Manning roughness,
 selection basis and supplied references. Notes are optional and do not affect hydraulic calculations.
 These receipts identify the files used; they do not independently certify the engineering source of every input.
-Existing audit workbooks
+The audit workbook uses shared literal-text and staged verification options: formula-like and Excel error-like strings
+remain text without an added apostrophe, numeric zero stays distinct from missing values, and changed or truncated
+cells prevent publication. Staged publication requires a destination filesystem supporting hard links; see the
+[shared export safety contract](../ryan_library/functions/excel_export.md). Existing audit workbooks
 are not overwritten; select a new output directory or explicitly move the old workbook before regenerating.
 
 ## Hydraulic boundary

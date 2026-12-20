@@ -5,7 +5,7 @@
 | Status | Active |
 | Owner | ChatGPT |
 | Created | 2026-12-18 |
-| Updated | 2026-12-18 |
+| Updated | 2026-12-20 |
 | Next review | 2026-12-25 |
 | Baseline | main `922927a26bad1272d7a008109c289f2b6e471f2f` |
 
@@ -32,8 +32,7 @@ and report formats remain supported.
 [Ryan Culverts #47](https://github.com/Chain-Frost/ryan-culverts/pull/47) generates the engineering parameter
 manual from public records in MkDocs; no copied parameter constants.
 
-Remaining work is tracked by [#402](https://github.com/Chain-Frost/ryan-tools/issues/402) (field-level sources for
-geometry, design criteria, blockage and external event datasets) and
+Remaining work is tracked by [#402](https://github.com/Chain-Frost/ryan-tools/issues/402) (optional user-supplied source notes and adopted parameter trace; no mandatory field-level provenance) and
 [#403](https://github.com/Chain-Frost/ryan-tools/issues/403) (non-scenario audit workbooks and transactional
 publication/recovery).
 Dedicated numeric design acceptance criteria checks remain distinct from solver notices.
@@ -57,4 +56,9 @@ Core #47 passed hosted CI at `16d520da1041b4e4abc6940512eadb0123978347` and is r
 
 ## Next action
 
-Review PR #401 final CI; review #47 and track follow-up through #402 and #403.
+#401 merged at `00b304bdbabb645e8ce0143e5d5b7302374054ff` with seven passing hosted jobs.
+#413 is reconciled against main at `1026d96da52ad3d5ac1ab7d859877defae4f9062` and awaits fresh CI/review.
+The stacked follow-up adopts the existing WorkbookOptions literal and verification path; three focused audit tests
+pass on Python 3.12.16 over Ryan Tools 26.12.20.2, with the exact shared exporter blob preserved. Ruff and
+focused strict Pyright pass. Confirm hosted package and Windows tests. Continue #403 with design, rating,
+uncertainty and interrupted-publication recovery; native Excel and SMB checks are separate.

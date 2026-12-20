@@ -25,7 +25,7 @@ Apply the [engineering calculation standard](../ENGINEERING_CALCULATION_STANDARD
 
 ## Next action
 
-Review the regional transfer and continue provider evidence in pass 4. Retain native Excel rendering and routing checks as separate acceptance items.
+Review #413 and its stacked shared-workbook adoption follow-up. Continue #403 with design, rating and uncertainty audit workbooks and interrupted-publication recovery, then reconcile the specialised regional workbook (upstream #42). Retain live provider, native Excel, routing and source qualification as separate acceptance items.
 
 ## Completion criteria and passes
 
@@ -44,7 +44,7 @@ Review the regional transfer and continue provider evidence in pass 4. Retain na
 
 ### 3. Transfer regional comparisons
 
-- [ ] Use [the comparison manual](https://github.com/phantom-branch/improvement-opportunities/blob/fd5678b9/docs/methods/regional-reference.md) and [transfer tracker #38](https://github.com/phantom-branch/improvement-opportunities/issues/38). Reconcile against current main. Move the tested functions, tests, fixtures, generated manual and drift check together. Import the shared frequency functions instead of copying the incubation frequency module.
+- [x] Use [the comparison manual](https://github.com/phantom-branch/improvement-opportunities/blob/fd5678b9/docs/methods/regional-reference.md) and [transfer tracker #38](https://github.com/phantom-branch/improvement-opportunities/issues/38). Reconcile against current main. Move the tested functions, tests, fixtures, generated manual and drift check together (merged in #409). Import the shared frequency functions instead of copying the incubation frequency module.
 - [ ] Retain the maintained RFFE and rainfall adapters. Adapt package paths and wrapper configuration. Join the project workflow to the multi-method batch and shared report without conflating source ARI with annual AEP. Keep comparison status and user selection explicit.
 - [ ] Repeat the 100-site failure-isolation exercise and check installed-wheel imports without the incubation package, both supported Windows endpoints and original benchmarks. The earlier rehearsal had 777 passes and skipped GRASS and the full WA profile. Keep [source and engineering decisions](https://github.com/phantom-branch/improvement-opportunities/issues/41) visible.
 
@@ -134,3 +134,25 @@ without the incubation package. Three historical interop cases ran in the
 source check only. Use the hosted checkout for canonical packaging. Verify
 Windows 3.15, native Excel and GRASS separately. Retain reviewed equation order
 during migration and revisit scoped complexity exceptions with benchmark parity.
+
+### Merged delivery and follow-up reconciliation
+
+Passes 3–6 are merged: #409 at `93e67bc083679f907ca894ce3ef72b209550373a`,
+#410 at `8e2daaf803e3bca047a87bedfc5c25326087b0b0`, #411 at
+`563a6f6e1042a5397f04e4edf64fe58f200d7de1`, and #412 at
+`3ad900c469cec13cc892e9a4b7ad13bb48d91dcf`. Each records seven passing hosted
+jobs on its submitted head. #401 is also merged at `00b304bdbabb645e8ce0143e5d5b7302374054ff`.
+The regional transfer tracker (improvement-opportunities#38) now distinguishes delivery
+from native, source and engineering acceptance. The 100-site comparison and wheel
+checks remain bounded; do not replace historic calibration rainfall with modern IFD.
+
+#413 was reconciled with main at `1026d96da52ad3d5ac1ab7d859877defae4f9062`;
+all eight intended delta files matched the #401 baseline before applying the reviewed
+updates. Fresh hosted CI and review are required. The stacked scenario workbook change
+uses shared literal text, staged publication and source-table verification instead of
+local escaping. Three focused workbook tests passed on Python 3.12.16 with the installed
+Ryan Tools 26.12.20.2 overlay, including no-overwrite, exact formula-like and error-like
+text, numeric zero/blank, manifest verification and rejection of truncated text. Ruff
+0.16.6 and focused strict Python 3.11-target Pyright passed. Full checkout/build and
+native Excel/share checks still require separate verification. #403 continues to own
+non-scenario reports and multi-file workflow recovery.

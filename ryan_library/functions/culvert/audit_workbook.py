@@ -3,12 +3,14 @@
 import hashlib
 import json
 from collections.abc import Iterator, Sequence
+from math import isclose
 from pathlib import Path
 from typing import cast
 
 import pandas as pd
+from openpyxl import load_workbook
 
-from ..excel_export import ExcelExporter
+from ..excel_export import DATA_DICTIONARY_SHEET_NAME, ExcelExporter, WorkbookOptions
 from .run_manifest import verified_scenario_manifest
 
 
@@ -25,17 +27,16 @@ def _walk(value: object, path: str = "") -> Iterator[tuple[str, object]]:
         yield path, value
 
 
-def _safe_cell(value: object) -> object:
-    """Prevent project-provided strings being interpreted as spreadsheet formulae."""
-    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
-        return "'" + value
-    return value
-
-
 def _references(value: object, path: str = "") -> Iterator[tuple[str, dict[str, object]]]:
     if isinstance(value, dict):
         record = cast("dict[str, object]", value)
-        if {"source_id", "publication", "edition", "locator", "applicability"} <= record.keys():
+        if {
+            "source_id",
+            "publication",
+            "edition",
+            "locator",
+            "applicability",
+        } <= record.keys():
             yield path, record
         else:
             for key, child in record.items():
@@ -46,7 +47,46 @@ def _references(value: object, path: str = "") -> Iterator[tuple[str, dict[str, 
 
 
 def _frame(rows: list[dict[str, object]], columns: Sequence[str]) -> pd.DataFrame:
-    return pd.DataFrame([{key: _safe_cell(row.get(key)) for key in columns} for row in rows], columns=pd.Index(columns))
+    return pd.DataFrame(
+        [{key: row.get(key) for key in columns} for row in rows],
+        columns=pd.Index(columns),
+        dtype=object,
+    )
+
+
+def _same_cell(actual: object, expected: object) -> bool:
+    """Compare saved scalar values without confusing booleans, text and numbers."""
+    if isinstance(expected, bool):
+        return isinstance(actual, bool) and actual == expected
+    if isinstance(expected, float):
+        return (
+            isinstance(actual, (int, float))
+            and not isinstance(actual, bool)
+            and isclose(actual, expected, rel_tol=1e-15, abs_tol=0.0)
+        )
+    if isinstance(expected, int):
+        return isinstance(actual, (int, float)) and not isinstance(actual, bool) and actual == expected
+    if expected == "":
+        return actual is None  # Excel cannot distinguish a blank cell from an empty string.
+    return actual == expected
+
+
+def _verify_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> None:
+    """Reject changed cells, unexpected rows and nonliteral text before publication."""
+    book = load_workbook(path, read_only=True, data_only=False)
+    try:
+        if set(book.sheetnames) != {*sheets, DATA_DICTIONARY_SHEET_NAME}:
+            msg = "Audit workbook sheet names differ from the source tables."
+            raise ValueError(msg)
+        for name, frame in sheets.items():
+            records = (tuple(frame.columns), *frame.itertuples(index=False, name=None))
+            for row, expected in zip(book[name].iter_rows(), records, strict=True):
+                for cell, value in zip(row, expected, strict=True):
+                    if cell.data_type in {"f", "e"} or not _same_cell(cell.value, value):
+                        msg = f"Saved audit cell differs from the source record in {name}."
+                        raise ValueError(msg)
+    finally:
+        book.close()
 
 
 def _metadata_rows(source: Path, payload: bytes) -> list[dict[str, object]]:
@@ -60,7 +100,12 @@ def _metadata_rows(source: Path, payload: bytes) -> list[dict[str, object]]:
         return rows
     manifest, fingerprint = verified
     rows.append({"field": "run_manifest_sha256", "value": fingerprint})
-    rows.append({"field": "effective_project_sha256", "value": manifest["effective_project_sha256"]})
+    rows.append(
+        {
+            "field": "effective_project_sha256",
+            "value": manifest["effective_project_sha256"],
+        }
+    )
     config = cast("dict[str, object]", manifest["effective_project"])
     for key in ("name", "source", "notes"):
         if config.get(key):
@@ -126,7 +171,12 @@ def export_scenario_audit_workbook(source: Path, target: Path) -> Path:
     links: list[dict[str, object]] = []
     identifiers: dict[str, int] = {}
     for result_id, record in enumerate(cast("list[dict[str, object]]", records), 1):
-        summary.append({"result_id": result_id, **{key: record.get(key) for key in summary_columns}})
+        summary.append(
+            {
+                "result_id": result_id,
+                **{key: record.get(key) for key in summary_columns},
+            }
+        )
         for field, value in _walk(record):
             row = {"result_id": result_id, "field": field, "value": value}
             trace.append(row)
@@ -151,14 +201,27 @@ def export_scenario_audit_workbook(source: Path, target: Path) -> Path:
                 )
             ):
                 parameters.append(row)
-            if any(part in field for part in ("warnings[", "applicability_notices[", "roughness_notices[")):
+            if any(
+                part in field
+                for part in (
+                    "warnings[",
+                    "applicability_notices[",
+                    "roughness_notices[",
+                )
+            ):
                 notices.append(row)
         for field, reference in _references(record):
             canonical = json.dumps(reference, sort_keys=True)
             if canonical not in identifiers:
                 identifiers[canonical] = len(identifiers) + 1
                 references.append({"reference_id": identifiers[canonical], **reference})
-            links.append({"result_id": result_id, "field": field, "reference_id": identifiers[canonical]})
+            links.append(
+                {
+                    "result_id": result_id,
+                    "field": field,
+                    "reference_id": identifiers[canonical],
+                }
+            )
     sheets = {
         "Summary": _frame(summary, ("result_id", *summary_columns)),
         "Inputs": _frame(inputs, ("result_id", "field", "value")),
@@ -168,15 +231,30 @@ def export_scenario_audit_workbook(source: Path, target: Path) -> Path:
         "Reference Links": _frame(links, ("result_id", "field", "reference_id")),
         "References": _frame(
             references,
-            ("reference_id", "source_id", "publication", "edition", "locator", "url", "applicability", "notes"),
+            (
+                "reference_id",
+                "source_id",
+                "publication",
+                "edition",
+                "locator",
+                "url",
+                "applicability",
+                "notes",
+            ),
         ),
         "Run Metadata": _frame(_metadata_rows(source, payload), ("field", "value")),
     }
     ExcelExporter().export_dataframes(
-        {"culvert_audit": {"dataframes": list(sheets.values()), "sheets": list(sheets)}},
+        {
+            "culvert_audit": {
+                "dataframes": list(sheets.values()),
+                "sheets": list(sheets),
+            }
+        },
         output_directory=target.parent,
         file_name=target.name,
         include_data_dictionary=True,
+        workbook_options=WorkbookOptions(verify=lambda staged: _verify_workbook(staged, sheets)),
         data_dictionary_metadata={
             "Workflow": "Culvert scenario audit",
             "result_id": "One-based row number in the saved scenario results.",
