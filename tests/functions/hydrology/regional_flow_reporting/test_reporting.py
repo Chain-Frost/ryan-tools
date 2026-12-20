@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from ryan_library.functions.hydrology.regional_flow_reporting import excel
-from ryan_library.functions.hydrology.regional_flow_reporting.dictionary import dictionary_sheet
+from ryan_library.functions.hydrology.regional_flow_reporting.presentation import design_report
 from ryan_library.functions.hydrology.regional_flow_reporting.report import Report, Sheet, prepare
 
 FIXTURE = Path(__file__).resolve().parents[3] / "fixtures" / "regional-flow-reporting"
@@ -142,12 +142,12 @@ def test_compact_summary_and_preserved_audit_fields() -> None:
     assert excel.expected_rows(shown)[0][:visible] == (
         "Catchment",
         "Method",
-        "2 yr",
-        "5 yr",
-        "10 yr",
-        "20 yr",
-        "50 yr",
-        "100 yr",
+        "1 in 2 years",
+        "1 in 5 years",
+        "1 in 10 years",
+        "1 in 20 years",
+        "1 in 50 years",
+        "1 in 100 years",
         "Review",
     )
     assert len(summary.rows) == 12  # Four catchments, two methods plus optional diagnostic comparison.
@@ -169,12 +169,12 @@ def test_compact_summary_and_preserved_audit_fields() -> None:
     assert excel.expected_rows(rffe)[0][:rffe_visible] == (
         "Catchment",
         "Method",
-        "50%",
-        "20%",
-        "10%",
-        "5%",
-        "2%",
-        "1%",
+        "1 in 2 years",
+        "1 in 5 years",
+        "1 in 10 years",
+        "1 in 20 years",
+        "1 in 50 years",
+        "1 in 100 years",
         "Review",
     )
     assert "2/6 available" in records(report, "RFFE Summary")[0]["summary_review"]
@@ -294,7 +294,7 @@ def test_fixture_example_manifest(tmp_path: Path) -> None:
     assert manifest["source_manifest_sha256"] == digest(RUN / "run_manifest.json")
     assert manifest["comparison_manifest_sha256"] == digest(COMPARISON / "comparison_manifest.json")
     assert manifest["native_excel_review"] == "NOT_PERFORMED"
-    assert manifest["report_version"] == "0.1.1-review"
+    assert manifest["report_version"] == excel.REPORT_VERSION
 
 
 def require_writer() -> Any:
@@ -307,23 +307,23 @@ def test_workbook_roundtrip_and_repeat(tmp_path: Path) -> None:
     report = prepare(RUN, COMPARISON)
     for name in ("first", "second"):
         path = excel.export(RUN, tmp_path / name, COMPARISON)
-        excel.verify_workbook(report, path)
+        excel.verify_workbook(design_report(report), path)
         manifest = json.loads((path.parent / excel.MANIFEST).read_text(encoding="utf-8"))
         assert manifest["outputs"][excel.NAME] == digest(path)
         assert manifest["sheet_data_rows"]["Flows"] == 72
         book = require_writer().load_workbook(path)
         try:
-            assert book.active.title == "Flavell Summary"
+            assert book.active.title == "Regional Flow Summary"
             ws = book["Flavell Summary"]
             assert [ws.cell(excel.HEADER_ROW, n).value for n in range(1, 10)] == [
                 "Catchment",
                 "Method",
-                "2 yr",
-                "5 yr",
-                "10 yr",
-                "20 yr",
-                "50 yr",
-                "100 yr",
+                "1 in 2 years",
+                "1 in 5 years",
+                "1 in 10 years",
+                "1 in 20 years",
+                "1 in 50 years",
+                "1 in 100 years",
                 "Review",
             ]
             assert ws.cell(excel.HEADER_ROW + 1, 2).value == "Flavell (2000)"
@@ -338,8 +338,7 @@ def test_workbook_roundtrip_and_repeat(tmp_path: Path) -> None:
             book.close()
 
     assert before == {p: digest(p) for d in (RUN, COMPARISON) for p in d.iterdir()}
-    # Reopen the first export after writing the second to catch accidental mutation.
-    excel.verify_workbook(report, tmp_path / "first" / excel.NAME)
+    excel.verify_workbook(design_report(report), tmp_path / "first" / excel.NAME)
 
 
 def test_cell_formula_injection_and_zero(tmp_path: Path) -> None:
@@ -421,7 +420,7 @@ def test_dictionary_uses_installed_ryan_tools(tmp_path: Path) -> None:
     installed_version = version("ryan-tools")
     source = prepare(RUN, COMPARISON)
     displayed = tuple(excel.presentation(tab)[0] for tab in source.sheets)
-    dictionary = dictionary_sheet(displayed, excel.heading)
+    dictionary = excel.presentation_dictionary(source)
     expected = [(tab.name, excel.heading(key), key) for tab in displayed for key in tab.columns]
     assert [row[:3] for row in dictionary.rows] == expected
     assert all(row[3] and row[4] for row in dictionary.rows)
@@ -429,9 +428,16 @@ def test_dictionary_uses_installed_ryan_tools(tmp_path: Path) -> None:
     assert any("source ARI" in str(row[3]) for row in dictionary.rows if row[2] == "Q_2_source_ARI_yr_m3s")
     assert any("annual AEP" in str(row[3]) for row in dictionary.rows if row[2] == "Q_50_annual_AEP_pct_m3s")
     path = excel.export(RUN, tmp_path / "dictionary", COMPARISON, data_dictionary=True)
-    excel.verify_workbook(replace(source, sheets=(*source.sheets, dictionary)), path)
+    designed = design_report(source)
+    current_dictionary = excel.presentation_dictionary(designed)
+    excel.verify_workbook(replace(designed, sheets=(*designed.sheets, current_dictionary)), path)
     manifest = json.loads((path.parent / excel.MANIFEST).read_text(encoding="utf-8"))
-    assert manifest["sheet_data_rows"]["data-dictionary"] == len(expected)
+    current_expected = [
+        (tab.name, excel.heading(key), key) for tab in designed.sheets for key in excel.presentation(tab)[0].columns
+    ]
+    assert [row[:3] for row in current_dictionary.rows] == current_expected
+    assert all(row[3] and row[4] for row in current_dictionary.rows)
+    assert manifest["sheet_data_rows"]["data-dictionary"] == len(current_expected)
     assert manifest["data_dictionary_builder"] == f"ryan-tools {installed_version}"
     assert manifest["outputs"][excel.NAME] == digest(path)
 
@@ -441,3 +447,101 @@ def test_dictionary_requires_explicit_metadata() -> None:
 
     with pytest.raises(ValueError, match="Missing regional report dictionary definition"):
         definition("unknown_future_column")
+
+
+def test_generated_design_copies_every_result_and_preserves_original_audit() -> None:
+    source = prepare(RUN, COMPARISON)
+    report = design_report(source)
+    assert report.sheets[0].name == "Regional Flow Summary"
+    assert [tab.name for tab in report.sheets][:8] == [
+        "Regional Flow Summary",
+        "Review",
+        "Optional RFFP Max",
+        "Catchments",
+        "Flavell 2000",
+        "Flavell 2006",
+        "Method notes",
+        "References",
+    ]
+    for tab in source.sheets:
+        if tab.name != "Review":
+            assert sheet(report, tab.name).columns == tab.columns
+            assert sheet(report, tab.name).rows == tab.rows
+    flows = records(source, "Flows")
+    comparison = records(source, "Optional RFFP Max")
+    main = records(report, "Regional Flow Summary")
+    assert len(main) == 24
+    for row in main:
+        cid = row["catchment_id"]
+        ari = int(row["event"].split()[2])
+        for method, key in (
+            ("FLAVELL_PILBARA_2000", "flow_2000_m3s"),
+            ("FLAVELL_PILBARA_2006", "flow_2006_m3s"),
+            ("ARR_RFFE", "rffe_flow_m3s"),
+        ):
+            original = next(
+                r
+                for r in flows
+                if r["catchment_id"] == cid
+                and r["method"] == method
+                and (r["aep_percent"] == 100 / ari if method == "ARR_RFFE" else r["source_ari_years"] == ari)
+            )
+            assert row[key] == original["flow_m3s"]
+        diagnostic = next(r for r in comparison if r["catchment_id"] == cid and r["source_ari_years"] == ari)
+        assert row["combined_flow_m3s"] == diagnostic["combined_flow_m3s"]
+    traces = records(source, "Calculation Trace")
+    for name, method in (("Flavell 2000", "FLAVELL_PILBARA_2000"), ("Flavell 2006", "FLAVELL_PILBARA_2006")):
+        details = records(report, name)
+        assert any(r["equation"] and "Q(T)" in r["equation"] for r in details)
+        assert {r["catchment_id"] for r in details if r["catchment_id"] is not None} == {
+            r["catchment_id"] for r in flows if r["method"] == method and r["flow_m3s"] is not None
+        }
+        for row in details:
+            if row["source_trace_record"] is None:
+                continue
+            trace = next(
+                r
+                for r in traces
+                if r["source_trace_record"] == row["source_trace_record"] and r["json_pointer"] == row["json_pointer"]
+            )
+            assert row["recorded_value"] == trace["value"]
+    without = design_report(prepare(RUN))
+    assert "Optional RFFP Max" not in {tab.name for tab in without.sheets}
+    assert "combined_flow_m3s" not in sheet(without, "Regional Flow Summary").columns
+
+
+def test_generated_design_blank_cells_and_tabs(tmp_path: Path) -> None:
+    xlsx = require_writer()
+    path = excel.export(RUN, tmp_path / "design", COMPARISON)
+    book = xlsx.load_workbook(path)
+    try:
+        main = book["Regional Flow Summary"]
+        assert main.sheet_properties.tabColor.rgb.endswith("24777D")
+        assert book["References"].sheet_properties.tabColor.rgb.endswith("756A95")
+        assert book["Flows"].sheet_properties.tabColor.rgb.endswith("A4A4A4")
+        assert not any(tab.title == "Inputs" for tab in book)
+        assert all(tab.sheet_state == "visible" for tab in book)
+        missing = [
+            cell for row in main.iter_rows(min_row=5, min_col=3, max_col=6) for cell in row if cell.value is None
+        ]
+        assert missing
+        assert all(cell.fill.fgColor.rgb.endswith("FFF0CF") for cell in missing)
+    finally:
+        book.close()
+
+
+def test_no_calculation_sheet_when_no_method_result() -> None:
+    source = prepare(RUN)
+    flows = sheet(source, "Flows")
+    index = flows.columns.index("flow_m3s")
+    unavailable = replace(
+        flows, rows=tuple(tuple(None if i == index else v for i, v in enumerate(row)) for row in flows.rows)
+    )
+    report = design_report(
+        replace(source, sheets=tuple(unavailable if s.name == "Flows" else s for s in source.sheets))
+    )
+    assert not {"Flavell 2000", "Flavell 2006"} & {s.name for s in report.sheets}
+    assert all(
+        row["flow_2000_m3s"] is None and row["flow_2006_m3s"] is None
+        for row in records(report, "Regional Flow Summary")
+    )
