@@ -2,11 +2,11 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Active — original BoM, Windows, live ARR and scoped native acceptance complete; refreshed integration CI and owner review pending |
+| Status | #350 merged; normalized JSON mode retained in the unified experimental wrapper; previous scoped acceptance recorded |
 | Owner | PR #350 maintainer |
 | Created | 2026-11-28 |
-| Updated | 2026-11-29 |
-| Next review | 2026-12-12 |
+| Updated | 2026-12-20 |
+| Next review | 2027-01-03 |
 | Baseline | main 5a237cb94841dfff250b30a376451c26680440c8 |
 | Branch | feat/nested-frequency-storms |
 
@@ -31,9 +31,9 @@ Use `ryan_library.functions.hydrology.nested_storms`. `RainfallCurve` is one sit
 
 The original workbook applies proportional loss before IL/CL (Enter Losses!B5:B6 and 1-hr FL!C5, AQ5, BK5). The optional proportional_loss_fraction now scales rainfall before the shared loss kernel; gross remains unmodified. For storm_reduce, subtract PB after proportional loss, consistently with complete-storm accounting. The shared IL + coefficient mode applies the coefficient AFTER IL and is not equivalent; combining it with nonzero proportional loss is rejected. The workbook subtracts full CL capacity per minute; select full_increment to reproduce that convention. Its IL formula references the previous post-IL cell (including a header at the first interval) rather than persistently tracking remaining IL; this can mis-handle first-bin exhaustion or a dry gap. The shared kernel deliberately tracks remaining IL instead. Synthetic tests cover nonzero proportional loss, PB reduction and dry gaps. Cached workbook loss settings are all zero; nonzero formula comparison/acceptance remains outstanding. No implicit claim of ARR AEP-equivalent runoff or native TUFLOW loss equivalence.
 
-## Experimental CLI
+## Experimental CLI — normalized JSON mode
 
-The repository-only script `ryan-scripts/hydrology-python/generate_nested_storms.py` accepts normalized JSON with explicit per-event options. It reads either normalized rainfall curves or saved BoM/ARR inputs, using the existing readers and public ARF and climate factor interfaces. Saved inputs remain the default; point retrieval requires explicit network opt-in. See the source settings below. Example synthetic config:
+The repository-only script `ryan-scripts/hydrology-python/generate_nested_storms.py` supports both normalized event JSON and a [catchment-polygon batch mode](2026-12-07-nested-storm-batch.md). Select event JSON with `--config`; do not combine it with `--catchment-files`, `--catchment-json` or `--search-directories`. The batch mode defaults to a `nested_storms` output directory; JSON writes require an explicit `--output` path. JSON mode accepts explicit per-event options. It reads either normalized rainfall curves or saved BoM/ARR inputs, using the existing readers and public ARF and climate factor interfaces. Saved inputs remain the default; point retrieval requires explicit network opt-in. See the source settings below. Example synthetic config:
 
 ```json
 [
@@ -65,17 +65,17 @@ The repository-only script `ryan-scripts/hydrology-python/generate_nested_storms
 
 Preview: `python ryan-scripts/hydrology-python/generate_nested_storms.py --config events.json`.
 
-Write a NEW file: `python ryan-scripts/hydrology-python/generate_nested_storms.py --config events.json --output gross.csv --kind gross --write`. Use `--kind excess` only when losses are provided for every event. Separate gross and excess outputs. CSV uses hours, mm per interval, leading/trailing zero, blanks after shorter columns. The candidate bundle exporter also writes BC database, TEF and event loss variable controls; native TUFLOW ingestion and loss timing remain unqualified. CLI is experimental and not yet an installed/MCP-discoverable supported wrapper.
+Write a NEW file (explicit `--output` is required with `--config --write`): `python ryan-scripts/hydrology-python/generate_nested_storms.py --config events.json --output gross.csv --kind gross --write`. Use `--kind excess` only when losses are provided for every event. Separate gross and excess outputs. CSV uses hours, mm per interval, leading/trailing zero, blanks after shorter columns. The candidate bundle exporter also writes BC database, TEF and event loss variable controls; native TUFLOW ingestion and loss timing remain unqualified. CLI is experimental and not yet an installed/MCP-discoverable supported wrapper.
 
 ## Next action and completion criteria
 
 1. Original BoM export gate closed using two unchanged, owner-supplied Margaret River CSVs previously verified by the PyRORB project. See the 29 November source-file replay below. No redistribution of the original files.
-2. Confirm refreshed integrated-head hosted checks on [PR #350](https://github.com/Chain-Frost/ryan-tools/pull/350). Keep the CLI experimental and the generic manifest flag at `native_qualified=false`. The native evidence applies to the tested Global Rainfall configuration, and the generated TRD alone does not qualify other model controls or promise equivalent within-interval timing across export kinds.
-3. Keep the work on the draft branch pending owner review. Merge and release require owner approval.
+2. [PR #350](https://github.com/Chain-Frost/ryan-tools/pull/350) merged at `500feb7eca4389b3a32cbfda1cf90a1029b70a5c`. Confirm exact-head hosted checks for the unified CLI. Keep the CLI experimental and the generic manifest flag at `native_qualified=false`. The native evidence applies to the tested Global Rainfall configuration, and the generated TRD alone does not qualify other model controls or promise equivalent within-interval timing across export kinds.
+3. Keep the wrapper repository-only; installed/MCP promotion and broader engineering acceptance are separate decisions.
 
 ## Validation and delivery
 
-The earlier pushed head 853189d passed all seven hosted CI jobs (run 46142159802), including 3493 Python 3.11 tests (16 skipped, 8 deselected), 10 additional focused checks, 64 copied-wrapper tests, strict Pyright on Windows Python 3.14, package/installed-wheel smoke checks, and Ruff. The accepted PyTUFLOW 1.3.1 wheel was verified by CI. The independent gross workbook algorithm comparison is recorded below. Current changes require fresh CI. Direct container Git clone/raw retrieval remains blocked by DNS. Native TUFLOW acceptance and Windows Python 3.14 focused numerical acceptance remain open.
+The earlier pushed head 853189d passed all seven hosted CI jobs (run 46142159802), including 3493 Python 3.11 tests (16 skipped, 8 deselected), 10 additional focused checks, 64 copied-wrapper tests, strict Pyright on Windows Python 3.14, package/installed-wheel smoke checks, and Ruff. The accepted PyTUFLOW 1.3.1 wheel was verified by CI. The independent gross workbook algorithm comparison is recorded below. That checkpoint preceded the scoped native and Windows acceptance recorded later in this document. The consolidated CLI requires fresh exact-head validation; existing evidence does not qualify the batch combined-control workflow or new operational configurations.
 
 Related existing work [#317](https://github.com/Chain-Frost/ryan-tools/issues/317), [#319](https://github.com/Chain-Frost/ryan-tools/issues/319), [#322](https://github.com/Chain-Frost/ryan-tools/issues/322). The rainfall screening work record's review date is overdue; reconcile independently without starting unrelated tasks.
 

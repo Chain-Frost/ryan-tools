@@ -1,208 +1,137 @@
-"""Experimental nested frequency storms from saved inputs or explicit live ARR requests.
+"""Generate nested storms from --config JSON events or one or more 2d_code catchments.
 
-See docs/work/2026-11-28-nested-frequency-storms.md. No model execution.
+Preview by default. Use --write to publish and --allow-network for live ARR.
+See docs/work/2026-12-07-nested-storm-batch.md for catchment examples.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
-SCRIPT_VERSION = "2026.11.29.1"
+WRAPPER_VERSION = "2026.12.20.2"
+
+# Set CONFIG for JSON events. Otherwise use the catchment settings below.
 CONFIG: Path | None = None
-OUTPUT: Path | None = None
 KIND = "gross"
 BOUNDARY_NAME: str | None = None
+CATCHMENT_JSON: list[str | dict[str, Any]] | None = None
+
+# Explicit input rows can specify path, layer, catchment_id, group_by, code_field,
+# and accept_mixed_codes. A plain path uses the sole layer and filename stem.
+CATCHMENT_FILES: list[str | dict[str, Any]] = []
+SEARCH_DIRECTORIES: list[str] = []
+FILE_PATTERNS = ["2d_code*.gpkg", "2d_code*.shp"]
+RECURSIVE = False
+
+# The provider's scalar request datum remains unconfirmed (#369); select explicitly.
+ARR_REQUEST_CRS: str | None = None
+# For offline WA v1.2 data, provide the extracted root and original tokens.
+# WA uses GDA94, 1990, unity ARF and explicit project losses. AEPS applies to ARR only.
+WA_ROOT: Path | None = None
+WA_TOKENS: list[str] = []
+WA_SAMPLING = "centroid"
+AEPS = ["50%", "20%", "10%", "5%", "2%", "1%", "0.5%", "0.2%"]
+DURATIONS_MIN = [60, 180, 360, 720, 1440, 4320]
+TIMESTEP_MIN = 5
+LOADING_PATTERNS = ["FL", "ML", "BL"]
+IFD_BASELINE_YEAR = 2030
+INCLUDE_BASELINE = True
+CLIMATE_SCENARIOS: list[str] = []  # e.g. ["2050:SSP2"]
+APPLY_ARF = False  # Unity at every duration; opt in to calculated ARR factors.
+
+# Specify project values, e.g. {"spec": {"initial_loss_mm": 15,
+# "continuing_loss_mm_per_hour": 2}, "mode": "burst"}. Zero is valid.
+LOSSES: dict[str, Any] = {}
+CATCHMENT_OVERRIDES: dict[str, dict[str, Any]] = {}
+EVENT_LOSS_OVERRIDES: list[dict[str, Any]] = []
+
+OUTPUT: Path | None = None  # Defaults to nested_storms for catchments. Required for JSON writes.
+ARR_CACHE = Path("nested_storm_arr_cache")
+CACHE_SNAPSHOT = "arr_2026"
+EXPORT_GROSS = True
+EXPORT_EXCESS = False
+EXPORT_MODE = "independent"
+WRITE_QA_WORKBOOK = True
+WRITE_PLOTS = False
 WRITE = False
 ALLOW_NETWORK = False
+MAX_REQUESTS = 0
+CONSOLE_LOG_LEVEL = "SUCCESS"
+PAUSE_ON_FINISH = False
 
 import argparse
-import json
-from math import fsum
-from typing import Any, Literal, cast
+import sys
 
-from ryan_library.functions.hydrology.nested_storm_sources import (
-    ArrResponse,
-    curve_from_arr_response,
-    curve_from_bom_file,
-    fetch_arr_response,
-    read_arr_response,
-)
-from ryan_library.functions.hydrology.nested_storm_sources import (
-    arr_event_losses as _loss_options,
-)
-from ryan_library.functions.hydrology.nested_storm_tuflow import write_tuflow_bundle
-from ryan_library.functions.hydrology.nested_storms import (
-    DepthAnchor,
-    RainfallCurve,
-    StormResult,
-    generate_storm,
-    write_tuflow_csv,
-)
+from loguru import logger
 
-ResponseCache = dict[Path | tuple[float, float, bool], ArrResponse]
+from ryan_library.functions.versioning import get_tools_version
+from ryan_library.orchestrators.hydrology.nested_storm_events import generate_events
 
 
-def _response(
-    settings: dict[str, Any],
-    directory: Path,
-    cache: ResponseCache,
-    climate: tuple[int, str] | None,
-    duration: int,
-    *,
-    allow_network: bool,
-) -> tuple[ArrResponse | None, str | None]:
-    has_point = "latitude" in settings or "longitude" in settings
-    if "arr_response" in settings:
-        if has_point:
-            msg = "Specify saved ARR response or live coordinates, not both"
-            raise ValueError(msg)
-        path = (directory / Path(settings["arr_response"])).absolute()
-        if path not in cache:
-            cache[path] = read_arr_response(path)
-        return cache[path], str(path)
-    if not has_point:
-        return None, None
-    if not allow_network:
-        msg = "Live ARR coordinates require explicit --allow-network"
-        raise ValueError(msg)
-    latitude, longitude = float(settings["latitude"]), float(settings["longitude"])
-    key = (latitude, longitude, climate is not None)
-    if key not in cache:
-        cache[key] = fetch_arr_response(
-            latitude, longitude, aep=settings["aep"], duration_min=duration, climate=climate
-        )
-    return cache[key], f"ARR point {latitude},{longitude}"
-
-
-def _source_curve(
-    raw: dict[str, Any], directory: Path, cache: ResponseCache, *, allow_network: bool
-) -> tuple[RainfallCurve, ArrResponse | None, tuple[int, str] | None]:
-    if "curve" in raw:
-        if "source" in raw:
-            msg = "Specify curve or source, not both"
-            raise ValueError(msg)
-        data: dict[str, Any] = dict(raw["curve"])
-        data["anchors"] = tuple(DepthAnchor(**anchor) for anchor in data["anchors"])
-        return RainfallCurve(**data), None, None
-    settings = cast("dict[str, Any]", raw["source"])
-    climate = None
-    if "climate" in settings:
-        year, ssp = settings["climate"]
-        climate = (year, ssp)
-    response, response_source = _response(
-        settings, directory, cache, climate, raw["duration_min"], allow_network=allow_network
+def _parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
+    # Register only the selected mode so incompatible flags cannot be silently ignored.
+    source = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    source.add_argument(
+        "--config", type=Path, default=CONFIG, help="JSON event list. Use --config FILE --help for its options."
     )
-    area = float(settings.get("area_km2", 0))
-    override = settings.get("arf_override")
-    if settings["kind"] == "arr":
-        if response is None or response_source is None:
-            msg = "ARR source requires saved arr_response or explicitly enabled live coordinates"
-            raise ValueError(msg)
-        curve = curve_from_arr_response(
-            response,
-            settings["aep"],
-            source=response_source,
-            baseline_year=int(settings.get("baseline_year", 2030)),
-            climate=climate,
-            area_km2=area,
-            arf_override=override,
-        )
-    elif settings["kind"] == "bom":
-        if climate is not None:
-            msg = "BoM source requires explicit rainfall factors, not ARR baseline/SSP selection"
-            raise ValueError(msg)
-        factors = settings.get("rainfall_factors")
-        curve = curve_from_bom_file(
-            (directory / Path(settings["path"])).absolute(),
-            settings["aep"],
-            response=response,
-            area_km2=area,
-            arf_override=override,
-            rainfall_factors={int(k): float(v) for k, v in factors.items()} if factors is not None else None,
-            scenario=settings.get("scenario"),
-        )
-    else:
-        msg = "Source kind must be arr or bom"
-        raise ValueError(msg)
-    return curve, response, climate
-
-
-def _event(raw: dict[str, Any], directory: Path, cache: ResponseCache, *, allow_network: bool) -> StormResult:
-    curve, response, climate = _source_curve(raw, directory, cache, allow_network=allow_network)
-    options: dict[str, Any] = dict(raw.get("options", {}))
-    duration = raw["duration_min"]
-    if "losses" in options:
-        options["losses"] = _loss_options(
-            options["losses"], response, climate, curve, duration, options.get("timestep_min", 1)
-        )
-    return generate_storm(curve, duration, **options)
-
-
-def _read_events(path: Path, *, allow_network: bool = False) -> dict[str, StormResult]:
-    rows: object = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(rows, list) or not rows:
-        msg = "Config must be a nonempty JSON event list"
-        raise ValueError(msg)
-    storms: dict[str, StormResult] = {}
-    cache: ResponseCache = {}
-    for raw in cast("list[dict[str, Any]]", rows):
-        name = str(raw["name"])
-        if name in storms:
-            msg = f"Duplicate event name: {name}"
-            raise ValueError(msg)
-        storms[name] = _event(raw, path.parent, cache, allow_network=allow_network)
-    return storms
-
-
-def _report(storms: dict[str, StormResult], kind: str) -> None:
-    print(f"Nested storms {SCRIPT_VERSION} (experimental; {kind} rainfall)")
-    for name, storm in storms.items():
-        if kind == "excess" and storm.excess_mm is None:
-            msg = f"No loss selection for {name}"
-            raise ValueError(msg)
-        print(
-            f"{name}: source={storm.curve.source}, AEP={storm.curve.aep}, scenario={storm.curve.scenario}, "
-            f"burst={storm.burst_total_mm:g} mm, total={fsum(storm.gross_mm):g} mm, "
-            f"PB={storm.preburst_mm:g} mm, IL/CL={storm.applied_losses}, ARF override={storm.arf_override}"
-        )
-        if storm.loss_selection is not None:
-            selection = storm.loss_selection
-            print(
-                f"  Loss source: {selection.source}; PB source: {selection.preburst_source}; "
-                f"CC loss factors: {selection.climate_factors_source}"
-            )
-        for caution in storm.curve.cautions:
-            print(f"  Caution: {caution}")
-        for check in storm.depth_checks:
-            print(f"  {check.duration_min} min: target={check.target_mm:g}, max={check.maximum_rolling_mm:g} mm")
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version=SCRIPT_VERSION)
-    parser.add_argument("--config", type=Path, default=CONFIG)
+    selected, _ = source.parse_known_args(argv)
+    parser = argparse.ArgumentParser(description=__doc__, parents=[source], allow_abbrev=False)
+    parser.add_argument("--version", action="version", version=f"{WRAPPER_VERSION} / ryan-tools {get_tools_version()}")
     parser.add_argument("--output", type=Path, default=OUTPUT)
-    parser.add_argument("--kind", choices=("gross", "excess"), default=KIND)
-    parser.add_argument("--boundary-name", default=BOUNDARY_NAME)
     parser.add_argument("--write", action=argparse.BooleanOptionalAction, default=WRITE)
     parser.add_argument("--allow-network", action=argparse.BooleanOptionalAction, default=ALLOW_NETWORK)
-    args = parser.parse_args()
+    parser.add_argument("--pause", action=argparse.BooleanOptionalAction, default=PAUSE_ON_FINISH)
+    parser.add_argument("--console-log-level", default=CONSOLE_LOG_LEVEL)
+    if selected.config is not None:
+        parser.add_argument("--kind", choices=("gross", "excess"), default=KIND)
+        parser.add_argument("--boundary-name", default=BOUNDARY_NAME)
+        return parser
+    from ryan_library.orchestrators.hydrology.nested_storm_batch import add_catchment_options
+
+    add_catchment_options(parser, globals())
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser(argv).parse_args(argv)
     try:
-        if args.config is None or (args.write and args.output is None):
-            msg = "Supply --config and, with --write, --output"
-            raise ValueError(msg)
-        storms = _read_events(Path(args.config).absolute(), allow_network=args.allow_network)
-        kind = cast('Literal["gross", "excess"]', args.kind)
-        _report(storms, kind)
+        logger.remove()
+        logger.add(sys.stderr, level=args.console_log_level)
+        if args.config is not None:
+            print(f"Nested storms {WRAPPER_VERSION} (experimental; {args.kind} rainfall)")
+            print(
+                generate_events(
+                    args.config,
+                    output=args.output,
+                    kind=args.kind,
+                    boundary_name=args.boundary_name,
+                    write=args.write,
+                    allow_network=args.allow_network,
+                )
+            )
+            return 0
+
+        from ryan_library.orchestrators.hydrology import nested_storm_batch as batch
+
+        plan = batch.prepare_batch(batch.batch_config(args, default_aeps=AEPS, default_year=IFD_BASELINE_YEAR))
+        print(f"Nested storm batch {WRAPPER_VERSION} / ryan-tools {get_tools_version()}")
+        print(batch.batch_summary(plan))
         if not args.write:
-            print("Preview only; no files created.")
-        elif args.boundary_name is not None:
-            write_tuflow_bundle(Path(args.output), storms, boundary_name=args.boundary_name, kind=kind)
+            print("Preview only: no requests or files written. Use --write for generation.")
+            return 0
+        success = batch.run_batch(plan)
+        if success:
+            logger.success("Completed batch: {}", plan.config.output)
         else:
-            write_tuflow_csv(Path(args.output), storms, kind=kind)
-    except Exception as exc:  # noqa: BLE001 - entry-point boundary
-        parser.exit(1, f"Nested storm generation failed: {exc}\n")
-    return 0
+            logger.error("Batch incomplete; inspect QA reports: {}", plan.config.output)
+        return 0 if success else 1
+    except Exception as exc:  # noqa: BLE001 - report failures at the CLI boundary
+        print(f"Nested storm generation failed: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        if args.pause:
+            input("Press Enter to exit...")
 
 
 if __name__ == "__main__":
