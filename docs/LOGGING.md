@@ -40,6 +40,25 @@ with setup_logger(
 Maintained wrappers that use the common CLI accept `--console-log-level SUCCESS`. This is preferable to truncating
 captured output after execution because warnings and final status remain visible.
 
+## Direct Python use
+
+With Loguru's automatically installed stderr handler, imports and direct library calls show only `WARNING` and
+higher for `ryan_library` records. A successful processor call or valid empty selection leaves the console clear
+for the values you choose to print. The default applies only to the package's records on that handler. Caller-added
+sinks keep their chosen levels and filters, and Loguru still honours an explicit `LOGURU_LEVEL` set before import.
+
+To see progress, configure the shared serial helper before calling the processor. Select `"DEBUG"` as the console
+level to see diagnostics there, or collect them independently in a file:
+
+```python
+from ryan_library.functions.loguru_helpers import configure_serial_logging
+
+configure_serial_logging(console_log_level="INFO", log_file="processor-debug.log", file_log_level="DEBUG")
+```
+
+Configure your own Loguru sinks directly to retain control of existing caller-owned sinks. The serial and notebook
+helpers intentionally replace the process's sinks when called.
+
 ## Dashboard sink policy
 
 For substantial batches use the shared [dashboard contract](DASHBOARDS.md). The
@@ -50,8 +69,16 @@ retaining independently configured `DEBUG` file logs. Call
 existing Loguru queue captures the least restrictive level required by any sink.
 An explicit worker override that would discard records destined for a
 configured sink is invalid. Worker warnings/errors and serialized tracebacks
-remain visible through the logging listener. Keep routine per-item INFO
-out of the dashboard console; do not replay it after the live region closes.
+remain visible through the logging listener. The TUFLOW log-summary workflow
+uses `console_include_source=False` to omit source locations from its console
+only; configured file logs preserve them. Explicit INFO console mode continues
+printing completed-file progress above the dashboard. An interactive
+log-summary dashboard sets `console_in_parent=True`, so the independent
+Loguru listener forwards console messages to the parent for Rich's
+cursor-aware rendering; worker messages and file logging are not suppressed.
+A flush barrier ensures prior console lines have been written before phase
+changes and transient shutdown. The opt-in `clear_before_exit` setting also
+blanks the final Rich panel before shutdown.
 
 Disabling the dashboard restores the caller's chosen ordinary console logging
 level. A redirected terminal must not receive repeated Rich frames or ANSI
@@ -71,8 +98,14 @@ Installing a corrected library affects newly started Python processes; it does n
 repair an already running dashboard or remove old terminal scrollback. Terminal
 reconnection/reflow can still leave display artifacts. For a future unattended run,
 the TUFLOW wrapper accepts `--no-live-dashboard` for ordinary logging.
-Multiprocessing listeners have their own stdout; this does not route a separate
-listener process through a parent process's Rich display.
+Multiprocessing listeners normally have their own stdout. A workflow using
+Rich Live can opt into `setup_logger(console_in_parent=True)` so the listener
+queues formatted console messages to one parent writer. The parent writer
+uses the current `sys.stdout` and Rich's redirected FileProxy, which serializes
+each log line with live redraws. The worker-to-listener queue and file sink
+remain unchanged; workflows not using this opt-in retain their previous
+behaviour. When the dashboard is non-interactive, the TUFLOW log summary
+keeps ordinary direct console output.
 
 `LiveWorkflowDashboard` does not start Rich's background auto-refresh thread. Its
 coordinator owns state updates and calls `refresh()` while polling; task updates
@@ -141,6 +174,8 @@ those structured results rather than asking the logger to print complete tables.
 - Whether `SUCCESS` is displayed is controlled by the console or file sink level. Eagerly formatting a success message
   does not force it to be emitted.
 - Put counts, paths, decisions, and final outcomes at user-facing levels.
+- Use `INFO` for routine per-item progress or publication in bulk processing. Use `SUCCESS` for aggregate completion
+  at the workflow boundary.
 - Put row samples, DataFrame previews, query text, and other high-volume diagnostics at `DEBUG` or write them to an
   output artifact.
 - Do not add or remove sinks in reusable functions or processors.

@@ -253,3 +253,22 @@ representative project/Excel-lock/ACL acceptance. Live dashboard flags were test
 with captured output; this is not a new interactive responsiveness measurement.
 No new SMB/UNC, actual Office-lock, ACL or licensed-solver claim. No main merge,
 release, auto-merge or issue closure. Next review **2026-11-15**.
+
+## 2026-12-20 — follow-up on Phase 2
+
+The Phase 2 branch at `98622f4d` includes the #363 terminal fix and the #406
+closure reporting work. This follow-up uses the existing per-file outcome
+pipeline for POMM mean/median and PO closure reports, with actual CSV paths
+and background sizes. The same dashboard reports publication status after
+aggregation and export. Both QA wrappers accept explicit input roots, and
+missing or non-directory roots fail discovery even if other roots are valid.
+Stability rejects unsupported result file families. QA continues to report
+malformed files independently of the live display.
+
+A Python 3.11 verification wheel built successfully. The initial focused run
+reported 144 passes and two failures in synthetic fixtures that supplied
+`None` for the logging queue. The fixtures now model the existing queue
+interface. Final focused and copied-wheel qualification is tracked in the
+follow-up pull request. An infrastructure disconnect interrupted the local
+validation rerun. Representative project, actual Windows terminal, Office-lock
+and ACL acceptance of this follow-up remain open. Next review **2026-12-27**.

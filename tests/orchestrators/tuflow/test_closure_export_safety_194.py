@@ -18,6 +18,7 @@ import pytest
 from openpyxl import load_workbook
 
 from ryan_library.functions import excel_export as exports
+from ryan_library.functions.loguru_helpers import LogQueue
 from ryan_library.orchestrators.tuflow import closure_durations as workflow
 from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
 
@@ -115,16 +116,16 @@ def test_any_raw_or_report_writer_failure_discards_entire_staged_batch(
 def test_partial_publication_identifies_raw_tables_and_preserves_racing_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, durations: pd.DataFrame, summary: pd.DataFrame, failed_link: int
 ) -> None:
-    original_link = os.link
+    original_publish = exports._publish_staged_report
     destinations: list[Path] = []
 
     def race(source: Path, destination: Path) -> None:
         destinations.append(destination)
         if len(destinations) == failed_link:
             destination.write_bytes(b"concurrent report")
-        original_link(source, destination)
+        original_publish(source, destination)
 
-    monkeypatch.setattr(exports.os, "link", race)
+    monkeypatch.setattr(exports, "_publish_staged_report", race)
     with pytest.raises(FileExistsError) as caught:
         workflow._export_closure_duration_artifacts(
             durations_df=durations, summary_df=summary, timestamp=STAMP, export_mode="both"
@@ -161,7 +162,9 @@ def synthetic_pipeline(monkeypatch: pytest.MonkeyPatch) -> None:
         )
     ]
     monkeypatch.setattr(workflow, "bulk_read_and_merge_tuflow_csv", Mock(return_value=collection))
-    monkeypatch.setattr(workflow, "setup_logger", Mock(return_value=nullcontext(None)))
+    log_queue = Mock(spec=LogQueue)
+    log_queue.drain_console_on_exit.return_value = nullcontext()
+    monkeypatch.setattr(workflow, "setup_logger", Mock(return_value=nullcontext(log_queue)))
 
 
 @pytest.mark.usefixtures("synthetic_pipeline")

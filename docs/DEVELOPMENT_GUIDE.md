@@ -81,6 +81,9 @@ The layers have distinct responsibilities:
 Reusable library code must not import human-facing wrappers. The removed `ryan_library.scripts`
 namespace and the removed `ryan_functions` alias must not be reintroduced.
 
+For engineering calculations, source adapters and derived reports, apply the
+[engineering calculation standard](ENGINEERING_CALCULATION_STANDARD.md) to the behaviour being added or changed.
+
 ## Where new code belongs
 
 Use these questions in order:

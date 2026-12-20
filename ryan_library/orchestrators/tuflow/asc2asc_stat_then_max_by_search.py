@@ -371,7 +371,6 @@ def run_stat_then_max_workflow(
     if live_refresh_per_second <= 0 or live_max_rows < 1:
         print("ERROR: dashboard refresh and row values must be greater than zero")
         return 1
-    logger.disable("ryan_library")
     try:
         rasters: list[ParsedRaster] = discover_rasters(
             search_root=search_root,

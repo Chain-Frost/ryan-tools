@@ -19,9 +19,10 @@ from loguru import logger
 from ryan_library.classes.suffixes_and_dtypes import SuffixesConfig
 from ryan_library.functions.excel_export import ExcelExporter
 from ryan_library.functions.file_utils import ensure_output_directory
-from ryan_library.functions.live_dashboard import LiveWorkflowDashboard, WorkflowColumn, WorkflowMetric
+from ryan_library.functions.live_dashboard import LiveWorkflowDashboard, WorkflowMetric
 from ryan_library.functions.loguru_helpers import setup_logger
 from ryan_library.functions.tuflow.tuflow_common import (
+    TUFLOW_CSV_DASHBOARD_COLUMNS,
     FileBatchProgress,
     collect_files,
     log_failed_inputs,
@@ -36,14 +37,6 @@ from ryan_library.processors.tuflow.base_processor import BaseProcessor
 from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
 
 _COMBINE_AND_EXPORT_RESULTS_T = TypeVar("_COMBINE_AND_EXPORT_RESULTS_T", bound="CombinationResults")
-
-COMBINATION_DASHBOARD_COLUMNS: tuple[WorkflowColumn, ...] = (
-    WorkflowColumn(header="#", source="index", justify="right", no_wrap=True),
-    WorkflowColumn(header="State", source="status", no_wrap=True),
-    WorkflowColumn(header="Duration", source="duration", no_wrap=True),
-    WorkflowColumn(header="CSV file", source="label", no_wrap=True, overflow="ellipsis"),
-    WorkflowColumn(header="Detail", source="detail", no_wrap=True, overflow="ellipsis"),
-)
 
 
 class CombinationResults(Protocol):
@@ -100,7 +93,7 @@ def execute_combination_workflow(
         enabled=use_live_dashboard,
         refresh_per_second=live_refresh_per_second,
         max_rows=live_max_rows,
-        columns=COMBINATION_DASHBOARD_COLUMNS,
+        columns=TUFLOW_CSV_DASHBOARD_COLUMNS,
     )
     progress = FileBatchProgress()
     console_level = (

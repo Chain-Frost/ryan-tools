@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ryan_library.functions.file_verification import is_junction
 
-WRAPPER_VERSION = "2026-11-07.2"
+WRAPPER_VERSION = "2026-12-03.1"
 DEFAULT_INPUT_DIR = Path()
 # Relative output folders are based on each input directory.
 DEFAULT_OUTPUT_DIR = Path("unprotected")
@@ -26,18 +26,22 @@ FILE_LOG_LEVEL = "INFO"
 
 import argparse
 import copy
+import ctypes
 import os
 import shutil
 import stat
 import tempfile
 import zipfile
+from collections.abc import Generator
+from contextlib import ExitStack, contextmanager
+from typing import TextIO
 from xml.dom import Node, minidom
 from xml.parsers import expat
 
 from loguru import logger
 
 from ryan_library.functions.live_dashboard import LiveWorkflowDashboard, validate_dashboard_settings
-from ryan_library.functions.loguru_helpers import setup_logger
+from ryan_library.functions.loguru_helpers import FILE_FORMAT, normalize_log_level, setup_logger
 from ryan_library.functions.path_stuff import PathLike, PathOrList, to_path_list
 from ryan_library.functions.wrapper_utils import pause_console, print_wrapper_banner
 
@@ -211,10 +215,42 @@ def _log_path_for_jobs(jobs: list[tuple[Path, Path]], *, write: bool) -> Path | 
         log_identity = log_path.resolve()
         for source, destination in jobs:
             planned_output = destination / f"{source.stem}_unprotected{source.suffix}"
-            if log_identity in (source.resolve(), planned_output.resolve()):
+            if log_identity in (source.resolve(), planned_output.resolve()) or (
+                log_path.exists() and log_path.samefile(source)
+            ):
                 message = f"Log file aliases a workbook input or output: {log_path}"
                 raise ValueError(message)
     return log_path
+
+
+@contextmanager
+def _open_batch_log(path: Path) -> Generator[TextIO]:
+    with ExitStack() as stack:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            stream = stack.enter_context(path.open("x", encoding="utf-8"))
+        except FileExistsError:
+            _reject_linked_path(path)
+            # SMB may report a link count of one for multiple names. DRIVE_FIXED
+            # identifies local fixed storage, including when a drive letter is used.
+            if os.name == "nt" and ctypes.windll.kernel32.GetDriveTypeW(path.anchor) != 3:
+                message = (
+                    f"Cannot verify hard links on this drive; choose a new log path or set LOG_FILE to None: {path}"
+                )
+                raise ValueError(message) from None
+            metadata = path.stat()
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+                message = f"Log must be a regular file without other hard links: {path}"
+                raise ValueError(message) from None
+            # Verify and append through the same handle, without reopening or creating a missing file.
+            stream = stack.enter_context(
+                open(path, "a", encoding="utf-8", opener=lambda name, flags: os.open(name, flags & ~os.O_CREAT))
+            )
+            opened = os.fstat(stream.fileno())
+            if not os.path.samestat(metadata, opened) or opened.st_nlink != 1:
+                message = f"Log changed while opening: {path}"
+                raise ValueError(message) from None
+        yield stream
 
 
 def main(
@@ -242,11 +278,16 @@ def main(
     except (OSError, ValueError, TypeError):
         logger.exception("Invalid workbook batch configuration")
         return 1
-    with setup_logger(
-        console_log_level=CONSOLE_LOG_LEVEL,
-        log_file=str(log_path) if log_path is not None else None,
-        file_log_level=FILE_LOG_LEVEL,
-    ):
+    with ExitStack() as stack:
+        stack.enter_context(setup_logger(console_log_level=CONSOLE_LOG_LEVEL))
+        if log_path is not None:
+            try:
+                stream = stack.enter_context(_open_batch_log(log_path))
+                sink = logger.add(stream, level=normalize_log_level(FILE_LOG_LEVEL), format=FILE_FORMAT)
+                stack.callback(logger.remove, sink)
+            except (OSError, ValueError):
+                logger.exception("Cannot open batch log {}", log_path)
+                return 1
         if not effective_write:
             for source, destination in jobs:
                 logger.success("Preview: {} -> {}", source, destination / f"{source.stem}_unprotected{source.suffix}")

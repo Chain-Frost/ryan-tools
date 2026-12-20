@@ -33,7 +33,7 @@ from ...functions.loguru_helpers import log_settings
 if TYPE_CHECKING:
     from ...functions.live_dashboard import LiveWorkflowDashboard, WorkflowAlert
     from ...functions.tuflow.run_progress import LogProgressSnapshot
-    from .command_preflight import CommandPreflightIssue, CommandPreflightIssueGroup, CommandPreflightReport
+    from .command_preflight import CommandPreflightIssueGroup, CommandPreflightReport
 
 from ...functions.tuflow.command_plan import (
     CommandPlan,
@@ -950,16 +950,36 @@ def display_runner_path(value: str | PurePath, base: Path) -> str:
     return f"{shown}{separator}{layer}"
 
 
-def _input_issue_message(issue: CommandPreflightIssue, *, advisory: bool = False) -> str:
-    """Describe an attributed error or advisory without changing launch policy."""
+def _input_issue_run_label(indices: Sequence[int]) -> str:
+    """Compact consecutive affected run indices into ranges."""
+    ranges: list[str] = []
+    for _, group in itertools.groupby(enumerate(indices), key=lambda pair: pair[1] - pair[0]):
+        consecutive = [index for _, index in group]
+        first, last = consecutive[0], consecutive[-1]
+        ranges.append(str(first) if first == last else f"{first}-{last}")
+    return ", ".join(ranges)
+
+
+def _input_issue_group_message(group: CommandPreflightIssueGroup, *, advisory: bool = False) -> str:
+    """Show the diagnostics once and identify every affected run."""
+    issue = group.issues[0]
     run, finding = issue.run, issue.finding
     base = Path(run.working_directory).absolute()
 
     def display(value: str | PurePath) -> str:
         return display_runner_path(value, base)
 
-    flags = " ".join(f"-{key} {value}" for key, value in run.flag_pairs)
-    selection = f" {flags}" if flags else ""
+    indices = sorted({entry.run.index for entry in group.issues})
+    source = display(run.source)
+    selection = ""
+    if len(indices) == 1:
+        run_label = f"run {run.index}"
+        selection = "".join(f" -{key} {value}" for key, value in run.flag_pairs)
+        source = f"{source}:{run.line_start}"
+        if run.line_end != run.line_start:
+            source = f"{source}-{run.line_end}"
+    else:
+        run_label = f"runs {_input_issue_run_label(indices)}"
     owner = (
         display(finding.owner_control_file) if finding.owner_control_file is not None else "Not provided by validator"
     )
@@ -969,29 +989,23 @@ def _input_issue_message(issue: CommandPreflightIssue, *, advisory: bool = False
     if finding.csv_columns:
         columns = ", ".join(repr(column) for column in finding.csv_columns)
         detail = f"{detail.rstrip('. ')}. Required CSV columns: {columns}."
-    return (
-        f"{'Input advisory' if advisory else 'Input check'} run {run.index}: "
+    message = (
+        f"{'Input advisory' if advisory else 'Input check'} {run_label}: "
         f"{'WARNING' if advisory else finding.status.upper()} — {display(run.tcf)}{selection} "
         f"({finding.kind or finding.origin or 'input'})\n"
-        f"  Source      : {display(run.source)}:{run.line_start}"
-        f"{f'-{run.line_end}' if run.line_end != run.line_start else ''}\n"
+        f"  Source      : {source}\n"
         f"  Control file: {owner}\n"
         f"  Command     : {finding.command_text or 'Full command not provided by validator'}\n"
         f"  Reference   : {display(finding.reference)}\n"
         f"  Detail      : {detail}"
     )
-
-
-def _input_issue_group_message(group: CommandPreflightIssueGroup, *, advisory: bool = False) -> str:
-    """Display one source/run group, while acknowledging every original finding."""
-    message = _input_issue_message(group.issues[0], advisory=advisory)
-    if len(group.issues) == 1:
+    if len(group.issues) == len(indices):
         return message
     details = len({issue.finding.detail for issue in group.issues})
     columns = len({issue.finding.csv_columns for issue in group.issues})
     return (
         f"{message}\n"
-        f"  Repeated references: {len(group.issues):,} findings for this run and source "
+        f"  Repeated references: {len(group.issues):,} findings "
         f"({details:,} distinct details; {columns:,} column selections).\n"
         "  All individual BC/boundary references are retained in the issue report; "
         "use check_tuflow_inputs.py --report for a full CSV."
@@ -1174,11 +1188,34 @@ def _stop_children(active: list[_OwnedChild]) -> None:
             logger.warning("Could not confirm termination of PID {}: {}", child.process.pid, exc)
 
 
-def _dashboard_metadata(plan: CommandPlan, settings: RunnerSettings) -> list[dict[str, object]]:
-    """Group by lexical TCF identity, disambiguating repeated basenames."""
+def _dashboard_tcf_key(run: PlannedRun) -> str:
+    return os.path.normcase(str(normalize_plan_path(run.tcf)))
+
+
+def _dashboard_shared_flags(runs: Sequence[PlannedRun]) -> dict[str, dict[str, str]]:
+    """Find exact event/scenario values shared by every proposed run of each TCF."""
+    shared: dict[str, dict[str, str]] = {}
+    counts: dict[str, int] = {}
+    for run in runs:
+        identity = _dashboard_tcf_key(run)
+        flags = run.flags
+        counts[identity] = counts.get(identity, 0) + 1
+        if identity not in shared:
+            shared[identity] = flags
+        else:
+            shared[identity] = {key: value for key, value in shared[identity].items() if flags.get(key) == value}
+    return {
+        identity: dict(sorted(flags.items())) for identity, flags in shared.items() if counts[identity] > 1 and flags
+    }
+
+
+def _dashboard_metadata(
+    plan: CommandPlan, settings: RunnerSettings, *, proposed_runs: Sequence[PlannedRun]
+) -> list[dict[str, object]]:
+    """Group launch rows using TCF labels from the complete selection."""
     name_paths: dict[str, set[str]] = {}
-    for run in plan.runs:
-        key = os.path.normcase(str(normalize_plan_path(run.tcf)))
+    for run in proposed_runs:
+        key = _dashboard_tcf_key(run)
         name_paths.setdefault(run.tcf.name.casefold(), set()).add(key)
     rows: list[dict[str, object]] = []
     for run in plan.runs:
@@ -1188,7 +1225,7 @@ def _dashboard_metadata(plan: CommandPlan, settings: RunnerSettings) -> list[dic
         rows.append(
             {
                 "run_index": run.index,
-                "tcf_key": os.path.normcase(str(normalize_plan_path(run.tcf))),
+                "tcf_key": _dashboard_tcf_key(run),
                 "tcf_label": label,
                 "gpu": "Pending",
                 "end_hours": "--",
@@ -1305,8 +1342,9 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
     The prelaunch hook is called before Popen; the completion hook is called
     immediately when poll observes exit, *before* ordered console output.
     The hooks provide scope 04's append-only START/FINISH integration point.
-    proposed_plan supplies the complete pre-Resume selection for dashboard columns;
-    only plan is launched. Omit it when plan already contains all proposed runs.
+    proposed_plan supplies the complete pre-Resume selection for dashboard columns
+    and per-TCF shared flags; only plan is launched. Omit it when plan already
+    contains all proposed runs.
     """
     if not plan.runs:
         message = "No selected simulations to launch"
@@ -1510,7 +1548,12 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
     if settings.use_live_dashboard:
         from ...functions.live_dashboard import LiveWorkflowDashboard, WorkflowColumn
 
-        flag_keys = sorted({key for run in (proposed_plan or plan).runs + plan.runs for key, _ in run.flag_pairs})
+        # Include any actual launch selection not supplied by the caller's
+        # proposed plan, without counting the same immutable run twice.
+        proposed_runs = (proposed_plan or plan).runs
+        proposed_set = set(proposed_runs)
+        dashboard_runs = proposed_runs + tuple(run for run in plan.runs if run not in proposed_set)
+        flag_keys = sorted({key for run in dashboard_runs for key, _ in run.flag_pairs})
         dashboard = LiveWorkflowDashboard(
             title="TUFLOW simulations",
             subtitle="Batch: "
@@ -1521,6 +1564,7 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
             group_by="tcf_key",
             group_label_key="tcf_label",
             newest_first=True,
+            group_shared_metadata=_dashboard_shared_flags(dashboard_runs),
             columns=(
                 WorkflowColumn("Run", "metadata", metadata_key="run_index", justify="right", no_wrap=True, min_width=3),
                 *(
@@ -1538,7 +1582,7 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
         )
         dashboard.set_tasks(
             labels=[" ".join(f"{key} {value}" for key, value in run.flag_pairs) or "(no flags)" for run in plan.runs],
-            metadata=_dashboard_metadata(plan, settings),
+            metadata=_dashboard_metadata(plan, settings, proposed_runs=dashboard_runs),
         )
     with dashboard if dashboard is not None else nullcontext():
         try:

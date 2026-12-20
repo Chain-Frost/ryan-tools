@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from ryan_library.functions.parse_tlf import get_log_lines, search_for_completion, search_from_top
-from ryan_library.orchestrators.tuflow.tuflow_logsummary import process_log_file
+from ryan_library.orchestrators.tuflow.tuflow_logsummary import process_log_file, process_log_file_for_dashboard
 from ryan_library.processors.tuflow.other_processors.TLFProcessor import TLFProcessor
 
 
@@ -86,9 +86,11 @@ def test_supported_start_timestamp_formats(input_date: str, expected: datetime) 
     assert success == 1
 
 
-def _write_synthetic_tlf(path: Path, *, encoding: str, large: bool) -> None:
+def _write_synthetic_tlf(
+    path: Path, *, encoding: str, large: bool, legacy: bool = False, finished: bool = True
+) -> None:
     header = [
-        "Build: 2023-03-AF",
+        "Build: 2016-03-AE-iSP-w64" if legacy else "Build: 2023-03-AF",
         "Computer Name: TEST-PC",
         "Simulation Started : 2026-Nov-07 10:00",
         r"Simulations Log Folder == C:\TUFLOW\log\René ! Source log folder",
@@ -112,12 +114,14 @@ def _write_synthetic_tlf(path: Path, *, encoding: str, large: bool) -> None:
         r"Input File: C:\Modèle\My.Model.v2.tcf",
         "Start Time (h): -2.0",
         "End Time (h): 1.2E+02",
-        "Final Times",
-        "Processor Time: [+1.5E+00 h]",
-        "Clock Time: [2.0E+00 h]",
-        "Simulation FINISHED",
-        "Final Cumulative ME: +2.5e-01%",
+        "SIMULATION SUMMARY" if legacy else "Final Times",
+        "CPU Time: 1:30:00 [1.5 h]" if legacy else "Processor Time: [+1.5E+00 h]",
+        "Clock Time: 2:00:00 [2.0 h]" if legacy else "Clock Time: [2.0E+00 h]",
     ]
+    if finished:
+        footer.append("Simulation FINISHED")
+        if not legacy:
+            footer.append("Final Cumulative ME: +2.5e-01%")
     with path.open("wb") as output:
         output.write(("\n".join(header) + "\n").encode(encoding))
         if large:
@@ -129,11 +133,12 @@ def _write_synthetic_tlf(path: Path, *, encoding: str, large: bool) -> None:
 
 @pytest.mark.parametrize("encoding", ["cp1252", "utf-8"])
 @pytest.mark.parametrize("large", [False, True])
+@pytest.mark.parametrize("legacy", [False, True], ids=["modern", "legacy"])
 def test_tlf_processor_and_log_summary_match_across_size_and_encoding(
-    tmp_path: Path, encoding: str, large: bool
+    tmp_path: Path, encoding: str, large: bool, legacy: bool
 ) -> None:
     log_path = tmp_path / "M11_5m_001.tlf"
-    _write_synthetic_tlf(log_path, encoding=encoding, large=large)
+    _write_synthetic_tlf(log_path, encoding=encoding, large=large, legacy=legacy)
     assert (log_path.stat().st_size > 10 * 1024 * 1024) is large
 
     processor = TLFProcessor(file_path=log_path)
@@ -154,7 +159,57 @@ def test_tlf_processor_and_log_summary_match_across_size_and_encoding(
         assert row["Model_End_Time"] == 120.0
         assert row["Final_CPU_Time"] == 1.5
         assert row["Final_RunTime"] == 2.0
-        assert row["Final_Cumulative_ME_pct"] == 0.25
+        assert row["EndStatus"] == "Simulation FINISHED"
+        assert row["TUFLOW_version"] == ("2016-03-AE-iSP-w64" if legacy else "2023-03-AF")
+        if legacy:
+            assert "Final_Cumulative_ME_pct" not in frame.columns
+        else:
+            assert row["Final_Cumulative_ME_pct"] == 0.25
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["modern", "legacy"])
+@pytest.mark.parametrize("large", [False, True], ids=["whole-file", "bounded-tail"])
+def test_tlf_retry_tracks_truncation_and_missing_file_then_recovery(tmp_path: Path, legacy: bool, large: bool) -> None:
+    """Read actual files through both public paths; never retain rows from an earlier attempt."""
+    log_path = tmp_path / "M11_5m_001.tlf"
+    _write_synthetic_tlf(log_path, encoding="cp1252", large=large, legacy=legacy)
+    processor = TLFProcessor(file_path=log_path)
+
+    processor.process()
+    assert processor.processed
+    assert len(processor.df) == 1
+    original = processor.df.copy(deep=True)
+    complete = process_log_file_for_dashboard(log_path)
+    assert complete.status == "OK"
+    assert len(complete.data_frame) == 1
+
+    # A footer with final timings but no finished marker is an incomplete run.
+    _write_synthetic_tlf(log_path, encoding="cp1252", large=large, legacy=legacy, finished=False)
+    processor.process()
+    assert not processor.processed
+    assert processor.df.empty
+    assert processor.input_health == "INCOMPLETE"
+    truncated = process_log_file_for_dashboard(log_path)
+    assert truncated.status == "SKIP"
+    assert truncated.data_frame.empty
+
+    log_path.unlink()
+    processor.process()
+    assert not processor.processed
+    assert processor.df.empty
+    assert processor.input_health == "IO_FAILURE"
+    missing = process_log_file_for_dashboard(log_path)
+    assert missing.status == "FAIL"
+    assert missing.data_frame.empty
+
+    _write_synthetic_tlf(log_path, encoding="cp1252", large=large, legacy=legacy)
+    processor.process()
+    assert processor.processed
+    assert processor.input_health == "OK"
+    assert processor.df.equals(original)
+    recovered = process_log_file_for_dashboard(log_path)
+    assert recovered.status == "OK"
+    assert recovered.data_frame.equals(complete.data_frame)
 
 
 def test_linewise_encoding_handles_mixed_complete_lines(tmp_path: Path) -> None:
