@@ -295,11 +295,18 @@ Broader project packaging, diff, QA, templates and cartography are tracked in
 [issue #169](https://github.com/Chain-Frost/ryan-tools/issues/169),
 deferred until PR #137 merges; TUFLOW TLF-run discovery is independent.
 
-## Batch nested-frequency rainfall storms
+## Nested-frequency rainfall storms
 
-The [batch nested storm wrapper](hydrology-python/generate_nested_storms_batch.py) is a maintained review candidate
-for multiple TUFLOW active 2d_code polygon footprints. For configuration, safe offline replay, output conventions
-and engineering acceptance limits, see [the worked example and status record](../docs/work/2026-12-07-nested-storm-batch.md).
+The [experimental nested storm wrapper](hydrology-python/generate_nested_storms.py) supports two modes:
+
+- `--config events.json` for [normalized event JSON](../docs/work/2026-11-28-nested-frequency-storms.md).
+  Preview by default; supply `--output gross.csv --write` to create a new CSV.
+- `--catchment-files`, `--catchment-json` or `--search-directories` for multiple TUFLOW active
+  2d_code polygon footprints. See the [batch worked example](../docs/work/2026-12-07-nested-storm-batch.md)
+  for editable settings, offline replay and QA. Batch writes default to a new `nested_storms` directory.
+
+Do not combine `--config` with catchment selectors. Both modes require explicit write and network opt-in;
+engineering acceptance limits and outstanding native/provider checks remain in the linked records.
 
 ## Installed copies
 

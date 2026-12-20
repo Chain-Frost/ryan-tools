@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from importlib import import_module
 from itertools import product
@@ -22,6 +23,7 @@ from ...functions.hydrology.nested_storm_cache import ArrPointCache, CachedRespo
 from ...functions.hydrology.nested_storm_catchments import (
     Catchment,
     CatchmentInput,
+    discover_catchments,
     read_catchments,
     write_inventory_gpkg,
 )
@@ -103,6 +105,141 @@ class BatchPlan:
     events: tuple[Event, ...]
     areas: dict[str, float]
     loss_settings: dict[tuple[str, str], LossSettings]
+
+
+def add_catchment_options(parser: argparse.ArgumentParser, settings: Mapping[str, Any]) -> None:
+    """Register catchment options using wrapper defaults. The caller owns parsing and process control."""
+    parser.add_argument("--catchment-files", nargs="+", default=settings["CATCHMENT_FILES"])
+    parser.add_argument(
+        "--catchment-json",
+        type=json.loads,
+        default=settings["CATCHMENT_JSON"],
+        help="Override catchment files with paths or structured input objects",
+    )
+    parser.add_argument("--search-directories", nargs="+", default=settings["SEARCH_DIRECTORIES"])
+    parser.add_argument("--file-patterns", nargs="+", default=settings["FILE_PATTERNS"])
+    parser.add_argument("--recursive", action=argparse.BooleanOptionalAction, default=settings["RECURSIVE"])
+    parser.add_argument("--arr-request-crs", default=settings["ARR_REQUEST_CRS"], choices=["EPSG:4326", "EPSG:4283"])
+    parser.add_argument("--aeps", nargs="+")
+    parser.add_argument("--wa-root", type=Path, default=settings["WA_ROOT"])
+    parser.add_argument("--wa-tokens", nargs="+", default=settings["WA_TOKENS"])
+    parser.add_argument("--wa-sampling", choices=["centroid", "polygon"], default=settings["WA_SAMPLING"])
+    parser.add_argument("--durations-min", nargs="+", type=int, default=settings["DURATIONS_MIN"])
+    parser.add_argument("--timestep-min", type=int, default=settings["TIMESTEP_MIN"])
+    parser.add_argument("--loading-patterns", nargs="+", default=settings["LOADING_PATTERNS"])
+    parser.add_argument("--ifd-baseline-year", type=int)
+    parser.add_argument(
+        "--include-baseline", action=argparse.BooleanOptionalAction, default=settings["INCLUDE_BASELINE"]
+    )
+    parser.add_argument("--climate-scenarios", nargs="*", default=settings["CLIMATE_SCENARIOS"])
+    parser.add_argument(
+        "--apply-arf",
+        action=argparse.BooleanOptionalAction,
+        default=settings["APPLY_ARF"],
+        help="Apply duration-specific ARR areal reduction factors (shipped default: ARF = 1.0)",
+    )
+    parser.add_argument("--losses", type=json.loads, default=settings["LOSSES"])
+    parser.add_argument("--catchment-overrides", type=json.loads, default=settings["CATCHMENT_OVERRIDES"])
+    parser.add_argument("--event-loss-overrides", type=json.loads, default=settings["EVENT_LOSS_OVERRIDES"])
+    parser.add_argument("--arr-cache", type=Path, default=settings["ARR_CACHE"])
+    parser.add_argument("--cache-snapshot", default=settings["CACHE_SNAPSHOT"])
+    parser.add_argument("--export-gross", action=argparse.BooleanOptionalAction, default=settings["EXPORT_GROSS"])
+    parser.add_argument("--export-excess", action=argparse.BooleanOptionalAction, default=settings["EXPORT_EXCESS"])
+    parser.add_argument("--export-mode", choices=["independent", "combined"], default=settings["EXPORT_MODE"])
+    parser.add_argument(
+        "--write-qa-workbook", action=argparse.BooleanOptionalAction, default=settings["WRITE_QA_WORKBOOK"]
+    )
+    parser.add_argument("--write-plots", action=argparse.BooleanOptionalAction, default=settings["WRITE_PLOTS"])
+    parser.add_argument("--max-requests", type=int, default=settings["MAX_REQUESTS"])
+
+
+def _input(value: str | dict[str, Any]) -> CatchmentInput:
+    if isinstance(value, str):
+        return CatchmentInput(Path(value))
+    settings = dict(value)
+    settings["path"] = Path(settings["path"])
+    return CatchmentInput(**settings)
+
+
+def _climate(value: str) -> tuple[int, str]:
+    year, ssp = value.split(":")
+    return int(year), ssp
+
+
+def batch_config(args: argparse.Namespace, *, default_aeps: Sequence[str], default_year: int) -> BatchConfig:
+    """Resolve editable catchment settings and source-specific defaults."""
+    wa = args.wa_root is not None
+    if wa and args.aeps is not None:
+        msg = "Select --wa-tokens instead of --aeps for the WA grid"
+        raise ValueError(msg)
+    if args.arr_request_crs is None and not wa:
+        msg = "Select --arr-request-crs explicitly (EPSG:4326 or EPSG:4283)"
+        raise ValueError(msg)
+    inputs = discover_catchments(
+        tuple(
+            _input(row) for row in (args.catchment_json if args.catchment_json is not None else args.catchment_files)
+        ),
+        tuple(Path(directory) for directory in args.search_directories),
+        args.file_patterns,
+        recursive=args.recursive,
+    )
+    kinds: list[RainKind] = []
+    if args.export_gross:
+        kinds.append("gross")
+    if args.export_excess:
+        kinds.append("excess")
+    return BatchConfig(
+        catchment_inputs=inputs,
+        request_crs=args.arr_request_crs or "EPSG:4283",
+        wa_root=args.wa_root.absolute() if wa else None,
+        wa_tokens=tuple(args.wa_tokens),
+        wa_sampling=args.wa_sampling,
+        aeps=() if wa else tuple(args.aeps or default_aeps),
+        durations=tuple(args.durations_min),
+        timestep=args.timestep_min,
+        loadings=tuple(args.loading_patterns),
+        include_baseline=args.include_baseline,
+        climate_scenarios=tuple(_climate(v) for v in args.climate_scenarios),
+        baseline_year=args.ifd_baseline_year if args.ifd_baseline_year is not None else (1990 if wa else default_year),
+        apply_arf=args.apply_arf,
+        losses=args.losses,
+        output=(args.output or Path("nested_storms")).absolute(),
+        cache=args.arr_cache.absolute(),
+        snapshot=args.cache_snapshot,
+        catchment_overrides=args.catchment_overrides,
+        event_loss_overrides=tuple(args.event_loss_overrides),
+        kinds=tuple(kinds),
+        mode=args.export_mode,
+        workbook=args.write_qa_workbook,
+        plots=args.write_plots,
+        allow_network=args.allow_network,
+        max_requests=args.max_requests,
+    )
+
+
+def batch_summary(plan: BatchPlan) -> str:
+    """Describe the planned rainfall matrix without acquiring any data."""
+    config = plan.config
+    lines: list[str] = []
+    for c in plan.catchments:
+        lines.append(
+            f"{c.identity}: {c.area_km2:.6g} km²; ARF {plan.areas[c.identity]:.6g} km²; "
+            f"{c.longitude:.8f}, {c.latitude:.8f}; {'; '.join(c.warnings)}"
+        )
+    lines.append(
+        f"{len(plan.catchments)} catchments x {len(plan.events)} events = "
+        f"{len(plan.catchments) * len(plan.events)} rainfall series"
+    )
+    if config.wa_root is not None:
+        lines.append(
+            f"Offline GDA94 WA {config.wa_sampling}, 1990, ARF 1.0. Tokens: {config.wa_tokens}. Grid verified on write."
+        )
+    else:
+        max_points = len(plan.catchments) * (int(config.include_baseline) + int(bool(config.climate_scenarios)))
+        lines.append(
+            f"At most {max_points} distinct point/layer requests before cache reuse; live budget {config.max_requests}."
+        )
+    return "\n".join(lines)
 
 
 def _validate_loss_config(  # noqa: C901

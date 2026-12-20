@@ -1,16 +1,16 @@
 # Batch nested-frequency storms from active TUFLOW polygons
 
-**Status:** review candidate, issue [#391](https://github.com/Chain-Frost/ryan-tools/issues/391).
+**Status:** #393 merged; catchment mode consolidated into the experimental nested storm wrapper; engineering gates retained. Issue [#391](https://github.com/Chain-Frost/ryan-tools/issues/391).
 **Owner:** contributor / maintainer.
 **Updated:** 2026-12-20. **Next review:** 2027-01-03.
 **PR:** [#393](https://github.com/Chain-Frost/ryan-tools/pull/393).
 **Branch:** `feat/nested-storm-batch-catchments`; base `25945198da3be57d7d8a1f479c61d58f1036f986`.
-No merge, release or native model modification authorised.
+Historical feature delivery merged at `611f3eb779b5835a9e34994e898ca1bcfb766661`; no release, native model modification or wider engineering acceptance implied.
 
 ## Scope and methodology
 
 The [original #350 storm engine](2026-11-28-nested-frequency-storms.md) is unchanged.
-The batch wrapper uses the same curve, loading-order, loss and ARR adapters; the original JSON wrapper remains usable.
+Both catchment and normalized event JSON modes now use the single repository-only `generate_nested_storms.py` entry point and the same curve, loading-order, loss and ARR adapters. The numerical workflows retain their distinct input/output contracts.
 This workflow uses **one nominated active footprint per catchment** with ARR centroid rainfall by default or an explicitly selected WA grid extraction.
 The batch defaults to **ARF = 1.0 at every duration**. Use `--apply-arf` or set `APPLY_ARF = True` to calculate
 duration-specific ARR factors. Applying these factors before deriving the increments changes both the total and
@@ -62,12 +62,12 @@ weighting, cell counts and dataset digest. Retain original GIS inputs for replay
 
 ## Worked example: 15 separate catchments
 
-Copy [generate_nested_storms_batch.py](../../ryan-scripts/hydrology-python/generate_nested_storms_batch.py) to your
+Copy [generate_nested_storms.py](../../ryan-scripts/hydrology-python/generate_nested_storms.py) to your
 project folder. Install the matching candidate package and the repository-approved PyTUFLOW wheel (see
 [environments](../ENVIRONMENTS.md)). This wrapper is maintained as a review candidate, repository-only until the
 acceptance gates below are satisfied. Run it with ordinary Python; no QGIS or TUFLOW process is started.
 
-Edit the top settings. The following project values are illustrative, **not recommended design losses or storm selections**.
+Select the batch mode with `--catchment-files`, `--catchment-json` or `--search-directories`, or edit the catchment settings in the copied wrapper. Do not combine these selectors with `--config` (the [normalized event JSON mode](2026-11-28-nested-frequency-storms.md)). Batch writes default to a new `nested_storms` directory; JSON writes require explicit `--output`. The following project values are illustrative, **not recommended design losses or storm selections**.
 
 ```python
 CATCHMENT_FILES = [
@@ -122,7 +122,7 @@ A centroid outside the geometry is retained and warned, including centroids insi
 Preview (no request, no writes):
 
 ```powershell
-py -3.14 generate_nested_storms_batch.py --no-pause
+py -3.14 generate_nested_storms.py --no-pause
 ```
 
 The preview gives the catchment inventory and requested matrix count. Apply project-specific changes first.
@@ -135,13 +135,13 @@ The public `build_params` establishes that the AEP, duration and individual clim
 layer-set request. Climate-enabled and baseline requests have separate keys.
 
 ```powershell
-py -3.14 generate_nested_storms_batch.py --write --allow-network --max-requests 30 --no-pause
+py -3.14 generate_nested_storms.py --write --allow-network --max-requests 30 --no-pause
 ```
 
 Replay with the exact same geometry, datum and cache snapshot, no live access, and a **new** output directory:
 
 ```powershell
-py -3.14 generate_nested_storms_batch.py --write --no-allow-network --output nested_storms_replay --no-pause
+py -3.14 generate_nested_storms.py --write --no-allow-network --output nested_storms_replay --no-pause
 ```
 
 The cache is separate from run outputs to make replay convenient. Each immutable receipt contains the exact
@@ -275,9 +275,10 @@ Windows Policy found one unnecessary Matplotlib type-ignore annotation. Replaced
 pyplot call with the public object-oriented headless figure API, tested optional plots and rebuilt/replayed
 the package. No numerical engine or provider change. Corrected head must pass fresh hosted CI.
 
-Next action: review PR, check exact-head CI, complete Windows installed and copied-script acceptance and
-permission-cleared single-point provider replay; then bounded native combined RF acceptance. No merge/release
-without owner approval.
+Historical next action at the earlier checkpoint: review PR and check exact-head CI. Following merge and CLI
+consolidation, confirm the unified CLI's exact-head CI, complete Windows installed and copied-script acceptance
+and permission-cleared single-point provider replay, then bounded native combined RF acceptance.
+Release/promotion and engineering acceptance remain distinct from feature delivery.
 
 
 ### 2026-12-20 integration
