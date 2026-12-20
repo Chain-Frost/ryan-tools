@@ -524,7 +524,8 @@ def test_generated_design_blank_cells_and_tabs(tmp_path: Path) -> None:
         missing = [
             cell for row in main.iter_rows(min_row=5, min_col=3, max_col=6) for cell in row if cell.value is None
         ]
-        assert missing and all(cell.fill.fgColor.rgb.endswith("FFF0CF") for cell in missing)
+        assert missing
+        assert all(cell.fill.fgColor.rgb.endswith("FFF0CF") for cell in missing)
     finally:
         book.close()
 
