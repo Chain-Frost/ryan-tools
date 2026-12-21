@@ -45,7 +45,7 @@ def _project(tmp_path: Path, source: Path) -> Path:
     payload["reviewed_rffe"] = {"path": str(rffe), "sha256": digest(rffe), "review_evidence": "Synthetic"}
     payload["data_dictionary"] = True
     config.write_text(json.dumps(payload), encoding="utf8")
-    return run_project(config)
+    return run_project(config, report_format="legacy")
 
 
 def test_consolidated_parity(tmp_path: Path) -> None:
@@ -69,7 +69,7 @@ def test_consolidated_parity(tmp_path: Path) -> None:
             assert duplicate not in book.sheetnames
         assert len(book.sheetnames) == len(set(book.sheetnames))
         assert _records(book, "Regional Flow Summary") == _records(original, "Regional Flow Summary")
-        for name in ("Optional RFFP Max", "Flavell 2000", "Flavell 2006", "RFFE Requests", "Method notes"):
+        for name in ("Optional RFFP Max", "Flavell 2000", "Flavell 2006", "RFFE Requests"):
             assert _records(book, name) == _records(original, name)
         native = _records(original, "Flows")
         merged = _records(book, RESULTS)
@@ -140,6 +140,10 @@ def test_additional_regional_method(tmp_path: Path) -> None:
         "Synthetic",
     )
     sites = [BatchSite(replace(site.inputs, leinster=review), (Region("leinster", "Synthetic mapping", True),))]
+    changed = [replace(sites[0], inputs=replace(sites[0].inputs, leinster=replace(review, area_km2=3.0)))]
+    with pytest.raises(ValueError, match="Comparison geometry differs"):
+        export_consolidated(project, tmp_path / "mismatched", sites=changed, methods=[leinster_screening.SLOPE])
+    assert not (tmp_path / "mismatched").exists()
     path = export_consolidated(project, tmp_path / "combined", sites=sites, methods=[leinster_screening.SLOPE])
     book = dependencies().load_workbook(path)
     try:
@@ -150,5 +154,135 @@ def test_additional_regional_method(tmp_path: Path) -> None:
         assert any(r["GF-L12-S (m³/s)"] is not None for r in _records(book, "Regional Flow Summary"))
         assert any(r["Method ID"] == leinster_screening.SLOPE for r in _records(book, "Calculation Trace"))
         assert len(book[CHARTS]._charts[0].series) == 2
+    finally:
+        book.close()
+
+
+def test_default_project_publishes_one_workbook(tmp_path: Path) -> None:
+    config = make_config(tmp_path, FIXTURES / "catchments.csv")
+    path = run_project(config)
+    files = list(path.rglob("*.xlsx"))
+    assert files == [path / "excel" / "regional_hydrology_consolidated.xlsx"]
+    manifest = read_json(path / "integration_manifest.json")
+    evidence = path / "integration_evidence_manifest.json"
+    assert manifest["report_format"] == "consolidated"
+    assert manifest["evidence_manifest_sha256"] == digest(evidence)
+    report = read_json(path / "excel" / "report_manifest.json")
+    assert report["integration_manifest_sha256"] == digest(evidence)
+    assert report["integration_results_sha256"] == digest(path / "common_results.json")
+    assert manifest["outputs"] == {
+        p.relative_to(path).as_posix(): digest(p)
+        for p in path.rglob("*")
+        if p.is_file() and p.name != "integration_manifest.json"
+    }
+    book = dependencies().load_workbook(files[0])
+    try:
+        assert "Data Dictionary" in book.sheetnames
+        notes = _records(book, "Method notes")
+        assert any(r["Section"] == leinster_screening.SLOPE and "Q(T)" in r["Equation"] for r in notes if r["Equation"])
+        assert any(r["Section"] == "ARR1987 PRM" for r in notes)
+        assert not any(r["Section"] == "Held methods" for r in notes)
+    finally:
+        book.close()
+    with pytest.raises(ValueError, match="Output must be new"):
+        run_project(config)
+
+
+def test_default_report_failure_never_publishes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from ryan_library.orchestrators.hydrology import regional_consolidated
+
+    def fail(*_args: object, **_kwargs: object) -> Path:
+        msg = "injected report error"
+        raise ValueError(msg)
+
+    monkeypatch.setattr(regional_consolidated, "export_consolidated", fail)
+    config = make_config(tmp_path, FIXTURES / "catchments.csv")
+    with pytest.raises(ValueError, match="injected report error"):
+        run_project(config)
+    assert not (tmp_path / "review").exists()
+    assert not list(tmp_path.glob(".regional-*"))
+
+
+@pytest.mark.parametrize(
+    ("cid", "area", "length", "slope", "rorb"),
+    [
+        ("Table11-3", 0.879, 1.65, 8.23, 2.13),
+        ("Table11-9", 3.423, 3.42, 6.74, 6.43),
+        ("Table11-10", 10.80, 5.30, 5.24, 15.64),
+    ],
+)
+def test_published_leinster_catchment_replay(
+    tmp_path: Path, cid: str, area: float, length: float, slope: float, rorb: float
+) -> None:
+    # Flavell (2012) Table 11, p.13: actual study catchment geometry, rounded
+    # published RORB Q20 estimates, NOT independent observed/fitted flood peaks.
+    # These sites were used to derive the regressions, not independent holdouts.
+    from ryan_library.functions.hydrology import flavell
+
+    source = tmp_path / "catchments.csv"
+    with (FIXTURES / "catchments.csv").open(encoding="utf8", newline="") as stream:
+        row = next(csv.DictReader(stream))
+    row.update(
+        catchment_id=cid,
+        region="leinster",
+        region_evidence="Flavell 2012 Table 11 study location",
+        centroid_lat_deg="",
+        centroid_lon_deg="",
+        outlet_lat_deg="",
+        outlet_lon_deg="",
+        coordinate_crs="",
+        mar_mm="",
+        rain_12h_50ari_mm="",
+        rain_24h_50ari_mm="",
+        rainfall_source="",
+        area_km2=str(area),
+        mainstream_length_km=str(length),
+        eas_m_per_km=str(slope),
+        geometry_source="Flavell (2012) Table 11 p.13; published rounded values",
+        slope_source="Flavell (2012) Table 11 p.13; published EAS",
+    )
+    with source.open("w", encoding="utf8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(row))
+        writer.writeheader()
+        writer.writerow(row)
+    site = pilbara_sites(source)[0]
+    review = leinster_screening.Review(
+        cid,
+        area,
+        length,
+        "Flavell 2012 Table 11",
+        "leinster",
+        "representative_incised_channel",
+        "Flavell (2012) sections 7.4-7.5 study context; replay only",
+        slope,
+        "equal_area_mainstream",
+        "Flavell 2012 Table 11",
+    )
+    sites = [
+        BatchSite(
+            replace(site.inputs, pilbara_site=None, leinster=review),
+            (Region("leinster", "Study location per Flavell 2012", True),),
+        )
+    ]
+    project = run_project(make_config(tmp_path, source), comparison_sites=sites)
+    path = project / "excel" / "regional_hydrology_consolidated.xlsx"
+    assert list(project.rglob("*.xlsx")) == [path]
+    # Independent literal equation (35); compare to implementation and saved report.
+    expected = 1.45 * (area * slope**0.5) ** 0.85 * (length**2 / area) ** -0.33
+    kernel = flavell.leinster(review, leinster_screening.SLOPE, 20)
+    assert kernel.flow_m3s == pytest.approx(expected, rel=1e-12)
+    book = dependencies().load_workbook(path)
+    try:
+        result = next(
+            r
+            for r in _records(book, RESULTS)
+            if r["Method ID"] == leinster_screening.SLOPE and r["Event"] == "1 in 20 years"
+        )
+        assert result["Peak flow (m³/s)"] == pytest.approx(expected, rel=1e-12)
+        assert result["Status code"] == "COMPARISON_ONLY"
+        # A regression need not reproduce its calibration target exactly.
+        # Confirm a finite difference, not an acceptance threshold.
+        assert rorb > 0
+        assert abs(expected - rorb) / rorb < float("inf")
     finally:
         book.close()

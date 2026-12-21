@@ -40,7 +40,7 @@ The [shared workbook exporter](../ryan_library/functions/excel_export.md#enginee
 
 ## Reviewed projects and RFFE
 
-Use [run_regional_hydrology.py](../ryan-scripts/hydrology-python/run_regional_hydrology.py) with a reviewed configuration. The [integration example](../tests/orchestrators/hydrology/regional_integration/test_workflow.py) constructs one from synthetic data. This workflow retains its method holds, specialised audit workbook and completion manifest. The batch API supports additional comparison equations independently.
+Use [run_regional_hydrology.py](../ryan-scripts/hydrology-python/run_regional_hydrology.py) with a reviewed configuration. The [integration example](../tests/orchestrators/hydrology/regional_integration/test_workflow.py) constructs one from synthetic data. This workflow retains its method holds, calculation evidence and completion manifest. It now generates the consolidated review workbook by default. The batch API supports additional comparison equations independently.
 
 Pass `external=project_rffe_points(project_directory)` to the workbook call after importing the helper from `ryan_library.orchestrators.hydrology.regional_batch`. It checks the completed project's records against the native run and returns only imported RFFE points. Supply the same catchment identifiers. Inspect the linked native records for intervals and missing events. Keep project records and hashes together. A hash checks consistency and does not authenticate a provider.
 
@@ -59,11 +59,28 @@ The existing project-report wrapper `export_regional_flow_report.py` presents th
 
 The maintained writer uses the shared ExcelExporter and WorkbookOptions for literal text, staged no-overwrite publication and a round-trip check of the original values and review layout. The specialised formatting and optional report data dictionary remain report-specific. The multi-method comparison batch remains distinct; this presentation does not restrict its 32-method catalogue. Native desktop Excel outline and visual review remain unperformed.
 
-## Consolidated project workbook (opt-in)
+## Consolidated project workbook
 
-For engineering review, the new combined workbook retains the reviewed project
-layout and the regional method comparison evidence in one deliverable. Generate
-it from a completed (sealed) project, not by copying values between XLSX files:
+For engineering review, use the normal project wrapper:
+
+```sh
+python run_regional_hydrology.py --config project.json --no-pause
+```
+
+Or call `run_project(config_path)` with the optional reviewed
+`comparison_sites=` sequence of BatchSite objects. This publishes one workbook
+at `excel/regional_hydrology_consolidated.xlsx`, with the data dictionary.
+The original calculation CSV/JSON and diagnostic artifacts remain sealed;
+`integration_evidence_manifest.json` preserves the exact manifest cited by the
+report, and the final integration manifest binds the evidence and workbook.
+The completion marker is still written last; failure during reporting does not
+publish a partial project. To reproduce the legacy standalone project layout,
+use `--report-format legacy` or `run_project(config_path, report_format="legacy")`.
+The existing data_dictionary configuration controls only that legacy layout.
+The standalone native-report and batch exporters remain available.
+
+To regenerate a separate combined review workbook for an already completed
+(sealed) source project, use:
 
 ```python
 from pathlib import Path
@@ -81,15 +98,14 @@ In a Python project workflow, pass the path returned by `run_project(config)`
 as the first argument. The second argument must be a new directory outside the
 sealed project. The original project remains unchanged, including its audit
 workbook; only the consolidated workbook is the combined review deliverable.
-The standalone project and batch exporters are unchanged while this candidate
-undergoes review.
+The separate regeneration API is unchanged. Do not use it unnecessarily after a default consolidated run.
 
 Default comparisons use the native Pilbara inputs and confirmed typical-region
 evidence only. Supply reviewed `BatchSite` records with documented regional
-evidence for additional regions, using `sites=`, and optionally `methods=`,
+evidence for additional regions, using `comparison_sites=` in the project API or `sites=` in the separate export API. For separate export use optionally `methods=`,
 `aris=`, `nearby_km=`, and `basis=`. Site identifiers must exactly match the
-project, native inputs must agree, and held geometry cannot acquire region
-evidence. Default mode calculates applicable candidates; explicitly selected or
+project, valid shared geometry values must agree, and held geometry cannot acquire region
+evidence. The JSON wrapper alone still uses native Pilbara-reviewed input; explicit non-Pilbara regional evidence and historical rainfall remain required. Default mode calculates applicable candidates; explicitly selected or
 nearby comparisons remain comparison-only. No region is inferred from a
 coordinate or missing metadata. Do not set an event basis without evidence.
 
@@ -108,10 +124,7 @@ coordinate or missing metadata. Do not set an event basis without evidence.
 A matching catchment, method and original event must agree in numeric peak flow
 and annual probability (including blank versus numeric). Otherwise publication
 fails rather than substituting one workflow's result. Distinct status,
-qualification and source fields are retained. Non-Pilbara comparison methods
-retain their existing calculation trace and source references; the existing
-dedicated symbolic detail sheets are supplied for the reviewed Pilbara
-regressions. The flood-frequency chart uses actual, unrounded annual probability
+qualification and source fields are retained. Method notes now documents the non-Pilbara Flavell and available ARR1987 calculation branches, symbolic equations, parameter definitions, event coefficients, node factors and interpolation rules; shared ARR1987 branches are listed together. The dedicated Pilbara sheets remain. Method Applicability retains the screening ranges without repeating them in Method notes. These are documentation of implemented comparison kernels, not new method approvals. The flood-frequency chart uses actual, unrounded annual probability
 and excludes unknown probabilities and unavailable flows, not nominal event
 labels. The diagnostic RFFP maximum is not plotted as an independent flood
 estimation method.

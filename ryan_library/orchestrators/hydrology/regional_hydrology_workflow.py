@@ -6,12 +6,13 @@ import io
 import json
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib.util import find_spec
 from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from ...functions.hydrology import regional_schema
 from ...functions.hydrology.regional_flow_comparison.comparison import run_comparison
@@ -19,6 +20,9 @@ from ...functions.hydrology.regional_integration.evidence import check_geometry,
 from ...functions.hydrology.regional_integration.inventory import method_inventory
 from ...functions.hydrology.regional_integration.screening import normalize_trace
 from .regional_flow_workflow import run_workflow
+
+if TYPE_CHECKING:
+    from .regional_batch import BatchSite
 
 CONFIG_VERSION = "regional-project-v1"
 RESULT_VERSION = "regional-common-results-v1"
@@ -565,7 +569,7 @@ def validate_input_evidence(config: Config, stage: Path, holds: dict[str, str]) 
     return evidence
 
 
-def _run_staged(config_path: Path, config: Config, output: Path) -> None:  # noqa: C901 - retain the benchmarked workflow order
+def _run_staged(config_path: Path, config: Config, output: Path, *, legacy_report: bool = True) -> None:  # noqa: C901 - retain the benchmarked workflow order
     """Calculate and verify all outputs in an isolated workspace."""
     config_hash = digest(config_path)
     holds = geometry_holds(config.catchments.path)
@@ -587,6 +591,22 @@ def _run_staged(config_path: Path, config: Config, output: Path) -> None:  # noq
         "ryan_library.functions.hydrology.catchment_characterisation",
         "ryan_library.functions.hydrology.rainfall_inputs",
     ]
+    if not legacy_report:
+        modules.extend(
+            f"ryan_library.orchestrators.hydrology.{module}"
+            for module in ("regional_consolidated", "regional_equation_notes", "regional_batch", "regional_workbook")
+        )
+        modules.extend(
+            f"ryan_library.functions.hydrology.{module}"
+            for module in (
+                "regional_methods",
+                "regional_comparison",
+                "method_reference",
+                "flavell",
+                "event_frequency",
+                "leinster_screening",
+            )
+        )
     versions = {module: module_hashes(module) for module in modules}
     input_evidence = validate_input_evidence(config, output, holds)
     if config.arr1987_requests is not None:
@@ -631,31 +651,32 @@ def _run_staged(config_path: Path, config: Config, output: Path) -> None:  # noq
             "diagnostic": "diagnostic/pilbara_rffp_comparison.csv" if config.comparison else None,
         },
     )
-    from ...functions.hydrology.regional_flow_reporting.excel import export
+    if legacy_report:
+        from ...functions.hydrology.regional_flow_reporting.excel import export
 
-    common_path = output / "common_results.json"
-    export(
-        run,
-        report,
-        diagnostic if config.comparison else None,
-        data_dictionary=config.data_dictionary,
-        integration_results=common_path,
-    )
-    report_manifest = bound_manifest(report, "report_manifest.json", {"regional_flow_report.xlsx"})
-    if report_manifest.get("source_manifest_sha256") != digest(run / "run_manifest.json"):
-        msg = "Report source binding mismatch"
-        raise ValueError(msg)
-    if report_manifest.get("comparison_manifest_sha256") != (
-        digest(diagnostic / "comparison_manifest.json") if config.comparison else None
-    ):
-        msg = "Report comparison binding mismatch"
-        raise ValueError(msg)
-    if report_manifest.get("integration_results_sha256") != digest(common_path):
-        msg = "Report integration results binding mismatch"
-        raise ValueError(msg)
-    if config.data_dictionary and not report_manifest.get("data_dictionary_builder"):
-        msg = "Report data dictionary binding missing"
-        raise ValueError(msg)
+        common_path = output / "common_results.json"
+        export(
+            run,
+            report,
+            diagnostic if config.comparison else None,
+            data_dictionary=config.data_dictionary,
+            integration_results=common_path,
+        )
+        report_manifest = bound_manifest(report, "report_manifest.json", {"regional_flow_report.xlsx"})
+        if report_manifest.get("source_manifest_sha256") != digest(run / "run_manifest.json"):
+            msg = "Report source binding mismatch"
+            raise ValueError(msg)
+        if report_manifest.get("comparison_manifest_sha256") != (
+            digest(diagnostic / "comparison_manifest.json") if config.comparison else None
+        ):
+            msg = "Report comparison binding mismatch"
+            raise ValueError(msg)
+        if report_manifest.get("integration_results_sha256") != digest(common_path):
+            msg = "Report integration results binding mismatch"
+            raise ValueError(msg)
+        if config.data_dictionary and not report_manifest.get("data_dictionary_builder"):
+            msg = "Report data dictionary binding missing"
+            raise ValueError(msg)
     config.catchments.verify()
     if config.rffe is not None:
         config.rffe.verify()
@@ -690,8 +711,68 @@ def _run_staged(config_path: Path, config: Config, output: Path) -> None:  # noq
     )
 
 
-def run_project(config_path: Path) -> Path:
-    """Stage the full project, then publish exclusively with the completion marker last."""
+def _consolidate_staged(staged: Path, sites: Sequence["BatchSite"] | None) -> None:
+    """Seal calculation evidence before generating the one project workbook.
+
+    Preserve the exact evidence manifest that the workbook cites; the final
+    project manifest then binds both that manifest and the report. No cyclic
+    manifest hash, and no intermediate legacy workbook is published.
+    """
+    from .regional_consolidated import NAME, export_consolidated
+
+    marker = staged / "integration_manifest.json"
+    evidence_hash = digest(marker)
+    evidence = read_json(marker)
+    with TemporaryDirectory(prefix=".regional-report-", dir=staged.parent) as temp:
+        report = Path(temp) / "excel"
+        workbook = export_consolidated(staged, report, sites=sites)
+        final = bound_manifest(report, "report_manifest.json", {NAME})
+        if workbook != report / NAME or final.get("integration_manifest_sha256") != evidence_hash:
+            msg = "Consolidated report evidence mismatch"
+            raise ValueError(msg)
+        if final.get("integration_results_sha256") != digest(staged / "common_results.json"):
+            msg = "Consolidated report results mismatch"
+            raise ValueError(msg)
+        if digest(marker) != evidence_hash:
+            msg = "Calculation evidence changed during reporting"
+            raise ValueError(msg)
+        original = object_value(evidence["outputs"])
+        actual = {p.relative_to(staged).as_posix(): digest(p) for p in staged.rglob("*") if p.is_file() and p != marker}
+        if actual != original:
+            msg = "Calculation evidence changed during reporting"
+            raise ValueError(msg)
+        versions = object_value(evidence["component_source_hashes"])
+        if versions != {module: module_hashes(module) for module in versions}:
+            msg = "Component changed during reporting"
+            raise ValueError(msg)
+        report.rename(staged / "excel")
+    marker.rename(staged / "integration_evidence_manifest.json")
+    evidence.update(
+        report_format="consolidated",
+        evidence_manifest_sha256=evidence_hash,
+        outputs={p.relative_to(staged).as_posix(): digest(p) for p in sorted(staged.rglob("*")) if p.is_file()},
+    )
+    write_json(marker, evidence)
+
+
+def run_project(
+    config_path: Path,
+    *,
+    report_format: Literal["consolidated", "legacy"] = "consolidated",
+    comparison_sites: Sequence["BatchSite"] | None = None,
+) -> Path:
+    """Publish a sealed project with one consolidated workbook by default.
+
+    The explicit legacy format retains the historical standalone report and
+    optional dictionary setting. Consolidated reporting always includes its
+    data dictionary. Both modes retain the same native calculation evidence.
+    """
+    if report_format not in ("consolidated", "legacy"):
+        msg = "Unknown project report format"
+        raise ValueError(msg)
+    if report_format == "legacy" and comparison_sites is not None:
+        msg = "Comparison sites require consolidated reporting"
+        raise ValueError(msg)
     config_hash = digest(config_path)
     config = load_config(config_path)
     if digest(config_path) != config_hash:
@@ -699,7 +780,11 @@ def run_project(config_path: Path) -> Path:
         raise ValueError(msg)
     with TemporaryDirectory(prefix=".regional-stage-", dir=config.output.parent) as temporary:
         staged = Path(temporary)
-        _run_staged(config_path, config, staged)
+        if report_format == "legacy":
+            _run_staged(config_path, config, staged)
+        else:
+            _run_staged(config_path, config, staged, legacy_report=False)
+            _consolidate_staged(staged, comparison_sites)
         if digest(config_path) != config_hash:
             msg = "Configuration changed while staging"
             raise ValueError(msg)

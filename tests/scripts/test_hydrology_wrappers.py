@@ -75,6 +75,9 @@ def test_run_and_reexport(tmp_path: Path) -> None:
     (project / "study.json").write_text(json.dumps(config), encoding="utf-8")
     invoke(tmp_path, "run_regional_hydrology", "--config", str(project / "study.json"))
     assert (project / "results" / "integration_manifest.json").is_file()
+    assert list((project / "results" / "excel").glob("*.xlsx")) == [
+        project / "results" / "excel" / "regional_hydrology_consolidated.xlsx"
+    ]
 
 
 def test_native_review_boundary(tmp_path: Path) -> None:

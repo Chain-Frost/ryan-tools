@@ -32,6 +32,7 @@ from ...functions.hydrology.regional_flow_reporting.report import (
     sha,
 )
 from .regional_batch import BatchSite, compare_catchments, pilbara_sites, project_rffe_points
+from .regional_equation_notes import detailed_method_notes
 from .regional_hydrology_workflow import digest, geometry_holds, object_value, read_json
 from .regional_workbook import add_frequency_charts, comparison_tables
 
@@ -404,7 +405,8 @@ def _assemble(source: Report, comparison: tuple[Sheet, ...]) -> Report:
         *(project[n] for n in ("Optional RFFP Max",) if n in project),
         catch,
         rainfall,
-        *(project[n] for n in ("Flavell 2000", "Flavell 2006", "Method notes") if n in project),
+        *(project[n] for n in ("Flavell 2000", "Flavell 2006") if n in project),
+        detailed_method_notes(project["Method notes"]),
         _catalogue(project, batch["Method Catalogue"]),
         _applicability(batch["Method Bounds"], batch["Applicability Checks"]),
         _references(project["References"], batch["References"]),
@@ -482,6 +484,66 @@ def _snapshot(value: object) -> object:
     return str(value)
 
 
+def _check_shared_geometry(site: BatchSite, original: Mapping[str, str]) -> None:
+    """Do not silently mix different geometry under one catchment identifier."""
+    geo_fields = {
+        "area_km2": "area_km2",
+        "mainstream_length_km": "mainstream_length_km",
+        "eas_m_per_km": "eas_m_per_km",
+        "latitude_deg": "centroid_lat_deg",
+        "longitude_deg": "centroid_lon_deg",
+    }
+    inputs = site.inputs
+    values: list[Mapping[str, object]] = []
+    if inputs.leinster is not None:
+        values.append({k: getattr(inputs.leinster, k) for k in tuple(geo_fields)[:3]})
+    if inputs.arr1987 is not None:
+        values.append({k: v.value for k, v in inputs.arr1987.quantities.items()})
+    if inputs.kimberley is not None:
+        values.append({k: v.value for k, v in inputs.kimberley.quantities.items()})
+    if inputs.wheatbelt is not None:
+        values.append({k: v.value for k, v in inputs.wheatbelt.geometry.items()})
+    for review in values:
+        for field, source in geo_fields.items():
+            value = review.get(field)
+            # Invalid/missing review quantities remain for the existing method
+            # screens to reject. Only valid common quantities can be compared.
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not isfinite(value):
+                continue
+            try:
+                native = float(original.get(source, ""))
+            except ValueError as exc:
+                msg = f"Comparison geometry absent from sealed project: {site.inputs.catchment_id}, {field}"
+                raise ValueError(msg) from exc
+            if not excel.same(native, value):
+                msg = f"Comparison geometry differs from sealed project: {site.inputs.catchment_id}, {field}"
+                raise ValueError(msg)
+
+
+def _bind_sites(
+    sites: Sequence[BatchSite], native_sites: Sequence[BatchSite], holds: Mapping[str, str]
+) -> list[BatchSite]:
+    if {s.inputs.catchment_id for s in sites} != {s.inputs.catchment_id for s in native_sites}:
+        msg = "Batch catchments must match the sealed project"
+        raise ValueError(msg)
+    if any(s.regions for s in sites if s.inputs.catchment_id in holds):
+        msg = "Held geometry cannot acquire comparison region evidence"
+        raise ValueError(msg)
+    original_sites = {s.inputs.catchment_id: s.inputs.pilbara_site for s in native_sites}
+    bound_sites: list[BatchSite] = []
+    for site in sites:
+        original = original_sites[site.inputs.catchment_id]
+        if site.inputs.pilbara_site is not None and site.inputs.pilbara_site != original:
+            msg = "Batch native catchment inputs differ from sealed project"
+            raise ValueError(msg)
+        if original is None:
+            msg = "Missing sealed catchment"
+            raise ValueError(msg)
+        _check_shared_geometry(site, original.values)
+        bound_sites.append(replace(site, inputs=replace(site.inputs, pilbara_site=original)))
+    return bound_sites
+
+
 def export_consolidated(
     project: Path,
     output: Path,
@@ -532,20 +594,7 @@ def export_consolidated(
             else replace(s, regions=())
             for s in native_sites
         ]
-    if {s.inputs.catchment_id for s in sites} != {s.inputs.catchment_id for s in native_sites}:
-        msg = "Batch catchments must match the sealed project"
-        raise ValueError(msg)
-    if any(s.regions for s in sites if s.inputs.catchment_id in holds):
-        msg = "Held geometry cannot acquire comparison region evidence"
-        raise ValueError(msg)
-    original_sites = {s.inputs.catchment_id: s.inputs.pilbara_site for s in native_sites}
-    bound_sites: list[BatchSite] = []
-    for site in sites:
-        original = original_sites[site.inputs.catchment_id]
-        if site.inputs.pilbara_site is not None and site.inputs.pilbara_site != original:
-            msg = "Batch native catchment inputs differ from sealed project"
-            raise ValueError(msg)
-        bound_sites.append(replace(site, inputs=replace(site.inputs, pilbara_site=original)))
+    bound_sites = _bind_sites(sites, native_sites, holds)
     mode = "both" if methods is not None or nearby_km else "applicable"
     rows = compare_catchments(bound_sites, aris, methods=methods, nearby_km=nearby_km, mode=mode)
     batch = comparison_tables(bound_sites, rows, basis or {}, external)

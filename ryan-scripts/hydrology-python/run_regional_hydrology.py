@@ -7,11 +7,12 @@ Example: python run_regional_hydrology.py --working-directory "D:\Projects\Flood
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-12-17.1"
+WRAPPER_VERSION = "2026-12-21.1"
 # Default to the copied script's folder, retaining mapped drive spelling.
 WORKING_DIR = Path(__file__).absolute().parent
 # Project configuration with reviewed input hashes.
 CONFIG = Path("project.json")
+REPORT_FORMAT = "consolidated"
 
 import argparse
 import logging
@@ -32,7 +33,7 @@ def main(args: argparse.Namespace | None = None) -> int:
     if not change_working_directory(target_dir=args.working_directory):
         return 1
     try:
-        result = run_project(args.config)
+        result = run_project(args.config, report_format=args.report_format)
     except Exception:
         logging.exception("Processing failed")
         return 1
@@ -44,6 +45,12 @@ def _arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--working-directory", type=Path, default=WORKING_DIR, help="Existing project folder")
     parser.add_argument("--config", type=Path, default=CONFIG, help="Project configuration with reviewed input hashes")
+    parser.add_argument(
+        "--report-format",
+        choices=("consolidated", "legacy"),
+        default=REPORT_FORMAT,
+        help="One consolidated workbook (default) or legacy audit layout",
+    )
     parser.add_argument("--no-pause", action="store_true", help="Exit immediately for automated runs")
     return parser.parse_args()
 
