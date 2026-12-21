@@ -27,8 +27,8 @@ def test_all_curated_script_targets_are_in_the_wheel_selection() -> None:
     targets = _all_catalogue_scripts()
     selected = {f"ryan-scripts/{path}" for path in installed_files()}
 
-    # 36 workflow records share 34 script files: two HY-8/native pairs.
-    assert len(targets) == 36
+    # 37 workflow records share 34 script files across two HY-8/native pairs and the TUFLOW preview/run pair.
+    assert len(targets) == 37
     assert len(set(targets.values())) == 34
     assert targets["tuflow_raster_direct_maximum"] == (
         "ryan-scripts/TUFLOW-python/raster_processing/run_asc_to_asc_maximum_searches.py"
@@ -71,14 +71,14 @@ def test_synthetic_installed_wheel_layout_discovers_all_targets_without_checkout
     for target in set(_all_catalogue_scripts().values()):
         path = scripts_root / Path(target).relative_to("ryan-scripts")
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('WRAPPER_VERSION = "synthetic-only"\n', encoding="utf-8")
+        path.write_text('WRAPPER_VERSION = "2026-12-20.3"\n', encoding="utf-8")
 
     monkeypatch.setattr(registry_module, "installed_scripts_directory", lambda: scripts_root)
     registry = WorkflowRegistry(configured_profile=CapabilityProfile.PRIVILEGED, discover_repository=False)
     listing = registry.list_workflows(include_unavailable=True)
 
     assert registry.repository_root is None
-    assert listing["workflow_count"] == 36
+    assert listing["workflow_count"] == 37
     assert all(item["available"] for item in listing["workflows"])
     for workflow in listing["workflows"]:
         details = registry.get_workflow(workflow["id"])
@@ -86,7 +86,7 @@ def test_synthetic_installed_wheel_layout_discovers_all_targets_without_checkout
         assert details["availability_scope"] == "entry_point_only"
         assert details["command_prefix"][0] == sys.executable
         assert str(scripts_root) in details["command_prefix"][1]
-        assert details["wrapper_version"] == "synthetic-only"
+        assert details["wrapper_version"] == "2026-12-20.3"
         assert details["external_prerequisites"]["status"] != "verified"
 
 
@@ -146,13 +146,17 @@ def test_unsafe_legacy_entrypoints_never_advertise_a_help_command(
 
     monkeypatch.setattr(registry_module, "installed_scripts_directory", lambda: root)
     registry = WorkflowRegistry(configured_profile=CapabilityProfile.PRIVILEGED, discover_repository=False)
-    for workflow_id in ("run_tuflow_batch", "delete_duplicate_tuflow_files"):
+    details = registry.get_workflow("delete_duplicate_tuflow_files")
+    assert details["available"] is True
+    assert details["profile"] == "privileged"
+    assert details["requires_explicit_approval"] is True
+    assert details["metadata"]["help_safe"] is False
+    assert details["help_command"] is None
+    for workflow_id in ("plan_tuflow_batch", "run_tuflow_batch"):
         details = registry.get_workflow(workflow_id)
-        assert details["available"] is True
-        assert details["profile"] == "privileged"
-        assert details["requires_explicit_approval"] is True
-        assert details["metadata"]["help_safe"] is False
-        assert details["help_command"] is None
+        assert details["available"] is False
+        assert "command_prefix" not in details
+        assert "help_command" not in details
 
 
 def test_linked_installed_script_is_unavailable_and_never_returned_as_a_command(
@@ -195,3 +199,48 @@ def test_linked_script_directory_is_not_traversed(tmp_path: Path, monkeypatch: p
     detail = registry.get_workflow("tuflow_log_summary")
     assert detail["available"] is False
     assert "linked or junction-traversing" in detail["error"]
+
+
+def test_tuflow_preview_is_discoverable_without_exposing_solver_execution() -> None:
+    registry = WorkflowRegistry(
+        configured_profile=CapabilityProfile.ANALYSIS, repository_root=Path(__file__).absolute().parents[2]
+    )
+    details = registry.get_workflow("plan_tuflow_batch")
+    assert details["mutation"] == "read_only"
+    assert details["help_command"] == [*details["command_prefix"], "--help"]
+    assert "--dry-run" in details["required_headless_arguments"]
+    assert len(details["resolved_scenarios"]) == 2
+    preview = details["resolved_scenarios"][0]["command"]
+    assert preview[preview.index("--e1") + 1] == "{event}"
+    assert "--var" not in preview
+    for scenario in details["resolved_scenarios"]:
+        command = scenario["command"]
+        assert {"--dry-run", "--compact", "--json", "--no-pause"} <= set(command)
+        assert "--run-simulations" not in command
+    assert "command_prefix" not in registry.get_workflow("run_tuflow_batch")
+
+
+def test_approved_runner_example_uses_compact_output_and_keeps_approval_required() -> None:
+    registry = WorkflowRegistry(
+        configured_profile=CapabilityProfile.PRIVILEGED, repository_root=Path(__file__).absolute().parents[2]
+    )
+    details = registry.get_workflow("run_tuflow_batch")
+    assert details["requires_explicit_approval"] is True
+    assert {"--run-simulations", "--no-export", "--compact", "--json", "--no-pause"} <= set(
+        details["resolved_scenarios"][0]["command"]
+    )
+
+
+def test_tuflow_catalogue_withholds_commands_from_the_pre_compact_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wrapper = tmp_path / "TUFLOW-python/model_management/run_tuflow_simulations.py"
+    wrapper.parent.mkdir(parents=True)
+    wrapper.write_text('WRAPPER_VERSION = "2026-12-20.2"\n', encoding="utf-8")
+    monkeypatch.setattr(registry_module, "installed_scripts_directory", lambda: tmp_path)
+    registry = WorkflowRegistry(configured_profile=CapabilityProfile.PRIVILEGED, discover_repository=False)
+    for workflow_id in ("plan_tuflow_batch", "run_tuflow_batch"):
+        details = registry.get_workflow(workflow_id)
+        assert not details["available"]
+        assert "command_prefix" not in details
+        assert "2026-12-20.3" in details["error"]

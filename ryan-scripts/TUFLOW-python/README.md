@@ -54,6 +54,7 @@ to avoid leaving partial panels in terminal scrollback. See the
 [logging guide](../../docs/LOGGING.md#live-dashboards-and-copied-wrappers).
 Library upgrades apply to the next Python process, not an active batch. For future
 unattended runs, `--no-live-dashboard` selects ordinary console logging.
+Use [`--compact`](#agent-results) to suppress both the dashboard and the run list.
 Each launch log line groups flags that change across the selected plan first,
 then shows constant flags together in dim text. This includes constant event
 flags and changing scenario flags. Columns stay aligned within each group;
@@ -183,7 +184,7 @@ monitoring cannot change GPU assignments, execution order, exit codes or Resume.
 The [local validation handoff](../../docs/TUFLOW_RUNNER_PROGRESS_HANDOFF.md)
 records the required Windows/SMB and live-solver checks and supported fixture evidence.
 
-At `INFO` level, startup prints the effective runner settings and the complete
+With the default detailed output at `INFO`, startup prints the settings and the complete
 deduplicated simulation plan, including every run's flags, TCF and source location.
 
 The startup advisory reports explicitly declared SGS ON/OFF, target distance or
@@ -239,37 +240,160 @@ BAT/text syntax, multiple TCFs, installation and validation boundaries.
 
 ## Simulation runner inputs and launch settings
 
-[`model_management/run_tuflow_simulations.py`](model_management/run_tuflow_simulations.py)
-accepts generated parameter combinations, BAT/text command lists, or both.
-Edit `MODE`, `RUN_VARIABLES_RAW` and `INPUT_FILES` near the top of a copied
-Python wrapper. For `MODE = params.SRC.TEXTFILES`, the entire `TCF` line and
-`RUN_VARIABLES_RAW` block may be deleted. Imported commands supply their own
-TCFs (explicit command arguments or `SET TCF=...`) and event/scenario flags.
-A Python `TCF`, when present, is also a constraint: imported TCFs must match.
-Generated modes (`PARAMETER_PRODUCT` and `BOTH`) still require a Python
-`TCF` and the `RUN_VARIABLES_RAW` setting. Missing effective TCFs fail planning.
-Its operational constants can use concise names; the wrapper standard
-does not require a `DEFAULT_` prefix. CLI arguments override editable values
-when supplied.
+Use the installed **`tuflow-runner`** command from the model folder. It works
+without a project script. The same interface is available through
+`python -m model_management.run_tuflow_simulations` and the editable
+[`run_tuflow_simulations.py`](model_management/run_tuflow_simulations.py).
+All three use the same planner, scheduler and Resume history format.
 
-The wrapper keeps editable settings, CLI normalization, logging setup, signal
-handling, final reporting, Python follow-up execution and optional pause. The
-complete batch session is coordinated by
-[`simulation_workflow.py`](../../ryan_library/orchestrators/tuflow/simulation_workflow.py):
-planning, optional-file diagnostics, command export, strict preflight, CSV
-continuation and advisory-check cleanup. The existing
-[`simulation_runner.py`](../../ryan_library/orchestrators/tuflow/simulation_runner.py)
-still owns planning primitives, scheduling, GPU selection and dashboard/progress integration.
+### Preview, check and run
 
-Python callers can supply `RunnerSettings` and `WorkflowControls` to
-`run_simulation_workflow()` without importing a wrapper or constructing CLI
-arguments. Controls use the `OP` and `CONT` enums and boolean export/check
-settings. The returned `WorkflowOutcome` contains the export path, preflight
-result or completed batch, skipped count and exit code after owned resources
-are closed. TXT and CSV locations always derive from `RunnerSettings.wrapper_file`.
-The library does not install signal handlers; the wrapper supplies a context
-that handles Ctrl+C only during pending execution. Use wrapper version
-`2026-11-07.2` with the matching `ryan-tools` package for this workflow boundary.
+The shipped default previews the complete deduplicated batch **before Resume**.
+A preview writes no files, takes no history lock and never scans GPUs or launches a
+solver. It can include a missing TCF with a warning. Use strict preflight to check
+actual inputs. From PowerShell in the project folder, preview two events
+under two scenarios with
+
+```powershell
+tuflow-runner --tcf "runs/Model_~e1~_~s1~.tcf" --e1 Q20 Q100 --s1 EXG DES --gpu 0 1 --dry-run --compact --json
+```
+
+The four runs are Q20/EXG, Q20/DES, Q100/EXG and Q100/DES. Use `--e1` through
+`--e9` for events and `--s1` through `--s9` for scenarios. Each key accepts one
+or more values. Quote a single value containing spaces, as in `--s1 "Wet Season" Dry`.
+Repeating a key appends values in order. Existing `--var e1=Q20` and
+`--run-variable e1=Q20` arguments still work. Each distinct key adds another
+dimension to the combinations. The first key varies slowest unless you set
+`--priority-order`, for example `--priority-order "s1 e1"`.
+
+A TCF without placeholders can run once with no variables. Use repeated
+`--input-file` for an ordered list of specific combinations. The commands
+below are separate alternatives.
+
+```powershell
+tuflow-runner --input-file first.bat --input-file extra.txt --dry-run --compact --json
+$selection = @('--tcf', 'runs/Model_~e1~_~s1~.tcf', '--e1', 'Q20', 'Q100', '--s1', 'EXG', 'DES', '--batch-name', 'Model_v03')
+tuflow-runner @selection --preflight-only --preflight-report reports/findings.csv --compact --json
+tuflow-runner @selection --export-only
+```
+
+Preflight reports require a new path. Export refreshes the batch TXT. To combine
+imported and generated selections, use `--mode both` with `--input-file`, `--tcf`
+and the required event and scenario options. Imported selections come first.
+Supply engine switches as `--batch-commands="-b -t"`.
+
+### Serial, parallel and multi-GPU runs
+
+**Spaces separate independent simulations. Commas group GPUs for one simulation.**
+Each group can run one simulation at a time. The GPU selection sets the maximum
+concurrency and leaves the event and scenario combinations unchanged.
+
+| CLI option | Maximum simultaneous simulations | GPU assignment per simulation |
+| --- | ---: | --- |
+| `--gpu 0` | 1 | GPU 0, the shipped default |
+| `--gpu 0 1` | 2 | One on GPU 0 and another on GPU 1 |
+| `--gpu "0,1"` | 1 | GPUs 0 and 1 together |
+| `--gpu "0,1" "2,3"` | 2 | GPUs 0 and 1 together, and GPUs 2 and 3 together |
+| `--gpu auto` | 1 | No explicit GPU switches, leaving placement to TUFLOW |
+
+To preview a single TUFLOW HPC simulation using both GPUs, run
+
+```powershell
+tuflow-runner --tcf "runs/Model_~e1~_~s1~.tcf" --e1 Q20 --s1 EXG --gpu "0,1" --dry-run --compact --json
+```
+
+The preview shows `"gpu_slots":[["-pu0","-pu1"]]`. At launch the runner passes
+both switches to the same process, as described in the
+[TUFLOW HPC manual](https://docs.tuflow.com/classic-hpc/manual/2026.0/HardwareCommands-2.html).
+If you select several events, they run one at a time on the pair.
+With `--gpu 0 1`, a single pending simulation uses just one available GPU.
+`--gpu 0 --gpu 1` is equivalent to `--gpu 0 1`. Specify each GPU only once,
+omit spaces within a group and use `auto` alone.
+
+**Launching TUFLOW may consume licences and overwrite model outputs.** Check the
+selection, solver path, output locations and batch name first. Only launch after
+approval. Repeating the same command resumes the same batch.
+
+```powershell
+tuflow-runner @selection --solver-exe 'C:\TUFLOW\tuflow-2026.3\TUFLOW_iSP_w64.exe' --gpu 0 1 --run-simulations --compact --json
+```
+
+### Agent results
+
+Choose the amount of detail independently of the batch operation.
+
+| Options | Output |
+| --- | --- |
+| `--compact --json` | One JSON summary for an agent, with counts, GPU slots, diagnostics and sample failures |
+| `--compact` | Short text summary, sample failures and relevant file paths |
+| `--json` | One detailed JSON object including all ordered `runs` |
+| `--no-live-dashboard` | Ordinary console logging, including the run list at the default log level |
+
+For a copied wrapper set `COMPACT_OUTPUT = True` to prefer the summary.
+Use `--no-compact` to restore detail for one invocation. Both compact and JSON
+output disable banners, interactive pauses, the dashboard and live TLF polling.
+Compact mode also suppresses routine logs, even at `INFO`, and discards solver
+and follow-up stdout. Child stderr remains visible. With detailed JSON, child
+stdout also goes to stderr. Keep stderr separate when parsing JSON.
+
+Compact JSON replaces the input lists with `input_file_count` and
+`variable_counts`. It omits `runs` and includes up to five `failure_examples`
+in completion order with original indices, flags and exit details. It samples
+up to five runner warnings or errors of up to 500 characters each.
+`failures_omitted` and `diagnostics_omitted` give the remaining counts.
+CSV history, exports, input checks, scheduling and Resume are unchanged.
+
+To inspect every planned command, save a detailed preview. For completed
+processes, read the CSV at `history_path` without relaunching the batch.
+
+```powershell
+tuflow-runner @selection --dry-run --no-compact --json > plan.json
+```
+
+Both JSON formats use schema version 1.
+
+- Check `exit_code` first. A zero means the requested operation succeeded.
+  A preview success says nothing about solver or hydraulic validity. A failure
+  returns 1. Argument syntax errors return 2 with a short JSON error.
+- Read `operation`, `mode`, `working_directory`, `solver_exe`, `gpu_slots` and
+  `history_path`. Output paths describe configured destinations and can be
+  present before files exist. Use a unique `--batch-name` for each model version.
+- Inspect `planned`, `duplicates_dropped`, `skipped`, `succeeded`, `failed`,
+  `unobserved`, `interrupted`, `preflight_passed` and `advisory_status`.
+  A missing or incomplete check gives no all-clear. In detailed JSON, the first 20 warning/error
+  messages (up to 1,000 characters each) accompany `diagnostic_count`.
+- In detailed JSON, `runs` stays in original plan order. Each row gives `run_index`, `run_key`,
+  `tcf`, `flags`, planned arguments and source lines. Match `run_key` to the CSV.
+  Observed outcomes add PID, actual GPU flags, timestamps, return code and error.
+  Status distinguishes `planned`, `skipped`, `succeeded`, `failed`, `launch_error`
+  and `unobserved`. Check for a still-running solver before retrying an interrupted batch.
+
+### Editable project copies
+
+Copy the current wrapper with `ryan-scripts copy TUFLOW-python/model_management/run_tuflow_simulations.py .`
+and the matching installed package. **Leave both `RUN_VARIABLES_RAW` and
+`INPUT_FILES` at `None` for CLI selections.** Supplying a TCF or run list on the
+command line while either saved selection is populated fails before side effects.
+The CLI never rewrites a Python file. Logging and other operational overrides
+can still be used with an edited selection.
+
+To work entirely from a saved script, set `TCF` and e.g.
+`RUN_VARIABLES_RAW = {"e1": "Q20 Q100", "s1": "EXG"}`, or set
+`MODE = params.SRC.TEXTFILES` and `INPUT_FILES = ["first.bat", "extra.txt"]`.
+For text files, `TCF` and `RUN_VARIABLES_RAW` can also be omitted. A configured
+TCF constrains imported commands. Change `OPERATION` from `params.OP.PLAN`
+to `params.OP.RUN` only when ready to launch.
+
+The [CLI support module](../../ryan_library/cli/tuflow_runner.py) resolves settings,
+logging, the launch-only Ctrl+C handler and optional Python follow-up. The
+[workflow](../../ryan_library/orchestrators/tuflow/simulation_workflow.py) coordinates
+planning, TXT export, preflight, CSV continuation and cleanup. The
+[simulation runner](../../ryan_library/orchestrators/tuflow/simulation_runner.py)
+owns scheduling, GPU assignment and progress. Python callers can pass
+`RunnerSettings` and `WorkflowControls` to `run_simulation_workflow()`.
+Specify `operation=OP.PLAN` explicitly for a library preview. The library
+retains its existing run default. The returned `WorkflowOutcome` includes the
+full plan, operation result and exit code.
 
 The startup settings print `RUN_VARIABLES` as a Python-style dictionary with
 one event/scenario entry per line, preserving input order and values. The
@@ -288,7 +412,7 @@ parallel, and initial launches into different GPU slots are still spaced.
 `WAIT_TIME_AFTER_RUN = 0` disables these cooldowns without changing the
 number of configured GPU slots. Waiting is interruptible and does not add a
 cooldown when no more launches remain. The effective setting is logged before
-execution. Run controls compare against run/resume, export and input checks
+execution. Run controls compare against plan/resume, export and input checks
 enabled, INFO logging, pause enabled and no follow-up script.
 
 On interruption, the wrapper prints `Batch interrupted.` when `NEXT_RUN_FILE`
@@ -319,8 +443,8 @@ Very narrow terminals may ellipsize the common line; the full run selections
 remain in the startup plan preview, exported commands and execution history.
 Launch arguments, ordering and Resume identity are unchanged.
 
-The shipped `OPERATION = params.OP.RUN` runs pending simulations using
-the licensed solver and may overwrite existing model outputs. The default
+The shipped `OPERATION = params.OP.PLAN` previews the full selection.
+Use `--run-simulations` or deliberately edit the copied script to launch. The default
 `CONTINUATION_MODE = params.CONT.RESUME` skips recorded successful runs.
 To export editable command TXT without launching, set
 `OPERATION = params.OP.EXPORT_ONLY` (or raw `"export_only"`) or pass
@@ -329,7 +453,7 @@ To export editable command TXT without launching, set
 `--run-simulations` explicitly selects execution regardless of the editable
 operation setting. CLI arguments override editable values.
 
-The wrapper imports its `StrEnum` choices through `settings`:
+The wrapper imports its `StrEnum` choices through `params`, including
 `params.OP.RUN`, `params.SRC.TEXTFILES`, `params.CONT.RESUME` and
 `params.PRIO.LOW` and `params.LOG.INFO`. Equivalent raw strings are accepted and validated.
 
@@ -485,15 +609,17 @@ The Python runner and its generated TXT support UNC working directories.
 Generated and imported paths compare consistently when they contain `..`;
 comparison is lexical and does not resolve drive mappings or filesystem links.
 
-## Fixed TXT command export
+## TXT command export
 
-Command export remains enabled by default. A copied `<runner-name>.py` refreshes
-**`<runner-name>.txt` beside that Python file**. The file contains editable Windows
-batch syntax, including shared `TUFLOW_EXE`, `BCMD` and TCF variables, but its
-`.txt` extension prevents accidental batch execution by double-clicking it.
-There is **no alternate export path**: `<runner-name>.txt` beside the copied
-Python wrapper is the sole destination. Existing TXT is refreshed after
-reparsing and protected-file checks; input files are never replaced.
+The installed command uses the invocation directory unless `--working-directory`
+is supplied. Its output stem is `tuflow_runner` and TXT export is opt-in through
+`--export` or `--export-only`. A copied script defaults to its own directory
+and refreshes `<runner-name>.txt` beside itself during runs and preflight.
+For either interface, `--batch-name` places TXT and CSV in the working directory
+using the specified stem. Use a plain name such as `Site_03` without directories.
+The TXT contains editable Windows batch syntax, including shared `TUFLOW_EXE`,
+`BCMD` and TCF variables. Its extension prevents accidental batch execution
+by double-clicking. The preview always disables export.
 
 The export contains the complete deduplicated plan, including completed runs, and
 is refreshed even when Resume has no remaining work. There are no timestamped
@@ -507,7 +633,7 @@ model control files, the Python wrapper and execution history are protected,
 including filesystem aliases. If an imported source is also the export target,
 disable export with `EXPORT_COMMANDS = False` (or `--no-export`)
 when running, or copy the input to a different filename. Export-only always
-writes the fixed adjacent TXT and refuses a conflict.
+writes the selected TXT and refuses a conflict.
 
 `--export-only` prepares the text without launching TUFLOW, inspecting GPUs,
 creating execution history or requiring the unused PyTUFLOW validation stack.
@@ -517,11 +643,11 @@ assign runtime GPU slots.
 
 ## Runner CSV continuation
 
-The execution-history CSV uses the supplying Python wrapper's filename
-stem followed by `_runs.csv`, **beside that wrapper**. The intended workflow
-is one runner file per TUFLOW project/TCF version, with a unique runner filename
-for each version; therefore each wrapper has its **own** CSV, rather than sharing
-a project-wide or network-wide history. The CSV is an append-only START / FINISH
+The execution-history CSV uses the same output stem and directory as the TXT,
+with `_runs.csv` appended, even when TXT export is disabled. Use one name per
+project and model version. For example, `--batch-name Site_03` uses
+`Site_03_runs.csv` under the working directory. With no explicit batch name,
+a copied wrapper retains its existing adjacent history. The CSV is an append-only START / FINISH
 / RESET log of observed process outcomes. No saved run manifest or additional
 session directory is required. Each `recorded_at` value uses the local computer's
 timezone and includes its UTC offset; existing timezone-aware UTC rows remain valid.
