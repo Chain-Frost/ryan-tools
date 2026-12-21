@@ -146,10 +146,11 @@ the manifest; filename discovery does not establish simulation completion.
 
 The five jobs use the same explicitly chosen policy, not elevation-specific
 TP statistics defaults. Under zero, invalid cells contribute zero only when
-at least one input is valid; all-invalid cells remain NoData. Output NoData is
-NaN for maximum-search jobs with this policy, avoiding collisions with any
-finite valid value, including zero and negative values. This does not change
-the library or TP workflow default output sentinel. The workflow applies no
+at least one input is valid; all-invalid cells remain NoData. Under exclude,
+the maximum uses only valid inputs and leaves all-invalid cells as NoData.
+Both explicit policies use a NaN output sentinel to preserve finite valid
+values, including zero and negative values. The library and TP workflows
+retain their default output sentinel. The workflow applies no
 TP/duration grouping or implicit resampling. Row normalization is independently
 opt-in, and all resource options from the ensemble wrappers are available.
 
@@ -216,8 +217,9 @@ adjacent QML groups contiguous original-source IDs by storm duration using the
 workflow's filename parser. Duration and TP can appear in either order. It hides
 NoData ID 0 and uses repeatable colours controlled by `--style-seed` /
 `SOURCE_STYLE_RANDOM_SEED`. Styling is disabled by default. Only the planned
-median and maximum source outputs are styled after both raster stages succeed;
-no output-directory scan is performed. Existing QML files, including links, are
+median and maximum source outputs produced by the current run are styled.
+When incomplete bins withhold maxima, available outputs are still styled and
+the workflow returns status 1. No output-directory scan is performed. Existing QML files, including links, are
 refused before raster processing; exclusive creation also protects against a
 file appearing later. A dry run creates no styles. A styling failure returns
 status 1 and may leave completed rasters and earlier new styles for inspection.

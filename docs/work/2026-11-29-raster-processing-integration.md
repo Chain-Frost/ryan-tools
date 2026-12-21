@@ -59,3 +59,10 @@ The maximum and paired-difference operations now read explicit masks through the
 Fresh hosted CI, independent review and matching installed-wrapper checks remain due. Project acceptance still needs the 120 original mixed-orientation TIFFs and settings for #333, the 75 original inputs and five reference maxima for #343, and a real incomplete TP-bin population for #207. The integration coordinator owns approval. #119 and #328 remain separate.
 
 The integration now also includes main `e854787154cbe02941320ee9fa3de41ae308fa8d` with #428. Its installed TUFLOW CLI, JSON responses and catalogue entries are retained alongside the direct raster maximum. The paired reconciliation restores current main's logging behaviour so running raster operations does not suppress diagnostics in later workflows.
+
+Review coverage found a finite-sentinel collision in direct maximums using the
+exclude policy and a styling omission when incomplete TP bins withhold maxima.
+The explicit policy now writes NaN NoData. Styling runs only for the current
+successfully processed products, including complete statistics when no maximum
+can run. Tests reproduce both cases and check an existing withheld style remains
+untouched.

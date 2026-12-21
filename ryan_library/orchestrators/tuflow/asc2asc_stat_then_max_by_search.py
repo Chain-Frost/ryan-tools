@@ -580,40 +580,32 @@ def run_stat_then_max_workflow(
             print(f"  - {label} failed: {error}")
         return 1
 
-    if not max_job_data:
-        print("ERROR: maximum stage was not started because no complete maximum groups were prepared.")
-        return 1
+    if max_job_data:
+        try:
+            max_summary: StageExecutionSummary = run_raster_operation_stage(
+                jobs=[job for job, _ in max_job_data],
+                stage_name=f"maximum of {first_stage_statistic}s",
+                dashboard_title="Native Ensemble Raster Statistics",
+                dashboard_subtitle=str(search_root),
+                workers=workers,
+                dashboard_options=dashboard_options,
+                cache_mb=cache_mb,
+                chunk_mb=chunk_mb,
+                memory_budget_mb=memory_budget_mb,
+                gdal_threads=gdal_threads,
+                vsi_cache_mb=vsi_cache_mb,
+                report_phases=report_phases,
+            )
+        except ValueError as error:
+            print(f"ERROR: {error}")
+            return 1
+        print(f"Finished maximum stage: {max_summary.succeeded} succeeded; {max_summary.failed} failed.")
+        if not max_summary.ok:
+            print("ERROR: maximum stage completed with failures.")
+            for label, error in max_summary.failed_jobs:
+                print(f"  - {label} failed: {error}")
+            return 1
 
-    try:
-        max_summary: StageExecutionSummary = run_raster_operation_stage(
-            jobs=[job for job, _ in max_job_data],
-            stage_name=f"maximum of {first_stage_statistic}s",
-            dashboard_title="Native Ensemble Raster Statistics",
-            dashboard_subtitle=str(search_root),
-            workers=workers,
-            dashboard_options=dashboard_options,
-            cache_mb=cache_mb,
-            chunk_mb=chunk_mb,
-            memory_budget_mb=memory_budget_mb,
-            gdal_threads=gdal_threads,
-            vsi_cache_mb=vsi_cache_mb,
-            report_phases=report_phases,
-        )
-    except ValueError as error:
-        print(f"ERROR: {error}")
-        return 1
-    print(f"Finished maximum stage: {max_summary.succeeded} succeeded; {max_summary.failed} failed.")
-    if not max_summary.ok:
-        print("ERROR: maximum stage completed with failures.")
-        for label, error in max_summary.failed_jobs:
-            print(f"  - {label} failed: {error}")
-        return 1
-
-    if incomplete_failure:
-        print(f"ERROR: incomplete TP bins withheld affected maxima. Available outputs are under {output_root}")
-        return 1
-    if incomplete_groups:
-        print("WARNING: finished using incomplete TP bins; review the missing-TP findings before using these outputs.")
     for source_raster in source_rasters:
         try:
             style_path = write_source_duration_style(source_raster, seed=style_seed)
@@ -621,5 +613,15 @@ def run_stat_then_max_workflow(
         except (OSError, ValueError) as error:
             print(f"ERROR: could not style {source_raster}: {error}")
             return 1
+
+    if not max_job_data:
+        print("ERROR: maximum stage was not started because no complete maximum groups were prepared.")
+        return 1
+
+    if incomplete_failure:
+        print(f"ERROR: incomplete TP bins withheld affected maxima. Available outputs are under {output_root}")
+        return 1
+    if incomplete_groups:
+        print("WARNING: finished using incomplete TP bins; review the missing-TP findings before using these outputs.")
     print(f"Finished. Outputs are under {output_root}")
     return 0

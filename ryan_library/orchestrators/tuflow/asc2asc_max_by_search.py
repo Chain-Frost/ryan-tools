@@ -184,7 +184,7 @@ def _discover_jobs(
                 output_file=output_file,
                 nodata_policy=nodata_policy,
                 normalize_raster_row_direction=normalize_raster_row_direction,
-                output_nodata_nan=nodata_policy == "zero",
+                output_nodata_nan=nodata_policy != "require_all",
                 write_source=write_source,
             )
         )
@@ -311,7 +311,7 @@ def run_max_workflow(
         "input_root": str(search_root.absolute()),
         "output_root": str((output_root or search_root).absolute()),
         "nodata_policy": nodata_policy,
-        "output_nodata": "NaN" if nodata_policy == "zero" else "native default",
+        "output_nodata": "NaN" if jobs[0].output_nodata_nan else "native default",
         "normalize_raster_row_direction": normalize_raster_row_direction,
         "workers": plan.workers,
         "cache_mb": cache_mb,

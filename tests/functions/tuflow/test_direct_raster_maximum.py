@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -137,10 +137,13 @@ def test_direct_maximum_all_types_and_read_only_manifest(tmp_path: Path, capsys:
     assert all(hashlib.sha256(path.read_bytes()).hexdigest() == before[path] for path in before)
 
 
-def test_direct_maximum_negative_and_zero_with_colliding_nodata(tmp_path: Path) -> None:
+@pytest.mark.parametrize("policy", ["zero", "exclude"])
+def test_direct_maximum_negative_and_zero_with_colliding_nodata(
+    tmp_path: Path, policy: Literal["zero", "exclude"]
+) -> None:
     root, output = tmp_path / "input", tmp_path / "output"
-    first = np.array([[-3, 0, -3, 2]], dtype=np.float32)
-    second = np.array([[-2, 0, -9999, -9999]], dtype=np.float32)
+    first = np.array([[-3, 0, -3, 2, 0]], dtype=np.float32)
+    second = np.array([[-2, 0, -9999, -9999, -9999]], dtype=np.float32)
     mask = np.full(first.shape, 255, dtype=np.uint8)
     _write(root / "Model_EXG_01.0p_00060m_TP01_h_Max.tif", first, 0, mask)
     _write(root / "Model_EXG_01.0p_00120m_TP02_h_Max.tif", second, -9999, mask)
@@ -150,7 +153,7 @@ def test_direct_maximum_negative_and_zero_with_colliding_nodata(tmp_path: Path) 
             search_root=root,
             searches=[search],
             output_root=output,
-            nodata_policy="zero",
+            nodata_policy=policy,
             workers=1,
             cache_mb=8,
             chunk_mb=1,
@@ -161,8 +164,14 @@ def test_direct_maximum_negative_and_zero_with_colliding_nodata(tmp_path: Path) 
         == 0
     )
     with rasterio.open(output / "output.tif") as result:
-        np.testing.assert_array_equal(result.read(1), [[-2, 0, 0, 2]])
-        np.testing.assert_array_equal(result.read_masks(1), [[255, 255, 255, 255]])
+        assert result.nodata is not None
+        assert np.isnan(result.nodata)
+        np.testing.assert_array_equal(result.read(1), [[-2, 0, 0 if policy == "zero" else -3, 2, np.nan]])
+        np.testing.assert_array_equal(result.read_masks(1), [[255, 255, 255, 255, 0]])
+    (manifest_path,) = output.glob("raster_maximum_manifest_*.json")
+    manifest = cast("dict[str, Any]", json.loads(manifest_path.read_text(encoding="utf-8")))
+    assert manifest["nodata_policy"] == policy
+    assert manifest["output_nodata"] == "NaN"
 
 
 def test_direct_discovery_refuses_conflicts_and_missing_root(tmp_path: Path) -> None:
