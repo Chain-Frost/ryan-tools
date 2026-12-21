@@ -183,8 +183,12 @@ def test_wa_projected_multipart_retains_hole_and_window(tmp_path: Path) -> None:
     _write_layer(path, [(footprint, 1, "A")])
     site = read_catchments((CatchmentInput(path),), request_crs="EPSG:4283")[0]
 
-    # Legacy reprojection baseline in GDA94, with long UTM edges densified to 1 km.
-    assert (site.longitude, site.latitude) == pytest.approx((117.9916901925, -22.2497060346), abs=1e-8)
+    # The legacy equal-area centroid is stable in metres across PROJ versions.
+    # Use the installed PROJ to convert that reference to the request datum.
+    legacy_laea = "+proj=laea +lat_0=-22.254827331982924 +lon_0=118.00000003336297 +datum=WGS84 +units=m +no_defs"
+    to_gda94 = Transformer.from_crs(legacy_laea, "EPSG:4283", always_xy=True, allow_ballpark=False)
+    expected_centroid = to_gda94.transform(-856.581599529, 567.076802228, errcheck=True)
+    assert (site.longitude, site.latitude) == pytest.approx(expected_centroid, abs=1e-8)
     assert site.area_km2 == pytest.approx(26.938147286, abs=1e-6)
     assert isinstance(site.geometry, MultiPolygon)
     small, large = sorted(site.geometry.geoms, key=lambda part: part.area)
