@@ -69,7 +69,7 @@ def _grid(path: Path, values: list[float], invalid: int | None = None) -> None:
             dtype="float32",
             crs="EPSG:7850",
             transform=from_origin(500000, 7000010, 10, 10),
-            nodata=-9999,
+            nodata=-9999 if invalid is not None else None,
         ) as dst,
     ):
         dst.write(np.array([values], dtype="float32"), 1)
