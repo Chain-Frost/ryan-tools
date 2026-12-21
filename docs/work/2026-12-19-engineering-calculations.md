@@ -5,7 +5,7 @@
 | Status | Active |
 | Owner | Unassigned |
 | Created | 2026-12-19 |
-| Updated | 2026-12-20 |
+| Updated | 2026-12-21 |
 | Next review | 2027-01-02 |
 | Baseline | Ryan Tools main 46cf27f5, improvement-opportunities fd5678b9, hydrology-datapack 9a2e2f97 |
 | Tracking | [#406](https://github.com/Chain-Frost/ryan-tools/issues/406) |
@@ -24,6 +24,8 @@ Apply the [engineering calculation standard](../ENGINEERING_CALCULATION_STANDARD
 | [Excel exporter](../../ryan_library/functions/excel_export.md) | Multiple sheets, column widths, dictionary, staging and safe publication. Culvert PR #401 already uses the exporter for audit workbooks. | Regional reports reuse the dictionary but write custom workbooks. Adopt the shared options once report-specific parity is established. #403 owns culvert manifest verification and publication of the entire workflow. |
 
 ## Next action
+
+Review the consolidated regional workbook candidate (branch `feat/regional-consolidated-workbook`) against #406. Confirm native Excel presentation, installed-package replay and engineering acceptance before changing the existing project or batch defaults. The original two exports remain available.
 
 Use the [native handoff](https://github.com/Chain-Frost/ryan-tools/issues/240#issuecomment-7882066919) for workbook and filesystem checks. Compare floodway zone selections to independent project references. Keep live provider, routing and spatial qualification separate.
 
@@ -173,3 +175,10 @@ Ruff and strict Pyright targeting Python 3.11 passed on the changed files.
 The combined #440–#444 wheel passed verification. See the
 [workstation handoff](https://github.com/Chain-Frost/ryan-tools/issues/240#issuecomment-7888075592)
 for representative floodway checks.
+
+
+### 2026-12-21 — Consolidated regional workbook candidate
+
+Based on main `84ecae806c918df1e508919c5ceef48c9a27fbbf`, the new `export_consolidated` API in `regional_consolidated.py` joins the sealed project report with the existing comparison tables. It retains the project review, RFFP diagnostic, symbolic Pilbara details, rainfall sources and RFFE intervals; combines the flow results, inventory/catalogue, applicability/bounds, references, traces and dictionary; and reuses native probability charts referencing the merged event table. Matching project and batch event identities must agree in peak and probability (relative Excel tolerance 1e-14); otherwise export stops. No numerical algorithm, live provider, default workflow, design selection or MCP listing changes. See [regional guide](../REGIONAL_HYDROLOGY.md#consolidated-project-workbook-opt-in).
+
+Local reconstructed Python 3.12 regional scope: 818 tests passed, four skipped (pinned historical PR #5 source/interoperation and extracted WA IFD dataset). Includes a new synthetic RFFE/Flavell parity test and an additional Goldfields comparison test. Ruff and strict Pyright on modified Python files passed. The synthetic workbook combines 26 original tabs into 17, preserving 48/48 native summary values, 36/36 native flow rows, 30/30 comparison flow rows, 231 native trace entries, 464 comparison trace values, 184 catalogue limits and 224 applicability checks. All 17 worksheet preview ranges rendered; native Excel chart rendering remains unverified. The no-bump wheel build and canonical wheel verifier passed (SHA-256 `36aab2eef6b409ff63ee0aa5b23cf06eff0d9e124fb8dec956e4ff33d840ed44`) using reconstructed source and previously verified installed resource assets. Hosted full-checkout build, native Excel/Windows/share checks and independent engineering verification remain open. No project data or generated spreadsheet committed. Deliver as a review PR, not a merge or release.

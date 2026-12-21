@@ -58,3 +58,65 @@ Regenerate the manual from the repository root with `python -m ryan_library.orch
 The existing project-report wrapper `export_regional_flow_report.py` presents the approved regional layout from [improvement-opportunities #42](https://github.com/phantom-branch/improvement-opportunities/pull/42), merged at `802fba0e60e0016e29eb705f9432b167f5b67b88`. The first sheet is Regional Flow Summary, followed by applicable Flavell equation/trace sheets, method notes, references and complete audit tables. The RFFE inputs retain reciprocal annual AEP; published Flavell ARIs retain their original basis. Matching display labels do not establish identical probabilities. No calculation is repeated at report export.
 
 The maintained writer uses the shared ExcelExporter and WorkbookOptions for literal text, staged no-overwrite publication and a round-trip check of the original values and review layout. The specialised formatting and optional report data dictionary remain report-specific. The multi-method comparison batch remains distinct; this presentation does not restrict its 32-method catalogue. Native desktop Excel outline and visual review remain unperformed.
+
+## Consolidated project workbook (opt-in)
+
+For engineering review, the new combined workbook retains the reviewed project
+layout and the regional method comparison evidence in one deliverable. Generate
+it from a completed (sealed) project, not by copying values between XLSX files:
+
+```python
+from pathlib import Path
+
+from ryan_library.orchestrators.hydrology.regional_consolidated import export_consolidated
+
+workbook = export_consolidated(
+    Path("reviewed_project"),
+    Path("consolidated_review"),
+)
+print(workbook)
+```
+
+In a Python project workflow, pass the path returned by `run_project(config)`
+as the first argument. The second argument must be a new directory outside the
+sealed project. The original project remains unchanged, including its audit
+workbook; only the consolidated workbook is the combined review deliverable.
+The standalone project and batch exporters are unchanged while this candidate
+undergoes review.
+
+Default comparisons use the native Pilbara inputs and confirmed typical-region
+evidence only. Supply reviewed `BatchSite` records with documented regional
+evidence for additional regions, using `sites=`, and optionally `methods=`,
+`aris=`, `nearby_km=`, and `basis=`. Site identifiers must exactly match the
+project, native inputs must agree, and held geometry cannot acquire region
+evidence. Default mode calculates applicable candidates; explicitly selected or
+nearby comparisons remain comparison-only. No region is inferred from a
+coordinate or missing metadata. Do not set an event basis without evidence.
+
+| Existing information | Consolidated sheet |
+| --- | --- |
+| Project regional summary, Flavell and RFFE summaries, batch results | Regional Flow Summary and one event-level Flow Results audit |
+| Batch charts and plot data | Flood Frequency Charts, linked directly to Flow Results |
+| Project method inventory and batch catalogue | Method Catalogue |
+| Batch published limits and individual event checks | Method Applicability |
+| Project held screening and batch failures | Flow Results, with original status, reason and source trace |
+| Project and batch trace | Calculation Trace; equal method-wide intermediates retain the batch event list |
+| Project and batch references | References; exact batch references grouped with original contexts |
+| Both data dictionaries | Data Dictionary, built from final sheet schemas |
+| Project inputs, detailed equations, RFFP diagnostic, RFFE requests and provenance | Catchments, Rainfall Inputs, existing applicable Flavell sheets, Method notes, Optional RFFP Max, RFFE Requests and Provenance |
+
+A matching catchment, method and original event must agree in numeric peak flow
+and annual probability (including blank versus numeric). Otherwise publication
+fails rather than substituting one workflow's result. Distinct status,
+qualification and source fields are retained. Non-Pilbara comparison methods
+retain their existing calculation trace and source references; the existing
+dedicated symbolic detail sheets are supplied for the reviewed Pilbara
+regressions. The flood-frequency chart uses actual, unrounded annual probability
+and excludes unknown probabilities and unavailable flows, not nominal event
+labels. The diagnostic RFFP maximum is not plotted as an independent flood
+estimation method.
+
+The consolidated output includes a SHA-256 manifest; all original source
+artifacts remain authoritative. Native desktop Excel, supported Windows
+runtimes and independent engineering acceptance remain separate gates. No design
+flow is automatically adopted.

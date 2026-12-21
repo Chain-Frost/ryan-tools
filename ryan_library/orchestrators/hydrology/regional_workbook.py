@@ -84,9 +84,10 @@ def _convention(m: MethodInfo, basis: Mapping[str, Basis]) -> str:
     return "partial (Poisson assumption)" if m.basis == "partial" else "unresolved ARI"
 
 
-def _tables(  # noqa: C901 - retain the benchmarked workflow order
+def comparison_tables(  # noqa: C901 - retain the benchmarked workflow order
     cases: Sequence[BatchSite], rows: Sequence[BatchRow], basis: Mapping[str, Basis], external: Sequence[AnnualPoint]
 ) -> tuple[Sheet, ...]:
+    """Prepare the batch tables once for standalone and consolidated reports."""
     catalogue = {key: method_info(key) for key in method_catalogue()}
     if any(key not in catalogue or value not in ("partial", "annual") for key, value in basis.items()):
         msg = "Invalid method frequency convention"
@@ -254,15 +255,19 @@ def _tables(  # noqa: C901 - retain the benchmarked workflow order
     return (*sheets, replace(dictionary_sheet(sheets, str), name="Data Dictionary"))
 
 
-def _charts(book: Any, points: tuple[Record, ...]) -> None:
+def add_frequency_charts(
+    target: Any,
+    data: Any,
+    groups: Mapping[str, Sequence[tuple[str, int, int]]],
+    *,
+    x_column: int,
+    y_column: int,
+    start_row: int,
+    labels: Mapping[str, str] | None = None,
+) -> None:
+    """Use the same native probability chart for either reviewed reporting workflow."""
     chart: Any = import_module("openpyxl.chart")
-    target = book.create_sheet("Charts", 1)
-    data = book["Plot Data"]
-    put(
-        target["A1"], "Comparison only. Unresolved ARIs and unavailable flows are omitted. See Results for conventions."
-    )
-    first = 2
-    for i, (cid, group) in enumerate(groupby(points, lambda p: p[0])):
+    for i, (cid, series) in enumerate(groups.items()):
         plot = chart.ScatterChart()
         plot.title = f"{cid} | Comparison only"
         plot.width, plot.height = 29, 13
@@ -274,17 +279,30 @@ def _charts(book: Any, points: tuple[Record, ...]) -> None:
         plot.y_axis.scaling.min = 0
         plot.y_axis.crosses = "max"
         plot.legend.position = "b"
-        for j, (method, series) in enumerate(groupby(group, lambda p: p[1])):
-            last = first + len(list(series)) - 1
-            x = chart.Reference(data, min_col=3, min_row=first, max_row=last)
-            y = chart.Reference(data, min_col=4, min_row=first, max_row=last)
-            line = chart.Series(y, x, title=str(method))
+        for j, (method, first, last) in enumerate(series):
+            x = chart.Reference(data, min_col=x_column, min_row=first, max_row=last)
+            y = chart.Reference(data, min_col=y_column, min_row=first, max_row=last)
+            line = chart.Series(y, x, title=(labels or {}).get(method, method))
             line.marker.symbol = ("circle", "diamond", "triangle", "square", "star", "plus", "x")[j % 7]
             line.marker.size = 7
             line.graphicalProperties.line.noFill = True
             plot.series.append(line)
+        target.add_chart(plot, f"A{start_row + i * 28}")
+
+
+def _charts(book: Any, points: tuple[Record, ...]) -> None:
+    target = book.create_sheet("Charts", 1)
+    put(
+        target["A1"], "Comparison only. Unresolved ARIs and unavailable flows are omitted. See Results for conventions."
+    )
+    groups: dict[str, list[tuple[str, int, int]]] = {}
+    first = 2
+    for cid, group in groupby(points, lambda p: p[0]):
+        for method, series in groupby(group, lambda p: p[1]):
+            last = first + len(list(series)) - 1
+            groups.setdefault(str(cid), []).append((str(method), first, last))
             first = last + 1
-        target.add_chart(plot, f"A{3 + i * 28}")
+    add_frequency_charts(target, book["Plot Data"], groups, x_column=3, y_column=4, start_row=3)
 
 
 def _verify_tables(path: Path, sheets: tuple[Sheet, ...]) -> None:
@@ -310,7 +328,7 @@ def write_comparisons(
     external: Sequence[AnnualPoint],
 ) -> None:
     """Publish a checked, non-overwriting comparison workbook via the shared exporter."""
-    sheets = _tables(cases, rows, basis, external)
+    sheets = comparison_tables(cases, rows, basis, external)
 
     def customise(book: Any) -> None:
         for sheet in sheets:
