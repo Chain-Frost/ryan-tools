@@ -1,0 +1,72 @@
+name: RORB installed-wheel compatibility
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/rorb-wheel-compatibility.yml
+      - pyproject.toml
+      - repo-scripts/smoke_test_installed_rorb.py
+      - ryan_library/functions/RORB/**
+      - ryan_library/orchestrators/rorb/**
+      - ryan_library/mcp/rorb.py
+      - ryan-scripts/RORB-python/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installed:
+    name: RORB wheel upgrade (Windows Python ${{ matrix.python-version }})
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.15']
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Build and verify the current-version wheel
+        shell: pwsh
+        run: |
+          git submodule update --init qgis-resources
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install --only-binary=:all: build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python repo-scripts/build_library.py --no-bump --skip-pip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --exit-code -- pyproject.toml
+      - name: Exercise retained pre-namespace installation and upgrades
+        shell: pwsh
+        run: |
+          $wheels = @(Get-ChildItem -LiteralPath dist -Filter "ryan_tools-*.whl" -File)
+          if ($wheels.Count -ne 1) { throw "Expected one verified Ryan Tools wheel." }
+          # Only dependencies used by the focused installed probe are needed here.
+          python -m pip install --only-binary=:all: pandas loguru "pyrorb==26.11.29.2"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install --no-deps $wheels[0].FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install --only-binary=:all: pyrorb
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from importlib.metadata import version; assert version('pyrorb') == '26.11.29.2'"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $probe = "$env:GITHUB_WORKSPACE/repo-scripts/smoke_test_installed_rorb.py"
+          Push-Location $env:RUNNER_TEMP
+          try {
+            python $probe --expect-unavailable
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -m pip install --only-binary=:all: "pyrorb==26.11.30.1"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python $probe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -m pip install --only-binary=:all: --upgrade pyrorb
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python $probe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }

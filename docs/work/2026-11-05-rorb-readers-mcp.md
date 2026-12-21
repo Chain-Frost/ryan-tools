@@ -33,6 +33,24 @@ comparison, copies of all 1,130 hydrograph CSVs were given matching temporary na
 and a plot from two original files. The PR for `refactor/449-rorb-script-readers` records Windows validation.
 No new CLI, dependency, MCP entry or package release is required for the reader APIs.
 
+## PyRORB installed-wheel compatibility — 2026-12-21
+
+[Issue #470](https://github.com/Chain-Frost/ryan-tools/issues/470) preserves the bare `pyrorb` requirement.
+The published 26.11.29.2 wheel contains the pre-namespace implementation and lacks the canonical reader,
+model and codec modules. The published 26.11.30.1 wheel is the first candidate containing those modules.
+The latest release checked on PyPI was 26.12.21.1.
+
+The focused Windows 3.11 and 3.15 workflow builds the Ryan Tools wheel and tests it from outside the checkout.
+It checks that a normal unconstrained `pip install pyrorb` retains an existing 26.11.29.2 installation
+and that Ryan Tools diagnoses the missing APIs. It then checks the reader exports' identity, valid and
+malformed batch and CSV inputs, and direct STM output after upgrading to 26.11.30.1 and the latest release.
+The workflow installs only dependencies needed by the probe alongside the Ryan Tools wheel.
+
+Both Windows endpoint jobs passed on PR #481 revision `ada49feb`. On each endpoint, pip retained 26.11.29.2
+without an explicit upgrade, the probe reported the missing APIs and upgrade command, and 26.11.30.1 and
+26.12.21.1 passed installed reader identity and the valid/malformed batch, CSV and direct STM probes.
+[Windows run receipt](https://github.com/Chain-Frost/ryan-tools/actions/runs/50773695448).
+
 ## Historical evidence (prior checkpoints)
 
 | Field | Value |

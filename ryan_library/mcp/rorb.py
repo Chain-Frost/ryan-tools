@@ -5,8 +5,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from ..functions.RORB.associations import associate_batch_csvs, compare_output_csv
-from ..functions.RORB.readers import MAX_FILE_BYTES, read_rorb_file
+from ..functions.RORB._pyrorb import PyRorbCompatibilityError, require_result_readers
 
 RORB_GUIDANCE_URI = "ryan-tools://guidance/rorb-readers"
 MAX_RESPONSE_CHARS = 60000
@@ -41,6 +40,10 @@ def inspect_rorb_file(
     if isinstance(limit, bool) or not 0 <= limit <= 20 or isinstance(offset, bool) or offset < 0:
         return {"error": "limit must be 0..20 and offset must be nonnegative"}
     try:
+        require_result_readers()
+        from ..functions.RORB.associations import associate_batch_csvs, compare_output_csv
+        from ..functions.RORB.readers import MAX_FILE_BYTES, read_rorb_file
+
         document = read_rorb_file(Path(file_path), encoding=encoding)
         if resolve_csv:
             document.sections.append(associate_batch_csvs(document))
@@ -113,12 +116,17 @@ def inspect_rorb_file(
         return result
     except StopIteration:
         return {"error": f"No section {section!r}; inspect without a section to list available sections"}
-    except (OSError, ValueError, LookupError) as exc:
+    except (OSError, ValueError, LookupError, PyRorbCompatibilityError) as exc:
         return {"error": str(exc)[:1000]}
 
 
 def rorb_reader_guidance_resource() -> str:
     """Describe supported inspection and the distinction between parsing and engine support."""
+    try:
+        from ..functions.RORB.readers import MAX_FILE_BYTES
+    except PyRorbCompatibilityError as exc:
+        return json.dumps({"tool": "inspect_rorb_file", "error": str(exc)})
+
     return json.dumps(
         {
             "tool": "inspect_rorb_file",
