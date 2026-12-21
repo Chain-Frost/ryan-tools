@@ -160,6 +160,33 @@ def test_additional_regional_method(tmp_path: Path) -> None:
         book.close()
 
 
+@pytest.mark.parametrize("typical", [True, False])
+def test_explicit_pilbara_coverage_must_match_sealed_project(tmp_path: Path, typical: bool) -> None:
+    with (FIXTURES / "catchments.csv").open(encoding="utf8", newline="") as stream:
+        node, held = list(csv.DictReader(stream))
+    if not typical:
+        node["region"] = "other"
+    source = tmp_path / "catchments.csv"
+    with source.open("w", encoding="utf8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(node))
+        writer.writeheader()
+        writer.writerows([node, held])
+    project = _project(tmp_path, source)
+    sites = [
+        replace(
+            site,
+            regions=(Region("flavell_pilbara", "Synthetic contradictory evidence", not typical, 0),)
+            if site.inputs.catchment_id == node["catchment_id"]
+            else (),
+        )
+        for site in pilbara_sites(project / "native_run" / "catchments.csv")
+    ]
+    output = tmp_path / "conflicting"
+    with pytest.raises(ValueError, match="Regional assessment disagrees with sealed Pilbara classification"):
+        export_consolidated(project, output, sites=sites, aris=(20,))
+    assert not output.exists()
+
+
 def test_default_project_publishes_one_workbook(tmp_path: Path) -> None:
     config = make_config(tmp_path, FIXTURES / "catchments.csv")
     path = run_project(config)

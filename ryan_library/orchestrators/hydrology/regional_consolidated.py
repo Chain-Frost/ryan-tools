@@ -16,7 +16,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
 
-from ...functions.hydrology.event_frequency import Basis
+from ...functions.hydrology.event_frequency import Basis, one_in_x_from_aep
 from ...functions.hydrology.regional_flow.methods import ARIS
 from ...functions.hydrology.regional_flow_reporting import excel
 from ...functions.hydrology.regional_flow_reporting.integration_review import review_sheets
@@ -58,14 +58,46 @@ def _key(row: Record) -> Key:
     return row["catchment_id"], row["method"], kind, row.get("source_event_value", row.get("aep_percent"))
 
 
-def _event(key: Key) -> str:
-    _, _, kind, value = key
+def _annual_interval(value: Cell) -> float | None:
     if isinstance(value, (float, int)) and not isinstance(value, bool):
-        if kind == "ARI_year":
-            return event_label(int(value))
-        if kind == "annual_AEP_percent" and value > 0:
-            return f"1 in {100 / value:g} years"
+        try:
+            return one_in_x_from_aep(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _event_interval(row: Record) -> float | None:
+    if row.get("source_trace_path") is not None:
+        return None  # Held screening records can contain rejected event values and kinds.
+    kind, value = row["source_event_kind"], row["source_event_value"]
+    if kind == "annual_AEP_percent":
+        return _annual_interval(value)
+    if (
+        kind == "ARI_year"
+        and isinstance(value, (float, int))
+        and not isinstance(value, bool)
+        and isfinite(value)
+        and 0 < value == int(value)
+    ):
+        return value
+    return None
+
+
+def _event(row: Record) -> str:
+    kind, value = row["source_event_kind"], row["source_event_value"]
+    interval = _event_interval(row)
+    if interval is not None:
+        return event_label(int(interval)) if kind == "ARI_year" else f"1 in {interval:g} years"
     return f"{kind}: {value}"
+
+
+def _chart_point(row: Record) -> bool:
+    return (
+        row.get("flow_m3s") is not None
+        and row.get("category") != "nearby"
+        and _annual_interval(row.get("aep_percent")) is not None
+    )
 
 
 def _project_results(project: dict[str, Sheet]) -> dict[Key, Record]:
@@ -139,7 +171,7 @@ def _merge_results(project: dict[str, Sheet], batch: dict[str, Sheet]) -> Sheet:
     for key, row in joined.items():
         row.setdefault("source_event_kind", key[2])
         row.setdefault("source_event_value", key[3])
-        row["event"] = _event(key)
+        row["event"] = _event(row)
         row["method_label"] = METHOD_LABELS.get(str(key[1]), str(key[1]).replace("_", " ") or "No candidate")
         row["status_label"] = (
             "Nearby comparison only"
@@ -152,13 +184,9 @@ def _merge_results(project: dict[str, Sheet], batch: dict[str, Sheet]) -> Sheet:
         key=lambda r: (
             str(r["catchment_id"]),
             str(r["method"]),
-            r.get("flow_m3s") is None or r.get("aep_percent") is None,
+            not _chart_point(r),
             str(r["source_event_kind"]),
-            (
-                100 / float(str(r["source_event_value"]))
-                if r["source_event_kind"] == "annual_AEP_percent"
-                else float(str(r.get("source_event_value") or 0))
-            ),
+            _event_interval(r) or 0.0,
         )
     )
     front = (
@@ -528,11 +556,7 @@ def _ranges(report: Report) -> dict[str, list[tuple[str, int, int]]]:
     groups: dict[str, list[tuple[str, int, int]]] = defaultdict(list)
     indexed = enumerate(records(result), excel.HEADER_ROW + 1)
     for (cid, method), members in groupby(indexed, lambda t: (t[1]["catchment_id"], t[1]["method"])):
-        valid = [
-            n
-            for n, r in members
-            if r["flow_m3s"] is not None and r["aep_percent"] is not None and r.get("category") != "nearby"
-        ]
+        valid = [n for n, r in members if _chart_point(r)]
         if valid:
             if valid != list(range(valid[0], valid[-1] + 1)):
                 msg = "Non-contiguous chart source"
@@ -646,6 +670,10 @@ def _bind_sites(
             raise ValueError(msg)
         if original is None:
             msg = "Missing sealed catchment"
+            raise ValueError(msg)
+        pilbara = next((r for r in site.regions if r.name == "flavell_pilbara"), None)
+        if pilbara is not None and pilbara.covers_catchment != (original.values.get("region") == "pilbara_typical"):
+            msg = "Regional assessment disagrees with sealed Pilbara classification"
             raise ValueError(msg)
         _check_shared_geometry(site, original.values)
         bound_sites.append(replace(site, inputs=replace(site.inputs, pilbara_site=original)))

@@ -246,3 +246,92 @@ def test_pilbara_fringe_keeps_native_refusal(tmp_path: Path) -> None:
         assert not book["Flood Frequency Charts"]._charts
     finally:
         book.close()
+
+
+def test_held_annual_events_retain_source_notation(tmp_path: Path) -> None:
+    source = FIXTURES / "catchments.csv"
+    with source.open(encoding="utf8", newline="") as stream:
+        node = next(csv.DictReader(stream))
+    cfg = make_config(tmp_path, source)
+    payload = read_json(cfg)
+    payload["requested_method_families"] = ["pilbara", "rffe", "arr1987"]
+
+    method = "ARR1987_PILBARA_IFM"
+    requests = tmp_path / "requests.json"
+    requested = (0, 2, 101)
+    requests.write_text(
+        json.dumps(
+            [
+                {
+                    "review": {
+                        **{k: node[k] for k in ("catchment_id", "geometry_source", "slope_method", "slope_source")},
+                        "regions": [],
+                        "quantities": {},
+                    },
+                    "method": method,
+                    "frequency": frequency,
+                    "frequency_kind": "annual_AEP_percent",
+                }
+                for frequency in requested
+            ]
+        ),
+        encoding="utf8",
+    )
+    payload["arr1987_requests"] = _pin(requests)
+    selection = tmp_path / "selection.json"
+    selection.write_text(
+        json.dumps(
+            {
+                "schema": "regional-selection-v1",
+                "nearby_km": 0,
+                "sites": [
+                    {
+                        "catchment_id": "NODE",
+                        "regions": [_region("flavell_pilbara"), _region("pilbara")],
+                        "arr1987": {
+                            "physical_class": "loam",
+                            "physical_evidence": "Synthetic",
+                            "mar_basis": "ARR1987_chart",
+                            "mar_source": "Synthetic",
+                        },
+                    },
+                    {"catchment_id": "HELD", "regions": []},
+                ],
+            }
+        ),
+        encoding="utf8",
+    )
+    payload["regional_selection"] = _pin(selection)
+    cfg.write_text(json.dumps(payload), encoding="utf8")
+
+    output = run_project(cfg)
+    book = dependencies().load_workbook(output / "excel" / "regional_hydrology_consolidated.xlsx")
+    try:
+        results = [
+            row
+            for row in workbook_records(book, "Flow Results")
+            if row["Catchment"] == "NODE" and row["Method ID"] == method
+        ]
+        held = {row["Source event value"]: row for row in results if row["Record origin"] == "Held screening"}
+        assert set(held) == set(requested)
+        for frequency, row in held.items():
+            assert row["Event"] == f"annual_AEP_percent: {frequency}"
+            assert row["Source event kind"] == "annual_AEP_percent"
+            assert row["Status code"] == "UNSUPPORTED_EVENT"
+            assert row["Annual AEP (%)"] is None
+            assert row["Peak flow (m³/s)"] is None
+        calculated = next(row for row in results if row["Event"] == "1 in 50 years")
+        assert calculated["Source event kind"] == "ARI_year"
+        assert calculated["Source event value"] == 50
+        assert calculated["Peak flow (m³/s)"] > 0
+        summary = next(
+            row
+            for row in workbook_records(book, "Regional Flow Summary")
+            if row["Catchment"] == "NODE" and row["Event"] == "1 in 50 years"
+        )
+        assert summary["ARR1987 PILBARA IFM (m³/s)"] == calculated["Peak flow (m³/s)"]
+        charts = book["Flood Frequency Charts"]._charts
+        assert len(charts) == 1
+        assert len(charts[0].series) == 2  # Both native Flavell series have a resolved annual probability.
+    finally:
+        book.close()
