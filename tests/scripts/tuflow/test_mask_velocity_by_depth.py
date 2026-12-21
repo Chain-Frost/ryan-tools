@@ -122,3 +122,16 @@ def test_velocity_rerun_and_failed_inputs(tmp_path: Path) -> None:
     (tmp_path / "A_V_Max_original.tif").write_bytes(initial)
     assert not module.process_velocity_file(v, d, 0.05, "A", overwrite=True)
     assert out.read_bytes() == before
+
+
+def test_uppercase_extension_and_embedded_velocity_token(tmp_path: Path) -> None:
+    module = _load_mask_velocity_by_depth()
+    v = tmp_path / "A_V_Max_B_V_Max.TIF"
+    d = tmp_path / "A_V_Max_B_d_HR_Max.TIF"
+    _grid(v, [0, 5, 7])
+    _grid(d, [1, 0, 0.125])
+    assert module.derive_depth_path(v) == d
+    assert module.process_root(tmp_path, 0.125)
+    out = tmp_path / "A_V_Max_B_V_Max_display.tif"
+    np.testing.assert_equal(read_masked_raster_band(out).data, [[0, 0, 7]])
+    np.testing.assert_equal(read_masked_raster_band(out, band=2).data, [[1, 2, 1]])

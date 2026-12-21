@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 from collections.abc import Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -38,7 +39,8 @@ LOG_FILE: Path | None = None
 
 
 def derive_depth_path(velocity_path: Path) -> Path:
-    return velocity_path.with_name(velocity_path.name.removesuffix("_V_Max.tif") + "_d_HR_Max.tif")
+    prefix = velocity_path.stem[: -len("_V_Max")]
+    return velocity_path.with_name(f"{prefix}_d_HR_Max{velocity_path.suffix}")
 
 
 def _read_values(dataset: rasterio.io.DatasetReader) -> np.ndarray:
@@ -141,6 +143,9 @@ def process_velocity_file(
             _check_destination(output, overwrite=overwrite)
             if overwrite and output.exists():
                 staged.replace(output)
+            elif os.name == "nt":
+                # Windows rename refuses existing targets, even on shares without hard links.
+                staged.rename(output)
             else:
                 output.hardlink_to(staged)
         logger.success("[{}] Wrote {} with {} covered cells.", aep_label, output, int(valid.sum()))
@@ -153,7 +158,7 @@ def process_velocity_file(
 def process_root(
     root: Path, threshold: float, *, velocity_threshold: float = VELOCITY_THRESHOLD, overwrite: bool = OVERWRITE
 ) -> bool:
-    files = sorted(root.expanduser().absolute().glob("*_V_Max.tif"))
+    files = sorted(root.expanduser().absolute().glob("*_V_Max.[tT][iI][fF]"))
     if not files:
         logger.error("No *_V_Max.tif rasters in {}", root)
         return False
