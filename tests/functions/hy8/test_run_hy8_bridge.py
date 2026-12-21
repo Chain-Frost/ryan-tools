@@ -3,6 +3,7 @@
 # Unit tests intentionally exercise the implementation helpers under test.
 # pyright: reportPrivateUsage=false
 
+from math import isclose
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -184,6 +185,105 @@ def test_maximums_project_constant_roadway_roundtrip(
     reloaded.assert_valid()
     saved = reloaded.crossings[0].roadway
     assert saved.shape == RoadwayShape.CONSTANT
-    assert saved.width == pytest.approx(width)
-    assert saved.stations == pytest.approx(roadway.stations)
-    assert saved.elevations == pytest.approx(roadway.elevations)
+    assert isclose(saved.width, width, abs_tol=2e-7)
+    assert all(isclose(x, y, abs_tol=2e-7) for x, y in zip(saved.stations, roadway.stations, strict=True))
+    assert all(isclose(x, y, abs_tol=2e-7) for x, y in zip(saved.elevations, roadway.elevations, strict=True))
+
+
+def _box(**overrides: object) -> dict[str, object]:
+    return {
+        "internalName": "EXG_1pc",
+        "Chan ID": "Box1",
+        "Q": 0.001,
+        "DS_h": 0.0,
+        "DS Invert": 0.0,
+        "US Invert": 0.2,
+        "Height": 1.2,
+        "Length": 30.0,
+        "Type": "R",
+        "Flags": "Other",
+        "Diam_Width": 3.0,
+        "Num_barrels": 2.0,
+        "n or Cd": 0.013,
+        "pBlockage": 0,
+        **overrides,
+    }
+
+
+def test_box_geometry_small_design_flow_and_notes_round_trip(tmp_path: Path) -> None:
+    project = run_hy8_bridge.maximums_dataframe_to_project(pd.DataFrame([_box()]), project_title="Test")
+    assert project.crossings[0].flow.design == 0.001
+    path = Hy8FileWriter(project).write(tmp_path / "box.hy8")
+    stored = load_project_from_hy8(path)
+    stored.assert_valid()
+    crossing = stored.crossings[0]
+    assert isclose(crossing.flow.design, 0.001, abs_tol=2e-8)
+    assert crossing.tailwater.invert_elevation == crossing.tailwater.constant_elevation == 0
+    barrel = crossing.culverts[0]
+    assert isclose(barrel.span, 3.0, abs_tol=2e-7)
+    assert isclose(barrel.rise, 1.2, abs_tol=2e-7)
+    assert isclose(barrel.outlet_invert_station, 30.0, abs_tol=2e-7)
+    assert barrel.number_of_barrels == 2
+    assert barrel.manning_n_top == 0.013
+    assert "internalName=EXG_1pc" in crossing.notes
+    assert "material=CONCRETE (configured default)" in crossing.notes
+    assert "barrels=2 (source)" in crossing.notes
+    assert "Q=0.001 m3/s (design)" in crossing.notes
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("Length", None),
+        ("Length", 0),
+        ("Length", float("inf")),
+        ("US Invert", -99999),
+        ("DS_h", -1),
+        ("Q", float("inf")),
+        ("Q", 1e-10),
+        ("Diam_Width", None),
+        ("Width", 4),
+        ("Type", "X"),
+        ("Material", "unknown"),
+        ("Inlet Configuration", "unknown"),
+        ("Num_barrels", 1.5),
+        ("Num_barrels", 0),
+        ("Num_barrels", "bad"),
+        ("n or Cd", -1),
+        ("pBlockage", 25),
+        ("pBlockage", "category"),
+    ],
+)
+def test_project_refuses_incomplete_or_unrepresentable_rows(key: str, value: object) -> None:
+    bad = _box(**{"Chan ID": "Bad", key: value})
+    with pytest.raises(ValueError):
+        run_hy8_bridge.maximums_dataframe_to_project(pd.DataFrame([_box(), bad]), project_title="Test")
+
+
+def test_explicit_circle_material_inlet_and_default_roughness() -> None:
+    row = _box(
+        Type="C",
+        Diam_Width=1.2,
+        Material="RCP",
+        **{"n or Cd": None, "Inlet Configuration": "grooved-end-projecting"},
+    )
+    project = run_hy8_bridge.maximums_dataframe_to_project(pd.DataFrame([row]), project_title="Test")
+    crossing = project.crossings[0]
+    assert "material=CONCRETE (source)" in crossing.notes
+    assert "inlet=grooved-end-projecting (source)" in crossing.notes
+    assert "(HY-8 default)" in crossing.notes
+
+
+def test_explicit_width_alias_and_unambiguous_area_count() -> None:
+    row = _box(Diam_Width=None, Width=3.0, Num_barrels=None, Area_Culv=10.8)
+    project = run_hy8_bridge.maximums_dataframe_to_project(pd.DataFrame([row]), project_title="Test")
+    assert project.crossings[0].culverts[0].number_of_barrels == 3
+    assert "barrels=3 (derived Area_Culv)" in project.crossings[0].notes
+    row["Area_Culv"] = 9
+    with pytest.raises(ValueError, match="ambiguous Area_Culv"):
+        run_hy8_bridge.maximums_dataframe_to_project(pd.DataFrame([row]), project_title="Test")
+
+
+def test_project_rejects_ambiguous_names() -> None:
+    with pytest.raises(ValueError, match="Duplicate HY-8 crossing"):
+        run_hy8_bridge.maximums_dataframe_to_project(pd.DataFrame([_box(), _box()]), project_title="Test")

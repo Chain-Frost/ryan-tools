@@ -2,6 +2,31 @@
 
 The RORB folder contains standalone or library-backed utilities for RORB storm data, hydrographs, calibration, and model results. Scripts retain their individual input/output contracts. See the [script selection guide](../README.md).
 
+## Peak summaries and hydrographs
+
+The normal Ryan Tools installation includes PyRORB. Both scripts use its
+[readers](../../ryan_library/functions/RORB/README.md) for recognised RORBWin reports.
+The reader limit is 32 MiB per file. Check the diagnostics and file counts when combining
+runs. An invalid run table or hydrograph data series is skipped as a unit so that a missing
+row cannot silently change a median or a plotted series.
+
+- [rorb-peaks_v2.py](rorb-peaks_v2.py) scans beneath its own folder and writes
+  `processed_output.csv` there. PyRORB reads native batch summaries. Ryan Tools groups by
+  printed duration and frequency, keeping EY and percent labels distinct. For each site
+  it selects the upper middle peak and its temporal pattern (sixth in ascending order
+  for ten patterns). This is a reporting convention specific to this script. Missing
+  routing parameters stay absent. Extracts without the batch banner still use the
+  historical fixed marker and double-space layout.
+- [hydrograph_extract_rorb_csv.py](hydrograph_extract_rorb_csv.py) uses the PyRORB
+  hydrograph records directly because the closure-analysis adapter drops `Inc`.
+  It preserves each source increment and time in hours. Filename filters, series selection,
+  Excel export and plotting remain local. The historical two-line project preambles and
+  nonstandard headings still use pandas. Use `--input-directory PATH --no-pause` for
+  a headless run with the configured selections.
+
+Copies run without PyRORB use the older parsing rules and lack the native reader checks.
+Use the normal installation for validated inputs.
+
 ## RORB command-line calibration
 
 [rorb_calibrate.py](rorb_calibrate.py) is a maintained **standalone, locally validated prototype** generalised from an older Pilgangoora parameter-sweep script. It requires a locally installed and licensed version of RORB_CMD.exe; RORB_CMD is **not** distributed with ryan-tools. The original project .catg/.stm files and results are not committed.
@@ -229,6 +254,12 @@ still supports the original no-argument editable row-range batch and `*_Rainfall
 presentation output with source/row metadata. Its legacy initial-bin combination and
 coercion of malformed numbers to zero are retained for compatibility only. **Do not use
 those presentation CSVs as qualified TUFLOW STEPPED boundaries.**
+
+For example, three printed subarea depths of 3, 0.25 and 1.25 mm starting at 0.250 h
+with 0.125 h increments produce different clocks. The presentation combines the first
+two values at 0.375 h and ends at 0.625 h. The boundary writes 3 mm at 0.375 h,
+0.25 mm at 0.500 h and 1.25 mm at 0.625 h, then a zero at 0.750 h. PyRORB requires
+a complete valid section for this export and rejects malformed depths.
 
 For a new metric boundary, use the published PyRORB exporter explicitly with a release that provides
 the canonical `pyrorb` import namespace and this API:
