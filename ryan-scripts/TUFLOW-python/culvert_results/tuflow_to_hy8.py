@@ -2,22 +2,24 @@
 
 Converts TUFLOW culvert maximums exports into an HY-8 project file.
 
-Note:
-    This bridge has a known limitation where it primarily supports mapping
-    circular ("C") and rectangular ("R") box culverts. Other shapes may require
-    manual adjustment in HY-8 after export.
+Export unblocked circular and rectangular crossings in SI units. Inspect
+crossing notes for assumptions before using the screening model. An existing
+project is preserved. Example from a folder containing the copied wrapper:
+
+    python tuflow_to_hy8.py -i Maximums.csv -o review.hy8 --no-pause
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 from pathlib import Path
 
 import pandas as pd
 from loguru import logger
 from run_hy8 import Hy8FileWriter, Hy8Project
 
-WRAPPER_VERSION = "2026-11-07.1"
+WRAPPER_VERSION = "2026-12-21.1"
 
 CONSOLE_LOG_LEVEL = "INFO"
 WORKING_DIR: Path = Path(__file__).absolute().parent
@@ -70,7 +72,14 @@ def main(
 
     try:
         logger.info("Reading TUFLOW culvert maximums from {}...", input_csv)
-        df = pd.read_csv(input_csv)
+        with input_csv.open(encoding="utf-8-sig", newline="") as stream:
+            header = next(csv.reader(stream))
+            if len(set(header)) != len(header):
+                msg = "Duplicate Maximums CSV column names"
+                raise ValueError(msg)
+            stream.seek(0)
+            df = pd.read_csv(stream, dtype=str, keep_default_na=False)
+        logger.warning("Screening export. Review the assumed roadway, material, inlet and losses in crossing notes.")
 
         logger.info("Converting DataFrame to HY-8 project...")
         hy8_project: Hy8Project = maximums_dataframe_to_project(
@@ -79,7 +88,7 @@ def main(
         )
 
         logger.info("Saving HY-8 project to {}...", output_hy8)
-        written_path: Path = Hy8FileWriter(hy8_project).write(output_hy8)
+        written_path: Path = Hy8FileWriter(hy8_project).write(output_hy8, overwrite=False)
         logger.success("Successfully generated {}", written_path)
 
     except Exception:
@@ -104,7 +113,7 @@ def _parse_cli_arguments() -> tuple[argparse.Namespace, CommonWrapperOptions]:
         "--output-hy8",
         type=Path,
         required=True,
-        help="Path to save the generated .hy8 project file.",
+        help="New .hy8 project path. Existing files are refused.",
     )
     parser.add_argument(
         "-t",
