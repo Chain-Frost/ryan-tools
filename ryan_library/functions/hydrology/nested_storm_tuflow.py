@@ -11,10 +11,37 @@ from math import fsum, isfinite
 from pathlib import Path
 from typing import Literal
 
+from ..file_publication import staged_new_output
+from ..file_verification import hash_file, is_junction
 from .nested_storms import StormResult, write_tuflow_csv
 
 RainKind = Literal["gross", "excess"]
 _TOKEN = re.compile(r"[A-Za-z0-9_]{1,100}")
+
+
+_CONTROL_FILES = {"bc_dbase.csv", "Event_File.tef", "rainfall_losses.trd"}
+
+
+def column_bundle_files(boundaries: Mapping[str, Mapping[str, StormResult]]) -> set[str]:
+    """Return the exact relative filenames planned for a column bundle."""
+    return _CONTROL_FILES | {f"{name}.csv" for name in boundaries}
+
+
+def check_storm_files(folder: Path, expected: set[str]) -> None:
+    """Reject missing, empty, linked or unexpected outputs before publishing a storm run."""
+    actual: set[str] = set()
+    for path in folder.rglob("*"):
+        if path.is_symlink() or is_junction(path) or (not path.is_dir() and not path.is_file()):
+            msg = f"Unexpected storm output type: {path}"
+            raise OSError(msg)
+        if path.is_file():
+            if not path.stat().st_size:
+                msg = f"Empty storm output: {path}"
+                raise OSError(msg)
+            actual.add(path.relative_to(folder).as_posix())
+    if actual != expected:
+        msg = f"Incomplete storm inventory: missing {sorted(expected - actual)}, unexpected {sorted(actual - expected)}"
+        raise OSError(msg)
 
 
 def _loss_values(storm: StormResult, kind: RainKind) -> tuple[float, float]:
@@ -118,21 +145,23 @@ def write_tuflow_bundle(folder: Path, storms: Mapping[str, StormResult], *, boun
     the Python crossing-bin convention.
     """
     _validate_bundle(storms, boundary_name, kind)
-    manifest = {
+    manifest: dict[str, object] = {
         "rainfall_kind": kind,
         "boundary_name": boundary_name,
         "native_qualified": False,
         "events": {name: _event_manifest(storm, kind) for name, storm in storms.items()},
     }
-    encoded = json.dumps(manifest, indent=2, allow_nan=False) + "\n"
-    folder.mkdir(exist_ok=False)
-    inflow = folder / "rf_inflow"
-    inflow.mkdir()
-    for name, storm in storms.items():
-        write_tuflow_csv(inflow / f"rain_{name}.csv", {"Rainfall": storm}, kind=kind)
-    _write_controls(folder, storms, boundary_name, kind)
-    with (folder / "manifest.json").open("x", encoding="utf-8") as stream:
-        stream.write(encoded)
+    expected = _CONTROL_FILES | {f"rf_inflow/rain_{name}.csv" for name in storms}
+    with staged_new_output(folder) as staged:
+        inflow = staged / "rf_inflow"
+        inflow.mkdir(parents=True)
+        for name, storm in storms.items():
+            write_tuflow_csv(inflow / f"rain_{name}.csv", {"Rainfall": storm}, kind=kind)
+        _write_controls(staged, storms, boundary_name, kind)
+        check_storm_files(staged, expected)
+        manifest["sha256"] = {name: hash_file(staged / name).hex() for name in sorted(expected)}
+        with (staged / "manifest.json").open("x", encoding="utf-8") as stream:
+            stream.write(json.dumps(manifest, indent=2, allow_nan=False) + "\n")
 
 
 def validate_column_bundle(boundaries: Mapping[str, Mapping[str, StormResult]], *, kind: RainKind) -> None:
@@ -162,6 +191,12 @@ def write_column_bundle(folder: Path, boundaries: Mapping[str, Mapping[str, Stor
     losses; differing gross loss values are rejected, not mapped to materials.
     """
     validate_column_bundle(boundaries, kind=kind)
+    with staged_new_output(folder) as staged:
+        _write_columns(staged, boundaries, kind)
+        check_storm_files(staged, column_bundle_files(boundaries))
+
+
+def _write_columns(folder: Path, boundaries: Mapping[str, Mapping[str, StormResult]], kind: RainKind) -> None:
     folder.mkdir(exist_ok=False)
     first = next(iter(boundaries.values()))
     for boundary, storms in boundaries.items():
