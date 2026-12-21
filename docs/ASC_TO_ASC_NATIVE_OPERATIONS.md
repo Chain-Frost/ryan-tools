@@ -148,6 +148,16 @@ finite-value check; an explicitly masked numeric value is not data. An entirely
 dry area with NoData in *every* input cannot be distinguished from an
 outside-model cell using result rasters alone and remains NoData.
 
+For maximums, statistics, differences and wet/dry classifications, the value
+raster normally keeps the first input's finite NoData sentinel (or `-9999` when
+the input has no finite sentinel). The affected raster uses NaN for NoData if
+the output type cannot represent that sentinel or GDAL's NoData mask would
+classify a valid stored result as the sentinel. This preserves valid zeros,
+other sentinel-valued results and the associated source IDs. Rasterio
+and GDAL readers can use the reopened band mask or a NaN-aware NoData check.
+Each output makes this choice independently, including the separate wet/dry
+raster. Source-ID rasters always use ID `0` for NoData.
+
 ## Executable comparison
 
 `run_asc_to_asc_job()` requires an executable only for that explicit call. It
