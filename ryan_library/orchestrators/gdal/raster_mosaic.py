@@ -16,7 +16,8 @@ from pathlib import Path
 
 from loguru import logger
 
-from ryan_library.functions.gdal.raster_processing import (
+from ...functions.gdal.raster_grid import validate_same_grid
+from ...functions.gdal.raster_processing import (
     DEFAULT_OVERVIEW_LEVELS,
     OverviewResampling,
     RasterProfile,
@@ -47,6 +48,10 @@ def create_grouped_mosaics(
     group ``01_DEV_d_HR_Max``. The resulting file is named
     ``merged_01_DEV_d_HR_Max.tif``.
 
+    Every group is checked for a shared north-up grid before any output or
+    overview is created or refreshed. To mosaic mixed grids, first warp the
+    tiles to a common CRS, origin and pixel size using an explicit resampler.
+
     Args:
         directory: Root searched recursively for GeoTIFF tiles; outputs are
             also written here.
@@ -61,6 +66,9 @@ def create_grouped_mosaics(
 
     Returns:
         Paths to the merged GeoTIFF outputs.
+
+    Raises:
+        ValueError: If any group contains incompatible raster grids.
     """
     directory = directory.absolute()
     files = sorted(
@@ -72,6 +80,9 @@ def create_grouped_mosaics(
     if not groups:
         logger.warning(f"No matching GeoTIFF groups found in: {directory}")
         return []
+
+    for group_files in groups.values():
+        validate_same_grid(group_files)
 
     concurrency = plan_gdal_concurrency(len(groups), workers)
     logger.info(

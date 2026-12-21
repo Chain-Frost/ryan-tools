@@ -236,6 +236,28 @@ overviews. Review representative filenames and the one-based field-removal rule 
 python build_VRT.py "D:\Model\Results" --remove-field 2 --suffixes d_HR_Max h_HR_Max V_Max DEM_Z_HR
 ```
 
+Check each group's source grid before processing. The grouped workflow expects north-up tiles in one CRS with
+matching cell dimensions. Tile origins may differ by whole pixels along each axis. A half-cell shift can duplicate
+an edge value during mosaicking. The grid check runs before any group is published. If all tiles lack a CRS, verify
+their common local coordinate system independently.
+
+When grids differ, select a target CRS, cell size, origin, extent, NoData rule and resampling method explicitly.
+Warp to new files on that grid, inspect seams and coverage, then group the new files. The wrapper's
+`--resampling` setting controls overviews only.
+
+### File geodatabase delivery
+
+Use a fresh destination for each delivery. For example, run
+
+```powershell
+python convert_gdb_to_gpkg.py -i "D:\GIS\source.gdb" -o "D:\GIS\review-02" -f gpkg --single-database --no-pause
+```
+
+An existing output stays untouched. Review `skipped_outputs` in the export summary even if the command succeeds.
+A skip leaves the file unchecked. An unrelated or corrupt database can occupy the intended path. Reconcile each
+source layer against the intended output, including feature IDs, counts, geometry, CRS, attributes and NULLs.
+Check database integrity separately. If any check fails, export to a new directory and repeat the comparison.
+
 ### Metadata, footprints, and point clouds
 
 `gdal_set_nodata.py` edits NoData metadata in the source rasters in place. It does not recalculate or replace pixel

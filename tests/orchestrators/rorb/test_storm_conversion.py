@@ -44,6 +44,38 @@ def test_single_file_prepares_correct_storm_without_writing(tmp_path: Path) -> N
     assert not target.exists()
 
 
+def test_pyrorb_gross_preflight_in_single_and_batch_modes(tmp_path: Path) -> None:
+    table = _table(tmp_path / "critical.csv", "QA,01.00p,00060m,TP07")
+    bc = tmp_path / "bc"
+    bc.mkdir()
+    csv_path = bc / "QA_RF_01.00p00060m.csv"
+    csv_path.write_text("Time_hours,Catchment_mm\n0,0\n0.25,0\n0.5,5\n0.75,0\n1,3\n1.25,0\n", encoding="utf-8")
+    output_dir = tmp_path / "output"
+    single = prepare_single(
+        csv_path,
+        column="Catchment_mm",
+        model_name="QA",
+        output_dir=output_dir,
+        output_name="Storm_QA_01p_60m_tp07.stm",
+        gross_rainfall=True,
+    )
+    plan = prepare_batch(
+        table,
+        bc_database=bc,
+        output_dir=output_dir,
+        model_name="QA",
+        input_template="{model}_RF_{aep}{duration}.csv",
+        column_template="Catchment_mm",
+        gross_rainfall=True,
+    )
+    assert not plan.errors
+    assert len(plan.jobs) == 1
+    assert plan.jobs[0].stm_text == single.stm_text
+    assert "\n0.25,200,1,1,0,-99\n" in single.stm_text
+    assert "\n0,4\nPluviograph 1\n0\n5\n0\n3\n-99\n" in single.stm_text
+    assert not output_dir.exists()
+
+
 def test_batch_preflights_and_uses_configured_input_layout(tmp_path: Path) -> None:
     table = _table(tmp_path / "critical.csv", "GD08,01.00p,00120m,TP07", ",,,")
     bc = tmp_path / "TUFLOW_MLGD" / "bc_dbase"
