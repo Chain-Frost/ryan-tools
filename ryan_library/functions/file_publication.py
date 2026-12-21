@@ -33,6 +33,17 @@ def _publish_new_path(stage: Path, destination: Path) -> None:
             error = ctypes.get_errno()
             raise OSError(error, os.strerror(error), str(destination))
         return
+    if sys.platform == "darwin":
+        renamex_np: Any = getattr(ctypes.CDLL(None, use_errno=True), "renamex_np", None)
+        if renamex_np is None:
+            raise OSError(errno.ENOTSUP, "Atomic no-clobber rename is unavailable")
+        renamex_np.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+        renamex_np.restype = ctypes.c_int
+        # Darwin <sys/stdio.h> defines RENAME_EXCL as 0x00000004.
+        if renamex_np(os.fsencode(stage), os.fsencode(destination), 0x00000004) != 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error), str(destination))
+        return
     raise OSError(errno.ENOTSUP, "Atomic no-clobber rename is unavailable on this OS")
 
 
