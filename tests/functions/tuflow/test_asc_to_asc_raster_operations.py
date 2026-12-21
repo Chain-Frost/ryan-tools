@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import csv
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from functools import partial
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -12,10 +13,13 @@ import numpy.typing as npt
 import pytest
 import rasterio
 from rasterio.transform import from_origin
+from rasterio.windows import Window
 
 from ryan_library.functions.tuflow import asc_to_asc_raster_operations as raster_operations
 from ryan_library.functions.tuflow.asc_to_asc_raster_operations import compute_stat, flatten_nested_source_provenance
 from ryan_library.functions.tuflow.asc_to_asc_runner import RasterOperationJob, run_python_raster_job
+from ryan_library.orchestrators.tuflow.asc2asc_max_by_search import MaxSearch
+from ryan_library.orchestrators.tuflow.asc2asc_max_by_search import discover_max_jobs as discover_search_jobs
 from ryan_library.orchestrators.tuflow.asc2asc_mean_then_max_by_search import (
     ParsedRaster,
     discover_max_jobs,
@@ -30,7 +34,7 @@ class _Compression(Protocol):
 
 
 class _RasterWriter(Protocol):
-    def write(self, data: npt.NDArray[np.float32], indexes: int) -> None: ...
+    def write(self, data: npt.NDArray[np.float32 | np.float64], indexes: int) -> None: ...
 
     def write_mask(self, mask: npt.NDArray[np.uint8]) -> None: ...
 
@@ -39,29 +43,42 @@ class _RasterWriter(Protocol):
 
 class _RasterReader(Protocol):
     compression: _Compression | None
+    crs: object
     dtypes: tuple[str, ...]
+    nodata: float
+    transform: object
 
     def read(self, indexes: int) -> npt.NDArray[np.float32]: ...
 
     def read_masks(self, indexes: int) -> npt.NDArray[np.uint8]: ...
 
+    def tags(self, *, ns: str) -> dict[str, str]: ...
+
     def close(self) -> None: ...
 
 
-def _write_raster(path: Path, values: list[float]) -> None:
-    data = np.asarray([values], dtype=np.float32)
+def _write_raster(
+    path: Path,
+    values: list[float] | list[list[float]],
+    *,
+    nodata: float | None = NODATA,
+    dtype: str = "float32",
+    driver: str = "GTiff",
+) -> None:
+    data = np.atleast_2d(np.asarray(values, dtype=dtype))
     destination = cast(
         "_RasterWriter",
         rasterio.open(
             path,
             "w",
-            driver="GTiff",
+            driver=driver,
             width=data.shape[1],
             height=data.shape[0],
             count=1,
-            dtype="float32",
-            transform=from_origin(0.0, 1.0, 1.0, 1.0),
-            nodata=NODATA,
+            dtype=dtype,
+            crs="EPSG:28350" if driver == "GTiff" else None,
+            transform=from_origin(300000, 7500000, 1, 1),
+            nodata=nodata,
         ),
     )
     try:
@@ -78,6 +95,14 @@ def _read_raster(path: Path) -> npt.NDArray[np.float32]:
         source.close()
 
 
+def _statistic_tags(path: Path) -> dict[str, str]:
+    source = cast("_RasterReader", rasterio.open(path))
+    try:
+        return source.tags(ns="ryan_tools")
+    finally:
+        source.close()
+
+
 def _compression(path: Path) -> str | None:
     source = cast("_RasterReader", rasterio.open(path))
     try:
@@ -90,6 +115,18 @@ def _raster_dtype(path: Path) -> str:
     source = cast("_RasterReader", rasterio.open(path))
     try:
         return source.dtypes[0]
+    finally:
+        source.close()
+
+
+def _assert_value_output(path: Path, expected: list[list[float]], masks: list[list[int]], *, nodata: float) -> None:
+    source = cast("_RasterReader", rasterio.open(path))
+    try:
+        np.testing.assert_equal(source.nodata, nodata)
+        np.testing.assert_array_equal(source.read(1), expected)
+        np.testing.assert_array_equal(source.read_masks(1), masks)
+        assert source.transform == from_origin(300000, 7500000, 1, 1)
+        assert str(source.crs) == "EPSG:28350"
     finally:
         source.close()
 
@@ -341,6 +378,13 @@ def test_compute_stat_can_write_arithmetic_mean(tmp_path: Path) -> None:
     )
 
     np.testing.assert_array_equal(_read_raster(output), np.asarray([[3.0, 12.0]], dtype=np.float32))
+    assert _statistic_tags(output) == {
+        "statistic": "arithmetic_mean",
+        "value_method": "arithmetic_mean",
+        "source_selection": "none",
+        "ties": "higher_value_then_first_input",
+        "nodata_policy": "require_all",
+    }
 
 
 def test_compute_stat_can_use_asc_to_asc_mean_selection(tmp_path: Path) -> None:
@@ -364,20 +408,36 @@ def test_compute_stat_can_use_asc_to_asc_mean_selection(tmp_path: Path) -> None:
     # the lowest contributing value at or above that mean.
     np.testing.assert_array_equal(_read_raster(output), np.asarray([[5.0, 5.0]], dtype=np.float32))
     np.testing.assert_array_equal(_read_raster(tmp_path / "mean_src.tif"), np.asarray([[3, 3]], dtype=np.int32))
+    assert _statistic_tags(output) == {
+        "statistic": "arithmetic_mean",
+        "value_method": "arithmetic_mean",
+        "source_selection": "lowest_value_at_or_above_mean",
+        "ties": "first_input_with_selected_value",
+        "nodata_policy": "require_all",
+    }
 
 
 def test_compute_stat_uses_upper_median_for_even_contributors(tmp_path: Path) -> None:
     inputs: list[str] = []
-    for index, value in enumerate([1.0, 3.0, 7.0, 9.0], start=1):
+    for index, values in enumerate([[1.0, 3.0], [3.0, 3.0], [7.0, 3.0], [9.0, 9.0]], start=1):
         input_path = tmp_path / f"input_{index}.tif"
-        _write_raster(input_path, [value])
+        _write_raster(input_path, values)
         inputs.append(str(input_path))
     output = tmp_path / "median.tif"
 
     compute_stat("-statMedian", inputs, str(output), write_source=True)
 
-    np.testing.assert_array_equal(_read_raster(output), np.asarray([[7.0]], dtype=np.float32))
-    np.testing.assert_array_equal(_read_raster(tmp_path / "median_src.tif"), np.asarray([[3]], dtype=np.int32))
+    np.testing.assert_array_equal(_read_raster(output), [[7.0, 3.0]])
+    # The tied value in the second cell keeps the contributor at the selected rank.
+    np.testing.assert_array_equal(_read_raster(tmp_path / "median_src.tif"), [[3, 3]])
+    assert _statistic_tags(output) == {
+        "statistic": "upper_median",
+        "value_method": "upper_middle_value",
+        "source_selection": "upper_middle_rank",
+        "ties": "stable_input_order_at_selected_rank",
+        "nodata_policy": "require_all",
+    }
+    assert not list(tmp_path.glob("*.aux.xml"))
 
 
 def test_compute_stat_writes_source_ids_and_legend(tmp_path: Path) -> None:
@@ -429,6 +489,26 @@ def test_compute_stat_source_ids_follow_closest_mean_and_nodata_policy(tmp_path:
     # 4 is nearest to 16/3; the equal-distance 4/8 tie selects the higher value.
     np.testing.assert_array_equal(_read_raster(output), np.asarray([[4.0, 8.0, NODATA]], dtype=np.float32))
     np.testing.assert_array_equal(_read_raster(tmp_path / "mean_src.tif"), np.asarray([[2, 3, 0]], dtype=np.int32))
+    assert _statistic_tags(output) == {
+        "statistic": "arithmetic_mean",
+        "value_method": "nearest_contributing_value",
+        "source_selection": "nearest_to_mean",
+        "ties": "higher_value_then_first_input",
+        "nodata_policy": "exclude",
+    }
+
+
+def test_aaigrid_mean_keeps_single_file_output(tmp_path: Path) -> None:
+    input_path = tmp_path / "input.asc"
+    output = tmp_path / "mean.asc"
+    _write_raster(input_path, [3.0, 5.0], driver="AAIGrid")
+    initial_files = set(tmp_path.iterdir())
+
+    compute_stat("mean", [str(input_path)], str(output))
+
+    np.testing.assert_array_equal(_read_raster(output), [[3.0, 5.0]])
+    assert _statistic_tags(output) == {}
+    assert set(tmp_path.iterdir()) == initial_files | {output}
 
 
 def test_compute_stat_does_not_write_source_outputs_by_default(tmp_path: Path) -> None:
@@ -618,3 +698,179 @@ def test_max_excludes_masked_contributors_independently(tmp_path: Path, internal
     raster_operations.compute_max(inputs[::-1] if reverse else inputs, str(output))
 
     np.testing.assert_array_equal(_read_raster(output), [[100.125, 102.75, 200, 40, NODATA, NODATA, -7, -3, NODATA]])
+
+
+@pytest.mark.parametrize("nodata", [0.0, -500.0, None])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_max_preserves_colliding_values_and_reencodes_earlier_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nodata: float | None, reverse: bool
+) -> None:
+    first, second, output, repeated = (tmp_path / name for name in ("a.tif", "b.tif", "maximum.tif", "repeated.tif"))
+    sentinel = NODATA if nodata is None else nodata
+    missing = np.nan if nodata is None else nodata
+    other_nodata = -8888.0
+    _write_raster(
+        first, [[12, missing, missing], [sentinel - 2, missing, missing], [3, missing, missing]], nodata=nodata
+    )
+    _write_raster(
+        second,
+        [[other_nodata, other_nodata, 7], [sentinel, sentinel, other_nodata], [9, 2, other_nodata]],
+        nodata=other_nodata,
+    )
+    original_chunk_windows = raster_operations._chunk_windows  # pyright: ignore[reportPrivateUsage]
+
+    def one_row_windows(
+        dataset: raster_operations._RasterDataset,  # pyright: ignore[reportPrivateUsage]
+        num_datasets: int = 1,
+        **_options: int,
+    ) -> Iterable[tuple[tuple[int, int], Window]]:
+        return original_chunk_windows(dataset, num_datasets, memory_limit_mb=0)
+
+    monkeypatch.setattr(raster_operations, "_chunk_windows", one_row_windows)
+    inputs = [str(first), str(second)]
+    raster_operations.compute_max(inputs[::-1] if reverse else inputs, str(output))
+
+    output_nodata = other_nodata if reverse else np.nan
+    values = [[12, output_nodata, 7], [sentinel, sentinel, output_nodata], [9, 2, output_nodata]]
+    masks = [[255, 0, 255], [255, 255, 0], [255, 255, 0]]
+    _assert_value_output(output, values, masks, nodata=output_nodata)
+    compute_stat("max", [str(output)], str(repeated))
+    repeated_nodata = NODATA if not reverse and nodata is not None else output_nodata
+    repeated_values = [[12, repeated_nodata, 7], [sentinel, sentinel, repeated_nodata], [9, 2, repeated_nodata]]
+    _assert_value_output(repeated, repeated_values, masks, nodata=repeated_nodata)
+
+
+def test_configured_maximum_preserves_output_rounding_collision(tmp_path: Path) -> None:
+    first, second, output = (tmp_path / name for name in ("a.tif", "b.tif", "maximum.tif"))
+    _write_raster(first, [45, 100, 7], nodata=100)
+    _write_raster(second, [99.999999, 11, 9], dtype="float64")
+
+    (job,) = discover_search_jobs(
+        search_root=tmp_path, searches=[MaxSearch("configured", "[ab].tif", output.name)], write_source=True
+    )
+    run_python_raster_job(job=job)
+
+    _assert_value_output(output, [[100, np.nan, 9]], [[255, 0, 255]], nodata=np.nan)
+    np.testing.assert_array_equal(_read_raster(tmp_path / "maximum_src.tif"), [[2, 0, 2]])
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_max_preserves_near_sentinel_value_hidden_by_gdal_mask(
+    tmp_path: Path, dtype: type[np.float32] | type[np.float64]
+) -> None:
+    first, second, output = (tmp_path / name for name in ("a.tif", "b.tif", "maximum.tif"))
+    near_sentinel = float(np.nextafter(dtype(NODATA), dtype(np.inf)))
+    _write_raster(first, [NODATA, NODATA], dtype=np.dtype(dtype).name)
+    _write_raster(second, [near_sentinel, -99], nodata=-99, dtype=np.dtype(dtype).name)
+
+    raster_operations.compute_max([str(first), str(second)], str(output))
+
+    _assert_value_output(output, [[near_sentinel, np.nan]], [[255, 0]], nodata=np.nan)
+
+
+@pytest.mark.parametrize(("nodata", "value", "expected"), [(0.0, 1e-8, 0.0), (NODATA, 2.0, 2.0)])
+def test_max_uses_actual_dtype_for_nbits16(tmp_path: Path, nodata: float, value: float, expected: float) -> None:
+    first, second, output = (tmp_path / name for name in ("a.tif", "b.tif", "maximum.tif"))
+    _write_raster(first, [nodata, nodata], nodata=nodata)
+    _write_raster(second, [value, -8888], nodata=-8888)
+
+    raster_operations.compute_max([str(first), str(second)], str(output), extra_args=["-co", "NBITS=16"])
+
+    _assert_value_output(output, [[expected, np.nan]], [[255, 0]], nodata=np.nan)
+
+
+@pytest.mark.parametrize("method", ["arithmetic", "asc_to_asc"])
+def test_calculated_mean_can_equal_input_nodata(tmp_path: Path, method: raster_operations.MeanValueMethod) -> None:
+    first, second, output = (tmp_path / name for name in ("a.tif", "b.tif", "mean.tif"))
+    _write_raster(first, [2, 0], nodata=0)
+    _write_raster(second, [-2, NODATA])
+
+    compute_stat("mean", [str(first), str(second)], str(output), mean_value_method=method, write_source=True)
+
+    _assert_value_output(output, [[0, np.nan]], [[255, 0]], nodata=np.nan)
+    np.testing.assert_array_equal(_read_raster(tmp_path / "mean_src.tif"), [[1, 0]])
+
+
+@pytest.mark.parametrize("change", [False, True])
+def test_numeric_difference_can_equal_input_nodata(tmp_path: Path, change: bool) -> None:
+    first, second, output = (tmp_path / name for name in ("a.tif", "b.tif", "diff.tif"))
+    _write_raster(first, [2, 0], nodata=0)
+    _write_raster(second, [2, NODATA])
+
+    raster_operations.compute_diff(str(first), str(second), str(output), change=change, nowetdry=True)
+
+    _assert_value_output(output, [[0, np.nan]], [[255, 0]], nodata=np.nan)
+
+
+@pytest.mark.parametrize("combine", [False, True])
+@pytest.mark.parametrize("sentinel", [-99.0, 99.0])
+def test_wet_dry_class_can_equal_input_nodata(tmp_path: Path, combine: bool, sentinel: float) -> None:
+    first, second, output = (tmp_path / name for name in ("a.tif", "b.tif", "diff.tif"))
+    _write_raster(first, [sentinel, 5, sentinel, 5], nodata=sentinel)
+    _write_raster(second, [2, NODATA, NODATA, 3])
+
+    raster_operations.compute_diff(str(first), str(second), str(output), combine_wd=combine)
+
+    if combine:
+        _assert_value_output(output, [[-99, 99, np.nan, 2]], [[255, 255, 0, 255]], nodata=np.nan)
+    else:
+        _assert_value_output(output, [[sentinel, sentinel, sentinel, 2]], [[0, 0, 0, 255]], nodata=sentinel)
+        _assert_value_output(tmp_path / "diff_wd.tif", [[-99, 99, np.nan, np.nan]], [[255, 255, 0, 0]], nodata=np.nan)
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_max_replaces_prior_mask_and_pam_nodata(tmp_path: Path, blocked: bool) -> None:
+    first, second, output = (tmp_path / name for name in ("a.tif", "b.tif", "maximum.tif"))
+    _write_raster(first, [-2, 0], nodata=0)
+    _write_raster(second, [0, NODATA])
+    _write_raster(output, [5, 6])
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=False):
+        writer = cast("_RasterWriter", rasterio.open(output, "r+"))
+        try:
+            writer.write_mask(np.array([[0, 255]], dtype=np.uint8))
+        finally:
+            writer.close()
+    mask = output.with_suffix(".tif.msk")
+    pam = output.with_suffix(".tif.aux.xml")
+    pam.write_text('<PAMDataset><PAMRasterBand band="1"><NoDataValue>0</NoDataValue></PAMRasterBand></PAMDataset>')
+    _assert_value_output(output, [[5, 6]], [[0, 255]], nodata=0)
+
+    if blocked:
+        output.with_suffix(".tif.ovr").mkdir()
+        with pytest.raises(IsADirectoryError, match="Raster sidecar path"):
+            raster_operations.compute_max([str(first), str(second)], str(output))
+        _assert_value_output(output, [[5, 6]], [[0, 255]], nodata=0)
+        assert mask.is_file()
+        assert pam.is_file()
+        assert not list(tmp_path.glob(".*.tmp.tif*"))
+        return
+
+    raster_operations.compute_max([str(first), str(second)], str(output))
+
+    _assert_value_output(output, [[0, np.nan]], [[255, 0]], nodata=np.nan)
+    assert not mask.exists()
+    assert not pam.exists()
+
+
+@pytest.mark.parametrize("product", ["src", "wd"])
+def test_companion_sidecar_directory_preserves_previous_outputs(tmp_path: Path, product: str) -> None:
+    first, second, output = (tmp_path / name for name in ("a.tif", "b.tif", "result.tif"))
+    companion = output.with_name(f"result_{product}.tif")
+    _write_raster(first, [2, 0], nodata=0)
+    _write_raster(second, [2, NODATA])
+    _write_raster(output, [5, 6])
+    _write_raster(companion, [1, 2])
+    before = (output.read_bytes(), companion.read_bytes())
+    companion.with_suffix(".tif.aux.xml").mkdir()
+    operation = (
+        partial(compute_stat, "max", [str(first), str(second)], str(output), write_source=True)
+        if product == "src"
+        else partial(raster_operations.compute_diff, str(first), str(second), str(output))
+    )
+
+    with pytest.raises(IsADirectoryError, match="Raster sidecar path"):
+        operation()
+
+    assert (output.read_bytes(), companion.read_bytes()) == before
+    assert not (tmp_path / "result_src_legend.csv").exists()
+    assert not list(tmp_path.glob(".*.tmp.tif*"))

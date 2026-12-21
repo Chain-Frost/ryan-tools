@@ -22,7 +22,6 @@ from pandas.api.types import is_numeric_dtype
 from ryan_library.functions.excel_export import ExcelExporter
 from ryan_library.functions.live_dashboard import LiveWorkflowDashboard, WorkflowMetric
 from ryan_library.functions.loguru_helpers import setup_logger
-from ryan_library.functions.pandas.median_calc import finite_sorted_rows, upper_middle_row, upper_middle_value
 from ryan_library.functions.tuflow.tuflow_common import FileBatchProgress, bulk_read_and_merge_tuflow_csv
 from ryan_library.functions.tuflow.wrapper_helpers import (
     normalize_data_types,
@@ -30,6 +29,13 @@ from ryan_library.functions.tuflow.wrapper_helpers import (
     warn_on_invalid_types,
 )
 from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
+
+from ...functions.pandas.median_calc import (
+    finite_sorted_rows,
+    nearest_mean_position,
+    upper_middle_position,
+    upper_middle_value,
+)
 
 DEFAULT_DATA_TYPES: tuple[str, ...] = ("Nmx", "Cmx", "Chan", "ccA", "RLL_Qmx", "EOF")
 ACCEPTED_DATA_TYPES: frozenset[str] = frozenset(DEFAULT_DATA_TYPES)
@@ -244,7 +250,7 @@ def _run_culvert_statistic_report(
                     output_directory=script_directory,
                     file_name=output_name,
                     include_data_dictionary=True,
-                    data_dictionary_metadata={"Workflow": f"Culvert {statistic} peak report"},
+                    data_dictionary_metadata=_report_metadata(statistic),
                 )
                 logger.info("Culvert {} report exported to {}", statistic, script_directory / output_name)
                 warn_on_invalid_types(
@@ -270,6 +276,35 @@ def _run_culvert_statistic_report(
 ADOPTED_SOURCE_COLUMNS: tuple[str, ...] = ("Q", "V", "DS_h", "US_h")
 ADOPTED_CONTEXT_COLUMNS: tuple[str, ...] = ("tp_text", "internalName")
 EXCLUDED_MEAN_NUMERIC_COLUMNS: frozenset[str] = frozenset({"tp_numeric"})
+
+
+def _report_metadata(statistic: StatisticName) -> dict[str, str]:
+    """Describe the reported statistic, adopted run and governing duration."""
+    return {
+        "Workflow": f"Culvert {statistic} peak report",
+        "Population": (
+            "Only observations with finite Q contribute. Zero is valid. For each other numeric field, "
+            "use the finite values among those observations."
+        ),
+        "Duration statistic": (
+            "Calculate a separate arithmetic mean for each numeric result field."
+            if statistic == "mean"
+            else "Select the upper-middle value of each numeric result field separately."
+        ),
+        "Representative event": (
+            "The adopted values come from the TP with Q nearest the arithmetic mean Q. "
+            "Equal distances select the lower Q."
+            if statistic == "mean"
+            else "The adopted values come from the TP with upper-middle Q."
+        ),
+        "Representative value ties": (
+            "Equal Q values are ordered by TP number, TP label, run name and file where available. "
+            "Identical keys preserve input order."
+        ),
+        "Critical duration ranking": (
+            f"Maximum {statistic}_Q across durations. Equal maxima keep the first duration summary row."
+        ),
+    }
 
 
 def find_culvert_aep_dur_mean(aggregated_df: pd.DataFrame) -> pd.DataFrame:
@@ -385,12 +420,10 @@ def _find_culvert_aep_dur_statistic(aggregated_df: pd.DataFrame, statistic: Stat
             closest_row: pd.Series | None = None
             if q_series is not None and bool(q_series.notna().any()):
                 ordered = finite_sorted_rows(group=group, value_column="Q")
-                if statistic == "mean":
-                    target_q = float(ordered["Q"].mean())
-                    nearest = int((ordered["Q"] - target_q).abs().to_numpy().argmin())
-                    closest_row = ordered.iloc[nearest]
-                else:
-                    closest_row = upper_middle_row(group=ordered, value_column="Q")
+                position = (
+                    nearest_mean_position(ordered["Q"]) if statistic == "mean" else upper_middle_position(len(ordered))
+                )
+                closest_row = ordered.iloc[position]
 
             if closest_row is not None:
                 for column in range_columns:

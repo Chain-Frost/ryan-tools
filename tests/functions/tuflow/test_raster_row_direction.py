@@ -320,3 +320,33 @@ def test_diff_preserves_independent_masks_when_normalizing(
     else:
         with rasterio.open(wet_dry) as dataset:
             np.testing.assert_array_equal(dataset.read(1), [[NODATA, NODATA, 99, NODATA], [NODATA, 99, -99, NODATA]])
+
+
+def test_late_collision_preserves_earlier_tiles_and_reversed_rows(tmp_path: Path) -> None:
+    """A 1 MiB budget splits the 317-column raster into horizontal tiles."""
+    a, b, output = tmp_path / "a.tif", tmp_path / "b.tif", tmp_path / "result.tif"
+    first = np.full((HEIGHT, WIDTH), -2, dtype=np.float32)
+    second = np.full_like(first, -1)
+    first[0, 0] = 0
+    second[0, 0] = NODATA
+    second[0, -1] = 0
+    _write(a, first, None, NORTH)
+    with rasterio.open(a, "r+") as target:
+        target.nodata = 0
+    _write(b, second, None, SOUTH, reverse=True)
+    timings = RasterOperationTimings()
+    compute_max(
+        [str(a), str(b)],
+        str(output),
+        execution_options=RasterExecutionOptions(chunk_mb=1),
+        normalize_raster_row_direction=True,
+        timings=timings,
+    )
+    assert timings.windows > 3
+    with rasterio.open(output) as result:
+        assert result.nodata is not None
+        assert np.isnan(result.nodata)
+        expected = second.copy()
+        expected[0, 0] = np.nan
+        np.testing.assert_array_equal(result.read(1), expected)
+        np.testing.assert_array_equal(result.read_masks(1), np.where(np.isnan(expected), 0, 255))

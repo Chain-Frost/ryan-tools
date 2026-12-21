@@ -3,9 +3,8 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 from math import isfinite
-from statistics import median
 
-from ..pandas.median_calc import upper_middle_position
+from ..ensemble_statistics import summarise_ensemble
 
 
 @dataclass(frozen=True)
@@ -150,9 +149,12 @@ def review_storms(peaks: Iterable[StormPeak], *, durations_min: Iterable[int], t
     summaries: list[DurationReview] = []
     for duration, rows in groups.items():
         rows.sort(key=lambda row: (row.peak_m3s, row.tp))
-        value = median(row.peak_m3s for row in rows)
-        representative = rows[upper_middle_position(len(rows))]
-        summaries.append(DurationReview(duration, value, representative, rows[0].peak_m3s, rows[-1].peak_m3s))
+        summary = summarise_ensemble([row.peak_m3s for row in rows], statistic="median", representative="upper_middle")
+        if summary.index is None:
+            msg = "The complete storm ensemble has no upper-middle representative"
+            raise ValueError(msg)
+        representative = rows[summary.index]
+        summaries.append(DurationReview(duration, summary.value, representative, rows[0].peak_m3s, rows[-1].peak_m3s))
 
     summaries.sort(key=lambda item: (-item.median_m3s, item.duration_min))
     medians = {item.duration_min: item.median_m3s for item in summaries}
@@ -161,7 +163,8 @@ def review_storms(peaks: Iterable[StormPeak], *, durations_min: Iterable[int], t
     omissions: list[Omission] = []
     for duration, rows in groups.items():
         for removed in rows:
-            revised = median(row.peak_m3s for row in rows if row.tp != removed.tp)
+            remaining = [row.peak_m3s for row in rows if row.tp != removed.tp]
+            revised = summarise_ensemble(remaining, statistic="median").value
             omissions.append(Omission(removed, revised, _winners(medians | {duration: revised})))
     return StormReview(
         tuple(summaries), _winners(medians), gap, gap / highest * 100 if highest else None, tuple(omissions)

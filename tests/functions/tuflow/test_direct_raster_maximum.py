@@ -181,11 +181,14 @@ def test_direct_maximum_negative_and_zero_with_colliding_nodata(
     assert manifest["output_nodata"] == "NaN"
 
 
-def test_mixed_searches_keep_legacy_nodata_and_report_both_sentinels(tmp_path: Path) -> None:
+@pytest.mark.parametrize("collision", [False, True])
+def test_mixed_searches_report_planned_encoding_and_preserve_validity(tmp_path: Path, collision: bool) -> None:
     root, output = tmp_path / "input", tmp_path / "output"
     values = np.array([[-2, 0]], dtype=np.float32)
     mask = np.full(values.shape, 255, dtype=np.uint8)
     _write(root / "Model_EXG_01.0p_00060m_TP01_h_Max.tif", values, 0, mask)
+    if collision:
+        _write(root / "Model_EXG_01.0p_00060m_TP02_h_Max.tif", np.array([[0, -9999]], dtype=np.float32), -9999, mask)
     searches = [
         MaxSearch("legacy", "*h_Max.tif", "legacy.tif"),
         MaxSearch("original runs", "*h_Max.tif", "direct.tif", "h_Max"),
@@ -205,7 +208,12 @@ def test_mixed_searches_keep_legacy_nodata_and_report_both_sentinels(tmp_path: P
         == 0
     )
     with rasterio.open(output / "legacy.tif") as result:
-        assert result.nodata == 0
+        if collision:
+            assert result.nodata is not None
+            assert np.isnan(result.nodata)
+            assert result.read(1)[0, 0] == 0
+        else:
+            assert result.nodata == 0
         np.testing.assert_array_equal(result.read_masks(1), [[255, 0]])
     with rasterio.open(output / "direct.tif") as result:
         assert result.nodata is not None
