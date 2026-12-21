@@ -15,7 +15,9 @@ from typing import Any
 import fiona
 import pytest
 from openpyxl import load_workbook
-from shapely.geometry import MultiPolygon, Polygon, box, mapping
+from pyproj import Transformer
+from shapely.geometry import LineString, MultiPolygon, Polygon, box, mapping
+from shapely.geometry.base import BaseGeometry
 
 from ryan_library.functions.excel_export import ExcelExporter
 from ryan_library.functions.hydrology import datapack_ifd
@@ -37,7 +39,7 @@ WRAPPER = Path(__file__).parents[3] / "ryan-scripts/hydrology-python/generate_ne
 
 def _write_layer(
     path: Path,
-    rows: list[tuple[Polygon | MultiPolygon, int, str]],
+    rows: list[tuple[BaseGeometry, int, str]],
     *,
     layer: str = "code",
     crs: str | None = "EPSG:32750",
@@ -161,6 +163,41 @@ def test_gis_discovery_layers_groups_and_invalid(tmp_path: Path) -> None:
     _write_layer(invalid, [(bowtie, 1, "B")], crs="EPSG:4326")
     with pytest.raises(ValueError, match="valid nonempty"):
         read_catchments((CatchmentInput(invalid),), request_crs="EPSG:4326")
+    line = tmp_path / "line.gpkg"
+    _write_layer(line, [(LineString([(116, -31), (116.01, -30.99)]), 1, "B")], crs="EPSG:4326")
+    with pytest.raises(ValueError, match="valid nonempty"):
+        read_catchments((CatchmentInput(line),), request_crs="EPSG:4326")
+
+
+def test_wa_projected_multipart_retains_hole_and_window(tmp_path: Path) -> None:
+    to_utm = Transformer.from_crs("EPSG:4283", "EPSG:32750", always_xy=True)
+
+    def projected_box(west: float, south: float, east: float, north: float) -> Polygon:
+        return Polygon([to_utm.transform(x, y) for x, y in box(west, south, east, north).exterior.coords])
+
+    outer = projected_box(117.955, -22.27, 118.02, -22.23)
+    hole = projected_box(117.963, -22.265, 117.98, -22.245)
+    ring = Polygon(outer.exterior.coords, [hole.exterior.coords])
+    footprint = MultiPolygon([ring, projected_box(118.027, -22.265, 118.037, -22.255)])
+    path = tmp_path / "west.gpkg"
+    _write_layer(path, [(footprint, 1, "A")])
+    site = read_catchments((CatchmentInput(path),), request_crs="EPSG:4283")[0]
+
+    # Legacy reprojection baseline in GDA94, with long UTM edges densified to 1 km.
+    assert (site.longitude, site.latitude) == pytest.approx((117.9916901925, -22.2497060346), abs=1e-8)
+    assert site.area_km2 == pytest.approx(26.938147286, abs=1e-6)
+    assert isinstance(site.geometry, MultiPolygon)
+    small, large = sorted(site.geometry.geoms, key=lambda part: part.area)
+    assert len(small.exterior.coords) == 9
+    assert len(large.exterior.coords) == 25
+    assert len(small.interiors) == 0
+    assert len(large.interiors) == 1
+    assert len(large.interiors[0].coords) == 11
+    rows, cols, areas = datapack_ifd.native_window(site.geometry)
+    assert (rows, cols) == (slice(349, 351), slice(208, 212))
+    assert areas.ravel().tolist() == pytest.approx(
+        [3880890.96, 5421391.02, 4565734.62, 0, 2511309.27, 4851652.56, 4565803.99, 1141364.90], abs=0.05
+    )
 
 
 def test_batch_offline_replay_equivalence_and_no_clobber(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

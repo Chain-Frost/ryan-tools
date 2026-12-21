@@ -22,6 +22,8 @@ from typing import Literal
 from ryan_library.classes.tuflow_string_classes import TuflowStringParser
 from ryan_library.functions.tuflow.tuflow_result_naming import validate_output_filename
 
+from ._pyrorb import pyrorb_upgrade_error
+
 TerminalZeroPolicy = Literal["auto", "keep", "drop"]
 
 MAX_RORB_INCREMENTS = 2000
@@ -313,8 +315,8 @@ def build_stm(model_name: str, series: RainfallSeries, run_increments: int = DEF
         from pyrorb.rorb_codec import serialize_direct_design_stm
         from pyrorb.rorb_model import DirectDepthStorm
     except ImportError as exc:
-        message = "Upgrade PyRORB (pip install --upgrade pyrorb) to a release supporting direct-depth DESIGN STM files."
-        raise ConversionError(message) from exc
+        upgrade = pyrorb_upgrade_error("direct-depth DESIGN STM export")
+        raise ConversionError(str(upgrade)) from exc
 
     try:
         # Preserve the legacy ten-significant-digit tokens, not the binary float expansion.

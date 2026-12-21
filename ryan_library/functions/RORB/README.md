@@ -1,5 +1,10 @@
 # RORB reading and inspection
 
+The batch/CSV readers and direct-depth DESIGN STM exporter use the canonical PyRORB APIs.
+If Ryan Tools reports an older or incomplete PyRORB installation, run `python -m pip install --upgrade pyrorb`
+with the Python interpreter that runs Ryan Tools. The unconstrained dependency can leave a previously installed
+PyRORB in place during a Ryan Tools upgrade.
+
 Use `read_rorb_file(Path(path))` from `ryan_library.functions.RORB.readers` for read-only, source-preserving inspection.
 It does not run RORB, follow file references or write outputs. Input is limited to 32 MiB by default; Python callers can
 explicitly select a larger `max_bytes`. Decoding tries strict UTF-8 then strict CP1252 with a diagnostic; pass `encoding`
