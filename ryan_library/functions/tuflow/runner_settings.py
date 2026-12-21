@@ -12,11 +12,13 @@ from typing import Literal, TypeAlias
 class OP(StrEnum):
     """Operation choices:
 
+    - `OP.PLAN` (`"plan"`): preview the full selection without writing or launching.
     - `OP.RUN` (`"run"`): run TUFLOW; may overwrite model outputs.
     - `OP.EXPORT_ONLY` (`"export_only"`): export command text without launching.
     - `OP.PREFLIGHT_ONLY` (`"preflight_only"`): check model inputs without launching.
     """
 
+    PLAN = "plan"
     RUN = "run"
     EXPORT_ONLY = "export_only"
     PREFLIGHT_ONLY = "preflight_only"
@@ -78,7 +80,7 @@ class LOG(StrEnum):
 
 
 LogLevel: TypeAlias = LOG | Literal["TRACE", "DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"]
-RunMode: TypeAlias = OP | Literal["run", "export_only", "preflight_only"]
+RunMode: TypeAlias = OP | Literal["plan", "run", "export_only", "preflight_only"]
 SourceMode: TypeAlias = SRC | Literal["parameter_product", "textfiles", "both"]
 ContMode: TypeAlias = CONT | Literal["resume", "all"]
 PrioritySetting: TypeAlias = PRIO | Literal["LOW", "BELOWNORMAL", "NORMAL", "ABOVENORMAL", "HIGH", "REALTIME"]

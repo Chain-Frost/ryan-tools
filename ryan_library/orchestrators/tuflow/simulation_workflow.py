@@ -53,7 +53,7 @@ class WorkflowControls:
     @property
     def exporting(self) -> bool:
         """Export-only always refreshes the adjacent command TXT."""
-        return self.operation is OP.EXPORT_ONLY or self.export_commands
+        return self.operation is not OP.PLAN and (self.operation is OP.EXPORT_ONLY or self.export_commands)
 
     @property
     def checking_inputs(self) -> bool:
@@ -72,9 +72,13 @@ class WorkflowOutcome:
     preflight_passed: bool | None = None
     batch: BatchOutcome | None = None
     skipped: int = 0
+    plan: CommandPlan | None = None
+    advisory_status: str | None = None
 
     @property
     def exit_code(self) -> int:
+        if self.operation is OP.PLAN:
+            return 0 if self.plan is not None else 1
         if self.operation is OP.RUN:
             return self.batch.exit_code if self.batch is not None else 1
         if self.operation is OP.PREFLIGHT_ONLY:
@@ -173,8 +177,8 @@ def run_simulation_workflow(
 ) -> WorkflowOutcome:
     """Plan and complete one operation, preserving the full plan for Resume.
 
-    TXT and CSV paths derive only from ``settings.wrapper_file``, never this
-    module's location or the model working directory. ``follow_up`` is used only
+    TXT and CSV paths use the specified output stem or the actual wrapper
+    path for a copied script. ``follow_up`` is used only
     for optional path diagnostics; executing it remains the caller's decision.
 
     ``interruption`` supplies a launch-only context yielding a stop event. The
@@ -197,23 +201,34 @@ def run_simulation_workflow(
         plan.duplicates_dropped,
         len(plan.source_files),
     )
-    wrapper_path = settings.wrapper_file.absolute()
+    if controls.operation is OP.PLAN:
+        logger.success("Previewed {} runs before Resume. No outputs written or solver launched.", len(plan.runs))
+        return WorkflowOutcome(controls.operation, plan=plan)
     destination = None
     if controls.exporting:
-        destination = export_batch_commands(plan, settings, wrapper_path.with_suffix(".txt"))
+        destination = export_batch_commands(plan, settings, settings.export_path)
         logger.success("Editable commands exported to {}", display_runner_path(destination, settings.working_directory))
     if controls.operation is OP.EXPORT_ONLY:
         logger.success("Export-only: no solver processes, GPU scan or input checking.")
-        return WorkflowOutcome(controls.operation, export_path=destination)
+        return WorkflowOutcome(controls.operation, plan=plan, export_path=destination)
     if controls.operation is OP.PREFLIGHT_ONLY:
         preflight_passed = (
             check_plan_only(plan)
             if controls.preflight_report_csv is None
             else check_plan_only(plan, report_csv=controls.preflight_report_csv)
         )
-        return WorkflowOutcome(controls.operation, export_path=destination, preflight_passed=preflight_passed)
-    result, skipped = _run_with_history(plan, settings, controls, interruption=interruption)
-    return WorkflowOutcome(controls.operation, export_path=destination, batch=result, skipped=skipped)
+        return WorkflowOutcome(
+            controls.operation, plan=plan, export_path=destination, preflight_passed=preflight_passed
+        )
+    result, skipped, advisory_status = _run_with_history(plan, settings, controls, interruption=interruption)
+    return WorkflowOutcome(
+        controls.operation,
+        plan=plan,
+        export_path=destination,
+        batch=result,
+        skipped=skipped,
+        advisory_status=advisory_status,
+    )
 
 
 def _run_with_history(
@@ -222,18 +237,18 @@ def _run_with_history(
     controls: WorkflowControls,
     *,
     interruption: Callable[[], AbstractContextManager[Event]] | None,
-) -> tuple[BatchOutcome, int]:
+) -> tuple[BatchOutcome, int, str | None]:
     """Keep completion history open through launch and advisory cleanup."""
 
     # Run all must verify the solver before resetting completed runs. A no-work
     # Resume may inspect existing history without an installed solver.
     if controls.continuation is CONT.ALL:
         validate_launch_executable(plan, settings)
-    wrapper_path = settings.wrapper_file.absolute()
-    log_path = wrapper_path.with_name(f"{wrapper_path.stem}_runs.csv")
+    log_path = settings.history_path
     if controls.continuation is CONT.RESUME and not log_path.exists():
         validate_launch_executable(plan, settings)
     identities = identify_runs(plan, fallback_executable=settings.executable, base_directory=settings.working_directory)
+    advisory = None
     with CsvExecutionLog(log_path) as history:
         if controls.continuation is CONT.ALL:
             history.reset()
@@ -280,4 +295,4 @@ def _run_with_history(
             finally:
                 if advisory is not None:
                     advisory.close()
-    return result, skipped
+    return result, skipped, advisory.status if advisory is not None else None

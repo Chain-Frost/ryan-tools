@@ -9,6 +9,7 @@ Current script inventory scope with #118, #145, #350, #351, the DXF cleanup and 
 
 | Work front / status record | Status | Owner | Updated | Next review | Next action / dependency |
 | --- | --- | --- | --- | --- | --- |
+| [TUFLOW runner CLI and agent results](2026-12-20-tuflow-runner-cli.md) | Local checks complete, in review | ChatGPT | 2026-12-20 | 2026-12-27 | Review compact output, GPU examples and hosted checks on [#428](https://github.com/Chain-Frost/ryan-tools/pull/428). |
 | [Engineering calculations and reporting](2026-12-19-engineering-calculations.md) | Active | Unassigned | 2026-12-20 | 2027-01-02 | #414, #419 and #443 merged. #403 closed. Continue #406 with reference cases, native workbook and share checks, and provider evidence. |
 | [Hydrology calculation ownership](2026-12-21-hydrology-ownership.md) | In review | Repository maintainer for decision | 2026-12-21 | 2027-01-04 | #449 inventory and Windows cost evidence support retaining current ownership. Review the decision and phased compatibility plan. |
 | [Storm sensitivity and engineering review](2026-12-20-ensemble-review.md) | In review | Unassigned | 2026-12-21 | 2026-12-27 | Check run attempts, mapped products, timing, criteria and revision evidence before adoption. |

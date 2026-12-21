@@ -148,6 +148,8 @@ legacy or experimental scripts solely to add this warning.
 Print the same two identities again after `main()` returns. The opening banner
 records what is about to run; the closing banner remains visible beside the
 completion status and interactive pause, even after lengthy console output.
+The TUFLOW runner suppresses both banners for `--compact` and `--json`.
+Its JSON results include the wrapper and library versions for a configured batch.
 
 Do not use the file-system modified timestamp as the wrapper identity. Copying,
 extracting or synchronising a file can change that timestamp even when its
@@ -319,6 +321,12 @@ matching `ryan-tools` wheel or editable package to be installed.
 ## Filesystem path convention
 
 Use `.absolute()` by default for wrapper paths, working directories and user-editable inputs/outputs. Unlike `.resolve()`, this does not dereference symlinks or Windows junctions, so mapped network-drive paths remain in their user-visible form. Normalize relative CLI paths before changing the working directory; when a path is intended relative to the configured `WORKING_DIR`, join it to that directory first. Canonical physical identity and security checks may still require `.resolve()` and must not be weakened.
+
+The [TUFLOW runner](TUFLOW-python/README.md#simulation-runner-inputs-and-launch-settings)
+uses a copied script's location for its default history. Its installed
+`tuflow-runner` command uses the project directory. An explicit `--batch-name`
+selects a filename stem under the working directory in either case.
+Keep those locations separate from the installed package directory.
 
 ## Main function and exit codes
 
