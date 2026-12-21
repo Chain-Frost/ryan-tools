@@ -12,6 +12,7 @@ import shutil
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from stat import S_ISREG
 from typing import Literal, TypeAlias
 from urllib.parse import SplitResult, unquote, urlsplit
 from xml.etree import ElementTree as ET
@@ -408,12 +409,36 @@ def _remove_if_our_file(path: Path, created_identity: tuple[int, int] | None) ->
             path.unlink()
 
 
+def _qgs_companions(project: Path, output: Path) -> list[tuple[Path, Path]]:
+    """Reserve companion names even for absent sources so stale files cannot become part of the copy."""
+    pairs: list[tuple[Path, Path]] = []
+    for suffix in (".qgd", "_attachments.zip"):
+        source = project.with_name(project.stem + suffix)
+        target = output.with_name(output.stem + suffix)
+        if target.exists() or target.is_symlink():
+            message = f"Auxiliary output already exists: {target}"
+            raise FileExistsError(message)
+        if suffix == ".qgd":
+            ensure_qgd_without_journals(target)
+        try:
+            status = source.lstat()
+        except FileNotFoundError:
+            continue
+        if not S_ISREG(status.st_mode):
+            message = f"Expected a regular QGS companion file: {source}"
+            raise ValueError(message)
+        if suffix == ".qgd":
+            ensure_qgd_without_journals(source)
+        pairs.append((source, target))
+    return pairs
+
+
 def write_project_path_changes(
     project_path: Path,
     output_path: Path,
     changes: list[QgisSourceChange],
 ) -> None:
-    """Create a repaired copy, keeping all QGZ members or companion QGS/QGD data.
+    """Create a repaired copy, keeping all QGZ members or QGS auxiliary data and attachments.
 
     Never overwrite a pre-existing file. An unsuccessful partial output is
     removed only when it still has the identity created by this operation.
@@ -428,19 +453,10 @@ def write_project_path_changes(
         message = f"Output already exists or would replace the input: {output_path}"
         raise FileExistsError(message)
 
-    old_qgd: Path | None = project_path.with_suffix(".qgd") if project_path.suffix.lower() == ".qgs" else None
-    new_qgd: Path = output_path.with_suffix(".qgd")
-    if old_qgd is not None and (new_qgd.exists() or new_qgd.is_symlink()):
-        message: str = f"Auxiliary output already exists: {new_qgd}"
-        raise FileExistsError(message)
-
-    if old_qgd is not None and old_qgd.exists():
-        # Both WAL and rollback-journal modes can contain uncommitted edits.
-        ensure_qgd_without_journals(old_qgd)
-
+    companions = _qgs_companions(project_path, output_path) if project_path.suffix.lower() == ".qgs" else []
     edited_xml: bytes = _edited_project_xml(project_path, changes)
     created_project: tuple[int, int] | None = None
-    created_aux: tuple[int, int] | None = None
+    created_aux: dict[Path, tuple[int, int]] = {}
     completed = False
     try:
         with output_path.open("xb") as stream:
@@ -451,15 +467,17 @@ def write_project_path_changes(
                     _copy_qgz_with_xml(project_path, output, edited_xml)
             else:
                 stream.write(edited_xml)
-        if old_qgd is not None and old_qgd.is_file():
-            with old_qgd.open("rb") as source, new_qgd.open("xb") as dest:
+        for original, target in companions:
+            with original.open("rb") as source, target.open("xb") as dest:
                 stat = os.fstat(dest.fileno())
-                created_aux = (stat.st_dev, stat.st_ino)
+                created_aux[target] = (stat.st_dev, stat.st_ino)
                 shutil.copyfileobj(source, dest)
-            # Refuse a transaction that became visible while copying.
-            ensure_qgd_without_journals(old_qgd)
+            if original.suffix == ".qgd":
+                # Refuse a transaction that became visible while copying.
+                ensure_qgd_without_journals(original)
         completed = True
     finally:
         if not completed:
             _remove_if_our_file(path=output_path, created_identity=created_project)
-            _remove_if_our_file(path=new_qgd, created_identity=created_aux)
+            for path, identity in created_aux.items():
+                _remove_if_our_file(path=path, created_identity=identity)

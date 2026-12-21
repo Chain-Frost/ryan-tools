@@ -264,9 +264,13 @@ The common processing functions remain in `ryan_library.functions.qgis_project`.
 - `DEFAULT_OUTPUT = None` automatically names the copy
   `Model_repaired.qgs` / `Model_repaired.qgz` **beside the input project**,
   regardless of the working directory. `--output` or an edited
-  `DEFAULT_OUTPUT` selects another new file. Existing projects and QGD
-  companions are never overwritten; if the name already exists, the run
-  reports an error rather than silently incrementing or replacing it.
+  `DEFAULT_OUTPUT` selects another new file. Existing projects are never overwritten.
+- When copying `Model.qgs` to `Fixed.qgs`, the writer copies any `Model.qgd`
+  and `Model_attachments.zip` byte for byte to `Fixed.qgd` and
+  `Fixed_attachments.zip`. Use regular files for both source companions.
+  Both destination names must be vacant even if the source has no companions.
+  QGZ attachments remain inside the archive. Check the repaired copy in QGIS
+  before issue, including the attached files and layouts.
 
 ```powershell
 # Preview path repair without writing a file.
