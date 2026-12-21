@@ -28,6 +28,7 @@ from ryan_library.functions.tuflow.po_timeseries_checks import (
     MALFORMED_INPUT_STATUSES,
     PeakCheckConfig,
     PeakCheckResult,
+    add_missing_po_locations,
     analyze_peak_csv,
     collect_po_csv_files,
     describe_invalid_input,
@@ -76,7 +77,10 @@ def _file_detail(*, rows: list[dict[str, object]], file_path: Path, status: Work
     """Format file-level dashboard detail and log the full path on failure."""
     if status == "FAIL":
         reason = describe_invalid_input(rows)
-        logger.error("Malformed CSV input {}: {}", file_path, reason)
+        if any(row.get("status") == "MISSING_LOCATION" for row in rows):
+            logger.error("Incomplete PO coverage {}: {}", file_path, reason)
+        else:
+            logger.error("Malformed CSV input {}: {}", file_path, reason)
         return f"Invalid: {reason}"
     return f"{len(rows)} diagnostic/result row(s)"
 
@@ -127,6 +131,7 @@ def _process_files(
     dashboard: LiveWorkflowDashboard,
     live_refresh_per_second: float,
     record_failure: Callable[[Path, str, int | None], None],
+    required_po_locations: Sequence[str],
 ) -> tuple[list[dict[str, object]], Counter[WorkflowStatus]]:
     """Collect ordered results and persist failures in the coordinator."""
     all_rows: list[dict[str, object]] = []
@@ -167,6 +172,12 @@ def _process_files(
                 if failed_index is not None:
                     dashboard.mark_finished(index=failed_index, status="FAIL", detail=exc.reason)
                 raise
+            add_missing_po_locations(
+                rows,
+                path=files[index - 1],
+                required=required_po_locations,
+                case_sensitive=config.location_case_sensitive,
+            )
             status = _file_outcome(rows)
             status_counts[status] += 1
             detail = _file_detail(rows=rows, file_path=files[index - 1], status=status)
@@ -200,6 +211,7 @@ def main_processing(
     location_include: Sequence[str] = (),
     location_exclude: Sequence[str] = (),
     location_case_sensitive: bool = False,
+    required_po_locations: Sequence[str] = (),
     warn_2hours: float = 2.0,
     warn_1hour: float = 1.0,
     flat_tol: float = 1e-6,
@@ -221,7 +233,9 @@ def main_processing(
         datatype_case_sensitive: Whether datatype filtering is case-sensitive.
         location_include: Optional location allow-list.
         location_exclude: Optional location block-list.
-        location_case_sensitive: Whether location filtering is case-sensitive.
+        location_case_sensitive: Whether location filtering and required names are case-sensitive.
+        required_po_locations: Names required in each PO file after all filters. Empty disables
+            this check. One matching selected datatype is sufficient. Does not check sample quality.
         warn_2hours: Threshold (hours) for WARN_2H.
         warn_1hour: Threshold (hours) for WARN_1H.
         flat_tol: Tolerance for treating peak deviations as flat.
@@ -277,9 +291,14 @@ def main_processing(
                 files: list[Path] = collect_po_csv_files(paths_to_process=paths_to_process, csv_glob=csv_glob)
                 dashboard.set_tasks(labels=[file.name for file in files], files=files)
                 if not files:
-                    logger.info("No files matched '{}' in the provided directories.", csv_glob)
-                    dashboard.finish(outcome="SKIPPED", detail="no matching PO CSV files")
-                    return True
+                    detail = (
+                        f"No PO files selected for required locations: {', '.join(required_po_locations)}"
+                        if required_po_locations
+                        else "No matching PO CSV files."
+                    )
+                    logger.log("ERROR" if required_po_locations else "INFO", "{}", detail)
+                    dashboard.finish(outcome="FAILED" if required_po_locations else "SKIPPED", detail=detail)
+                    return not required_po_locations
 
                 logger.info("Processing {} PO CSV file(s) for peak checks.", len(files))
                 dashboard.set_phase("Processing")
@@ -292,6 +311,7 @@ def main_processing(
                     dashboard=dashboard,
                     live_refresh_per_second=live_refresh_per_second,
                     record_failure=record_failure,
+                    required_po_locations=required_po_locations,
                 )
 
                 dashboard.set_phase("Aggregating")
@@ -344,7 +364,7 @@ def main_processing(
 
                 if status_counts["FAIL"]:
                     logger.error(
-                        "{} input file(s) had malformed data; diagnostic rows were retained in the report. "
+                        "{} input file(s) failed validation; diagnostic rows were retained in the report. "
                         "Full failure record: {}",
                         status_counts["FAIL"],
                         failure_record,
@@ -352,7 +372,7 @@ def main_processing(
                     dashboard.finish(
                         outcome="FAILED",
                         detail=(
-                            f"{status_counts['FAIL']} malformed file(s); partial report exported; "
+                            f"{status_counts['FAIL']} failed file(s); partial report exported; "
                             f"full failure record: {failure_record}"
                         ),
                     )

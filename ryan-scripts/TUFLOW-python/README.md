@@ -674,7 +674,24 @@ Use `--paths-to-process` to select one or more input roots, with relative paths
 based on `WORKING_DIR`. A missing or non-directory root fails the scan, including
 when other roots are valid. Stability accepts `PO`, `Q`, and `all` for
 `--result-types`. An unsupported family fails discovery.
-A valid scan with no matching files is a successful skip without output.
+With no required locations, a valid scan with no matching files is a successful skip without output.
+
+To check a known PO schedule, set `REQUIRED_PO_LOCATIONS` in either wrapper,
+pass `required_po_locations` to its processing API, or supply the names on the command line.
+
+```powershell
+python check_po_timeseries_peaks.py --paths-to-process "D:\Results" --required-po-locations Pulse Shake Rise --no-live-dashboard --no-pause
+python check_timeseries_stability.py --paths-to-process "D:\Results" --result-types PO --required-po-locations Pulse Shake Rise --no-live-dashboard --no-pause
+```
+
+Each selected PO CSV must contain every required name after the data type and
+location filters. Apply the same case settings as the location filter. A missing
+site fails the batch and appears in the diagnostics. No matching PO file also
+fails when names are required. Q files cannot satisfy a PO requirement.
+The default empty list preserves discovery-only checks. Use the approved plan
+to identify missing runs and to group files with different location schedules.
+A check for a site alone does not establish that every intended quantity exists there.
+
 Worker or exporter failures are logged, marked FAILED, and give nonzero exit
 without claiming a completed report. Existing output collisions remain protected
 by the shared exporter. Headless use adds `--no-pause`; do not confuse console
@@ -695,6 +712,20 @@ The project-specific [plot_po_scenario_timeseries.py](po_and_timeseries/plot_po_
 `CONSOLE_LOG_LEVEL` (default `INFO`) and refuses to publish a partial
 Parquet cache after any CSV processing error. It prints the failed paths.
 Its cache manifest continues to cover the complete source inventory.
+
+For a paired comparison, set `EXPECTED_RUNS` to the exact `internalName` values
+from the run plan. Additional runs are allowed, so narrow the input folder or
+`INTERNAL_NAME_FILTER` when necessary. With the default `None`, an entirely
+absent run cannot be inferred. Set `PLOT_LOCATIONS` and `MEASUREMENT_TYPES`
+explicitly for required figures. The plotter checks the requested location and
+measurement coverage across selected runs before writing figures. An incomplete
+selection requires investigation, even if an earlier PNG exists.
+
+Colour identifies AEP. Read the line pattern, markers and full run label to
+separate scenarios with the same colour. A water-level value of `-99999`
+creates a gap at its original time. The legend reports the dry count. Signed
+flow values are retained. Rebuild caches from the previous script version in a
+fresh location before switching back to Parquet input.
 
 ## POMM peak and closure-duration dashboards
 
