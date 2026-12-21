@@ -70,3 +70,61 @@ Validate the saved workbook against authoritative records, including identifiers
 - [ ] Exercise each relevant branch, including missing data, genuine zero, invalid values, out-of-domain cases and batch continuation.
 - [ ] Confirm evidence survives export and replay. Separate offline fixtures, live service checks, native application checks and independent engineering validation.
 - [ ] Run the development guide checks for the change. Record outstanding limits and link follow-up work.
+
+## Ensemble statistics and event selection
+
+Use [ensemble_statistics.py](../ryan_library/functions/ensemble_statistics.py) for scalar duration bins.
+Group comparable simulations first. Check the location, units, event identity, frequency, time basis and
+planned TP membership in the calling workflow. A count alone cannot detect duplicate or substituted TPs.
+Report the calculated value, the selected source if any, and which value determines critical duration.
+
+```python
+from ryan_library.functions.ensemble_statistics import summarise_ensemble
+
+peaks = [0, 2, 3, 4, 5, 15, 16, 17, 18, 19]
+result = summarise_ensemble(peaks, statistic="median", representative="upper_middle", expected_count=10)
+assert result.ranking_value("statistic") == 10
+assert result.ranking_value("representative") == 15
+assert result.index == 5  # zero-based position in the input
+```
+
+A second duration with ten peaks of 11 wins on the calculated median. The first wins on
+the adopted upper-middle peak. This distinction also applies to mean-based summaries.
+
+| Statistic | Calculated value |
+| --- | --- |
+| `mean`, `mean_nonzero` | Arithmetic mean of eligible members, with zeroes removed for the latter |
+| `median` | Middle value, or midpoint of the two central values |
+| `median_lower`, `median_upper` | Lower or upper central value in ascending order |
+| `weighted_mean` | Arithmetic mean weighted by the supplied nonnegative masses |
+| `weighted_median` | First observed value attaining at least half the contributing mass |
+| `percentile` | Linear interpolation at a supplied percentile from 0 to 100 |
+
+By default zeroes contribute, non-finite values raise an error and no source is adopted.
+Use `exclude_zeroes=True` or `missing="exclude"` only when justified. Zero weights never
+contribute. Empty populations fail. The result records contributing and excluded counts.
+Provide `weights` only for weighted calculations. PyRORB's conditional Monte Carlo selection
+has additional domain and mass checks that belong in PyRORB.
+
+Choose `nearest` to require a unique closest observation. `nearest_lower` and `nearest_upper`
+resolve equal distances toward the lower or higher value. `at_or_below` and `at_or_above`
+restrict selection to one side of the statistic. These directional rules take the first source
+among equal values. `lower_middle` and `upper_middle` take the actual sorted rank, independent
+of weighting. Stable input order resolves equal values at a rank. Preorder by TP or source as required.
+`none` leaves the index and selected value absent.
+
+### Existing workflow conventions
+
+| Workflow | Critical-duration or output rule |
+| --- | --- |
+| POMM mean | Rank the observed peak nearest the inclusive mean, lower value on equal distance. Also report the nonzero mean. |
+| Culvert mean | Rank the calculated mean Q. Adopt the nearest Q event for associated values, lower value on equal distance. |
+| POMM and culvert medians, closure and RORB peak reports | Upper middle of the contributing responses. The legacy closure closest fields repeat the selected median event. |
+| Storm sensitivity | Rank conventional medians, show the upper-middle run separately and retain tied durations. |
+| AATOC | Require complete membership. Choose `mean` or `median` without an adopted TP, or `median_lower` or `median_upper` with the ranked TP. `upper_median` remains supported. |
+| Python rasters | Keep vectorised operations. Median uses upper middle. Closest-source mean ties favour the higher value. Arithmetic and ASC_to_ASC modes write the mean and use different source rules. |
+
+[PyRORB deterministic selection](https://github.com/Chain-Frost/pyrorb/blob/58014c71fe483dce8f8e2b4318b2a171abcbbd7c/docs/ARR_DETERMINISTIC_RESULTS.md#explicit-engineering-design-selection-241274)
+ranks complete ten-member duration bins by the conventional median, then considers a lower- or
+upper-middle event. It retains tied candidates. This is an engineering policy, with no claim of
+universal RORBwin equivalence.

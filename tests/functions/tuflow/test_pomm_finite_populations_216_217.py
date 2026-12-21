@@ -127,23 +127,37 @@ def test_unequal_duration_tp_counts_remain_event_counts_in_final_tables() -> Non
 
 
 def test_workbooks_preserve_counts_selected_run_and_dictionary(tmp_path: Path) -> None:
-    group = pd.concat([_events([1, 3, 5], "0060m"), _events([4, 6], "0120m")], ignore_index=True)
+    group = pd.concat([_events([0, 8, float("nan")], "0060m"), _events([3, 3], "0120m")], ignore_index=True)
     save_peak_report_median(group, script_directory=tmp_path, timestamp="wp03")
     save_peak_report_mean(group, script_directory=tmp_path, timestamp="wp03")
 
-    for suffix, sheet, statistic in (
-        ("_med_peaks.xlsx", "aep-max", "MedianAbsMax"),
-        ("_mean_peaks.xlsx", "aep-mean-max", "mean_PeakFlow"),
+    for suffix, duration_sheet, sheet, statistic, expected_duration, expected_peak in (
+        ("_med_peaks.xlsx", "aep-dur-max", "aep-max", "MedianAbsMax", "0060m", 8),
+        ("_mean_peaks.xlsx", "aep-dur-mean", "aep-mean-max", "mean_PeakFlow", "0120m", 3),
     ):
         workbook_path = tmp_path / f"wp03{suffix}"
         assert workbook_path.is_file()
         with pd.ExcelFile(workbook_path) as workbook:
-            assert {"POMM", sheet, "data-dictionary"}.issubset(workbook.sheet_names)
+            assert workbook.sheet_names == [duration_sheet, sheet, "POMM", "data-dictionary"]
             reported = workbook.parse(sheet)
             dictionary = workbook.parse("data-dictionary")
+            per_duration = workbook.parse(duration_sheet)
         assert len(reported) == 1
-        assert reported.iloc[0]["count_TP_aep"] == 5
+        assert reported.iloc[0]["count_TP_aep"] == 4
         assert reported.iloc[0]["count_duration"] == 2
-        assert reported.iloc[0][statistic] == (6 if statistic == "MedianAbsMax" else 4)
+        assert reported.iloc[0]["duration_text"] == expected_duration
+        assert reported.iloc[0][statistic] == expected_peak
         assert pd.notna(reported.iloc[0]["internalName"])
         assert {"count_TP_aep", "count_duration", "internalName"}.issubset(set(dictionary["column"]))
+        metadata = dictionary[dictionary["sheet"].eq("metadata")].set_index("column")["description"]
+        assert f"Maximum {statistic} across durations" in str(metadata["Critical duration ranking"])
+        assert "including zeroes" in str(metadata["Population"])
+        assert "TP number, TP label, run name and file" in str(metadata["Representative value ties"])
+        if statistic == "mean_PeakFlow":
+            # The 60-minute arithmetic mean is larger, while its adopted peak is smaller.
+            assert per_duration["mean_including_zeroes"].tolist() == [4, 3]
+            assert per_duration["mean_excluding_zeroes"].tolist() == [8, 3]
+            assert per_duration["mean_PeakFlow"].tolist() == [0, 3]
+            assert "Equal distances select the lower value" in str(metadata["Representative event"])
+        else:
+            assert "upper-middle rank" in str(metadata["Representative event"])

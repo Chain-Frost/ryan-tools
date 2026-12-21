@@ -216,5 +216,15 @@ def run_closure_durations(
             ignore_index=True,
         )
         summary_df = summary_df.drop(columns="AEP_sort_key")
-        summary_df.to_csv(path_or_buf=f"{timestamp}_QvsTexc.csv", index=False)
+        summary_path = f"{timestamp}_QvsTexc.csv"
+        summary_df.to_csv(path_or_buf=summary_path, index=False)
+        logger.info(
+            "{} uses the largest upper-middle closure duration across storm durations. "
+            "The upper-middle value comes from an actual temporal pattern. "
+            "Zeroes count and non-finite results are excluded. "
+            "Equal closure values follow input order. Equal critical values keep the first sorted duration. "
+            "Average_Value is the arithmetic mean at the selected duration, including zeroes. "
+            "Closest_Tpcrit and Closest_Value repeat the selected upper-middle pattern and value.",
+            summary_path,
+        )
         logger.success("RORB closure-duration processing complete")

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from ryan_library.functions.hydrology.aatoc import FrequencyDuration, annualise_closure
-from ryan_library.functions.hydrology.aatoc_selection import DesignEvent, select_critical_durations
+from ryan_library.functions.hydrology.aatoc_selection import DesignEvent, TPStatistic, select_critical_durations
 from ryan_library.functions.hydrology.closure_adapters import read_hydraulic_csv
 from ryan_library.functions.hydrology.roadway_closure import EventIdentity, TrafficabilityPolicy, assess_trafficability
 
@@ -128,6 +128,51 @@ def test_complete_ensemble_upper_median_and_mean() -> None:
     assert mean.point.closure_hours == 4
     assert mean.representative_tp is None
     assert len(upper.events) == 8
+
+
+@pytest.mark.parametrize(
+    ("statistic", "storm_hours", "closure_hours", "tp"),
+    [
+        ("mean", 2, 11, None),
+        ("median", 2, 11, None),
+        ("median_lower", 2, 11, "TP02"),
+        ("median_upper", 1, 15, "TP03"),
+        ("upper_median", 1, 15, "TP03"),
+    ],
+)
+def test_critical_duration_depends_on_tp_statistic(
+    statistic: TPStatistic, storm_hours: float, closure_hours: float, tp: str | None
+) -> None:
+    # The two middle closure durations in the shorter storm are 5 and 15.
+    # A dry observation is genuine zero closure in every statistic.
+    observed_hours = (0, 5, 15, 20, 11, 11, 11, 11)
+    events = [replace(event, closure_hours=hours) for event, hours in zip(_ensemble(), observed_hours, strict=True)]
+    selection = select_critical_durations(
+        events[::-1],
+        expected_frequencies=[0.1],
+        expected_storm_hours=[2, 1],
+        expected_tps=["TP04", "TP01", "TP03", "TP02"],
+        tp_statistic=statistic,
+    )[0]
+    assert selection.critical_storm_hours == storm_hours
+    assert selection.point.closure_hours == closure_hours
+    assert selection.representative_tp == tp
+    assert selection.tp_statistic == statistic
+    assert f"; {statistic}; critical storm=" in selection.point.provenance
+
+
+def test_equal_duration_statistics_select_shortest_storm() -> None:
+    events = [replace(event, closure_hours=0) for event in _ensemble()]
+    selection = select_critical_durations(
+        events[::-1],
+        expected_frequencies=[0.1],
+        expected_storm_hours=[2, 1],
+        expected_tps=["TP04", "TP03", "TP02", "TP01"],
+        tp_statistic="median_upper",
+    )[0]
+    assert selection.critical_storm_hours == 1
+    assert selection.point.closure_hours == 0
+    assert selection.representative_tp == "TP03"
 
 
 def test_missing_tp_rejected() -> None:

@@ -10,7 +10,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from math import isfinite
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import pandas as pd
 from loguru import logger
@@ -25,11 +25,17 @@ from ryan_library.functions.excel_export import (
     build_data_dictionary,
 )
 from ryan_library.functions.loguru_helpers import setup_logger
-from ryan_library.functions.pandas.median_calc import finite_sorted_rows, summarise_duration_statistics
 from ryan_library.functions.tuflow.tuflow_common import FileBatchProgress, collect_files, process_files_in_parallel
 from ryan_library.functions.versioning import get_tools_version
 from ryan_library.processors.tuflow.base_processor import BaseProcessor
 from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
+
+from ..pandas.median_calc import (
+    finite_sorted_rows,
+    nearest_mean_position,
+    summarise_duration_statistics,
+    upper_middle_position,
+)
 
 if TYPE_CHECKING:
     from ryan_library.functions.live_dashboard import LiveWorkflowDashboard
@@ -199,9 +205,8 @@ def _select_internal_names_for_group(group: DataFrame) -> tuple[object, object]:
     if ordered.empty:
         return pd.NA, pd.NA
 
-    median_position = len(ordered) // 2
-    mean_value = float(ordered["AbsMax"].mean())
-    mean_position = int((ordered["AbsMax"] - mean_value).abs().to_numpy().argmin())
+    median_position = upper_middle_position(len(ordered))
+    mean_position = nearest_mean_position(ordered["AbsMax"])
     return ordered["internalName"].iloc[median_position], ordered["internalName"].iloc[mean_position]
 
 
@@ -448,6 +453,8 @@ def save_to_excel(
     timestamp: str | None = None,
     aep_dur_sheet_name: str = "aep-dur-max",
     aep_sheet_name: str = "aep-max",
+    *,
+    statistic: Literal["mean", "median"] | None = None,
 ) -> None:
     """Save peak DataFrames to an Excel file."""
     logger.info("Output path: {}", output_path)
@@ -460,6 +467,7 @@ def save_to_excel(
         aggregated_df=aggregated_df,
         aep_dur_sheet_name=aep_dur_sheet_name,
         aep_sheet_name=aep_sheet_name,
+        statistic=statistic,
     )
 
     sheet_frames: dict[str, DataFrame] = {
@@ -505,6 +513,8 @@ def _build_metadata_rows(
     aggregated_df: DataFrame,
     aep_dur_sheet_name: str,
     aep_sheet_name: str,
+    *,
+    statistic: Literal["mean", "median"] | None = None,
 ) -> Mapping[str, str]:
     """Return ordered metadata rows for the data dictionary sheet."""
     generated_at: str = datetime.now(UTC).astimezone().isoformat(timespec="seconds")
@@ -522,6 +532,33 @@ def _build_metadata_rows(
         metadata["POMM rows"] = str(len(aggregated_df))
 
     metadata.update(aep_max.attrs.get("coverage_settings", {}))
+    if statistic is not None:
+        metadata["Population"] = (
+            "Finite AbsMax observations contribute, including zeroes. "
+            "Missing or nonfinite observations are excluded and counted separately."
+        )
+        metadata["Representative value ties"] = (
+            "Equal values are ordered by TP number, TP label, run name and file where available. "
+            "Identical keys preserve input order."
+        )
+        if statistic == "mean":
+            metadata["Duration statistic"] = (
+                "Arithmetic mean of finite AbsMax values, with an additional mean excluding zeroes."
+            )
+            metadata["Representative event"] = (
+                "The TP nearest the inclusive arithmetic mean. Equal distances select the lower value. "
+                "mean_PeakFlow is the selected event's AbsMax."
+            )
+            metadata["Critical duration ranking"] = (
+                "Maximum mean_PeakFlow across durations. Equal maxima keep the first duration summary row."
+            )
+        else:
+            metadata["Duration statistic"] = "Upper-middle finite AbsMax (sixth when ten TPs contribute)."
+            metadata["Representative event"] = "The actual TP at the upper-middle rank. Its AbsMax is MedianAbsMax."
+            metadata["Critical duration ranking"] = (
+                "Maximum MedianAbsMax across durations. Equal maxima follow available TP and source keys, "
+                "then duration summary order."
+            )
 
     if "directory_path" in aggregated_df.columns:
         try:
@@ -1023,6 +1060,7 @@ def save_peak_report_median(
         output_path=output_path,
         include_pomm=include_pomm,
         timestamp=timestamp,
+        statistic="median",
     )
     logger.info("Completed median peak report export to {}", output_path)
 
@@ -1064,5 +1102,6 @@ def save_peak_report_mean(
         timestamp=timestamp,
         aep_dur_sheet_name="aep-dur-mean",
         aep_sheet_name="aep-mean-max",
+        statistic="mean",
     )
     logger.info("Completed mean peak report export to {}", output_path)

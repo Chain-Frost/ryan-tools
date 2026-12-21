@@ -103,11 +103,16 @@ def test_ties_use_stable_event_identity_not_input_order() -> None:
         assert median["adopted_Q"] == 1
 
 
-def test_real_mean_export_reports_partial_count_and_governing_duration(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(("statistic", "expected_peak", "expected_adopted"), [("mean", 4, 0), ("median", 8, 8)])
+def test_real_export_reports_partial_count_and_governing_duration(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    statistic: str,
+    expected_peak: int,
+    expected_adopted: int,
 ) -> None:
     values = pd.concat(
-        [_culvert_events([1.0, float("nan")], "0060m"), _culvert_events([2.0, 3.0], "0120m")],
+        [_culvert_events([0.0, 8.0, float("nan")], "0060m"), _culvert_events([3.0, 3.0], "0120m")],
         ignore_index=True,
     )
     collection = MagicMock()
@@ -118,22 +123,32 @@ def test_real_mean_export_reports_partial_count_and_governing_duration(
         return collection
 
     monkeypatch.setattr(tuflow_culverts_mean, "bulk_read_and_merge_tuflow_csv", combine_fixture)
-    tuflow_culverts_mean.run_culvert_mean_report(
-        script_directory=tmp_path,
-        paths_to_process=[tmp_path],
-        export_raw=True,
+    run_report = (
+        tuflow_culverts_mean.run_culvert_mean_report
+        if statistic == "mean"
+        else tuflow_culverts_mean.run_culvert_median_report
     )
+    assert run_report(script_directory=tmp_path, paths_to_process=[tmp_path], export_raw=True)
 
-    matches = list(tmp_path.glob("*_culvert_mean_peaks.xlsx"))
+    suffix = "mean" if statistic == "mean" else "med"
+    matches = list(tmp_path.glob(f"*_culvert_{suffix}_peaks.xlsx"))
     assert len(matches) == 1
+    duration_sheet = f"aep-dur-{suffix}"
+    peak_sheet = f"aep-{suffix}-max"
     with pd.ExcelFile(matches[0]) as workbook:
-        assert {"aep-dur-mean", "aep-mean-max", "culvert-maximums", "data-dictionary"}.issubset(workbook.sheet_names)
-        per_duration = workbook.parse("aep-dur-mean")
-        peak = workbook.parse("aep-mean-max")
+        assert workbook.sheet_names == [duration_sheet, peak_sheet, "culvert-maximums", "data-dictionary"]
+        per_duration = workbook.parse(duration_sheet)
+        peak = workbook.parse(peak_sheet)
         dictionary = workbook.parse("data-dictionary")
-    assert per_duration["count"].tolist() == [1, 2]
+    assert per_duration["count"].tolist() == [2, 2]
     assert per_duration["count_unusable"].tolist() == [1, 0]
     assert per_duration["tp_population_status"].tolist() == ["PARTIAL", "OK"]
-    assert peak.iloc[0]["duration_text"] == "0120m"
-    assert peak.iloc[0]["mean_Q"] == 2.5
+    assert peak.iloc[0]["duration_text"] == "0060m"
+    assert peak.iloc[0][f"{statistic}_Q"] == expected_peak
+    assert peak.iloc[0]["adopted_Q"] == expected_adopted
     assert {"count", "count_total", "count_unusable", "tp_population_status"}.issubset(set(dictionary["column"]))
+    metadata = dictionary[dictionary["sheet"].eq("metadata")].set_index("column")["description"]
+    assert f"Maximum {statistic}_Q across durations" in str(metadata["Critical duration ranking"])
+    assert "Zero is valid" in str(metadata["Population"])
+    assert "TP number, TP label, run name and file" in str(metadata["Representative value ties"])
+    assert ("lower Q" if statistic == "mean" else "upper-middle Q") in str(metadata["Representative event"])

@@ -1,11 +1,13 @@
 """PO closure report assembly and protected operational publication."""
 
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
 
+from ryan_library.functions.hydrology.aatoc_selection import TPStatistic
 from ryan_library.functions.hydrology.roadway_closure import TrafficabilityPolicy
 from ryan_library.functions.tuflow.roadway_closure_reports import (
     POAnnualisationOptions,
@@ -63,6 +65,32 @@ def test_dry_and_closed_events_and_annualisation() -> None:
     assert tables["Annual_Closure"]["integrated_hours_per_year"].tolist() == pytest.approx([0.35])
     assert tables["Annual_Closure"]["complete"].tolist() == [True]
     assert tables["Critical_Durations"]["representative_tp"].tolist() == ["TP01", "TP01"]
+
+
+@pytest.mark.parametrize(
+    ("statistic", "closure_hours", "representative"),
+    [("median", 0.5, None), ("median_lower", 0, "TP02"), ("median_upper", 1, "TP01")],
+)
+def test_annualisation_reports_selected_statistic_and_member(
+    statistic: TPStatistic, closure_hours: float, representative: str | None
+) -> None:
+    moist = _event("10p", [0, 2, 0])
+    dry = _event("10p", [0, 0, 0]).assign(tp_text="TP02", path="inputs/10p_TP02.csv")
+    frequent = _event("50p", [0, 0, 0])
+    frequent_second = frequent.assign(tp_text="TP02", path="inputs/50p_TP02.csv")
+    options = _options(annualise=True)
+    assert options.annualisation is not None
+    settings = replace(options.annualisation, expected_tps=("TP01", "TP02"), tp_statistic=statistic)
+    tables = build_po_interval_tables(
+        pd.concat([moist, dry, frequent, frequent_second], ignore_index=True),
+        measurement_type="Flow",
+        options=replace(options, annualisation=settings),
+        source_complete=True,
+    )
+    critical = tables["Critical_Durations"]
+    assert critical["tp_statistic"].tolist() == [statistic, statistic]
+    assert critical["closure_hours"].tolist() == [closure_hours, 0]
+    assert critical["representative_tp"].tolist()[0] == representative
 
 
 @pytest.mark.parametrize("problem", ["missing", "censored", "other_directory", "invalid"])
