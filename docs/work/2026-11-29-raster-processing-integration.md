@@ -5,8 +5,8 @@
 | Status | Implementation candidate; acceptance pending |
 | Owner | WP-A / integration coordinator |
 | Created | 2026-11-29 |
-| Updated | 2026-11-29 |
-| Next review | 2026-12-06 |
+| Updated | 2026-12-21 |
+| Next review | 2027-01-04 |
 | Baseline | main `500feb7eca4389b3a32cbfda1cf90a1029b70a5c` |
 | Integration branch | `integration/raster-processing-wp-a` |
 
@@ -49,3 +49,11 @@ The owner requires actual GitHub merges for contributing PRs. [#207](https://git
 ### PR #325
 
 Owner-directed formal GitHub merge of [#325](https://github.com/Chain-Frost/ryan-tools/pull/325) into [#356](https://github.com/Chain-Frost/ryan-tools/pull/356). Original qualified source `3d1d3858b07ec35593510c4026ca6af9440204eb` is already an actual ancestor of the integration head `7c9f5c3c631b611eb288bfa44de8ad11971835c0` (behind=0). The original performance implementation, bounded resource planning, exact provenance and source-enabled defaults are retained in #356. Original [CI 44146688822](https://github.com/Chain-Frost/ryan-tools/actions/runs/44146688822), 143 focused tests and [combined CI 46276115355](https://github.com/Chain-Frost/ryan-tools/actions/runs/46276115355) / [3.14 qualification 46287322125](https://github.com/Chain-Frost/ryan-tools/actions/runs/46287322125) remain recorded; #328 remains deferred. Project data acceptance and main reconciliation are separate. This documentation-only lineage receipt enables the formal squash merge; it is not a waiver of acceptance or authorization for main merge or release.
+
+## Current main reconciliation (2026-12-21)
+
+Reconciled the qualified integration branch with main `d0c1e3ddaff409b17d08e2a25303f577fe246100`. The prior branch head `fb88335f350a9aa41ad65f9233009e790bc9748e` and current main are merge parents. The configurable maximum wrapper retains #392 source output and prevents an earlier value or provenance raster from becoming an input. The median wrapper retains optional QGIS duration styles, including existing-file refusal, and the incomplete-bin controls.
+
+The maximum and paired-difference operations now read explicit masks through the window reader that maps the source row direction. Maximums exclude the affected contributor. Differences and wet/dry classifications keep cells with unknown coverage as NoData. Numeric NoData retains its existing conventions. Tests cover both orientations, internal and sidecar masks, input order, numeric NoData, the difference modes and preservation of existing outputs on alignment refusal.
+
+Fresh hosted CI, independent review and matching installed-wrapper checks remain due. Project acceptance still needs the 120 original mixed-orientation TIFFs and settings for #333, the 75 original inputs and five reference maxima for #343, and a real incomplete TP-bin population for #207. The integration coordinator owns approval. #119 and #328 remain separate.

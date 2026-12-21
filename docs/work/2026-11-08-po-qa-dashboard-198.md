@@ -2,12 +2,12 @@
 
 | Field | Value |
 | --- | --- |
-| Status | PR #286 exact-candidate Windows source/installed fail-closed acceptance PASS; final documentation CI and WP04/WP09/project gates remain |
+| Status | Phase 2 merged. Required PO locations in review under #460. Representative acceptance remains open. |
 | Owner | WP08 integration |
-| Created / updated | 2026-11-08 |
-| Next review | 2026-11-15 |
-| Baseline | `main@5ad632cc9a17b302ad3f4f2b55315a1e2e8d1d51`; stacked onto #251 |
-| Delivery | [Draft follow-up #286](https://github.com/Chain-Frost/ryan-tools/pull/286), `fix/wp08-partial-batch-outcomes-198`; prior #265 integrated into #251 |
+| Created / updated | 2026-11-08 / 2026-12-21 |
+| Next review | 2026-12-27 |
+| Original baseline | `main@5ad632cc9a17b302ad3f4f2b55315a1e2e8d1d51`; stacked onto #251 |
+| Original delivery | [Draft follow-up #286](https://github.com/Chain-Frost/ryan-tools/pull/286), `fix/wp08-partial-batch-outcomes-198`; prior #265 integrated into #251 |
 | Issues | [#198](https://github.com/Chain-Frost/ryan-tools/issues/198), [#194](https://github.com/Chain-Frost/ryan-tools/issues/194), [#180](https://github.com/Chain-Frost/ryan-tools/issues/180), [#240](https://github.com/Chain-Frost/ryan-tools/issues/240) |
 
 ## Scope and ownership
@@ -253,3 +253,40 @@ representative project/Excel-lock/ACL acceptance. Live dashboard flags were test
 with captured output; this is not a new interactive responsiveness measurement.
 No new SMB/UNC, actual Office-lock, ACL or licensed-solver claim. No main merge,
 release, auto-merge or issue closure. Next review **2026-11-15**.
+
+## 2026-12-20 — follow-up on Phase 2
+
+The Phase 2 branch at `98622f4d` includes the #363 terminal fix and the #406
+closure reporting work. This follow-up uses the existing per-file outcome
+pipeline for POMM mean/median and PO closure reports, with actual CSV paths
+and background sizes. The same dashboard reports publication status after
+aggregation and export. Both QA wrappers accept explicit input roots, and
+missing or non-directory roots fail discovery even if other roots are valid.
+Stability rejects unsupported result file families. QA continues to report
+malformed files independently of the live display.
+
+A Python 3.11 verification wheel built successfully. The initial focused run
+reported 144 passes and two failures in synthetic fixtures that supplied
+`None` for the logging queue. The fixtures now model the existing queue
+interface. Final focused and copied-wheel qualification is tracked in the
+follow-up pull request. An infrastructure disconnect interrupted the local
+validation rerun. Representative project, actual Windows terminal, Office-lock
+and ACL acceptance of this follow-up remain open. Next review **2026-12-27**.
+
+## 2026-12-21 — required PO locations
+
+Phase 2 [#387](https://github.com/Chain-Frost/ryan-tools/pull/387) merged.
+[Issue #460](https://github.com/Chain-Frost/ryan-tools/issues/460) covers the
+[missing-site control](https://github.com/phantom-branch/improvement-opportunities/tree/bd1163baf7416dba2bae3448ecf7c0fee9db4339/templates/log-stability)
+on `fix/imp6-point-results` from `a551d15d`. The peak and stability
+wrappers accept an explicit schedule per batch. With Pulse, Shake and Rise
+required, removing Rise now gives exit 1 and a MISSING_LOCATION row in
+each partial workbook. Without a schedule, discovery alone still returns
+success for the remaining two sites. Verify each project's intended runs,
+quantities and location groups independently.
+
+The six synthetic workbook replays and peak failure record matched those
+expectations. The focused Python 3.12 checks passed 86 tests. Review the
+Windows checks on the issue-linked PR before merge. Keep the existing
+terminal, Office-lock and authorised project checks separate. Next review
+2026-12-27.

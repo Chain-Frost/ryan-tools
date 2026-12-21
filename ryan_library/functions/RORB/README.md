@@ -153,3 +153,34 @@ max-runs guard and upstream pandas wrappers retain their behaviour.
 
 
 Standard `compare_output_csv` requires unambiguous **full site-column coverage** on both the ordinary output and its CSV. An absent/partial site-description legend or additional unmapped CSV hydrograph returns an explicit mismatch with `flows_match=False`; it is never reported as a successful empty comparison. This does not invalidate independently readable numeric tables or infer physical print sites.
+
+## Review critical closure events
+
+For a table of individual closure durations, use
+`review_closure_events(observations, model="RORB")` from
+`ryan_library.functions.pandas.median_calc`. Use `model="TUFLOW"` for
+TUFLOW closure observations. This is an optional review table. Existing
+summary schemas remain unchanged.
+
+Keep the source event identifiers, path, location, threshold, AEP label,
+duration and temporal pattern in the input. Only finite closure hours
+contribute. Zero is a valid observation. The upper-middle observed event
+represents each duration. The largest such value controls. The review
+retains excluded observations with a reason and flags tied members,
+duration representatives, tied critical durations and the selected event.
+When duration values tie the first duration in the existing group order wins.
+RORB retains original row order for equal values without secondary keys.
+TUFLOW uses the existing text TP sort and separates run codes. Keep source
+event labels unchanged. No probability conversion is required for grouping.
+
+Compare the flagged event with the original summary before using a new
+dataset. The function cannot reconstruct storms missing from the input.
+
+## Reader test ownership
+
+[PyRORB](https://github.com/Chain-Frost/pyrorb/tree/main/tests) owns the format grammar, the 6.45 manifest
+audit and the full association checks for 490 and 640 events. Add parser regressions there. Ryan Tools tests
+the published package through the six existing import paths, checks representative original reports and
+preserves DataFrame errors, nulls, clocks, saved settings and workflow behaviour. Its dedicated reader
+workflow checks out four public files at the pinned revision. The broader integration suite still uses
+the test-data submodule, including a real 80-event batch for closure analysis.

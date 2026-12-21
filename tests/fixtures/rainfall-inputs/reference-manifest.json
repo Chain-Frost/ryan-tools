@@ -1,0 +1,86 @@
+{
+  "as_of": "2026-12-03",
+  "context": {
+    "climate_adjusted": false,
+    "climate_basis": "1961-1990",
+    "data_version": "2016",
+    "location": {
+      "crs": "EPSG:4283",
+      "geometry_sha256": null,
+      "latitude": -29.4875,
+      "longitude": 152.5875,
+      "role": "point"
+    },
+    "product": "BoM2016",
+    "provider_version": "2026v1",
+    "source_key": "AllIFDDatasets/BoM IFD Depths",
+    "source_unit": "mm",
+    "spatial_basis": "point"
+  },
+  "max_age_days": 30,
+  "receipt": {
+    "adapter": "ryan-tools@575409ad2a3f0be69ebdd052b54b8fd4aeec2480",
+    "assumptions": [
+      "Original published test-data capture; UTC recorded 2026-12-01T06:19:30Z",
+      "Scalar ARR datum unconfirmed; provisional untransformed GDA94 numeric coordinates",
+      "Provider metadata identifies native depths in mm; not adjusted by ARF or climate",
+      "Test-data commit b7fca6986abb870564452c6ed8f886461e2e8a10"
+    ],
+    "data_version": "2016",
+    "dataset": "IFD",
+    "licence": "BoM design rainfall \u00a9 Commonwealth of Australia 2016, Bureau of Meteorology; ARR \u00a9 Commonwealth of Australia (Geoscience Australia); CC BY 4.0",
+    "location": {
+      "crs": "EPSG:4283",
+      "geometry_sha256": null,
+      "latitude": -29.4875,
+      "longitude": 152.5875,
+      "role": "point"
+    },
+    "location_verified": false,
+    "provider_version": "2026v1",
+    "raw_sha256": "bf0e357cbdd4195a9cc65235f728c5f65a2c1990b7910d154e704055faaf1bc9",
+    "received_on": "2026-12-01",
+    "retrieved_on": "2026-12-01",
+    "source_key": "AllIFDDatasets/BoM IFD Depths",
+    "source_url": "https://data.arr-software.org/?lat_coord=-29.4875&lon_coord=152.5875&type=json&AllIFDDatasets=1",
+    "units": "mm"
+  },
+  "records": [
+    {
+      "depth_mm": 74.0,
+      "event": {
+        "duration_min": 60,
+        "frequency": 1.0,
+        "frequency_kind": "AEP_percent"
+      },
+      "intensity_mm_per_hour": 74.0,
+      "original_unit": "mm",
+      "original_value": 74.0
+    },
+    {
+      "depth_mm": 94.1,
+      "event": {
+        "duration_min": 120,
+        "frequency": 1.0,
+        "frequency_kind": "AEP_percent"
+      },
+      "intensity_mm_per_hour": 47.05,
+      "original_unit": "mm",
+      "original_value": 94.1
+    },
+    {
+      "depth_mm": 49.1,
+      "event": {
+        "duration_min": 60,
+        "frequency": 10.0,
+        "frequency_kind": "AEP_percent"
+      },
+      "intensity_mm_per_hour": 49.1,
+      "original_unit": "mm",
+      "original_value": 49.1
+    }
+  ],
+  "reference_only": true,
+  "schema_version": 1,
+  "status": "reference_only"
+}

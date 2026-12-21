@@ -2,12 +2,14 @@
 
 Edit the constants below or use command-line arguments to override runtime settings.
 The input glob determines what each job aggregates; it need not vary by duration.
+Optional source rasters and CSV legends identify which input supplied each
+maximum output cell.
 """
 
 from pathlib import Path
 from typing import Literal
 
-WRAPPER_VERSION = "2026-11-29.1"
+WRAPPER_VERSION = "2026-12-21.1"
 
 WORKING_DIR: Path = Path(__file__).absolute().parent
 OUTPUT_ROOT: Path | None = None
@@ -33,6 +35,8 @@ TOTAL_MEMORY_BUDGET_MB: int | None = None
 GDAL_THREADS: int | None = None
 VSI_CACHE_MB = 0
 REPORT_PHASE_TIMINGS = True
+DRY_RUN = False
+WRITE_SOURCE_RASTERS = False
 USE_LIVE_DASHBOARD = True
 LIVE_REFRESH_PER_SECOND = 2.0
 LIVE_MAX_ROWS = 10
@@ -70,7 +74,8 @@ class CliOptions:
     vsi_cache_mb: int | None
     report_phases: bool | None
     workers: int | None
-    dry_run: bool
+    dry_run: bool | None
+    write_source: bool | None
 
 
 def main(
@@ -88,7 +93,8 @@ def main(
     vsi_cache_mb: int | None = None,
     report_phases: bool | None = None,
     workers: int | None = None,
-    dry_run: bool = False,
+    dry_run: bool | None = None,
+    write_source: bool | None = None,
     use_live_dashboard: bool | None = None,
     live_refresh_per_second: float | None = None,
     live_max_rows: int | None = None,
@@ -138,7 +144,8 @@ def main(
         vsi_cache_mb=VSI_CACHE_MB if vsi_cache_mb is None else vsi_cache_mb,
         report_phases=REPORT_PHASE_TIMINGS if report_phases is None else report_phases,
         workers=workers if workers is not None else WORKERS,
-        dry_run=dry_run,
+        dry_run=DRY_RUN if dry_run is None else dry_run,
+        write_source=WRITE_SOURCE_RASTERS if write_source is None else write_source,
         use_live_dashboard=USE_LIVE_DASHBOARD if use_live_dashboard is None else use_live_dashboard,
         live_refresh_per_second=(
             LIVE_REFRESH_PER_SECOND if live_refresh_per_second is None else live_refresh_per_second
@@ -168,7 +175,26 @@ def _parse_cli_arguments() -> CliOptions:
     parser.add_argument("--gdal-threads", type=int)
     parser.add_argument("--vsi-cache-mb", type=int)
     parser.add_argument("--report-phases", action=argparse.BooleanOptionalAction, default=None)
-    parser.add_argument("--dry-run", action="store_true", help="Report resolved jobs without creating rasters.")
+    parser.add_argument(
+        "--dry-run",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Report resolved jobs without creating rasters.",
+    )
+    source_group = parser.add_mutually_exclusive_group()
+    source_group.add_argument(
+        "--source",
+        dest="write_source",
+        action="store_true",
+        default=None,
+        help="Write source rasters and CSV legends with per-source cell counts.",
+    )
+    source_group.add_argument(
+        "--no-source",
+        dest="write_source",
+        action="store_false",
+        help="Disable source rasters and CSV legends (default).",
+    )
     args: argparse.Namespace = parser.parse_args()
     return CliOptions(
         common=parse_common_cli_arguments(args=args),
@@ -185,6 +211,7 @@ def _parse_cli_arguments() -> CliOptions:
         report_phases=args.report_phases,
         workers=args.workers,
         dry_run=args.dry_run,
+        write_source=args.write_source,
     )
 
 
@@ -205,6 +232,7 @@ if __name__ == "__main__":
         report_phases=cli_options.report_phases,
         workers=cli_options.workers,
         dry_run=cli_options.dry_run,
+        write_source=cli_options.write_source,
         use_live_dashboard=cli_options.common.use_live_dashboard,
         live_refresh_per_second=cli_options.common.live_refresh_per_second,
         live_max_rows=cli_options.common.live_max_rows,

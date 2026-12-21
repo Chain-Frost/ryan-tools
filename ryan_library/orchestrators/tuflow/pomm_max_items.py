@@ -25,13 +25,19 @@ from ryan_library.functions.tuflow.pomm_utils import (
     save_peak_report_mean,
     save_peak_report_median,
 )
-from ryan_library.functions.tuflow.tuflow_common import FileBatchProgress, log_failed_inputs
+from ryan_library.functions.tuflow.tuflow_common import (
+    TUFLOW_CSV_DASHBOARD_COLUMNS,
+    FileBatchProgress,
+    log_failed_inputs,
+)
 from ryan_library.functions.tuflow.wrapper_helpers import (
     normalize_data_types,
     validate_discovery_settings,
     warn_on_invalid_types,
 )
 from ryan_library.processors.tuflow.base_processor import BaseProcessor
+
+from ...functions.tuflow.population_review import PopulationPlan, require_population
 
 DEFAULT_DATA_TYPES: tuple[str, ...] = ("POMM", "RLL_Qmx")
 ACCEPTED_DATA_TYPES: frozenset[str] = frozenset(DEFAULT_DATA_TYPES)
@@ -61,12 +67,13 @@ def run_peak_report_workflow(
     use_live_dashboard: bool = True,
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
+    population: PopulationPlan | None = None,
 ) -> bool:
     """Aggregate and export POMM peak data with a truthful whole-workflow outcome.
 
-    The underlying aggregator owns discovery and parsing; the dashboard tracks
-    the report as one workflow task rather than asserting per-file UI success.
-    Shared file outcomes prohibit exporting an incomplete input batch.
+    Shared file outcomes drive the input rows and prohibit exporting an
+    incomplete batch. Supply population to check the entire raw result scope
+    against the planned run ledger before exporting. The report remains open through aggregation and export.
     """
     script_directory = script_directory or Path.cwd()
     effective_paths_to_process: list[Path] = list((script_directory,) if paths_to_process is None else paths_to_process)
@@ -90,14 +97,17 @@ def run_peak_report_workflow(
         enabled=use_live_dashboard,
         refresh_per_second=live_refresh_per_second,
         max_rows=live_max_rows,
+        columns=TUFLOW_CSV_DASHBOARD_COLUMNS,
+        clear_before_exit=True,
     )
 
-    with setup_logger(console_log_level=log_level) as log_queue:
-        with dashboard:
-            dashboard.set_tasks(labels=["POMM peak report"])
-            dashboard.mark_running(index=1)
+    with setup_logger(
+        console_log_level=log_level,
+        console_in_parent=use_live_dashboard and dashboard.console.is_terminal,
+    ) as log_queue:
+        with dashboard, log_queue.drain_console_on_exit():
             try:
-                dashboard.set_phase("Processing")
+                dashboard.set_phase("Discovering")
                 logger.info("Current Working Directory: {}", Path.cwd())
                 warn_on_invalid_types(
                     invalid_types=invalid_types,
@@ -115,8 +125,8 @@ def run_peak_report_workflow(
                     include_data_types=resolved_data_types,
                     log_queue=log_queue,
                     batch_progress=batch_progress,
+                    dashboard=dashboard if use_live_dashboard else None,
                 )
-                dashboard.set_phase("Aggregating")
                 if batch_progress.failed or batch_progress.completed != batch_progress.scheduled:
                     log_failed_inputs(progress=batch_progress, context="POMM peak report")
                     msg = (
@@ -124,6 +134,8 @@ def run_peak_report_workflow(
                         f"{batch_progress.completed} completed; report not exported"
                     )
                     raise RuntimeError(msg)
+                if population is not None:
+                    require_population(population, aggregated_df)
                 if aggregated_df.empty:
                     warn_on_invalid_types(
                         invalid_types=invalid_types,
@@ -134,7 +146,6 @@ def run_peak_report_workflow(
                         logger.warning("No rows remain after applying the Location filter. Exiting.")
                     else:
                         logger.warning("No POMM CSV files found. Exiting.")
-                    dashboard.mark_finished(index=1, status="SKIP", detail="no aggregated rows")
                     dashboard.finish(outcome="SKIPPED", detail="no report generated")
                     return True
 
@@ -151,16 +162,13 @@ def run_peak_report_workflow(
                     accepted_types=ACCEPTED_DATA_TYPES,
                     context="POMM peak report completed",
                 )
-                dashboard.mark_finished(index=1, status="OK", detail=f"{len(aggregated_df)} aggregated row(s)")
-                dashboard.finish(outcome="SUCCESS", detail="peak report exported")
+                dashboard.finish(outcome="SUCCESS", detail=f"{len(aggregated_df)} aggregated row(s) exported")
                 return True
             except KeyboardInterrupt:
-                dashboard.mark_finished(index=1, status="FAIL", detail="interrupted")
                 dashboard.finish(outcome="INTERRUPTED", detail="processing interrupted")
                 raise
             except Exception:
                 logger.exception("POMM peak report failed during aggregation or export.")
-                dashboard.mark_finished(index=1, status="FAIL", detail="processing or export failed")
                 dashboard.finish(outcome="FAILED", detail="processing or export failed")
                 raise
 
@@ -176,6 +184,7 @@ def export_median_peak_report(
     use_live_dashboard: bool = True,
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
+    population: PopulationPlan | None = None,
 ) -> bool:
     """Locate and process POMM files and export **median-based** peak values.
 
@@ -192,6 +201,7 @@ def export_median_peak_report(
         use_live_dashboard=use_live_dashboard,
         live_refresh_per_second=live_refresh_per_second,
         live_max_rows=live_max_rows,
+        population=population,
     )
 
 
@@ -208,6 +218,7 @@ def export_mean_peak_report(
     use_live_dashboard: bool = True,
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
+    population: PopulationPlan | None = None,
 ) -> bool:
     """Locate and process POMM files and export **mean-based** peak values.
 
@@ -226,6 +237,7 @@ def export_mean_peak_report(
         use_live_dashboard=use_live_dashboard,
         live_refresh_per_second=live_refresh_per_second,
         live_max_rows=live_max_rows,
+        population=population,
     )
 
 

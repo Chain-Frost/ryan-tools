@@ -1,5 +1,17 @@
 # Installed scripts, MCP workflow distribution and package identity — requirements traceability
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — scoped distribution delivery.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#137 merged at `6e2d0f1d`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/41225565803) passed. Historical requirements and inventory snapshots remain. #149 retains deferred native engineering/network acceptance and #180 broader lifecycle audit; no blanket acceptance claim.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | **Technical CI and consolidated review complete at `837184b`; maintainer acceptance/squash-merge decision outstanding** |

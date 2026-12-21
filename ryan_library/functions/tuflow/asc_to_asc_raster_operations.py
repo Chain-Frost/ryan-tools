@@ -544,7 +544,7 @@ def compute_max(
     timings: RasterOperationTimings | None = None,
     normalize_raster_row_direction: bool = False,
 ) -> None:
-    """Write the cell-wise maximum of one or more aligned rasters."""
+    """Write the maximum of valid contributors, or NoData where all are unavailable."""
     output_path: Path = Path(output_file).absolute()
     temporary_path: Path = _temporary_output(output_path)
     options = execution_options or RasterExecutionOptions()
@@ -555,6 +555,7 @@ def compute_max(
             _, datasets = _open_inputs(
                 stack, input_files, normalize_raster_row_direction=normalize_raster_row_direction
             )
+            mask_reads = [_needs_independent_mask(dataset) for dataset in datasets]
             _record_inputs(datasets, options, measured)
             profile, output_nodata = _output_profile(datasets[0], extra_args, threads=options.threads_text)
             destination: _RasterDataset = stack.enter_context(closing(_open_raster(temporary_path, "w", profile)))
@@ -562,8 +563,10 @@ def compute_max(
                 measured.windows += 1
                 maximum = None
                 any_valid = None
-                for dataset in datasets:
-                    data, valid = _read_values_and_validity(dataset, window, measured, independent_mask=False)
+                for dataset, independent_mask in zip(datasets, mask_reads, strict=True):
+                    data, valid = _read_values_and_validity(
+                        dataset, window, measured, independent_mask=independent_mask
+                    )
                     started = time.perf_counter()
                     np.copyto(data, -np.inf, where=~valid)
                     if maximum is None or any_valid is None:
@@ -601,6 +604,7 @@ def compute_diff(
     *,
     execution_options: RasterExecutionOptions | None = None,
     timings: RasterOperationTimings | None = None,
+    normalize_raster_row_direction: bool = False,
 ) -> None:
     """Write ``file1 - file2`` using ASC_to_ASC difference conventions.
 
@@ -609,6 +613,8 @@ def compute_diff(
     dry-to-wet as ``+99``. ``change`` treats NoData as zero. ``nowetdry``
     suppresses the separate classification raster. ``combine_wd`` is a
     Python-only extension that places the classifications in the main output.
+    Independent masks mark unknown coverage in either input. Such cells remain
+    NoData in both outputs, including when numeric NoData is treated as zero.
     """
     output_path: Path = Path(output_file).absolute()
     wet_dry_path: Path = output_path.with_name(f"{output_path.stem}_wd{output_path.suffix}")
@@ -619,7 +625,10 @@ def compute_diff(
     operation_started = time.perf_counter()
     try:
         with _raster_stack(options, measured) as stack:
-            _, datasets = _open_inputs(stack, [file1, file2])
+            _, datasets = _open_inputs(
+                stack, [file1, file2], normalize_raster_row_direction=normalize_raster_row_direction
+            )
+            masked_sources = [dataset for dataset in datasets if _needs_independent_mask(dataset)]
             _record_inputs(datasets, options, measured)
             first, second = datasets
             profile, output_nodata = _output_profile(first, extra_args, threads=options.threads_text)
@@ -647,19 +656,26 @@ def compute_diff(
                     difference[~first_valid & second_valid] = -99.0
                     difference[first_valid & ~second_valid] = 99.0
 
-                measured.calculate_seconds += time.perf_counter() - started
-                started = time.perf_counter()
-                destination.write(difference, 1, window=window)
-                measured.write_seconds += time.perf_counter() - started
+                wet_dry = None
                 if wet_dry_destination is not None:
-                    started = time.perf_counter()
                     wet_dry = np.full(first_data.shape, output_nodata, dtype=np.float64)
                     wet_dry[~first_valid & second_valid] = -99.0
                     wet_dry[first_valid & ~second_valid] = 99.0
-                    measured.calculate_seconds += time.perf_counter() - started
-                    started = time.perf_counter()
+                measured.calculate_seconds += time.perf_counter() - started
+
+                started = time.perf_counter()
+                for source in masked_sources:
+                    unknown = source.read_masks(1, window=window) == 0
+                    difference[unknown] = output_nodata
+                    if wet_dry is not None:
+                        wet_dry[unknown] = output_nodata
+                measured.mask_seconds += time.perf_counter() - started
+
+                started = time.perf_counter()
+                destination.write(difference, 1, window=window)
+                if wet_dry_destination is not None and wet_dry is not None:
                     wet_dry_destination.write(wet_dry, 1, window=window)
-                    measured.write_seconds += time.perf_counter() - started
+                measured.write_seconds += time.perf_counter() - started
         started = time.perf_counter()
         _replace_output(temporary_output, output_path)
         if not change and not nowetdry and not combine_wd:

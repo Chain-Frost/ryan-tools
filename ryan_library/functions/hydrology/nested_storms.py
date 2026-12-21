@@ -15,6 +15,7 @@ from math import fsum, isclose, isfinite
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
+from ..file_publication import staged_new_output
 from .rainfall_loss_screening import LossSpec, rainfall_excess_increments, reduced_burst_initial_loss
 
 Loading = Literal["FL", "ML", "BL"]
@@ -74,6 +75,45 @@ class DepthAnchor:
 
 
 @dataclass(frozen=True, slots=True)
+class NativeBand:
+    """NetCDF variable, zero-based band, packing and original duration."""
+
+    duration_min: int
+    variable: str
+    index: int
+    fill: int
+    scale: float
+
+
+@dataclass(frozen=True, slots=True)
+class GridEvidence:
+    """GDA94 native extraction with zero-based, stop-exclusive index ranges."""
+
+    resource: str
+    sha256: str
+    geometry_type: str
+    geometry_wkb_sha256: str
+    rows: tuple[int, int]
+    columns: tuple[int, int]
+    contributing_cells: int
+    weighting: str
+    contributing_area_m2: float | None
+    bands: tuple[NativeBand, ...]
+    crs: str = "EPSG:4283"
+
+
+@dataclass(frozen=True, slots=True)
+class ArrFileEvidence:
+    """Identity and unverified input echo from one saved ARR Data Hub response."""
+
+    sha256: str
+    datahub_version: str | None
+    latitude: str | None
+    longitude: str | None
+    available_layers: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class RainfallCurve:
     """One site, exact source probability label, and climate scenario."""
 
@@ -85,6 +125,7 @@ class RainfallCurve:
     ifd_baseline_year: int | None = None
     area_km2: float | None = None
     source_arf_override: float | None = None
+    evidence: GridEvidence | ArrFileEvidence | None = None
 
     def __post_init__(self) -> None:
         if not self.aep.strip() or not self.source.strip() or not self.anchors:
@@ -459,7 +500,7 @@ def write_tuflow_csv(path: Path, storms: Mapping[str, StormResult], *, kind: Lit
             msg = "Missing or invalid selected rainfall series"
             raise ValueError(msg)
         columns.append((0.0, *values, 0.0))
-    with path.open("x", encoding="utf-8", newline="") as stream:
+    with staged_new_output(path) as staged, staged.open("x", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(["Time", *storms])
         for index in range(max(map(len, columns))):

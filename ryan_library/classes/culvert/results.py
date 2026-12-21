@@ -3,9 +3,10 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
-from culvert_solver import CrossingHydraulicResult, HydraulicResultStatus, RatingCurveResult
+from culvert_solver import CrossingHydraulicResult, HydraulicResultStatus, ManningRoughnessSelection, RatingCurveResult
 
 from .candidate import DesignCandidate
+from .crossing import CrossingDefinition
 
 
 class DesignFailureCode(StrEnum):
@@ -37,6 +38,7 @@ class ScenarioResult:
     notes: str = ""
     target_headwater_elevation: float | None = None
     tailwater_override_elevation: float | None = None
+    crossing_definition: CrossingDefinition | None = None
 
     @property
     def maximum_outlet_velocity(self) -> float:
@@ -142,3 +144,4 @@ class CrossingRatingResult:
 
     crossing_name: str
     rating_curve: RatingCurveResult
+    roughness_selections: tuple[ManningRoughnessSelection | None, ...] = ()

@@ -12,6 +12,10 @@ from osgeo import gdal  # type: ignore
 VectorFormat = Literal["fgb", "geojson", "gpkg", "shp", "sqlite", "dxf", "kml"]
 
 
+class VectorOutputExistsError(FileExistsError):
+    """The planned primary vector output already exists."""
+
+
 class VectorFormatSpec(NamedTuple):
     """GDAL driver metadata for a supported vector output format."""
 
@@ -130,9 +134,9 @@ def translate_vector_dataset(
     if not source_path.exists():
         msg = f"Source vector dataset does not exist: {source_path}"
         raise FileNotFoundError(msg)
-    if output_path.exists():
+    if output_path.exists() or output_path.is_symlink():
         msg = f"Output already exists: {output_path}"
-        raise FileExistsError(msg)
+        raise VectorOutputExistsError(msg)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     temporary_directory = Path(tempfile.mkdtemp(prefix=f".{output_path.stem}.converting-", dir=output_path.parent))

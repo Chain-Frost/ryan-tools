@@ -10,6 +10,7 @@ flattened to identify the original temporal-pattern rasters directly.
 
 from __future__ import annotations
 
+import os
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -19,9 +20,10 @@ from typing import Literal, TypeAlias
 from loguru import logger
 
 from ...classes.tuflow_string_classes import TuflowStringParser
-from ...functions.tuflow.asc_to_asc_raster_operations import MeanValueMethod, NodataPolicy
+from ...functions.tuflow.asc_to_asc_raster_operations import MeanValueMethod, NodataPolicy, source_output_paths
 from ...functions.tuflow.asc_to_asc_runner import RasterOperationJob
 from ...functions.tuflow.raster_performance import RasterExecutionOptions
+from ...functions.tuflow.source_duration_style import write_source_duration_style
 from ...functions.tuflow.tuflow_result_naming import (
     replace_filename_component,
     require_component_text,
@@ -398,6 +400,8 @@ def run_stat_then_max_workflow(
     gdal_threads: int | None = None,
     vsi_cache_mb: int = 0,
     report_phases: bool = True,
+    style_source: bool = False,
+    style_seed: int = 21304,
     use_live_dashboard: bool = True,
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
@@ -436,6 +440,9 @@ def run_stat_then_max_workflow(
         return 1
     if strict and allow_incomplete_tp_bins:
         print("ERROR: --strict cannot be combined with --allow-incomplete-tp-bins; disable one of these settings.")
+        return 1
+    if style_source and not write_source:
+        print("ERROR: duration styling requires source raster output")
         return 1
     logger.disable("ryan_library")
     try:
@@ -485,6 +492,19 @@ def run_stat_then_max_workflow(
     except (OSError, ValueError) as error:
         print(f"ERROR: {error}")
         return 1
+
+    source_rasters = (
+        [
+            Path(source_output_paths(str(job.output_file))[0])
+            for job in [*(details.job for details in stat_jobs), *(job for job, _ in max_job_data)]
+        ]
+        if style_source
+        else []
+    )
+    for source_raster in source_rasters:
+        if os.path.lexists(source_raster.with_suffix(".qml")):
+            print(f"ERROR: existing QGIS style will not be replaced: {source_raster.with_suffix('.qml')}")
+            return 1
 
     incomplete_count = len(incomplete_groups)
     admitted_count = sum(len(details.job.input_files) < len(expected_tps) for details in stat_jobs)
@@ -595,5 +615,12 @@ def run_stat_then_max_workflow(
         return 1
     if incomplete_groups:
         print("WARNING: finished using incomplete TP bins; review the missing-TP findings before using these outputs.")
+    for source_raster in source_rasters:
+        try:
+            style_path = write_source_duration_style(source_raster, seed=style_seed)
+            print(f"Created QGIS source style: {style_path}")
+        except (OSError, ValueError) as error:
+            print(f"ERROR: could not style {source_raster}: {error}")
+            return 1
     print(f"Finished. Outputs are under {output_root}")
     return 0

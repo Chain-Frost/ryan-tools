@@ -1,5 +1,8 @@
 """Tests for reviewable floodway Markdown reporting."""
 
+import json
+from pathlib import Path
+
 from ryan_library.classes.floodway import (
     FloodwayApplicabilityStatus,
     FloodwayAssessmentLayer,
@@ -13,7 +16,7 @@ from ryan_library.classes.floodway import (
     RoadwaySegmentHydraulicState,
     RoadwaySegmentState,
 )
-from ryan_library.functions.floodway import build_floodway_event_envelope
+from ryan_library.functions.floodway import build_floodway_event_envelope, export_floodway_scenarios_json
 from ryan_library.orchestrators.floodway import (
     assess_floodway_hydraulics,
     render_floodway_envelope_markdown,
@@ -72,7 +75,7 @@ def test_markdown_report_handles_empty_envelope() -> None:
     assert "No active floodway demand states were supplied." in report
 
 
-def test_scenario_report_keeps_hec23_enhanced_check_separate_from_mrwa() -> None:
+def test_scenario_report_keeps_hec23_enhanced_check_separate_from_mrwa(tmp_path: Path) -> None:
     formation = FloodwayFormation(
         name="Protected floodway",
         zones=(
@@ -123,3 +126,17 @@ def test_scenario_report_keeps_hec23_enhanced_check_separate_from_mrwa() -> None
     assert "not relabelled as MRWA compliance" in report
     assert "| B |" in report
     assert "| yes |" in report
+
+    assert "Velocity band (m/s)" in report
+    assert "| [0, 2) |" in report
+
+    target = export_floodway_scenarios_json((assessment,), tmp_path / "scenarios.json")
+    (scenario,) = json.loads(target.read_text(encoding="utf-8"))
+    (zone,) = scenario["zone_assessments"]
+    assert zone["zone"] == "B"
+    assert zone["mrwa_protection_result"]["velocity_band"] == {
+        "lower_ms": 0.0,
+        "upper_ms": 2.0,
+        "lower_inclusive": True,
+        "upper_inclusive": False,
+    }

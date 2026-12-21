@@ -18,7 +18,7 @@ import rasterio
 from loguru import logger
 from tqdm import tqdm
 
-from .loguru_helpers import LogQueue, worker_initializer
+from .loguru_helpers import LogQueue, finish_worker_pool, worker_initializer
 
 NodataValue: TypeAlias = int | float
 NodataValues: TypeAlias = NodataValue | Sequence[NodataValue] | None
@@ -219,3 +219,4 @@ def parallel_process_multiple_terrain(
                 desc="Processing files",
             )
         )
+        finish_worker_pool(pool, log_queue)

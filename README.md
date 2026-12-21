@@ -17,7 +17,7 @@ on 18 October 2026. Import maintained modules directly instead (breaking change)
 
 ## Project status
 
-Python 3.11–3.14 remains the supported development, installation and CI baseline. Python 3.14 remains the preferred development interpreter. Maintained library code, orchestrators and unversioned wrappers follow the current
+Python 3.11–3.15 is the supported runtime target. Python 3.14 remains the preferred development interpreter. Routine PR runtime CI uses 3.11; main and release validation use the 3.11/3.15 endpoints, and dependency changes have a focused Windows 3.15 check. Maintained library code, orchestrators and unversioned wrappers follow the current
 repository standards; older standalone, versioned and compatibility files remain where they still support migration or
 narrow workflows.
 
@@ -76,7 +76,7 @@ setting afterwards. This leaves LFS pointers available without downloading optio
 Git LFS binary downloads are **not required for routine source and CI checks**. Install Git LFS when you need an LFS-tracked workbook, then retrieve only the resources required for that task (for example, `git -C excel-resources lfs pull --include="*.xlsx"`). Avoid unconditional `git lfs pull` in every checkout: repeated downloads consume the account's LFS bandwidth allowance.
 
 The test suite requires `tests/test_data`; it does not download or substitute those fixtures automatically. Because
-`run_hy8` and `culvert_solver` are independent PyPI dependencies (`run-hy8` and `ryan-culverts`), not Git submodules or bundled code. Install `ryan-tools` with pip to resolve supported dependencies automatically. Python 3.11–3.14 is the supported runtime for `ryan-tools` and its published dependencies; Dependency Python metadata remains enforced.
+`run_hy8` and `culvert_solver` are independent PyPI dependencies (`run-hy8` and `ryan-culverts`), not Git submodules or bundled code. Install `ryan-tools` with pip to resolve supported dependencies automatically. Python 3.11–3.15 is the supported runtime target for `ryan-tools`; dependency Python metadata remains enforced.
 
 Install the repository requirements into the user's normal Python 3.14 installation. `ryan-tools` does not require or
 assume that users know how to create or activate a virtual environment:
@@ -129,7 +129,7 @@ Windows convenience entry points are:
 
 `install-ryan-tools.bat` installs the latest published `ryan-tools[mcp]` release
 directly from PyPI, along with upstream QGIS MCP and the [locally vendored PyTuflow dependency wheel](repo-scripts/pytuflow-requirement.txt)
-built from exact contributor commit `4ca2dbe35c1d` proposed in upstream PR #17. The verified
+from fork revision `14b4bc08fe01` with the `mesh` extra for PyVista and VTK. The verified
 dependency wheel is distinct from the built `ryan-tools` wheel.
 It keeps the binary GIS bootstrap, replaces incompatible same-version PyTUFLOW
 builds, and checks installed dependencies and the public validation API before
@@ -140,7 +140,8 @@ the repository requirements when the accepted fork is needed. If Codex is detect
 configures the QGIS and ryan-tools MCP servers only as needed, preserving other
 settings and backing up any changed Codex configuration. `install-from-pypi.bat` is the explicit PyPI entry point;
 `install-ryan-tools.bat` forwards to it.
-The installers select the highest installed Python 3 release through the Windows launcher; override with `RYAN_TOOLS_PYTHON` to select a particular interpreter. Pip enforces Python-version metadata. Python versions below 3.11 are unsupported. The PyPI installer also recognises the `openai.chatgpt` Codex extension in VS Code, even without the Codex CLI.
+The installers select the highest installed Python 3 release through the Windows launcher; override with `RYAN_TOOLS_PYTHON` to select a particular interpreter.
+On Python 3.15, the normal installation uses binary lazrs and h5py packages, with an additional h5py wheel candidate from the existing GIS wheel provider's release because the index does not list it. Pip selects the compatible version from the available candidates. A dependency fix in a checkout does not change the PyPI installer until the corrected distribution is published. Pip enforces Python-version metadata. Python versions below 3.11 are unsupported. The PyPI installer also recognises the `openai.chatgpt` Codex extension in VS Code, even without the Codex CLI.
 For developers, `build-and-install-local-wheel.bat` builds and installs a local wheel, including
 installing or updating its dependencies and the QGIS MCP bridge.
 `build-and-force-reinstall-local-wheel.bat` builds locally and forcibly reinstalls only that wheel
@@ -184,6 +185,7 @@ for proportional validation expectations.
 | Need | Start here |
 | --- | --- |
 | Run or adapt a human-facing script | [`ryan-scripts/README.md`](ryan-scripts/README.md) |
+| Fit flood frequency models to annual maxima | Install [FFA Toolkit](https://github.com/Chain-Frost/ffa-toolkit) separately and run `ffa --help` or `ffa examples`. |
 | Process TUFLOW results with maintained wrappers | [`ryan-scripts/TUFLOW-python/README.md`](ryan-scripts/TUFLOW-python/README.md) |
 | Extend the TUFLOW processor framework | [`ryan_library/processors/tuflow/README.md`](ryan_library/processors/tuflow/README.md) |
 | Use reusable Python APIs directly | [`examples/README.md`](examples/README.md) |

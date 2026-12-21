@@ -89,6 +89,7 @@ def test_check_flt_tif_matches_counterpart_case_insensitively(tmp_path: Path) ->
     primary = tmp_path / "Result.FLT"
     secondary = tmp_path / "RESULT.TIF"
     primary.write_text("primary", encoding="utf-8")
+    (tmp_path / "RESULT.HDR").write_text("header", encoding="utf-8")
     secondary.write_text("secondary", encoding="utf-8")
 
     result = script.check_files_in_directory((tmp_path, ".flt", ".tif"))
@@ -190,21 +191,21 @@ def test_convert_gdb_cli_accepts_input_output_format_and_database_mode(tmp_path:
     output_root = tmp_path / "outputs"
     _create_gdb(source, ("roads", "structures"))
     environment = os.environ.copy()
-    environment["PYTHONPATH"] = str(REPO_ROOT)
-
+    environment["PYTHONPATH"] = os.pathsep.join(filter(None, (str(REPO_ROOT), environment.get("PYTHONPATH"))))
+    command = [
+        sys.executable,
+        str(SCRIPT_PATHS["convert_gdb_to_gpkg"]),
+        "--input-paths",
+        str(source),
+        "--output-directory",
+        str(output_root),
+        "--output-format",
+        "gpkg",
+        "--single-database",
+        "--no-pause",
+    ]
     result = subprocess.run(
-        [
-            sys.executable,
-            str(SCRIPT_PATHS["convert_gdb_to_gpkg"]),
-            "--input-paths",
-            str(source),
-            "--output-directory",
-            str(output_root),
-            "--output-format",
-            "gpkg",
-            "--single-database",
-            "--no-pause",
-        ],
+        command,
         cwd=tmp_path,
         env=environment,
         capture_output=True,
@@ -213,4 +214,17 @@ def test_convert_gdb_cli_accepts_input_output_format_and_database_mode(tmp_path:
     )
 
     assert result.returncode == 0, f"Script failed:\n{result.stderr}\n{result.stdout}"
-    assert (output_root / "source.gpkg").is_file()
+    destination = output_root / "source.gpkg"
+    assert destination.is_file()
+    destination.write_bytes(b"existing placeholder")
+
+    repeated = subprocess.run(command, cwd=tmp_path, env=environment, capture_output=True, text=True, check=False)
+
+    console = repeated.stdout + repeated.stderr
+    assert repeated.returncode == 0, console
+    assert "Skipped existing output (unchecked)" in console
+    assert str(destination) in console
+    assert str(source) in console
+    assert "verify the skipped outputs against the source" in console.lower()
+    assert "rerun into a fresh directory" in console
+    assert destination.read_bytes() == b"existing placeholder"

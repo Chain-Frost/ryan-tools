@@ -32,7 +32,7 @@ SEVEN_ZIP_EXE = _find_7z()
 @pytest.fixture
 def mock_project(tmp_path: Path) -> Path:
     """Sets up a mock folder structure with valid and excluded files."""
-    project_dir = tmp_path / "project_a"
+    project_dir = tmp_path / "project A"
     project_dir.mkdir()
 
     # Valid files
@@ -50,33 +50,50 @@ def mock_project(tmp_path: Path) -> Path:
     (xf_dir / "valid_image.tif").write_text("skip this one too")
 
     # Valid subfolder
-    sub_dir = project_dir / "subfolder"
+    sub_dir = project_dir / "nested results"
     sub_dir.mkdir()
     (sub_dir / "sub_data.dbf").write_text("fake dbf")
+    (sub_dir / "nested.dat").write_text("skip by extension at depth")
+    (sub_dir / "xf").mkdir()
+    (sub_dir / "xf" / "hidden.csv").write_text("skip by folder at depth")
 
     return project_dir
 
 
 @pytest.mark.skipif(not SEVEN_ZIP_EXE, reason="7z.exe not found on system")
-def test_compress_folder_with_exclusions(mock_project: Path):
-    """Tests that archive_compress_folder bundles the entire directory and natively excludes folders/extensions."""
-    # Run the script via CLI
+@pytest.mark.parametrize("split", [False, True])
+def test_compress_folder_with_exclusions(mock_project: Path, split: bool) -> None:
+    """Restore the real archive and verify exact contents, exclusions, and no overwrite."""
+    assert SEVEN_ZIP_EXE is not None
     env = os.environ.copy()
     env["PYTHONPATH"] = str(repo_root)
+    originals = {
+        path.relative_to(mock_project): path.read_bytes() for path in mock_project.rglob("*") if path.is_file()
+    }
+    expected = {
+        Path("valid_data.csv"): b"1,2,3",
+        Path("valid_image.tif"): b"fake tif",
+        Path("nested results/sub_data.dbf"): b"fake dbf",
+    }
 
+    args = [
+        sys.executable,
+        str(COMPRESS_FOLDER_SCRIPT),
+        "-i",
+        str(mock_project),
+        "--seven-zip-exe",
+        str(SEVEN_ZIP_EXE),
+        "--exclude_folders",
+        "xf",
+        "--exclude_extensions",
+        ".dat",
+        ".xmdf",
+        "--no-log-file",
+        "--no-pause",
+        *(["--max-part-size-gib", "5"] if split else []),
+    ]
     result = subprocess.run(
-        [
-            sys.executable,
-            str(COMPRESS_FOLDER_SCRIPT),
-            "-i",
-            str(mock_project),
-            "--exclude_folders",
-            "xf",
-            "--exclude_extensions",
-            ".dat",
-            ".xmdf",
-            "--no-pause",
-        ],
+        args,
         capture_output=True,
         text=True,
         env=env,
@@ -86,27 +103,25 @@ def test_compress_folder_with_exclusions(mock_project: Path):
 
     assert result.returncode == 0, f"Script failed with output:\n{result.stderr}\n{result.stdout}"
 
-    expected_archive = mock_project.with_suffix(".7z")
-    assert expected_archive.exists(), f"Expected archive {expected_archive} was not created"
+    expected_archive = mock_project.with_suffix(".7z.001" if split else ".7z")
+    initial_archive = expected_archive.read_bytes()
 
-    # Verify contents using 7z.exe list command
-    result = subprocess.run(
-        [str(SEVEN_ZIP_EXE), "l", str(expected_archive)], capture_output=True, text=True, check=True
+    restored = mock_project.parent / "restored copy"
+    subprocess.run(
+        [str(SEVEN_ZIP_EXE), "x", f"-o{restored}", str(expected_archive)],
+        capture_output=True,
+        text=True,
+        check=True,
     )
+    assert {path.relative_to(restored): path.read_bytes() for path in restored.rglob("*") if path.is_file()} == expected
+    assert {path.relative_to(restored) for path in restored.rglob("*") if path.is_dir()} == {Path("nested results")}
 
-    stdout = result.stdout
-    # Should contain valid files
-    assert "valid_data.csv" in stdout
-    assert "valid_image.tif" in stdout
-    assert "sub_data.dbf" in stdout
-
-    # Should NOT contain excluded extensions
-    assert "excluded_file.dat" not in stdout
-    assert "excluded_model.xmdf" not in stdout
-
-    # Should NOT contain excluded folder contents
-    assert "hidden.csv" not in stdout
-    assert "xf" not in stdout
+    repeated = subprocess.run(args, capture_output=True, text=True, env=env, cwd=mock_project.parent, check=True)
+    assert "SKIPPED" in repeated.stdout
+    assert expected_archive.read_bytes() == initial_archive
+    assert {
+        path.relative_to(mock_project): path.read_bytes() for path in mock_project.rglob("*") if path.is_file()
+    } == originals
 
 
 @pytest.mark.skipif(not SEVEN_ZIP_EXE, reason="7z.exe not found on system")
@@ -141,7 +156,7 @@ def test_compress_individual_with_exclusions(mock_project: Path):
     # Valid files should be compressed
     assert (mock_project / "valid_data.csv.7z").exists()
     assert (mock_project / "valid_image.tif.7z").exists()
-    assert (mock_project / "subfolder" / "sub_data.dbf.7z").exists()
+    assert (mock_project / "nested results" / "sub_data.dbf.7z").exists()
 
     # Excluded files/folders should NOT have .7z equivalents
     assert not (mock_project / "excluded_file.dat.7z").exists()

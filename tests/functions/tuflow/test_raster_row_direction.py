@@ -11,7 +11,12 @@ import rasterio
 from affine import Affine
 from rasterio.shutil import copy as copy_raster
 
-from ryan_library.functions.tuflow.asc_to_asc_raster_operations import compute_stat, source_output_paths
+from ryan_library.functions.tuflow.asc_to_asc_raster_operations import (
+    compute_diff,
+    compute_max,
+    compute_stat,
+    source_output_paths,
+)
 from ryan_library.functions.tuflow.raster_performance import RasterExecutionOptions, RasterOperationTimings
 from ryan_library.orchestrators.tuflow.asc2asc_stat_then_max_by_search import (
     FirstStageStatistic,
@@ -28,7 +33,7 @@ SOUTH = Affine(16, 0, 560287, 0, 16, 7483227 - HEIGHT * 16)
 def _write(
     path: Path,
     values: npt.NDArray[np.float32],
-    mask: npt.NDArray[np.uint8],
+    mask: npt.NDArray[np.uint8] | None,
     transform: Affine,
     *,
     crs: str = "EPSG:28350",
@@ -50,7 +55,8 @@ def _write(
         blockysize=128,
     ) as dataset:
         dataset.write(values[::-1] if reverse else values, 1)
-        dataset.write_mask(mask[::-1] if reverse else mask)
+        if mask is not None:
+            dataset.write_mask(mask[::-1] if reverse else mask)
 
 
 @pytest.mark.parametrize("directions", [(False, True), (True, False), (True, True)])
@@ -232,3 +238,87 @@ def test_normalized_ensemble_stages(tmp_path: Path, statistic: FirstStageStatist
     assert [Path(entry["source_file"]) for entry in legend] == paths
     assert [int(entry["cell_count"]) for entry in legend] == np.bincount(expected_ids.ravel(), minlength=5)[1:].tolist()
     assert {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths} == before
+
+
+@pytest.mark.parametrize("internal", [True, False])
+@pytest.mark.parametrize("reorder", [False, True])
+@pytest.mark.parametrize("mixed", [False, True])
+def test_max_preserves_independent_masks_when_normalizing(
+    tmp_path: Path, internal: bool, reorder: bool, mixed: bool
+) -> None:
+    first, second, output = (tmp_path / name for name in ("first.tif", "second.tif", "max.tif"))
+    south = Affine(16, 0, NORTH.c, 0, 16, NORTH.f - 32)
+    first_values = np.array([[12, -8, 4, NODATA], [-5, -1, NODATA, 7]], dtype=np.float32)
+    second_values = np.array([[3, -6, NODATA, NODATA], [-8, -6, -2, 4]], dtype=np.float32)
+    mask = np.array([[0, 255, 0, 255], [255, 0, 255, 255]], dtype=np.uint8)
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=internal):
+        _write(first, first_values, mask, south if mixed else NORTH, reverse=mixed)
+        _write(second, second_values, None, NORTH)
+    assert first.with_suffix(".tif.msk").exists() != internal
+    inputs = [str(first), str(second)]
+    compute_max(inputs[::-1] if reorder else inputs, str(output), normalize_raster_row_direction=mixed)
+
+    expected = np.array([[3, -6, NODATA, NODATA], [-5, -6, -2, 7]], dtype=np.float32)
+    with rasterio.open(output) as dataset:
+        assert dataset.transform == NORTH
+        np.testing.assert_array_equal(dataset.read(1), expected)
+        np.testing.assert_array_equal(dataset.read_masks(1) != 0, expected != NODATA)
+
+
+@pytest.mark.parametrize("internal", [True, False])
+@pytest.mark.parametrize("masked_first", [True, False])
+@pytest.mark.parametrize(
+    ("change", "nowetdry", "combine_wd"),
+    [(False, False, False), (False, False, True), (False, True, False), (True, False, False)],
+)
+def test_diff_preserves_independent_masks_when_normalizing(
+    tmp_path: Path, internal: bool, masked_first: bool, change: bool, nowetdry: bool, combine_wd: bool
+) -> None:
+    first, second, output, wet_dry = (
+        tmp_path / name for name in ("first.tif", "second.tif", "diff.tif", "diff_wd.tif")
+    )
+    south = Affine(16, 0, NORTH.c, 0, 16, NORTH.f - 32)
+    first_values = np.array([[12, NODATA, 4, NODATA], [8, 3, NODATA, 7]], dtype=np.float32)
+    second_values = np.array([[3, 6, NODATA, NODATA], [7, NODATA, 2, 4]], dtype=np.float32)
+    mask = np.array([[0, 0, 255, 255], [255, 255, 255, 0]], dtype=np.uint8)
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=internal):
+        _write(first, first_values, mask if masked_first else None, south, reverse=True)
+        _write(second, second_values, None if masked_first else mask, NORTH)
+    masked_path = first if masked_first else second
+    assert masked_path.with_suffix(".tif.msk").exists() != internal
+
+    output.write_bytes(b"existing output")
+    wet_dry.write_bytes(b"existing classification")
+    with pytest.raises(ValueError, match="transform"):
+        compute_diff(str(first), str(second), str(output))
+    assert output.read_bytes() == b"existing output"
+    assert wet_dry.read_bytes() == b"existing classification"
+    wet_dry.unlink()
+
+    compute_diff(
+        str(first),
+        str(second),
+        str(output),
+        change=change,
+        nowetdry=nowetdry,
+        combine_wd=combine_wd,
+        normalize_raster_row_direction=True,
+    )
+
+    expected = [[NODATA, NODATA, NODATA, NODATA], [1, NODATA, NODATA, NODATA]]
+    if change:
+        expected[0][2], expected[1][1], expected[1][2] = 4, 3, -2
+    elif combine_wd:
+        expected[0][2], expected[1][1], expected[1][2] = 99, 99, -99
+    with rasterio.open(output) as dataset:
+        assert dataset.transform == NORTH
+        np.testing.assert_array_equal(dataset.read(1), expected)
+        np.testing.assert_array_equal(dataset.read_masks(1) != 0, np.asarray(expected) != NODATA)
+
+    if change or nowetdry or combine_wd:
+        assert not wet_dry.exists()
+    else:
+        with rasterio.open(wet_dry) as dataset:
+            np.testing.assert_array_equal(
+                dataset.read(1), [[NODATA, NODATA, 99, NODATA], [NODATA, 99, -99, NODATA]]
+            )

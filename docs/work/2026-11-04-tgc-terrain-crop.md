@@ -5,10 +5,18 @@
 | Status | Bounded implementation merged; model-footprint integration and representative engineering acceptance retained in #242/#244 |
 | Owner | ChatGPT for documentation closeout; implementation ownership under #312 |
 | Created | 2026-11-04 |
-| Updated | 2026-11-15 |
-| Next review | 2026-11-29, or the next #242/#244 delivery |
+| Updated | 2026-12-21 |
+| Next review | 2027-01-04 |
 | Baseline | #204 merged into `main` as `f67ebd78c7cc3b389d8e1133f8f583ad2f1135e6`; validated final head `18c61e45` |
 | Current documentation branch | `docs/initialiser-retirement-framework`; checks/PR state recorded in #247 |
+
+## 2026-12-21 · Reader compatibility
+
+[Issue #478](https://github.com/Chain-Frost/ryan-tools/issues/478) covers the ordered input references required
+by the crop workflow. Two PyTuflow builds labelled 1.3.1 differ in this capability. Check the wheel provenance
+before processing. The 64-cell synthetic comparison in
+[IMP8](https://github.com/phantom-branch/improvement-opportunities/issues/90) covers one shared grid.
+Retain the representative project comparison under #244 and mixed-CRS work under #266.
 
 ## Outcome and supported scope
 

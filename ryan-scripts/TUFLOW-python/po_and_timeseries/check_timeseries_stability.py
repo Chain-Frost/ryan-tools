@@ -16,7 +16,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
-WRAPPER_VERSION = "2026-11-08.2"
+WRAPPER_VERSION = "2026-12-21.1"
 PAUSE_ON_FINISH = True
 
 CONSOLE_LOG_LEVEL = "INFO"
@@ -34,6 +34,8 @@ DATATYPE_CASE_SENSITIVE: bool = False
 LOCATION_INCLUDE: list[str] = []
 LOCATION_EXCLUDE: list[str] = []
 LOCATION_CASE_SENSITIVE: bool = False
+# Every selected PO CSV must contain each name after filtering. Empty disables this check.
+REQUIRED_PO_LOCATIONS: list[str] = []
 
 FLAT_TOL: float = 1e-6
 DIFF_REL_TOL: float = 0.01
@@ -69,6 +71,7 @@ def main(
     include_data_types: tuple[str, ...] | None = None,
     result_types: tuple[str, ...] | None = None,
     locations_to_include: tuple[str, ...] | None = None,
+    required_po_locations: tuple[str, ...] | None = None,
     export_mode: Literal["excel", "parquet", "both"] | None = None,
     paths_to_process: tuple[Path, ...] | None = None,
     working_directory: Path | None = None,
@@ -83,6 +86,7 @@ def main(
         include_data_types: Overrides DATATYPE_INCLUDE for series types such as "Flow" or "Q".
         result_types: Overrides RESULT_TYPES for file families: "PO", "Q", or "all".
         locations_to_include: Overrides LOCATION_INCLUDE.
+        required_po_locations: Overrides REQUIRED_PO_LOCATIONS independently of selection.
         export_mode: Overrides EXPORT_MODE.
         paths_to_process: Explicit folder roots to scan for result files.
         working_directory: Overrides WORKING_DIR.
@@ -96,10 +100,10 @@ def main(
     script_directory: Path = (
         Path(working_directory if working_directory is not None else WORKING_DIR).expanduser().absolute()
     )
-    configured_paths = PATHS_TO_PROCESS if paths_to_process is None else paths_to_process
+    configured_paths = paths_to_process if paths_to_process is not None else (PATHS_TO_PROCESS or (script_directory,))
     effective_paths_to_process = [
         path.absolute() if path.is_absolute() else (script_directory / path).absolute()
-        for configured_path in (configured_paths or (script_directory,))
+        for configured_path in configured_paths
         for path in (Path(configured_path).expanduser(),)
     ]
     if not change_working_directory(target_dir=script_directory):
@@ -129,6 +133,7 @@ def main(
             location_include=effective_locations,
             location_exclude=tuple(LOCATION_EXCLUDE),
             location_case_sensitive=LOCATION_CASE_SENSITIVE,
+            required_po_locations=REQUIRED_PO_LOCATIONS if required_po_locations is None else required_po_locations,
             flat_tol=FLAT_TOL,
             diff_rel_tol=DIFF_REL_TOL,
             diff_abs_tol=DIFF_ABS_TOL,
@@ -159,6 +164,19 @@ def _parse_cli_arguments() -> argparse.Namespace:
     add_common_cli_arguments(parser=parser)
     add_export_mode_cli_argument(parser=parser)
     parser.add_argument(
+        "--required-po-locations",
+        nargs="+",
+        metavar="NAME",
+        help="Require these locations in each selected PO CSV after filtering. An absent location fails the check.",
+    )
+    parser.add_argument(
+        "--paths-to-process",
+        nargs="+",
+        type=Path,
+        metavar="PATH",
+        help="Input directory roots relative to the working directory.",
+    )
+    parser.add_argument(
         "--result-types",
         nargs="+",
         metavar="TYPE",
@@ -175,7 +193,9 @@ if __name__ == "__main__":
         include_data_types=common_options.data_types,
         result_types=tuple(args.result_types) if args.result_types else None,
         locations_to_include=common_options.locations_to_include,
+        required_po_locations=tuple(args.required_po_locations) if args.required_po_locations is not None else None,
         export_mode=args.export_mode,
+        paths_to_process=tuple(args.paths_to_process) if args.paths_to_process is not None else None,
         working_directory=common_options.working_directory,
         use_live_dashboard=common_options.use_live_dashboard,
         live_refresh_per_second=common_options.live_refresh_per_second,

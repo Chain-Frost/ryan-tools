@@ -26,7 +26,7 @@ from loguru import logger
 from typing_extensions import TypeVar
 
 from .live_dashboard import LiveWorkflowDashboard, WorkflowStatus
-from .loguru_helpers import LogQueue, normalize_log_level, worker_initializer
+from .loguru_helpers import LogQueue, finish_worker_pool, normalize_log_level, worker_initializer
 
 TItem = TypeVar("TItem", infer_variance=True)
 TResult = TypeVar("TResult", infer_variance=True)
@@ -358,8 +358,7 @@ def _run_parallel_dashboard_workflow(
                     time.sleep(poll_interval)
             # Graceful normal completion allows workers to flush queued log records.
             # Pool.__exit__ otherwise terminates workers even after results arrive.
-            pool.close()
-            pool.join()
+            finish_worker_pool(pool, log_queue)
     except Exception:
         logger.exception("Error during dashboard workflow multiprocessing")
         raise

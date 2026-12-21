@@ -23,3 +23,18 @@ is inclusive. For example, a velocity of exactly `1.3 m/s` remains in the band e
 The source workbook has an apparent typo in `Working!K15`: it records diameter `1.5 m`, although the row continues the
 `1.2 m` sequence from rows 10–14 and duplicates the `1.5 m`, `4.5 < v <= 4.9 m/s` band at row 21. The CSV corrects
 `Working!K15` to `1.2 m`, completing the otherwise regular `1.2 m` sequence.
+
+## Review the selected band
+
+Use `review_multi_pipe_outlet(1.2, 4.9, pipe_count=2)` from
+`ryan_library.functions.rock_protection` to retain the per-pipe diameter,
+velocity, controlling interval, source and selected class. At this speed the
+corrected row controls. Use the existing lookup for the result alone when
+the multi-pipe configuration has already been confirmed.
+
+The separate `review_mrwa_rock_slope_protection` function in
+`ryan_library.functions.floodway.mrwa_protection` reports the legacy MRWA
+2006 Table 5.1 batter-velocity interval. A shared edge selects the higher
+class there. Exactly 6.4 m/s remains tabulated. Higher speeds return a
+special-design status without a tabulated thickness. Retain the zone and
+governing event from the floodway assessment with the result.

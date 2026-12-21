@@ -1,0 +1,3 @@
+catchment_id,request_id,aep_percent,flow_m3s,lower_m3s,upper_m3s,source
+NODE,8798b2e27b8e61160b02ff855e0b697cb02433dda71c7c5a2230dd9f334ed449,50,123.456789012345,61.7283945061725,246.91357802469,SYNTHETIC test values only; no RFFE service response
+NODE,8798b2e27b8e61160b02ff855e0b697cb02433dda71c7c5a2230dd9f334ed449,1,987.654321098765,493.8271605493825,1975.30864219753,SYNTHETIC test values only; no RFFE service response

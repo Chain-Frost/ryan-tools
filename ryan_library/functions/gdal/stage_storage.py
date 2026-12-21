@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import closing
 from pathlib import Path
 from typing import Protocol, cast
@@ -13,6 +13,7 @@ import numpy as np
 import numpy.typing as npt
 import rasterio
 from loguru import logger
+from rasterio.enums import MaskFlags
 
 
 class _AffineTransform(Protocol):
@@ -34,12 +35,15 @@ class _RasterDataset(Protocol):
     width: int
     height: int
     nodata: float | int | None
+    mask_flag_enums: Sequence[Sequence[MaskFlags]]
     transform: _AffineTransform
     crs: _RasterCRS | None
 
     def block_windows(self, band_index: int) -> Iterable[tuple[tuple[int, int], object]]: ...
 
     def read(self, band_index: int, *, window: object | None = None) -> npt.NDArray[np.generic]: ...
+
+    def read_masks(self, band_index: int, *, window: object) -> npt.NDArray[np.uint8]: ...
 
     def close(self) -> None: ...
 
@@ -51,12 +55,21 @@ def _open_raster(path: Path) -> _RasterDataset:
     )
 
 
-def _valid_values(data: npt.NDArray[np.generic], nodata_value: float | int | None) -> npt.NDArray[np.float64]:
-    values = np.asarray(data, dtype=np.float64)
-    valid = np.isfinite(values)
-    if nodata_value is not None and np.isfinite(nodata_value):
-        valid &= values != float(nodata_value)
-    return values[valid]
+def _valid_blocks(source: _RasterDataset, nodata_value: float | None) -> Iterator[npt.NDArray[np.float64]]:
+    """Yield finite terrain cells, applying independent masks as well as the numeric sentinel."""
+    effective_nodata = source.nodata if nodata_value is None else nodata_value
+    flags = set(source.mask_flag_enums[0])
+    # A mask generated from metadata alone would reapply a sentinel the caller replaced.
+    read_mask = MaskFlags.all_valid not in flags and flags != {MaskFlags.nodata}
+    for _, window in source.block_windows(1):
+        values = np.asarray(source.read(1, window=window), dtype=np.float64)
+        valid = np.isfinite(values)
+        if effective_nodata is not None and np.isfinite(effective_nodata):
+            valid &= values != float(effective_nodata)
+        if read_mask:
+            valid &= source.read_masks(1, window=window) != 0
+        if valid.any():
+            yield values[valid]
 
 
 def _validate_volume_crs(source: _RasterDataset, path: Path) -> None:
@@ -88,12 +101,9 @@ def find_elevation_bounds(dem_path: Path, nodata_value: float | None = None) -> 
         if source.count != 1:
             msg = f"Stage-storage requires a single-band DEM: {dem_path}"
             raise ValueError(msg)
-        effective_nodata = source.nodata if nodata_value is None else nodata_value
-        for _, window in source.block_windows(1):
-            values = _valid_values(source.read(1, window=window), effective_nodata)
-            if values.size:
-                minimum = min(minimum, float(values.min()))
-                maximum = max(maximum, float(values.max()))
+        for values in _valid_blocks(source, nodata_value):
+            minimum = min(minimum, float(values.min()))
+            maximum = max(maximum, float(values.max()))
     if not np.isfinite(minimum) or not np.isfinite(maximum):
         msg = f"DEM contains no finite data cells: {dem_path}"
         raise ValueError(msg)
@@ -133,22 +143,22 @@ def compute_stage_storage(
         if not np.isfinite(cell_area) or cell_area <= 0:
             msg = f"DEM has an invalid cell transform: {path}"
             raise ValueError(msg)
-        effective_nodata = source.nodata if nodata_value is None else nodata_value
         logger.info(
             "Computing stage-storage for {} ({}x{}) using block streaming.",
             path.name,
             source.width,
             source.height,
         )
-        for _, window in source.block_windows(1):
-            values = _valid_values(source.read(1, window=window), effective_nodata)
-            if not values.size:
-                continue
+        for values in _valid_blocks(source, nodata_value):
             counts, _ = np.histogram(values, bins=bin_edges)
             sums, _ = np.histogram(values, bins=bin_edges, weights=values)
             global_counts += counts
             global_sums += sums
 
+    # Include the overflow bin so that valid, entirely dry terrain still returns zero.
+    if not global_counts.any():
+        msg = f"DEM contains no finite data cells: {path}"
+        raise ValueError(msg)
     cumulative_counts = np.cumsum(global_counts)
     cumulative_sums = np.cumsum(global_sums)
     return {

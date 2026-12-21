@@ -1,5 +1,17 @@
 # Shared result export safety
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — qualified export safety.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#378 formally merged via #387 at `3c97400c`; #194 closed completed and [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/50569686631) passed. Preserve no-replace staging, earlier NTFS/SMB receipts and shared exporter APIs. #198's broader workflow operational acceptance remains separate.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Integrated into #183 — closure raw-output follow-up implemented |
@@ -83,3 +95,7 @@ Next: verify the updated #183 hosted checks and fresh Codex review. Actual mappe
 hard-link support remains native acceptance; no live share or licensed solver was
 used. #195 discovery outcomes and #196/#198 dashboard adoption remain separate
 follow-ups. No main merge or release is performed.
+
+## RT2-C follow-up — 2 December 2026
+
+#202 is already formally merged and the raw closure export batch is present on main. The remaining unsafe standalone Excel direct-write path is replaced with sibling-file staging for every format. Windows no-replace rename avoids the hard-link and restricted temporary-directory ACL limitations; POSIX hard-link publication fails closed. The shared API, legacy raw closure tables, timestamp and format naming and failure/boolean contracts remain unchanged. Preflight also checks destination ancestor conflicts and physical existing-parent aliases; late case collisions are checked immediately before publication. No published report is deleted on failure; interruption immediately after publication is accounted for using native file identity. New synthetic regressions cover single-workbook visibility, late collision and interrupted publication. Existing six-wrapper and closure regressions are retained. Main baseline `575409ad2a3f0be69ebdd052b54b8fd4aeec2480`; focused and hosted validation, native Windows mapped/UNC acceptance and coordinator review remain outstanding.

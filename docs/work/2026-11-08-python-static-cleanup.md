@@ -1,5 +1,17 @@
 # Repository Python lint, typing and import-isolation cleanup
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — scoped integrated cleanup.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#251 merged at `23fca34f`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed. The prior native Windows typing/dependency tests remain dated evidence, not a new whole-repository audit; retain the narrow PyShp/Fiona/LAS fallbacks noted below.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Needs review; upstream typing adoption and clean-CI dependency repair pass local acceptance |

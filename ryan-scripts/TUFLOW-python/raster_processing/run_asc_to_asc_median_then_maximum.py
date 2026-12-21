@@ -13,7 +13,9 @@ render concrete filenames and must not rediscover generated outputs.
 Source rasters and CSV legends with per-source ``cell_count`` are enabled
 by default for both stages. Set ``WRITE_SOURCE_RASTERS = False`` or use
 ``--no-source`` to disable them. Final legend IDs link directly to the
-original temporal-pattern rasters.
+original temporal-pattern rasters. Use ``--style-source`` to create new adjacent
+QGIS QML files with one colour and legend entry per duration. Existing styles
+are refused; styling is disabled by default and requires source output.
 
 For ``d_HR_Max`` and ``V_Max``, NoData contributes zero where some
 other input has a valid cell; all-NoData locations remain NoData in both
@@ -29,7 +31,7 @@ files are not zero-valued contributors. This override cannot be combined with
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-29.1"
+WRAPPER_VERSION = "2026-12-21.1"
 
 WORKING_DIR: Path = Path(__file__).absolute().parent
 OUTPUT_DIRECTORY_NAME = "ensemble_statistics"
@@ -45,12 +47,15 @@ TOTAL_MEMORY_BUDGET_MB: int | None = None
 GDAL_THREADS: int | None = None
 VSI_CACHE_MB = 0
 REPORT_PHASE_TIMINGS = True
+DRY_RUN = False
 STRICT_INCOMPLETE_GROUPS = False
 # Opt in to statistics from fewer TPs; outputs will not represent the full ensemble.
 ALLOW_INCOMPLETE_TP_BINS = False
 # Opt in to lossless north-up output for matching grids with differing row directions.
 NORMALIZE_RASTER_ROW_DIRECTION = False
 WRITE_SOURCE_RASTERS = True
+STYLE_SOURCE_RASTERS = False
+SOURCE_STYLE_RANDOM_SEED = 21304
 USE_LIVE_DASHBOARD = True
 LIVE_REFRESH_PER_SECOND = 2.0
 LIVE_MAX_ROWS = 10
@@ -74,7 +79,7 @@ from ryan_library.orchestrators.tuflow.asc2asc_stat_then_max_by_search import ru
 class CliOptions:
     common: CommonWrapperOptions
     workers: int | None
-    dry_run: bool
+    dry_run: bool | None
     strict: bool | None
     allow_incomplete_tp_bins: bool | None
     normalize_raster_row_direction: bool | None
@@ -85,13 +90,15 @@ class CliOptions:
     gdal_threads: int | None
     vsi_cache_mb: int | None
     report_phases: bool | None
+    style_source: bool | None
+    style_seed: int | None
 
 
 def main(
     *,
     working_directory: Path | None = None,
     workers: int | None = None,
-    dry_run: bool = False,
+    dry_run: bool | None = None,
     strict: bool | None = None,
     allow_incomplete_tp_bins: bool | None = None,
     normalize_raster_row_direction: bool | None = None,
@@ -102,6 +109,8 @@ def main(
     gdal_threads: int | None = None,
     vsi_cache_mb: int | None = None,
     report_phases: bool | None = None,
+    style_source: bool | None = None,
+    style_seed: int | None = None,
     use_live_dashboard: bool | None = None,
     live_refresh_per_second: float | None = None,
     live_max_rows: int | None = None,
@@ -113,7 +122,7 @@ def main(
         wrapper_file=Path(__file__),
         wrapper_version=WRAPPER_VERSION,
     )
-    search_root: Path = working_directory or WORKING_DIR
+    search_root: Path = (working_directory or WORKING_DIR).absolute()
     if not change_working_directory(target_dir=search_root):
         return 1
 
@@ -126,7 +135,7 @@ def main(
         scenarios=tuple(SCENARIOS),
         result_types=tuple(RESULT_TYPES),
         workers=workers if workers is not None else WORKERS,
-        dry_run=dry_run,
+        dry_run=DRY_RUN if dry_run is None else dry_run,
         strict=STRICT_INCOMPLETE_GROUPS if strict is None else strict,
         allow_incomplete_tp_bins=(
             ALLOW_INCOMPLETE_TP_BINS if allow_incomplete_tp_bins is None else allow_incomplete_tp_bins
@@ -141,6 +150,8 @@ def main(
         gdal_threads=GDAL_THREADS if gdal_threads is None else gdal_threads,
         vsi_cache_mb=VSI_CACHE_MB if vsi_cache_mb is None else vsi_cache_mb,
         report_phases=REPORT_PHASE_TIMINGS if report_phases is None else report_phases,
+        style_source=STYLE_SOURCE_RASTERS if style_source is None else style_source,
+        style_seed=SOURCE_STYLE_RANDOM_SEED if style_seed is None else style_seed,
         use_live_dashboard=USE_LIVE_DASHBOARD if use_live_dashboard is None else use_live_dashboard,
         live_refresh_per_second=(
             LIVE_REFRESH_PER_SECOND if live_refresh_per_second is None else live_refresh_per_second
@@ -181,7 +192,12 @@ def _parse_cli_arguments() -> CliOptions:
         help="Report per-job and stage timings, including final close/flush (default).",
     )
     phase_group.add_argument("--no-report-phases", dest="report_phases", action="store_false")
-    parser.add_argument("--dry-run", action="store_true", help="Validate groups without creating rasters.")
+    parser.add_argument(
+        "--dry-run",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Validate groups without creating rasters.",
+    )
     strict_group = parser.add_mutually_exclusive_group()
     strict_group.add_argument("--strict", dest="strict", action="store_true", default=None)
     strict_group.add_argument("--no-strict", dest="strict", action="store_false")
@@ -215,6 +231,13 @@ def _parse_cli_arguments() -> CliOptions:
         default=None,
         help="Disable source rasters and CSV legends.",
     )
+    parser.add_argument(
+        "--style-source",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Write new adjacent QGIS styles grouped by storm duration; requires source output.",
+    )
+    parser.add_argument("--style-seed", type=int, default=None, help="Seed for repeatable duration colours.")
     args: argparse.Namespace = parser.parse_args()
     return CliOptions(
         common=parse_common_cli_arguments(args=args),
@@ -230,6 +253,8 @@ def _parse_cli_arguments() -> CliOptions:
         gdal_threads=args.gdal_threads,
         vsi_cache_mb=args.vsi_cache_mb,
         report_phases=args.report_phases,
+        style_source=args.style_source,
+        style_seed=args.style_seed,
     )
 
 
@@ -249,6 +274,8 @@ if __name__ == "__main__":
         gdal_threads=cli_options.gdal_threads,
         vsi_cache_mb=cli_options.vsi_cache_mb,
         report_phases=cli_options.report_phases,
+        style_source=cli_options.style_source,
+        style_seed=cli_options.style_seed,
         use_live_dashboard=cli_options.common.use_live_dashboard,
         live_refresh_per_second=cli_options.common.live_refresh_per_second,
         live_max_rows=cli_options.common.live_max_rows,

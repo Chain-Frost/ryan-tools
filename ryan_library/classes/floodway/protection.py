@@ -1,6 +1,6 @@
 """Typed protection results for sourced floodway assessment methods."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isfinite
 
 from .models import FloodwayApplicabilityStatus, FloodwayAssessmentLayer
@@ -87,6 +87,16 @@ class Hec23OvertoppingRiprapResult:
 
 
 @dataclass(frozen=True, slots=True)
+class MrwaRockVelocityBand:
+    """The selected interval of batter velocities in metres per second."""
+
+    lower_ms: float
+    upper_ms: float | None
+    lower_inclusive: bool
+    upper_inclusive: bool
+
+
+@dataclass(frozen=True, slots=True)
 class MrwaRockSlopeProtectionResult:
     """MRWA 2006 Table 5.1 dumped-rock slope-protection selection."""
 
@@ -99,6 +109,7 @@ class MrwaRockSlopeProtectionResult:
     applicability: FloodwayApplicabilityStatus = FloodwayApplicabilityStatus.LEGACY_REPRODUCTION
     layer: FloodwayAssessmentLayer = FloodwayAssessmentLayer.MRWA_COMPLIANCE
     source_id: str = "MRWA-FLOODWAY-DESIGN-GUIDE-2006-TABLE-5.1"
+    velocity_band: MrwaRockVelocityBand | None = field(default=None, kw_only=True, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "velocity_ms", _nonnegative(self.velocity_ms, "velocity_ms"))

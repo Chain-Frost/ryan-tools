@@ -15,9 +15,14 @@ def generate_crossing_rating(
     tailwater: TailwaterInput,
 ) -> CrossingRatingResult:
     """Generate a named crossing rating curve without reimplementing hydraulics."""
+    solver_crossing = build_solver_crossing(crossing)
     rating_curve = generate_crossing_rating_curve(
-        crossing=build_solver_crossing(crossing),
+        crossing=solver_crossing,
         discharges=discharges,
         tailwater=tailwater,
     )
-    return CrossingRatingResult(crossing_name=crossing.name, rating_curve=rating_curve)
+    return CrossingRatingResult(
+        crossing_name=crossing.name,
+        rating_curve=rating_curve,
+        roughness_selections=tuple(group.barrel.roughness_selection for group in solver_crossing.groups),
+    )

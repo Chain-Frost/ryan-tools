@@ -297,7 +297,7 @@ def _qa_snapshot(work: Path) -> WorkbookSnapshot:
 
 
 def _run_qa(script: Path, work: Path, root: Path, *flags: str) -> subprocess.CompletedProcess[str]:
-    """QA wrappers scan their effective working directory recursively, without --paths-to-process."""
+    """Run a copied QA wrapper with installed-wheel imports."""
     environment = os.environ.copy()
     environment["PYTHONPATH"] = str(root)
     environment["PYTHONNOUSERSITE"] = "1"
@@ -329,23 +329,20 @@ def _one_qa_case(wrapper: str, root: Path, work: Path, *, dashboard: bool) -> Wo
     """Run a copied QA wrapper from an unrelated working directory against wheel imports."""
     work.mkdir(parents=True)
     _write_inputs(work / "inputs")
+    (work / "outside_selection_PO.csv").touch()
     script = copy_wrapper(wrapper, work)
     if not script.is_file() or not script.absolute().is_relative_to(work):
         msg = f"PO QA wrapper was not copied into disposable work folder: {script}"
         raise RuntimeError(msg)
     help_result = _run_qa(script, work, root, "--help")
-    if help_result.returncode != 0 or "--no-live-dashboard" not in help_result.stdout:
+    if help_result.returncode != 0 or any(
+        flag not in help_result.stdout for flag in ("--no-live-dashboard", "--paths-to-process")
+    ):
         msg = f"Copied QA help failed for {wrapper}: {help_result.stdout[-600:]} {help_result.stderr[-600:]}"
         raise RuntimeError(msg)
 
-    result = _run_qa(
-        script,
-        work,
-        root,
-        "--data-types",
-        "Flow",
-        "--live-dashboard" if dashboard else "--no-live-dashboard",
-    )
+    dashboard_flag = "--live-dashboard" if dashboard else "--no-live-dashboard"
+    result = _run_qa(script, work, root, "--data-types", "Flow", dashboard_flag, "--paths-to-process", "inputs")
     if result.returncode != 0:
         msg = (
             f"Copied QA wrapper {wrapper} (dashboard={dashboard}) failed with {result.returncode}: "
@@ -363,6 +360,20 @@ def _one_qa_case(wrapper: str, root: Path, work: Path, *, dashboard: bool) -> Wo
     invalid = _run_qa(script, work, root, "--live-max-rows", "0")
     if invalid.returncode == 0 or "live_max_rows" not in invalid.stdout + invalid.stderr:
         msg = f"Copied QA wrapper accepted invalid dashboard settings: {wrapper}"
+        raise RuntimeError(msg)
+
+    missing = _run_qa(script, work, root, dashboard_flag, "--paths-to-process", "inputs", "missing-root")
+    if missing.returncode != 1 or "input directory does not exist" not in missing.stdout + missing.stderr:
+        msg = f"Copied QA wrapper accepted an incomplete root selection: {wrapper}"
+        raise RuntimeError(msg)
+    if dashboard and ": FAILED" not in missing.stdout:
+        msg = f"Copied QA wrapper did not mark incomplete discovery as failed: {wrapper}"
+        raise RuntimeError(msg)
+
+    (work / "empty-inputs").mkdir()
+    empty = _run_qa(script, work, root, dashboard_flag, "--paths-to-process", "empty-inputs")
+    if empty.returncode != 0 or (dashboard and ": SKIPPED" not in empty.stdout) or _qa_snapshot(work) != snapshot:
+        msg = f"Copied QA wrapper changed outputs for a valid empty root: {wrapper}"
         raise RuntimeError(msg)
     return snapshot
 

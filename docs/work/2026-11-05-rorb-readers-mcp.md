@@ -1,14 +1,109 @@
 # RORB reader audit and MCP implementation scope
 
+## Current delivery status — 2026-12-21
+
+**Status:** Complete — consumer integration.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+[#344](https://github.com/Chain-Frost/ryan-tools/pull/344) and [#365](https://github.com/Chain-Frost/ryan-tools/pull/365) are merged. #346 is closed completed with the matched archive and published-wheel evidence ([receipt](https://github.com/Chain-Frost/ryan-tools/issues/346#issuecomment-7879212809)). Native matched STM #349 has a separate record; upstream PyRORB #197/#144 and incubation scope remain external, not completed here.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Script reader comparison — 2026-12-21
+
+[Ownership review #449](https://github.com/Chain-Frost/ryan-tools/issues/449#issuecomment-7889237611)
+P1/P2 uses the released batch and CSV readers. The
+[script guide](../../ryan-scripts/RORB-python/README.md) describes validation, fallbacks and the two rainfall
+clocks. The PyRORB boundary exporter already owns complete sections. It cannot reproduce an arbitrary
+row slice with the legacy first-bin merge and malformed-depth substitution. Keep that presentation separate.
+Calibration and native STM verification are outside this change.
+
+On Python 3.12, compare against `a551d15d` with public fixtures `b7fca698` and the following focused command.
+
+```console
+python -m pytest -q tests/functions/RORB tests/scripts/test_repository_only_rorb_peaks.py tests/scripts/test_rorb_hydrograph_import.py tests/scripts/test_rorb_hydrograph_wrapper.py tests/scripts/test_rorb_rainfall_export_wrapper.py
+```
+
+All 84 tests passed with PyRORB 26.12.20.1 / pandas 2.2.3 and PyRORB 26.12.21.1 / pandas 3.1.2.
+The four original batch reports produced identical CSV text for 113 grouped results. In a separate
+comparison, copies of all 1,130 hydrograph CSVs were given matching temporary names to exercise the
+12-hour filter. All 438,130 rows and frame types matched. The original names selected 120 files
+(48,120 rows) with the integer AEP and 12-hour filters. A local verification wheel exported 802 data rows
+and a plot from two original files. The PR for `refactor/449-rorb-script-readers` records Windows validation.
+No new CLI, dependency, MCP entry or package release is required for the reader APIs.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
-| Status | Reader adoption merged; clean namespace cutover prepared, publication-gated |
+| Status | Canonical reader/producer and calibration consumer integration merged and released; residual #346/#349 and upstream source/native acceptance open |
 | Owner | ChatGPT / maintainer |
 | Created | 2026-11-05 |
-| Updated | 2026-11-30 |
+| Updated | 2026-12-03 |
 | Next review | 2026-12-05 |
-| Baseline | Local main at `10b71898220d11feaff8256618ffb8eeec35f4ef` |
-| Delivery | [PR #344](https://github.com/Chain-Frost/ryan-tools/pull/344) merged; [v26.11.27.1](https://github.com/Chain-Frost/ryan-tools/releases/tag/v26.11.27.1) published; follow-up in [PR #145](https://github.com/Chain-Frost/ryan-tools/pull/145) |
+| Baseline | Reviewed main `575409ad2a3f0be69ebdd052b54b8fd4aeec2480`; PyRORB main `a7fccacf1b964a598680803f47dcac208789b1bf` |
+| Delivery | [#344](https://github.com/Chain-Frost/ryan-tools/pull/344) and [#365](https://github.com/Chain-Frost/ryan-tools/pull/365) merged; current [v26.12.2.1](https://github.com/Chain-Frost/ryan-tools/releases/tag/v26.12.2.1) tags reviewed main |
+
+## 2026-12-03 model generation and validation handoff
+
+**Reconciled delivery.** #365 is actually squash-merged into main
+`03b50c6fc332af93abdd5119159a5a593e9a3c86`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/46544564604)
+and [publication](https://github.com/Chain-Frost/ryan-tools/actions/runs/46546060656) succeeded. Current release
+v26.12.2.1 tags the reviewed main. This supersedes earlier sections' integration-pending description.
+Retain #364's qualified canonical `pyrorb` reader, rainfall producer and calibration handoffs, with the bare
+dependency and no second parser/renderer. [#346](https://github.com/Chain-Frost/ryan-tools/issues/346) remains open;
+reconcile its completed scope and any remaining consumer checks with the coordinator rather than restarting it.
+The #348 custody replay is closed; the recorded consumer probe covers PyRORB 26.12.1.1, not a fresh installed
+26.12.2.1 replay.
+
+**Upstream progress.** [PyRORB #315](https://github.com/Chain-Frost/pyrorb/pull/315) actually merged on 2 December;
+[main quality](https://github.com/Chain-Frost/pyrorb/actions/runs/46869667922) and
+[publication](https://github.com/Chain-Frost/pyrorb/actions/runs/46870980265) succeeded. The current
+[PyRORB v26.12.2.1](https://github.com/Chain-Frost/pyrorb/releases/tag/v26.12.2.1) tags
+`a7fccacf1b964a598680803f47dcac208789b1bf`. Original CATG admission improved from 13/47 to **16/47**;
+source and isolated-wheel records agree on all 47 models and 394 attempts. The five frozen wet diagnostic cases
+retain 1,382/1,407 matching ordinates, 25 adverse ordinates and 21 report-local scalar checks. This is not
+validation of 47 real models or of historical active inputs. Two bounded supplied-DESIGN RORBwin PAR profiles
+are supported, but the original-cohort gain remains **0/174**. [#197](https://github.com/Chain-Frost/pyrorb/issues/197)
+and [#144](https://github.com/Chain-Frost/pyrorb/issues/144) own those residuals; #5/#96 retain feature/physical/native
+gates. [#322](https://github.com/Chain-Frost/pyrorb/pull/322) remains held, with #325/#326/#327 open; do not
+treat candidate engine/rainfall/preburst features as main or release. The default CMD profile is unchanged.
+
+**Generation boundary.** [PyRORB #7](https://github.com/Chain-Frost/pyrorb/issues/7) records closed #138–143:
+typed source-preserving editing, PAR-led project import, portable CMD export and canonical result reading.
+[The optional GIS authoring contract](https://github.com/Chain-Frost/pyrorb/blob/a7fccacf1b964a598680803f47dcac208789b1bf/docs/RORB_GE_AUTHORING.md)
+validates explicit GIS/model identities for a bounded typed model. [PyRomb fork #3](https://github.com/phantom-branch/pyromb/pull/3)
+on exact owner-approved `ecd5caa45e5c9204233d9a793e4cae9656bbe778` is the sole edited CATG renderer; upstream
+[PyRomb #16](https://github.com/norman-tom/pyromb/pull/16) and the fork PR remain open. Do not replace the writer,
+reimplement a numerical engine or infer computational order from graphics. Upstream's [#143](https://github.com/Chain-Frost/pyrorb/issues/143)
+closed with five relocated CMD packages, 15 unchanged input hashes and 1,005 parsed ordinates; no general RORBwin
+GUI/native or physical/scientific acceptance follows.
+
+**Suggested next steps (not new assignments).**
+
+1. Under #346 verify the exact current published PyRORB/ryan-tools artifacts and relevant supported consumer
+   contracts once, only if a gap remains after checking existing receipts. Preserve canonical identity, printed
+   time/increment, loss semantics and explicit error/unsupported outcomes; do not repeat #345/#348 custody runs.
+2. For #349, select an approved matched RORBwin 6.52 reference with the same catchment, STM/rainfall, routing,
+   loss settings and clock. The conversion work record owns STM interval/horizon/recession qualification.
+3. For a new model-generation pilot, consume the reviewed initialiser subcatchments/reach outputs, rather than
+   building a second GIS/DEM pipeline. [#243](https://github.com/Chain-Frost/ryan-tools/issues/243),
+   [#245](https://github.com/Chain-Frost/ryan-tools/issues/245) and [#382](https://github.com/Chain-Frost/ryan-tools/pull/382)
+   own persisted routing, exclusion and area/length QA; [initialiser record](tuflow-initialiser/README.md) remains
+   authoritative. AOI-entry polygons are not RORB subareas, cumulative areas overlap, and D8 paths are inferred.
+4. Incubate any confirmed project-specific mapping/checklist gap as a small, source-traceable
+   [GIS-to-RORB model generation and validation pilot](https://github.com/phantom-branch/improvement-opportunities/pull/3):
+   begin with a single natural-reach, single-outlet synthetic or authorised model and hand-reviewed source order;
+   use existing writer, project/STM/PAR and canonical readers; prove full typed reparse, source integrity, effective
+   settings, topology/area and independent native comparison. Native operations require separately approved scope.
+   Leave unsupported structures, dialects or missing run evidence unqualified. Only promote after independent
+   validation, source PR merge and linked destination review; no duplicate code or automatic merge.
+
+**Review evidence:** current public main trees, authoring/project contracts, PRs/issues, release tags and recorded
+prior quality receipts checked on 3 December 2026. No new Python, native or installed-wheel tests or private
+project extraction performed; documentation-only reconciliation. Next review 5 December 2026 remains appropriate
+for #346/#349; the proposed incubation pilot needs owner selection. The earlier dated receipts below are preserved.
 
 ## 2026-11-28 release closeout and dependency policy
 

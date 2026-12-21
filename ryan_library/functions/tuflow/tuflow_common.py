@@ -17,8 +17,8 @@ from ryan_library.functions.file_utils import (
     find_files_parallel,
     is_non_zero_file,
 )
-from ryan_library.functions.live_dashboard import LiveWorkflowDashboard, WorkflowMetric, WorkflowStatus
-from ryan_library.functions.loguru_helpers import LogQueue, worker_initializer
+from ryan_library.functions.live_dashboard import LiveWorkflowDashboard, WorkflowColumn, WorkflowMetric, WorkflowStatus
+from ryan_library.functions.loguru_helpers import LogQueue, finish_worker_pool, worker_initializer
 from ryan_library.functions.multiprocessing_helpers import calculate_pool_size
 from ryan_library.functions.tuflow.wrapper_helpers import validate_discovery_settings
 from ryan_library.processors.tuflow.base_processor import BaseProcessor
@@ -27,6 +27,15 @@ from ryan_library.processors.tuflow.processor_collection import ProcessorCollect
 MaybeEncodingError: type[Exception] = cast(
     "type[Exception]",
     multiprocessing_pool.MaybeEncodingError,  # pyright: ignore[reportUnknownMemberType, reportAttributeAccessIssue]
+)
+
+
+TUFLOW_CSV_DASHBOARD_COLUMNS: tuple[WorkflowColumn, ...] = (
+    WorkflowColumn(header="#", source="index", justify="right", no_wrap=True),
+    WorkflowColumn(header="State", source="status", no_wrap=True),
+    WorkflowColumn(header="Duration", source="duration", no_wrap=True),
+    WorkflowColumn(header="CSV file", source="label", no_wrap=True, overflow="ellipsis"),
+    WorkflowColumn(header="Detail", source="detail", no_wrap=True, overflow="ellipsis"),
 )
 
 
@@ -306,11 +315,17 @@ def process_files_in_parallel(
     include_path_columns: bool = True,
     dashboard: LiveWorkflowDashboard | None = None,
     batch_progress: FileBatchProgress | None = None,
+    max_workers: int | None = None,
 ) -> ProcessorCollection:
     # log_level is retained for caller compatibility. The queue carries
     # the lowest capture level required by its independently filtered sinks.
     del log_level
     size: int = calculate_pool_size(num_files=len(file_list))
+    if max_workers is not None:
+        if type(max_workers) is not int or max_workers < 1:
+            msg = "max_workers must be a positive integer."
+            raise ValueError(msg)
+        size = min(size, max_workers)
     logger.info("Spawning pool with {} workers", size)
     # File sizes are optional background dashboard metadata; avoid a blocking
     # stat sweep of cold/network inputs before processing can start.
@@ -370,24 +385,30 @@ def process_files_in_parallel(
                     coll.add_processor(processor=proc)
             return coll
 
-        # Preserve the established starmap path when the display is disabled.
+        # An explicit worker cap also bounds each pending result window.
+        # Keep existing scheduling by default until window throughput is measured.
+        # The collection still retains its successful frames; this is not a
+        # bounded-memory replacement for partitioned full-series output.
         with Pool(processes=size, initializer=worker_initializer, initargs=(log_queue,)) as pool:
-            task_args: list[tuple[Path, Mapping[str, Collection[str]] | Collection[str] | None, bool]] = [
-                (file_path, entity_filters, include_path_columns) for file_path in file_list
-            ]
             coll = ProcessorCollection()
-            for file_path, proc in zip(file_list, pool.starmap(func=process_file, iterable=task_args), strict=True):
-                if progress is not None:
-                    status = _result_status(proc)
-                    _record_file_outcome(
-                        status=status,
-                        progress=progress,
-                        dashboard=None,
-                        file_path=file_path,
-                        failure_reason=_failure_reason(proc) if status == "FAIL" else "",
-                    )
-                if proc and proc.processed:
-                    coll.add_processor(processor=proc)
+            window_size = 2 * size if max_workers is not None else max(len(file_list), 1)
+            for start in range(0, len(file_list), window_size):
+                window = file_list[start : start + window_size]
+                task_args = [(path, entity_filters, include_path_columns) for path in window]
+                for file_path, proc in zip(window, pool.starmap(func=process_file, iterable=task_args), strict=True):
+                    if progress is not None:
+                        status = _result_status(proc)
+                        _record_file_outcome(
+                            status=status,
+                            progress=progress,
+                            dashboard=None,
+                            file_path=file_path,
+                            failure_reason=_failure_reason(proc) if status == "FAIL" else "",
+                        )
+                    if proc and proc.processed:
+                        coll.add_processor(processor=proc)
+            # Flush worker log feeders before Pool.__exit__ can terminate them.
+            finish_worker_pool(pool, log_queue)
             return coll
     except (MaybeEncodingError, OSError) as exc:
         logger.warning(
@@ -460,6 +481,7 @@ def bulk_read_and_merge_tuflow_csv(
     include_path_columns: bool = True,
     dashboard: LiveWorkflowDashboard | None = None,
     batch_progress: FileBatchProgress | None = None,
+    max_workers: int | None = None,
 ) -> ProcessorCollection:
     logger.info("Starting TUFLOW culvert processing")
     files: list[Path] = collect_files(
@@ -482,6 +504,7 @@ def bulk_read_and_merge_tuflow_csv(
         include_path_columns=include_path_columns,
         dashboard=dashboard,
         batch_progress=batch_progress,
+        max_workers=max_workers,
     )
     # tell the queue “no more data” and wait for its feeder thread to finish
     return results

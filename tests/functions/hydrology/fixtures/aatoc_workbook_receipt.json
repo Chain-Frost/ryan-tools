@@ -1,0 +1,239 @@
+{
+  "source": "Chain-Frost/excel-resources/workbooks/aatoc_pptx-dev.xlsx",
+  "sha256": "a6986e5a5c549d79425a09d21d481d2a27e4c6508b48df54a497da01bb597c04",
+  "size": 172793,
+  "notes": "Original worksheet cached A/B/D values; D contributions in descending AEP order. FORECAST.LINEAR formulas transcribed without _xlfn prefix; their reversed axes are an observed workbook defect, not an accepted engineering policy. Tests do not require the binary workbook.",
+  "cases": [
+    {
+      "id": "QLD example",
+      "sheet": "AATOC-QLDexample",
+      "first": 5,
+      "last": 13,
+      "total_cell": "D14",
+      "aep_percent": [
+        74,
+        63.2,
+        50,
+        20,
+        10,
+        5,
+        2,
+        1,
+        0.000001
+      ],
+      "closure_hours": [
+        0,
+        15.2,
+        23.2,
+        26,
+        29.8,
+        32.5,
+        35,
+        36.7,
+        65
+      ],
+      "contributions_hours_per_year": [
+        0.8207999999999999,
+        2.5344,
+        7.380000000000002,
+        2.789999999999999,
+        1.5574999999999979,
+        1.0125000000000008,
+        0.3585000000000003,
+        0.508499491499998
+      ],
+      "total_hours_per_year": 16.962199491499995,
+      "rare_formula": null
+    },
+    {
+      "id": "Turner River West 40",
+      "sheet": "AATOC",
+      "first": 3,
+      "last": 10,
+      "total_cell": "D11",
+      "aep_percent": [
+        100,
+        50,
+        20,
+        10,
+        5,
+        2,
+        1,
+        0.000001
+      ],
+      "closure_hours": [
+        0,
+        7,
+        13,
+        18,
+        26,
+        32,
+        40,
+        69.42509902357703
+      ],
+      "contributions_hours_per_year": [
+        1.75,
+        3.0000000000000004,
+        1.5499999999999996,
+        1.0999999999999985,
+        0.8700000000000008,
+        0.3600000000000003,
+        0.5471249479923878
+      ],
+      "total_hours_per_year": 9.177124947992386,
+      "rare_formula": "FORECAST.LINEAR(A10,A3:A9,B3:B9)"
+    },
+    {
+      "id": "Turner River 50",
+      "sheet": "AATOC",
+      "first": 15,
+      "last": 22,
+      "total_cell": "D23",
+      "aep_percent": [
+        100,
+        50,
+        20,
+        10,
+        5,
+        2,
+        1,
+        0.000001
+      ],
+      "closure_hours": [
+        0,
+        12,
+        18,
+        28,
+        34,
+        44,
+        50,
+        75.02583953335338
+      ],
+      "contributions_hours_per_year": [
+        3,
+        4.500000000000001,
+        2.2999999999999994,
+        1.549999999999998,
+        1.170000000000001,
+        0.4700000000000004,
+        0.6251285725375666
+      ],
+      "total_hours_per_year": 13.615128572537566,
+      "rare_formula": "FORECAST.LINEAR(A22,A15:A21,B15:B21)"
+    },
+    {
+      "id": "Gillam Creek 25",
+      "sheet": "AATOC",
+      "first": 27,
+      "last": 34,
+      "total_cell": "D35",
+      "aep_percent": [
+        100,
+        50,
+        20,
+        10,
+        5,
+        2,
+        1,
+        0.000001
+      ],
+      "closure_hours": [
+        0,
+        3.5,
+        10,
+        13,
+        20,
+        26,
+        30,
+        66.85154132382662
+      ],
+      "contributions_hours_per_year": [
+        0.875,
+        2.0250000000000004,
+        1.1499999999999997,
+        0.8249999999999988,
+        0.6900000000000006,
+        0.28000000000000025,
+        0.4842572223614245
+      ],
+      "total_hours_per_year": 6.329257222361424,
+      "rare_formula": "FORECAST.LINEAR(A34,A27:A33,B27:B33)"
+    },
+    {
+      "id": "Chinnamon Creek 40",
+      "sheet": "AATOC",
+      "first": 39,
+      "last": 46,
+      "total_cell": "D47",
+      "aep_percent": [
+        100,
+        50,
+        20,
+        10,
+        5,
+        2,
+        1,
+        0.000001
+      ],
+      "closure_hours": [
+        0,
+        5,
+        12,
+        16,
+        22,
+        28,
+        34,
+        69.74128301151264
+      ],
+      "contributions_hours_per_year": [
+        1.25,
+        2.5500000000000003,
+        1.3999999999999997,
+        0.9499999999999987,
+        0.7500000000000007,
+        0.3100000000000003,
+        0.518705896351146
+      ],
+      "total_hours_per_year": 7.728705896351146,
+      "rare_formula": "FORECAST.LINEAR(A46,A39:A45,B39:B45)"
+    },
+    {
+      "id": "Chinnamon Creek 300",
+      "sheet": "AATOC",
+      "first": 51,
+      "last": 58,
+      "total_cell": "D59",
+      "aep_percent": [
+        100,
+        50,
+        20,
+        10,
+        5,
+        2,
+        1,
+        0.000001
+      ],
+      "closure_hours": [
+        0,
+        0,
+        2,
+        6,
+        8,
+        11,
+        14,
+        56.81832031911534
+      ],
+      "contributions_hours_per_year": [
+        0,
+        0.30000000000000004,
+        0.3999999999999999,
+        0.34999999999999953,
+        0.28500000000000025,
+        0.1250000000000001,
+        0.35409124750397364
+      ],
+      "total_hours_per_year": 1.8140912475039732,
+      "rare_formula": "FORECAST.LINEAR(A58,A51:A57,B51:B57)"
+    }
+  ]
+}

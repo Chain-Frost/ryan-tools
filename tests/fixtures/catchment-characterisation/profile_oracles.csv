@@ -1,0 +1,6 @@
+case,orientation,distances_m,elevations_m,expected_integral_m2,expected_eas_m_per_m
+linear,outlet_first,0;1000;3000,100;102;106,9000,0.002
+reverse,headwater_first,0;2000;3000,106;102;100,9000,0.002
+depression,outlet_first,0;100;300,100;90;120,500,0.011111111111111112
+negative,outlet_first,0;100;300,100;90;95,-2000,-0.044444444444444446
+flat,outlet_first,0;100;300,100;100;100,0,0

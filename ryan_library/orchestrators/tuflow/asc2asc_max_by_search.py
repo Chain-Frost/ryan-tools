@@ -11,7 +11,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from ryan_library.classes.tuflow_string_classes import TuflowStringParser
-from ryan_library.functions.tuflow.asc_to_asc_raster_operations import NodataPolicy
+from ryan_library.functions.tuflow.asc_to_asc_raster_operations import NodataPolicy, source_output_paths
 from ryan_library.functions.tuflow.asc_to_asc_runner import RasterOperationJob
 from ryan_library.functions.tuflow.tuflow_result_naming import (
     format_user_template,
@@ -160,6 +160,7 @@ def _discover_jobs(
     excluded_subtree: Path | None,
     nodata_policy: NodataPolicy,
     normalize_raster_row_direction: bool,
+    write_source: bool,
 ) -> list[RasterOperationJob]:
     jobs: list[RasterOperationJob] = []
     original_inputs: set[Path] = set()
@@ -184,9 +185,28 @@ def _discover_jobs(
                 nodata_policy=nodata_policy,
                 normalize_raster_row_direction=normalize_raster_row_direction,
                 output_nodata_nan=nodata_policy == "zero",
+                write_source=write_source,
             )
         )
     return jobs
+
+
+def _excluded_output_paths(
+    output_files: Sequence[Path], seen_outputs: set[Path], *, write_source: bool
+) -> set[Path]:
+    """Reserve all generated paths before collecting inputs for the batch."""
+    # A broad glob can match another job's old maximum as well as its source IDs.
+    # All jobs in this stage must read only the original inputs, even on reruns.
+    excluded_outputs = seen_outputs.copy()
+    for output_file in output_files:
+        source_path, legend_path = source_output_paths(str(output_file))
+        for generated in (source_path, legend_path):
+            resolved = generated.resolve()
+            if write_source and resolved in excluded_outputs:
+                msg = f"Multiple raster products target the same output: {generated}"
+                raise ValueError(msg)
+            excluded_outputs.add(resolved)
+    return excluded_outputs
 
 
 def discover_max_jobs(
@@ -196,6 +216,7 @@ def discover_max_jobs(
     output_root: Path | None = None,
     nodata_policy: NodataPolicy = "require_all",
     normalize_raster_row_direction: bool = False,
+    write_source: bool = False,
 ) -> list[RasterOperationJob]:
     """Resolve searches, excluding every planned output and separate output subtree."""
     search_root = search_root.absolute()
@@ -218,7 +239,8 @@ def discover_max_jobs(
     if destination.exists() and not destination.is_dir():
         msg = f"Output root is not a directory: {destination}"
         raise ValueError(msg)
-    output_files, excluded_outputs = _planned_outputs(searches, destination, destination_directory)
+    output_files, seen_outputs = _planned_outputs(searches, destination, destination_directory)
+    excluded_outputs = _excluded_output_paths(output_files, seen_outputs, write_source=write_source)
     excluded_subtree = (
         destination_directory
         if destination_directory != source_directory and destination_directory.is_relative_to(source_directory)
@@ -233,6 +255,7 @@ def discover_max_jobs(
         excluded_subtree,
         nodata_policy,
         normalize_raster_row_direction,
+        write_source,
     )
 
 
@@ -251,6 +274,7 @@ def run_max_workflow(
     vsi_cache_mb: int = 0,
     report_phases: bool = True,
     dry_run: bool = False,
+    write_source: bool = False,
     use_live_dashboard: bool = True,
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
@@ -270,6 +294,7 @@ def run_max_workflow(
             output_root=output_root,
             nodata_policy=nodata_policy,
             normalize_raster_row_direction=normalize_raster_row_direction,
+            write_source=write_source,
         )
         plan = plan_raster_operation_stage(
             jobs=jobs,
@@ -311,6 +336,8 @@ def run_max_workflow(
     manifest_text = json.dumps(manifest, indent=2)
     for job in jobs:
         print(f"{job.label}: {len(job.input_files)} rasters; output = {job.output_file}; NoData = {nodata_policy}")
+        if job.write_source:
+            print(f"{job.label}: source raster and legend will also be exported")
     if dry_run:
         print(manifest_text)
         print(f"Dry run complete: {len(jobs)} maximum jobs resolved.")

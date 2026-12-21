@@ -25,13 +25,14 @@ from ryan_library.functions.excel_export import (
     build_data_dictionary,
 )
 from ryan_library.functions.loguru_helpers import setup_logger
-from ryan_library.functions.pandas.median_calc import finite_sorted_rows, median_calc
+from ryan_library.functions.pandas.median_calc import finite_sorted_rows, summarise_duration_statistics
 from ryan_library.functions.tuflow.tuflow_common import FileBatchProgress, collect_files, process_files_in_parallel
 from ryan_library.functions.versioning import get_tools_version
 from ryan_library.processors.tuflow.base_processor import BaseProcessor
 from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
 
 if TYPE_CHECKING:
+    from ryan_library.functions.live_dashboard import LiveWorkflowDashboard
     from ryan_library.functions.loguru_helpers import LogQueue
 
 
@@ -107,14 +108,13 @@ def _mean_coverage_findings(
         observed_counts = finite_counts + unusable_counts
         bad_bins: list[str] = []
         unusable_bins: list[str] = []
-        for position, (_, row) in enumerate(group.iterrows()):
-            count = observed_counts.iloc[position]
+        labels = group.get("duration_text", Series("unknown", index=group.index, dtype="object"))
+        for label, count, unusable in zip(labels, observed_counts, unusable_counts, strict=True):
             if pd.isna(count) or count != expected_tp_count:
                 count_text = "unknown" if pd.isna(count) else f"{count:g}"
-                bad_bins.append(f"{row.get('duration_text', 'unknown')}: {count_text}")
-            unusable = unusable_counts.iloc[position]
+                bad_bins.append(f"{label}: {count_text}")
             if pd.notna(unusable) and unusable > 0:
-                unusable_bins.append(f"{row.get('duration_text', 'unknown')}: {unusable:g} unusable")
+                unusable_bins.append(f"{label}: {unusable:g} unusable")
         duration_notes: list[str] = []
         if missing:
             duration_notes.append("Missing intermediate durations (min): " + ", ".join(map(str, missing)))
@@ -140,12 +140,17 @@ def _mean_coverage_findings(
         )
     result = peak_rows.merge(DataFrame(findings), on=keys, how="left", validate="one_to_one")
     boundary_warnings: list[str] = []
-    for _, row in result.iterrows():
-        peak = _duration_minutes(row.get("mean_Duration", row.get("duration_text")))
+    peak_durations = result.get(
+        "mean_Duration", result.get("duration_text", Series(index=result.index, dtype="object"))
+    )
+    for duration, minimum, maximum in zip(
+        peak_durations, result["min_duration_tested_minutes"], result["max_duration_tested_minutes"], strict=True
+    ):
+        peak = _duration_minutes(duration)
         bounds: list[str] = []
-        if peak == row["min_duration_tested_minutes"]:
+        if peak == minimum:
             bounds.append("minimum")
-        if peak == row["max_duration_tested_minutes"]:
+        if peak == maximum:
             bounds.append("maximum")
         boundary_warnings.append(
             "WARNING: Peak sourced from " + " and ".join(bounds) + " tested duration"
@@ -208,6 +213,7 @@ def combine_processors_from_paths(
     log_queue: LogQueue | None = None,
     *,
     batch_progress: FileBatchProgress | None = None,
+    dashboard: LiveWorkflowDashboard | None = None,
 ) -> ProcessorCollection:
     """Return a :class:`ProcessorCollection` for the provided directories."""
     if include_data_types is None:
@@ -236,12 +242,15 @@ def combine_processors_from_paths(
         if normalized_locations:
             logger.info("Applying location filter during processing for {} location(s).", len(normalized_locations))
 
+        if dashboard is not None:
+            dashboard.set_phase("Processing")
         results_set_local: ProcessorCollection = process_files_in_parallel(
             file_list=csv_file_list,
             log_queue=queue,
             log_level=console_log_level,
             entity_filters=normalized_locations or None,
             batch_progress=batch_progress,
+            dashboard=dashboard,
         )
         processed_count: int = len(results_set_local.processors)
         combined_rows: int = sum(len(processor.df) for processor in results_set_local.processors)
@@ -265,6 +274,7 @@ def combine_df_from_paths(
     log_queue: LogQueue | None = None,
     *,
     batch_progress: FileBatchProgress | None = None,
+    dashboard: LiveWorkflowDashboard | None = None,
 ) -> DataFrame:
     """Return an aggregated DataFrame for the given directories."""
     results_set: ProcessorCollection = combine_processors_from_paths(
@@ -274,11 +284,14 @@ def combine_df_from_paths(
         locations_to_include=locations_to_include,
         log_queue=log_queue,
         batch_progress=batch_progress,
+        dashboard=dashboard,
     )
 
     if not results_set.processors:
         return DataFrame()
 
+    if dashboard is not None:
+        dashboard.set_phase("Aggregating")
     # The requested input types have already been selected by collect_files().
     # pomm_combine() drops RLL_Qmx because its registered dataformat is Maximums.
     combined: DataFrame = results_set.combine_raw()
@@ -293,6 +306,7 @@ def aggregated_from_paths(
     log_queue: LogQueue | None = None,
     *,
     batch_progress: FileBatchProgress | None = None,
+    dashboard: LiveWorkflowDashboard | None = None,
 ) -> DataFrame:
     """Process directories and return a combined POMM DataFrame."""
     df: DataFrame = combine_df_from_paths(
@@ -301,6 +315,7 @@ def aggregated_from_paths(
         include_data_types=include_data_types,
         log_queue=log_queue,
         batch_progress=batch_progress,
+        dashboard=dashboard,
     )
 
     if df.empty:
@@ -569,14 +584,20 @@ def find_aep_dur_median(aggregated_df: DataFrame) -> DataFrame:
     rows: list[dict[str, Any]] = []
     median_df: DataFrame = DataFrame()
     try:
-        df: DataFrame = aggregated_df.copy()
-        df["count_TP"] = df.groupby(by=group_cols, observed=True)["AbsMax"].transform("size")
-        for _, grp in df.groupby(by=group_cols, observed=True):
-            stats_dict, _ = median_calc(
-                thinned_df=grp,
-                statcol="AbsMax",
-                tpcol="tp_text",
-                durcol="duration_text",
+        # The statistics helper computes observed and usable counts itself.
+        # Avoid copying the full event table and grouping it just to add an
+        # unused intermediate count. Require the statistic column as before.
+        if "AbsMax" not in aggregated_df.columns:
+            msg = "AbsMax"
+            raise KeyError(msg)
+        for _, grp in aggregated_df.groupby(by=group_cols, observed=True):
+            # This outer group already identifies one duration. The report
+            # calculates AEP-wide counts below, so no nested grouping is needed.
+            stats_dict = summarise_duration_statistics(
+                durgrp=grp,
+                stat_col="AbsMax",
+                tp_col="tp_text",
+                dur_col="duration_text",
             )
             row: dict[str, Any] = {
                 "aep_text": grp["aep_text"].iloc[0],

@@ -8,6 +8,7 @@ import importlib.util
 import sys
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import fiona
 import numpy as np
@@ -16,6 +17,8 @@ import rasterio
 from affine import Affine
 from numpy.typing import NDArray
 from rasterio.transform import from_origin
+
+from ryan_library.functions.gdal.terrain_crop import allocate_retained_coverage, build_plan
 
 SCRIPT = Path(__file__).parents[1] / "ryan-scripts" / "TUFLOW-python" / "crop_tgc_terrains.py"
 SPEC = importlib.util.spec_from_file_location("crop_tgc_terrains", SCRIPT)
@@ -78,6 +81,46 @@ def test_pytuflow_selects_one_scenario_without_constructing_full_tgc(
     assert [item.line_number for item in selected] == [1, 3]
 
 
+@pytest.mark.parametrize("write_flag", ["--no-write", "--write"])
+def test_incompatible_pytuflow_reports_reinstall_instructions_before_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], write_flag: str
+) -> None:
+    tgc = tmp_path / "geometry.tgc"
+    original = "Read Grid Zpts == terrain.tif\n"
+    tgc.write_text(original, encoding="utf-8")
+    model = MODULE.PyTuflowTGC(tgc)
+    build_input = next(iter(model.find_input(lhs="Read Grid Zpts", recursive=True)))
+    monkeypatch.setattr(build_input, "context", Mock(return_value=object()))
+    monkeypatch.setattr(MODULE, "PyTuflowTGC", Mock(return_value=model))
+    output = tmp_path / "cropped"
+
+    result = MODULE.main(
+        [
+            "--tgc",
+            str(tgc),
+            "--scenario",
+            "EXG",
+            "--bounds",
+            "0",
+            "0",
+            "100",
+            "100",
+            "--output-dir",
+            str(output),
+            write_flag,
+            "--no-pause",
+        ]
+    )
+
+    assert result == 1
+    error = capsys.readouterr().err
+    assert "InputRunState.file_references" in error
+    assert "pip install --force-reinstall --no-deps -r repo-scripts/pytuflow-requirement.txt" in error
+    assert "repo-scripts/vendor_pytuflow_wheel.py --installed" in error
+    assert set(tmp_path.iterdir()) == {tgc}
+    assert tgc.read_text(encoding="utf-8") == original
+
+
 @pytest.mark.parametrize("write", [False, True])
 def test_included_terrain_is_rejected_before_creating_outputs(tmp_path: Path, write: bool) -> None:
     tgc = tmp_path / "geometry.tgc"
@@ -106,7 +149,7 @@ def test_retained_coverage_includes_requested_seam_buffer() -> None:
     higher = np.zeros((15, 15), dtype=bool)
     higher[4:11, 4:11] = True
 
-    allocated = MODULE.allocate_retained_coverage((lower, higher), buffer_cells=2)
+    allocated = allocate_retained_coverage((lower, higher), buffer_cells=2)
     retained_lower, lower_responsibility = allocated[0]
     retained_higher, higher_responsibility = allocated[1]
 
@@ -259,7 +302,7 @@ def test_partially_clipped_higher_source_does_not_replace_whole_base_cell(tmp_pa
         "Read Grid Zpts == lower.tif\nRead Grid Zpts == higher.tif | strip.gpkg\n",
         encoding="utf-8",
     )
-    grid, planned = MODULE.build_plan(
+    grid, planned = build_plan(
         MODULE.resolve_terrain_layers(tgc, "EXG"),
         tmp_path / "cropped",
         MODULE.AnalysisBounds(0, 0, 100, 100),
@@ -279,14 +322,14 @@ def test_detected_coverage_loss_fails_before_patched_tgc_is_published(
     _write_raster(tmp_path / "lower.tif", np.ones((10, 10), dtype="float32"))
     tgc = tmp_path / "geometry.tgc"
     tgc.write_text("Read Grid Zpts == lower.tif\n", encoding="utf-8")
-    writer = MODULE._write_coverage_qa
+    writer = MODULE.write_coverage_qa
 
     def report_loss(*args: Any, **kwargs: Any) -> dict[str, Any]:
         report = writer(*args, **kwargs)
         report["lost_original_planning_cells"] = 1
         return report
 
-    monkeypatch.setattr(MODULE, "_write_coverage_qa", report_loss)
+    monkeypatch.setattr(MODULE, "write_coverage_qa", report_loss)
     output_dir = tmp_path / "cropped"
     with pytest.raises(ValueError, match="Unsafe terrain crop"):
         MODULE.run(

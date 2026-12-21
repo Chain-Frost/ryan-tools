@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      all_versions:
+        description: Run all supported Windows Python runtime versions (3.11–3.15)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,6 +29,7 @@ jobs:
     outputs:
       full: ${{ steps.scope.outputs.full }}
       has_types: ${{ steps.scope.outputs.type_files != '[]' }}
+      runtime_versions: ${{ steps.runtime-matrix.outputs.versions }}
     steps:
       - name: Checkout repository with comparison history
         uses: actions/checkout@v6
@@ -33,7 +39,7 @@ jobs:
       - name: Set up selected Python for inexpensive checks
         uses: actions/setup-python@v6
         with:
-          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.14' }}
+          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.15' }}
           cache: pip
           cache-dependency-path: pyproject.toml
 
@@ -51,6 +57,23 @@ jobs:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || format('{0}^', github.sha) }}
           CI_SCOPE_PATH: ${{ runner.temp }}/ci-scope.json
         run: python repo-scripts/ci_scope.py
+
+      - name: Select supported runtime qualification matrix
+        id: runtime-matrix
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || format('{0}^', github.sha) }}
+          ALL_VERSIONS: ${{ inputs.all_versions }}
+        run: |
+          if [[ "$EVENT_NAME" == workflow_dispatch && "$ALL_VERSIONS" == true ]]; then
+            echo 'versions=["3.11","3.12","3.13","3.14","3.15"]' >> "$GITHUB_OUTPUT"
+          elif [[ "$EVENT_NAME" != pull_request ]] || ! git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- .github/workflows/ci.yml; then
+            # Exercise a changed CI workflow at both endpoints before main/release.
+            echo 'versions=["3.11","3.15"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'versions=["3.11"]' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Check patch whitespace
         if: steps.scope.outputs.comparison_available == 'true'
@@ -84,6 +107,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m ruff format --check -- $pythonFiles
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Fail early on syntax, GIS bootstrap and wheel regressions
+        if: steps.scope.outputs.full != 'false'
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: |
+          python -m compileall -q ryan_library
+          python -m pip install -r repo-scripts/ci-helper-requirements.txt
+          python -m pytest -qx --confcutdir=tests/repo_scripts tests/repo_scripts/test_ci_gis_bootstrap.py tests/repo_scripts/test_vendor_pytuflow_wheel.py
 
       - name: Check GitHub Actions workflows
         shell: bash
@@ -128,7 +160,7 @@ jobs:
       - name: Set up selected Python
         uses: actions/setup-python@v6
         with:
-          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.14' }}
+          python-version: ${{ contains(fromJSON(needs.fast-checks.outputs.runtime_versions), '3.15') && '3.15' || '3.11' }}
 
       - name: Install focused test dependency
         run: python -m pip install pytest
@@ -183,8 +215,8 @@ jobs:
         if: needs.fast-checks.outputs.has_types == 'true'
         uses: actions/setup-python@v6
         with:
-          # Static tooling needs Python >=3.12 for Rasterio stubs; Pyright still targets 3.11.
-          # The separate hosted-test lane executes the minimum Python 3.11 runtime.
+          # The accepted NumPy 2.3.5 typing profile has wheels through Python 3.14.
+          # Keep strict Pyright targeting 3.11; this is tooling, not a runtime lane.
           python-version: '3.14'
           cache: pip
           cache-dependency-path: |
@@ -218,6 +250,10 @@ jobs:
           python -m pip install -r repo-scripts/ci-policy-requirements.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python repo-scripts/vendor_pytuflow_wheel.py --installed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from importlib.util import find_spec; assert all(find_spec(n) is None for n in ('pyvista', 'vtk', 'vtkmodules'))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Ruff, workflow syntax, documentation and logging already passed preflight.
           # Large configuration changes can select every file. Bound command-line
@@ -259,11 +295,53 @@ jobs:
           test "$HOSTED_RESULT" = success
           test "$MCP_CONTRACTS" = true
 
+  routing-tests:
+    needs: [fast-checks]
+    # Unknown scope requests full validation; a failed required preflight blocks merging.
+    if: ${{ !cancelled() && needs.fast-checks.result == 'success' && needs.fast-checks.outputs.full != 'false' }}
+    name: Routing tests (${{ matrix.python-version }})
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      # A rerun of the same PR revision keeps complete diagnostics without a new push.
+      PYTEST_ADDOPTS: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 && '--maxfail=1' || '' }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # Minimum on ordinary PRs; qualify changed CI and main at both endpoints.
+        python-version: ${{ fromJSON(needs.fast-checks.outputs.runtime_versions) }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up selected Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install pytest only
+        run: python -m pip install -r repo-scripts/ci-helper-requirements.txt
+
+      - name: Exercise real Git comparisons without GIS or fixture dependencies
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: python -m pytest -q tests/repo_scripts/test_ci_scope.py --confcutdir=tests/repo_scripts -rs --junitxml=ci-scope.xml
+
+      - name: Preserve routing results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-scope-${{ matrix.python-version }}
+          retention-days: 7
+          path: ci-scope.xml
+
   hosted-test-versions:
     needs: [fast-checks]
     # Unknown scope requests full validation; a failed required preflight blocks merging.
     if: ${{ !cancelled() && needs.fast-checks.result == 'success' && needs.fast-checks.outputs.full != 'false' }}
-    name: Hosted tests (${{ matrix.python-version }})
+    name: Hosted tests (${{ matrix.python-version }}, ${{ matrix.suite }})
     outputs:
       mcp_contracts: ${{ steps.mcp-contracts.outputs.passed }}
     runs-on: windows-latest
@@ -276,8 +354,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Minimum on PRs; minimum and latest on main/manual qualification.
-        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11"]' || '["3.11","3.14"]') }}
+        suite: [tuflow, general]
+        # Minimum on ordinary PRs; qualify changed CI and main at both endpoints.
+        python-version: ${{ fromJSON(needs.fast-checks.outputs.runtime_versions) }}
 
     steps:
       - name: Checkout repository
@@ -303,26 +382,6 @@ jobs:
         shell: pwsh
         run: python -m compileall -q ryan_library
 
-      - name: Install lightweight CI-helper test dependency
-        shell: pwsh
-        run: python -m pip install -r repo-scripts/ci-helper-requirements.txt
-
-      - name: Test CI scope before fixtures and native installation
-        # These real-Git tests need no project imports or fixture submodules.
-        # Run once here; the later broad suite ignores only this exact file.
-        # Main/manual runs and PR reruns still collect the remaining diagnostics.
-        id: ci-scope-tests
-        continue-on-error: ${{ github.event_name != 'pull_request' || github.run_attempt != 1 }}
-        shell: pwsh
-        env:
-          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
-        run: |
-          New-Item -ItemType Directory -Force -Path test-results | Out-Null
-          python -m pytest -q tests/repo_scripts/test_ci_scope.py `
-            --confcutdir=tests/repo_scripts -rs `
-            --junitxml=test-results/ci-scope.xml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: Initialise required test submodules
         shell: pwsh
         run: |
@@ -340,7 +399,10 @@ jobs:
       - name: Install runtime, MCP and hosted-test dependencies
         shell: pwsh
         run: |
-          python -m pip install -r repo-scripts/ci-test-requirements.txt
+          $h5pyOptions = @(python -c "import sys; sys.path.insert(0, 'repo-scripts'); from install_latest_wheel import python315_h5py_options; print('\n'.join(python315_h5py_options()))")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $h5pyOptions = @($h5pyOptions | Where-Object { $_ })
+          python -m pip install --only-binary=h5py --only-binary=lazrs @h5pyOptions -r repo-scripts/ci-test-requirements.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify installed parser wheel origin and SHA-256
@@ -348,41 +410,15 @@ jobs:
         run: |
           python repo-scripts/vendor_pytuflow_wheel.py --installed
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Run hosted test boundary
-        # Temporarily exclude two slow sweeps; see docs/work/2026-10-15-release-automation.md.
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path test-results | Out-Null
-          python -m pytest tests `
-            --ignore=tests/repo_scripts/test_ci_scope.py `
-            --ignore=tests/functions/gdal `
-            --ignore=tests/orchestrators/gdal `
-            --ignore=tests/scripts/gdal/test_gdal_flood_extent.py `
-            --ignore=tests/scripts/gdal/test_cutline_publication_200.py `
-            --ignore=tests/scripts/test_promoted_utilities.py `
-            --ignore=tests/scripts/test_archive_compress.py `
-            -m "not gdal and not gui and not external" `
-            --deselect=tests/floodway/test_sweep.py::test_discharge_sweep_detects_overtopping_and_retains_non_aep_interior_states `
-            --deselect=tests/floodway/test_sweep.py::test_discharge_sweep_honours_explicit_minimum_bound `
-            -rs `
-            --durations=15 `
-            --junitxml=test-results/hosted-tests.xml
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from importlib.util import find_spec; assert all(find_spec(n) is None for n in ('pyvista', 'vtk', 'vtkmodules'))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Require CI-scope success after collecting applicable diagnostics
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        env:
-          CI_SCOPE_OUTCOME: ${{ steps.ci-scope-tests.outcome }}
-        run: |
-          if ($env:CI_SCOPE_OUTCOME -ne 'success') {
-            throw "CI-scope tests did not pass: $env:CI_SCOPE_OUTCOME"
-          }
-
       - name: Preserve the focused profiling regression excluded by the broad GIS boundary
+        if: matrix.suite == 'general'
         shell: pwsh
-        run: python -m pytest -q tests/functions/gdal/test_profiling.py -m "not gui and not external" --junitxml=test-results/mcp-profiling.xml
+        run: python -m pytest -q tests/functions/gdal/test_profiling.py -m "not gui and not external" --junitxml=mcp-profiling.xml
 
       - name: Verify Windows MCP module import and tool exports
         id: mcp-contracts
@@ -395,10 +431,37 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "passed=true" >> $env:GITHUB_OUTPUT
 
+      - name: Run hosted test boundary
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path test-results/current | Out-Null
+          # One list defines both halves. New directories default to general.
+          $domains = @('tests/functions/tuflow', 'tests/processors/tuflow', 'tests/orchestrators/tuflow', 'tests/scripts/tuflow', 'tests/culvert')
+          $selection = $domains
+          if ('${{ matrix.suite }}' -eq 'general') {
+            $selection = @('tests') + @($domains | ForEach-Object { "--ignore=$_" })
+          }
+          python -m pytest @selection `
+            --ignore=tests/repo_scripts/test_ci_scope.py `
+            --ignore=tests/functions/gdal `
+            --ignore=tests/orchestrators/gdal `
+            --ignore=tests/scripts/gdal/test_gdal_flood_extent.py `
+            --ignore=tests/scripts/gdal/test_cutline_publication_200.py `
+            --ignore=tests/scripts/test_promoted_utilities.py `
+            --ignore=tests/scripts/test_archive_compress.py `
+            -m "not gdal and not gui and not external" `
+            -rs `
+            --durations=15 `
+            --junitxml=test-results/current/hosted-tests.xml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       # #227: a second pandas major series must preserve POMM/culvert
       # numeric values, representative-event identity and XLSX schemas.
       # Keep the default-environment suite and MCP acceptance above as the primary gates.
       - name: Run focused POMM compatibility tests with pandas 2.3.3
+        # pandas 2.3.3 has no CPython 3.15 wheel. The 3.11 lane still runs
+        # this regression on every full PR/main run; 3.15 runs the default suite.
+        if: matrix.suite == 'tuflow' && matrix.python-version != '3.15'
         shell: pwsh
         run: |
           python -m pip install --only-binary=:all: "pandas==2.3.3"
@@ -416,17 +479,36 @@ jobs:
             tests/orchestrators/tuflow/test_tuflow_culverts_mean.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Summarise test time by package
+        if: always()
+        shell: pwsh
+        run: |
+          $report = 'test-results/current/hosted-tests.xml'
+          if (!(Test-Path $report)) { exit 0 }
+          [xml]$junit = Get-Content -Raw -Encoding utf8 $report
+          $rows = $junit.SelectNodes('//testcase') | Group-Object {
+            ($_.classname -split '\.' | Select-Object -First 3) -join '.'
+          } | ForEach-Object {
+            $seconds = ($_.Group | Measure-Object -Property time -Sum).Sum
+            [pscustomobject]@{ Package = $_.Name; Tests = $_.Count; Seconds = [math]::Round($seconds, 2) }
+          }
+          "### Slowest test groups (summed case durations)" >> $env:GITHUB_STEP_SUMMARY
+          $rows | Sort-Object Seconds -Descending | Select-Object -First 15 | Format-Table | Out-String |
+            ForEach-Object { $_ -split "`n" | ForEach-Object { "    $_" } } >> $env:GITHUB_STEP_SUMMARY
+
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: hosted-test-report-${{ matrix.python-version }}
+          name: hosted-test-report-${{ matrix.python-version }}-${{ matrix.suite }}
           retention-days: 7
-          path: test-results/*.xml
+          path: |
+            test-results/current/*.xml
+            mcp-profiling.xml
           if-no-files-found: warn
 
   hosted-tests:
-    needs: [fast-checks, hosted-test-versions]
+    needs: [fast-checks, routing-tests, hosted-test-versions]
     if: ${{ !cancelled() && needs.fast-checks.result == 'success' && needs.fast-checks.outputs.full != 'false' }}
     name: Hosted tests
     runs-on: ubuntu-latest
@@ -436,9 +518,11 @@ jobs:
     steps:
       - name: Require every selected Python version and its MCP contracts
         env:
+          ROUTING_RESULT: ${{ needs.routing-tests.result }}
           MATRIX_RESULT: ${{ needs.hosted-test-versions.result }}
           MCP_CONTRACTS: ${{ needs.hosted-test-versions.outputs.mcp_contracts }}
         run: |
+          test "$ROUTING_RESULT" = success
           test "$MATRIX_RESULT" = success
           test "$MCP_CONTRACTS" = true
 
@@ -465,7 +549,7 @@ jobs:
       - name: Set up selected Python
         uses: actions/setup-python@v6
         with:
-          python-version: ${{ github.event_name == 'pull_request' && '3.11' || '3.14' }}
+          python-version: ${{ contains(fromJSON(needs.fast-checks.outputs.runtime_versions), '3.15') && '3.15' || '3.11' }}
           cache: pip
           cache-dependency-path: |
             pyproject.toml
@@ -509,7 +593,7 @@ jobs:
           python -m pip install --no-deps --target $target $wheel[0].FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # The ryan-tools wheel no longer contains these separately published packages.
-          python -m pip install --no-deps --target $target "run-hy8>=2026.11.24.1" "ryan-culverts>=26.11.24.1"
+          python -m pip install --no-deps --target $target "run-hy8>=2026.11.24.1" "ryan-culverts>=26.12.21.1"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --target $target pyrorb
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

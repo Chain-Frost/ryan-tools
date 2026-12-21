@@ -10,6 +10,62 @@ The authoritative data-type and suffix configuration is
 That registry also contains raster classifications used for discovery; a configured suffix is processor-backed only
 when its entry names a processor class.
 
+## Choosing a TUFLOW result report
+
+All 14 scripts below are in the [installed wrapper manifest](../../resources/mcp/installed_scripts.json)
+and the [MCP catalogue](../../resources/mcp/workflows.json). Prefix each workflow ID below with `tuflow_`.
+Use the [wrapper guide](../../../ryan-scripts/TUFLOW-python/README.md) for editable settings.
+The table lists default inputs. A registered processor alone does not imply report support.
+
+| Script | MCP ID suffix | Input and selection | Result | Output |
+| --- | --- | --- | --- | --- |
+| [combine_po_results.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/combine_po_results.py) | `po_combine` | PO by location | Sorted time series | Selectable |
+| [combine_pomm_results.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/combine_pomm_results.py) | `pomm_combine` | POMM and RLL_Qmx by location | Combined source extrema | Selectable |
+| [create_pomm_mean_peak_report.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/create_pomm_mean_peak_report.py) | `pomm_mean_peaks` | POMM and RLL_Qmx by location and type | Observed peak nearest the TP mean for each duration, then largest representative | Excel |
+| [create_pomm_median_peak_report.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/create_pomm_median_peak_report.py) | `pomm_median_peaks` | POMM and RLL_Qmx by location and type | Upper-middle observed TP peak per duration, then largest representative | Excel |
+| [calculate_po_closure_durations.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/calculate_po_closure_durations.py) | `closure_durations` | PO by location and threshold | Sampled closure duration by default | Selectable plus raw CSV and compressed Parquet |
+| [check_po_timeseries_peaks.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/check_po_timeseries_peaks.py) | `timeseries_peak_check` | PO, Flow by default | Peak timing checks | Selectable |
+| [check_timeseries_stability.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/check_timeseries_stability.py) | `timeseries_stability` | PO and Q, datatype and location filters | Whole-record significant changes and flatness checks | Selectable |
+| [combine_culvert_timeseries.py](../../../ryan-scripts/TUFLOW-python/culvert_results/combine_culvert_timeseries.py) | `culvert_timeseries` | Q, V, H, CF, Chan and EOF by channel | Time series with channel attributes and flow regimes | Selectable |
+| [combine_culvert_maximums.py](../../../ryan-scripts/TUFLOW-python/culvert_results/combine_culvert_maximums.py) | `culvert_maximums` | Nmx, Cmx, Chan, ccA, RLL_Qmx and EOF by channel | Independent extrema and attributes | Selectable |
+| [create_mean_culvert_peak_report.py](../../../ryan-scripts/TUFLOW-python/culvert_results/create_mean_culvert_peak_report.py) | `culvert_mean_peaks` | Same inputs as culvert maximums | Highest duration mean discharge by AEP and culvert | Excel |
+| [create_median_culvert_peak_report.py](../../../ryan-scripts/TUFLOW-python/culvert_results/create_median_culvert_peak_report.py) | `culvert_median_peaks` | Same inputs as culvert maximums | Highest duration upper-middle discharge by AEP and culvert | Excel |
+| [create_log_summary_report.py](../../../ryan-scripts/TUFLOW-python/log_processing/create_log_summary_report.py) | `log_summary` | TLF files under the selected root | Completed simulation summaries | Excel |
+| [append_log_summary_to_master_workbook.py](../../../ryan-scripts/TUFLOW-python/log_processing/append_log_summary_to_master_workbook.py) | `log_summary_append_master` | TLF files and an existing master | New completed rows only | Updates the selected XLSX |
+| [plot_water_level_profiles.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/plot_water_level_profiles.py) | `water_level_profiles` | GeoPackage lines, terrain and selected AEP water-level rasters | Sampled profiles along lines | PNG per profile |
+
+**Selectable** means `--export-mode excel`, `parquet` or `both`. For example, use the POMM
+combination to export source rows to Parquet. The POMM peak wrappers produce workbooks.
+Keep POMM Flow and RLL Q separate. POMM can use both signed extrema, whereas RLL_Qmx
+provides only the reported signed maximum. Its magnitude cannot recover a missing minimum.
+
+### Installed scripts without MCP workflows
+
+Two other scripts in the [result audit](https://github.com/Chain-Frost/ryan-tools/issues/212)
+are available from the wheel for direct use. Neither has a workflow ID.
+
+| Script | Selection and result | Output and failure handling |
+| --- | --- | --- |
+| [plot_po_scenario_timeseries.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/plot_po_scenario_timeseries.py) | PO CSVs or a verified plot cache. Select scenarios, locations and measurement types. Each location and measurement has its own time-series figure. | Interactive figures or PNGs. A failed CSV batch prevents cache publication. Cache mode checks the source inventory and settings before reading. |
+| [generate_2d_po_label_list.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/generate_2d_po_label_list.py) | Select a 2d_po GeoPackage and optionally a layer. Extract labels for a Python list. | Prints the list and creates an adjacent text file. Missing inputs, invalid layers and existing output files cause a nonzero exit. |
+
+### Interpreting a run
+
+- Combination, peak and closure reports skip valid empty selections. Check failures before
+  consuming outputs. A failed PO or POMM combination withholds the report. An incomplete TP
+  population can still yield a statistic from finite rows. Check the contributing count and
+  population status against the expected runs.
+- Peak timing and stability checks can retain malformed-input diagnostics in partial reports.
+  A valid empty selection produces no report. A worker or export failure returns a nonzero exit.
+- Log workflows can publish completed rows and still report failure when other logs fail.
+  A batch with only incomplete runs skips publication. The master workflow updates an existing file.
+- Profiles publish independently. Earlier PNGs may remain after a later profile fails.
+
+See [#228](https://github.com/Chain-Frost/ryan-tools/issues/228) for fixture coverage,
+[#236](https://github.com/Chain-Frost/ryan-tools/issues/236) for additional result families and
+[#198](https://github.com/Chain-Frost/ryan-tools/issues/198) for dashboard outcomes.
+Native container support must be checked separately for each consumer.
+
 ## Supported run identifiers and culvert maximums
 
 **Every distinct simulation combined in a result workflow must have a unique full raw run code.** Model authors must
@@ -79,6 +135,12 @@ readings; POMM `all_missing_extrema` in `rejection_reasons` is a
 separate derived unusable-row count and not another source sample.
 The QA stability heuristic counts significant changes over the whole
 record, not a rolling time interval.
+
+PO location selection avoids expanding unrequested source columns into long rows, but retains whole-source
+rejection counts and known location usability. The full input still has to be scanned and checked; this is
+not selected-only numeric ingestion. The PO peak/stability QA reader instead projects its selected
+measurement/location columns during CSV ingestion because that report diagnoses only the requested series;
+record width and clock validation still cover the source. See [#229's work record](../../../docs/work/2026-11-08-wp11-fixture-benchmarks.md).
 
 `processor.raw_df` may retain an intermediate input table for diagnostics; call `discard_raw_dataframe()` after it is
 no longer needed.
@@ -523,9 +585,9 @@ summary. Call `node_mass_balance_summary.main_processing`. The existing
 
 Native TUFLOW time-series NetCDF and dedicated GPKG have **not** been
 registered as generic `BaseProcessor` readers. The pinned PyTuflow public
-TPC interface has CSV/NetCDF/GPKG dispatch and genuine [NetCDF fixtures](https://github.com/Chain-Frost/PyTuflow/tree/b1026d0cf72118ef68a0b6229610f427a7284e10/tests/nc_ts)
-and [GPKG fixtures](https://github.com/Chain-Frost/PyTuflow/tree/b1026d0cf72118ef68a0b6229610f427a7284e10/tests/tpc_gpkg), whereas the selected ryan-tools example
-corpus has CSV-only TPC inventories. Native adoption must preserve TPC
+TPC interface has CSV/NetCDF/GPKG dispatch and genuine [NetCDF fixtures](https://github.com/Chain-Frost/PyTuflow/tree/0121101650fd8e931af8d09cadb23bd43f6fefbd/tests/nc_ts)
+and [GPKG fixtures](https://github.com/Chain-Frost/PyTuflow/tree/0121101650fd8e931af8d09cadb23bd43f6fefbd/tests/tpc_gpkg), whereas the selected ryan-tools example
+corpus has CSV-only TPC inventories. A [current pinned-reader qualification](../../../docs/work/2026-11-08-wp12-hu-hd-coverage.md#2026-12-20-current-huhd-reader-and-native-container-qualification) verified authentic native reads but identified eager materialisation, mismatched native fixture values and a NetCDF absolute-reference epoch defect. Native adoption must preserve TPC
 association, location and measurement selection before materialisation,
 float precision, no-data, model units/reference time, and exact
 CSV-native numerical/report parity. Dedicated GPKG is not the legacy
@@ -533,3 +595,51 @@ CSV-native numerical/report parity. Dedicated GPKG is not the legacy
 support must not be inferred. Benchmark selected reads and RSS/disk I/O
 under #229 before claiming a performance benefit. No dependency repin,
 new TPC parser or unsupported native format claim is made here.
+
+## File-count bounded PO export and sampled closure summaries (#229)
+
+For many PO CSV runs, the serial bounded path retains one processed file at
+a time instead of combining every retained time series in a large DataFrame.
+The existing selected-location parsing and source-health checks still apply;
+each CSV is fully validated, so this does not cap individual-file memory or
+promise a reduction in bytes scanned.
+
+```python
+from pathlib import Path
+
+from ryan_library.orchestrators.tuflow.bounded_po import (
+    build_sampled_po_closure_tables,
+    export_po_parquet,
+)
+
+roots = [Path("TUFLOW/results")]
+locations = ["A", "B"]
+
+partitions = export_po_parquet(roots, "selected_po.parquetdir", locations=locations)
+observations, summary = build_sampled_po_closure_tables(
+    roots, [0.0, 1.0, 2.0], measurement_type="Q", locations=locations
+)
+```
+
+The partition export uses the existing version-2 processor bundle manifest,
+source/member checksums and atomic no-overwrite directory publication. Each
+input file gets one Zstandard-compressed Parquet member; no combined full
+series is constructed. A failed input, interrupted generation or changed
+source prevents publication. A valid selection without retained PO rows
+raises rather than publishing an empty directory. Read individual members
+for bounded data inspection (see the manifest for identity and schema).
+`ProcessorCollection.from_parquet` restores the full selected collection and
+is not a bounded reader for a large dataset.
+
+The separate sampled closure API reduces each file using the existing strict
+sample-count-above-threshold and timestep rules. It batches complete
+locations after parsing, so temporary reduction frames can be smaller
+while a location with many samples stays together. It then applies the exact
+TP/duration summary to the complete reduced population. Its thresholds
+must be finite; negative and zero values are valid. It refuses duplicate
+event groups across source files and does not implement chronological
+intervals, annualisation or a median of partition medians. The ordinary
+parallel reports and their output names/options are unchanged. Both bounded
+APIs are directly callable from Python; request a smaller location selection
+if a single source CSV is too large. The compact observations, summary and
+manifest still grow with the number of retained events.

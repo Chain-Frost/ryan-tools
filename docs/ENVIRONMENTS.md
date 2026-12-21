@@ -1,6 +1,6 @@
 # Development and execution environments
 
-`ryan-tools` officially supports Python 3.11–3.14 in the user's normal Python installation. Python 3.14 is the developer/CI baseline. Python 3.14 remains preferred for development; installers enforce dependency Python metadata. Users are not expected to create, understand
+`ryan-tools` targets Python 3.11–3.15 in the user's normal Python installation. Python 3.14 remains preferred for development and the strict typing environment; Python 3.11/3.15 are the runtime CI endpoints. Installers enforce dependency Python metadata. Users are not expected to create, understand
 or activate a virtual environment. Wrappers copied into project folders use the same installed `ryan-tools` package.
 
 Some QGIS, OSGeo4W and GDAL workflows use their application's Python or command environment instead. An operation working
@@ -55,9 +55,11 @@ For an end user, double-click [install-from-pypi.bat](../install-from-pypi.bat)
 
 This installs the current published `ryan-tools[mcp]` package from PyPI,
 the upstream QGIS MCP Python bridge and the [verified, local PyTuflow wheel](../repo-scripts/pytuflow-requirement.txt),
-built from exact contributor commit `0121101650fd` for upstream PR #17,
+built from fork commit `14b4bc08fe01` with the `mesh` extra (PyVista and VTK),
 using the highest installed Python 3 by default (overrideable with `RYAN_TOOLS_PYTHON`). Pip enforces Python-version metadata; Python versions below 3.11 are unsupported.
-Both normal installers bootstrap binary Fiona, Rasterio and GDAL, explicitly
+On Windows CPython 3.15, the GIS bootstrap and normal package resolution also offer a hash-identified h5py 3.16.0 wheel from the existing GIS wheel provider's release using `--find-links`. Its index does not expose that wheel. Pip selects the compatible version, including newer compatible wheels from the indexes as they become available. Windows Python 3.11–3.14 retains its established h5py bound.
+
+Both normal installers bootstrap binary Fiona, Rasterio and GDAL, require binary lazrs and h5py during the final dependency resolution, and explicitly
 reinstall only the accepted PyTuflow wheel, then resolve `ryan-tools` and the
 pinned parser together with their dependencies. This replaces an incompatible
 official parser even when its package version matches, without forcing a
@@ -69,7 +71,7 @@ the script safely configures its QGIS and ryan-tools MCP entries in the shared u
 it leaves Codex configuration untouched. Pass `--skip-codex` to disable automatic
 registration, `--skip-qgis-mcp` for headless/offline installation, or
 `--qgis-mcp-source <path>` to install the bridge from a local source.
-After updating Codex configuration, restart Codex or reload the Codex extension in VS Code. Python 3.11–3.14 remains the supported runtime for `ryan-tools`; `ryan-culverts` remains an independent dependency. The QGIS desktop plugin
+After updating Codex configuration, restart Codex or reload the Codex extension in VS Code. Python 3.11–3.15 is the supported runtime target for `ryan-tools`; `ryan-culverts` remains an independent dependency. The QGIS desktop plugin
 must still be installed and started through QGIS Plugin Manager.
 
 For developers working from the checkout, keep the local verified-wheel workflow:
@@ -84,10 +86,10 @@ existing wheel without rebuilding. These commands do not replace developer
 editable installs (`pip install -r requirements.txt`).
 
 The vendored dependency wheel is checked into ordinary Git under
-[`repo-scripts/wheels/pytuflow/`](../repo-scripts/wheels/pytuflow/0121101650fd8e931af8d09cadb23bd43f6fefbd/README.md).
+[`repo-scripts/wheels/pytuflow/`](../repo-scripts/wheels/pytuflow/14b4bc08fe016c1f5af28be49954008a56d23e64/README.md).
 Run the repository requirements from the repository root, including if the checkout path contains spaces.
 A missing or corrupt wheel fails verification; installation never silently falls back to source code.
-Plain `pip install ryan-tools` resolves the published `pytuflow>=1.2,<2` version range through PyPI.
+Plain `pip install ryan-tools` resolves the published `pytuflow>=1.2` version range through PyPI.
 It does **not** automatically discover the wheel stored beside these repository scripts.
 That normal PyPI contract is unchanged; use the repository installer to require the accepted fork.
 
@@ -165,7 +167,7 @@ py -3.14 repo-scripts\verify_wheel.py
 
 ## GitHub Actions CI
 
-Windows/Python 3.14 is the primary runtime, typing and installed-package acceptance environment. Ubuntu runs
+Windows/Python 3.11 and 3.15 are the minimum/latest runtime acceptance environments. Windows/Python 3.14 remains the strict typing environment. Ubuntu runs
 inexpensive portable checks and the existing focused POSIX filesystem-security regressions. Linux success is not
 substitute evidence for Windows, QGIS, OSGeo4W or other native applications.
 
@@ -177,12 +179,12 @@ from starting. The required `Policy` check also explicitly fails if preflight fa
 
 | Check | Environment and responsibility |
 | --- | --- |
-| Ruff and whitespace | Ubuntu/Python 3.14; complete-PR file scope, patch whitespace, pinned Ruff, actionlint, documentation and logging checks |
+| Ruff and whitespace | Ubuntu/Python 3.11 (PR) or 3.15 (main/manual); complete-PR file scope, patch whitespace, pinned Ruff, actionlint, documentation and logging checks |
 | Policy | Windows/Python 3.14 strict typing when Python inputs changed; inexpensive Ubuntu status reporting otherwise |
-| Hosted tests | Windows/Python 3.14; early CI-scope contracts, full hosted selection, explicit MCP profiling, compilation and export checks |
+| Hosted tests | Windows/Python 3.11 on ordinary PRs; 3.11 and 3.15 on CI workflow changes and main; optional full manual matrix; early CI-scope contracts, full hosted selection, explicit MCP profiling, compilation and export checks |
 | MCP smoke | Inexpensive status gate requiring successful Windows Hosted tests and explicit MCP acceptance output |
-| Package | Windows/Python 3.14; real wheel construction, verification and isolated installed-package/copied-wrapper acceptance |
-| POSIX wrapper security | Small Ubuntu/Python 3.14 static inventory, SQLite locking and descriptor-safety checks |
+| Package | Windows/Python 3.11 on ordinary PRs or 3.15 on CI workflow changes/main/manual; real wheel construction, verification and isolated installed-package/copied-wrapper acceptance |
+| POSIX wrapper security | Small Ubuntu/Python 3.11 (ordinary PR) or 3.15 (CI changes/main/manual) static inventory, SQLite locking and descriptor-safety checks |
 
 The scope helper compares the complete PR base-to-head diff with rename detection disabled. Moving Python code to a
 Markdown filename still requires full runtime validation. Only a known, nonempty, entirely Markdown PR diff can skip
@@ -207,6 +209,11 @@ All required final-commit checks still apply to draft PRs. Batch related changes
 See the [CI work record](work/2026-11-08-ci-resource-efficiency.md) for delivery and validation evidence.
 
 ### CI dependency profiles
+
+Both normal installers and `requirements.txt` request the pinned parser with its `mesh` extra.
+The hosted, typing and dependency jobs use its base wheel. CI checks that PyVista and VTK are absent.
+The Windows dependency job also checks a dry-run resolution of the full mesh extra.
+The parser payload matches `0121101650fd` byte for byte. Only the packaging metadata changed.
 
 Windows CI runs [`ci_gis_bootstrap.py`](../repo-scripts/ci_gis_bootstrap.py) around the existing binary GIS installation
 command. A failed download qualifies for recovery only when pip reports HTTP 502, 503 or 504 for a Fiona, Rasterio or
@@ -242,27 +249,28 @@ time before adopting a split. Pip caches store downloaded packages, not a ready-
 
 ### Hosted test and package boundaries
 
-The hosted test job first compiles the supported sources, installs the pytest-only helper profile and runs the
-CI-scope contracts on Windows before fixture checkout or native installation:
+For code changes, Ubuntu preflight compiles the library and runs the portable GIS bootstrap and PyTuflow
+wheel tests with pytest before Windows setup. These tests remain in Windows coverage as well.
+
+For each selected Python version, three Windows jobs start after preflight. Routing tests exercise real Git
+comparisons in parallel with the two hosted jobs. Reproduce routing with the helper profile and
+`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`. The command excludes the parent test-data hook.
 
 ```powershell
 python -m pytest -q tests/repo_scripts/test_ci_scope.py `
   --confcutdir=tests/repo_scripts -rs `
-  --junitxml=test-results/ci-scope.xml
+  --junitxml=ci-scope.xml
 ```
 
-Create `test-results` before running these commands. CI sets `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` only for this helper
-step. The scope contracts need no project imports or fixture submodules; `--confcutdir` excludes the parent
-test-data availability hook while retaining the root pytest configuration. On the first PR attempt, a failure stops
-this Hosted job before submodule/GIS work. Main/manual runs and PR reruns continue through the remaining broad suite
-for full diagnostics; an explicit check of the helper step's original outcome then fails Hosted even when that
-step used `continue-on-error`. The required MCP gate rejects the unsuccessful Hosted result. Policy and Package remain
-independent jobs after the shared preflight; this helper stage does not cancel their work.
+Each hosted job checks out only the required submodules (`qgis-resources` and `tests/test_data`), installs the
+full hosted profile after GIS bootstrap and checks Windows MCP exports before the main tests. The TUFLOW job
+runs the `tuflow` subdirectories of functions, processors, orchestrators and scripts plus `tests/culvert`.
+The general job runs all other hosted tests, including newly added directories, and checks MCP profiling.
+The TUFLOW job runs the additional pandas 2.3.3 checks after the default environment where supported.
+Neither job depends on the other. The required Hosted tests gate rejects failed, cancelled or skipped
+routing or hosted matrices and requires MCP evidence.
 
-The successful job then initialises only `qgis-resources` and `tests/test_data`. The QGIS repository supplies
-test/resource data; no QGIS application is launched. It installs the binary GIS bootstrap and full hosted dependency
-profile, sets `MPLBACKEND=Agg`, and runs the remaining hosted selection. Only the already-executed scope file is added
-to the existing ignore list, so each scope contract runs once:
+Reproduce both hosted selections together with `MPLBACKEND=Agg` after creating `test-results` using the following commands.
 
 ```powershell
 python -m pytest tests `
@@ -283,12 +291,10 @@ python -m pytest tests/functions/gdal/test_profiling.py -m "not gui and not exte
   --junitxml=test-results/mcp-profiling.xml
 ```
 
-The workflow also asserts the MCP module/tool exports. Most previous MCP tests already belong to the broad hosted
-selection; the explicit profiling command preserves the former MCP job's unique test file despite the broad
-command's directory exclusion. Default-environment profiling and MCP acceptance precede the separate pandas 2.3.3
-compatibility phase. The helper and broad JUnit reports together describe the original hosted test boundary;
-compare their union, not the smaller broad-suite count alone. All reports produced are retained after a test failure;
-a first-attempt helper failure may produce only `ci-scope.xml` because the broad suite does not start.
+Compare the combined JUnit cases from both hosted artifacts for each version. Routing has its own
+`ci-scope-<version>` artifact. The general artifact also includes the profiling report. Each hosted job
+summarises the slowest groups by cumulative test duration. Wall time includes setup and collection as well.
+Parallel installation costs additional runner minutes. All code changes retain the entire hosted selection.
 
 The ignored modules import `osgeo` directly or through production modules during collection, so marker deselection
 alone cannot define this hosted boundary. Rasterio/Fiona tests, native ASC processing, wrapper dry runs and mocked
@@ -382,9 +388,15 @@ The optional repository MCP server has separate installation and client configur
 
 ## Python compatibility validation
 
-Python 3.11–3.14 is supported; Python 3.14 remains preferred for development.
-The hosted test matrix exercises every supported minor version. The required Hosted tests aggregate
-fails if any matrix lane or its MCP contracts fail. Publishing controls are unchanged.
-The CI Policy dependency profile uses [typing constraints](../repo-scripts/ci-typing-constraints.txt)
-to check the 3.11 API surface; runtime/test dependency groups remain complete and unconstrained by that file.
+Python 3.11–3.15 is the supported runtime target; Python 3.14 remains preferred for development.
+The routine hosted test matrix runs Python 3.11 for ordinary PRs, and Python 3.11 and 3.15 on changes to the main
+CI workflow and on every main push. Manual Python CI dispatch defaults to the endpoints; select `all_versions`
+to test all supported minor versions (3.11–3.15). Dependency-related PRs also run the focused Windows Python 3.15
+dependency workflow. The pandas 2.3.3 compatibility regression runs on the compatible older lanes, not on 3.15,
+because that release has no 3.15 wheel. The required Hosted tests aggregate fails if any matrix lane or its MCP
+contracts fail. The release builder uses Python 3.15; publication controls are unchanged. Native application
+qualification remains separate.
+The CI Policy dependency profile retains Python 3.14 and uses [typing constraints](../repo-scripts/ci-typing-constraints.txt)
+to check the 3.11 API surface. The previously passing NumPy and stub revisions have compatible wheels and annotations;
+runtime/test dependency groups remain complete and unconstrained by that file.
 See the [migration record](work/2026-11-24-python311-compatibility.md) for exact environments and limitations.

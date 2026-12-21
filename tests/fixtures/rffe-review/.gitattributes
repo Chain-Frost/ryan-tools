@@ -1,0 +1,3 @@
+# Byte hashes in artificial receipts must survive Windows checkout.
+*.csv text eol=lf
+*.txt text eol=lf

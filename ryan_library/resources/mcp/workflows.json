@@ -208,7 +208,7 @@
       "id": "tuflow_closure_durations",
       "title": "TUFLOW closure durations",
       "domain": "tuflow",
-      "purpose": "Calculate closure durations from TUFLOW time-series results. Always writes raw CSV and gzip-Parquet tables; export mode selects formatted reports. Existing raw and report destinations are refused.",
+      "purpose": "Calculate legacy sampled closure durations or opt-in roadway closure intervals from TUFLOW PO results. Interval mode requires an explicit policy, threshold and maximum supported gap; optional editable annualisation settings require a complete design cohort. Writes protected CSV, gzip-Parquet and selected formatted tables without replacing existing outputs.",
       "script": "ryan-scripts/TUFLOW-python/po_and_timeseries/calculate_po_closure_durations.py",
       "profile": "create",
       "mutation": "creates_outputs",
