@@ -319,6 +319,4 @@ def test_diff_preserves_independent_masks_when_normalizing(
         assert not wet_dry.exists()
     else:
         with rasterio.open(wet_dry) as dataset:
-            np.testing.assert_array_equal(
-                dataset.read(1), [[NODATA, NODATA, 99, NODATA], [NODATA, 99, -99, NODATA]]
-            )
+            np.testing.assert_array_equal(dataset.read(1), [[NODATA, NODATA, 99, NODATA], [NODATA, 99, -99, NODATA]])

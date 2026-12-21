@@ -191,9 +191,7 @@ def _discover_jobs(
     return jobs
 
 
-def _excluded_output_paths(
-    output_files: Sequence[Path], seen_outputs: set[Path], *, write_source: bool
-) -> set[Path]:
+def _excluded_output_paths(output_files: Sequence[Path], seen_outputs: set[Path], *, write_source: bool) -> set[Path]:
     """Reserve all generated paths before collecting inputs for the batch."""
     # A broad glob can match another job's old maximum as well as its source IDs.
     # All jobs in this stage must read only the original inputs, even on reruns.
