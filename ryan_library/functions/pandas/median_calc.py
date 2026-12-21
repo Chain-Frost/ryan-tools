@@ -9,7 +9,7 @@ from typing import Literal, TypedDict
 import pandas as pd
 from pandas import DataFrame
 
-from ..ensemble_statistics import upper_middle_position as upper_middle_position
+from .. import ensemble_statistics
 
 
 class MedianStatistics(TypedDict, total=False):
@@ -36,6 +36,11 @@ class MedianStatistics(TypedDict, total=False):
     mean_internalName: object
     median_file: object
     mean_file: object
+
+
+def upper_middle_position(row_count: int) -> int:
+    """Preserve the original pandas helper and its keyword argument."""
+    return ensemble_statistics.upper_middle_position(row_count)
 
 
 def nearest_mean_position(series: pd.Series, *, mean: float | None = None) -> int:

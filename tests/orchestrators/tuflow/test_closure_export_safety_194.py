@@ -76,7 +76,7 @@ def test_raw_tables_retained_in_every_mode_with_selected_report_formats(
             ]
             dictionary = {
                 row[1]: row[2]
-                for row in workbook[exports.DATA_DICTIONARY_SHEET_NAME].values
+                for row in workbook[exports.DATA_DICTIONARY_SHEET_NAME].iter_rows(values_only=True)
                 if row[0] == "metadata"
             }
             assert "upper-middle temporal-pattern" in dictionary["Central_Value"]

@@ -83,5 +83,5 @@ def test_linear_percentiles_and_population_rejection() -> None:
 
 @pytest.mark.parametrize("weights", [[-1, 2], [1], [0, 0], [1, float("nan")]])
 def test_invalid_weights(weights: list[float]) -> None:
-    with pytest.raises(ValueError, match="weight|No contributing"):
+    with pytest.raises(ValueError, match=r"weight|No contributing"):
         summarise_ensemble([1, 2], statistic="weighted_mean", weights=weights)
