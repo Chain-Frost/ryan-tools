@@ -45,6 +45,9 @@ class EnsembleSummary:
     count: int
     excluded: int
     percentile: float | None
+    exclude_zeroes: bool
+    missing: Literal["reject", "exclude"]
+    expected_count: int | None
 
     def ranking_value(self, basis: Ranking) -> float:
         """Require an explicit basis before comparing duration bins."""
@@ -183,6 +186,9 @@ def summarise_ensemble(
     if not isfinite(value):
         msg = "Non-finite ensemble statistic"
         raise ValueError(msg)
+    # A rounded mean can be one ulp outside the sample range, e.g. three
+    # identical 0.1 values. Every supported measure lies within these bounds.
+    value = min(ordered[-1], max(ordered[0], value))
     position = _select(ordered, value, representative)
     return EnsembleSummary(
         statistic,
@@ -193,4 +199,7 @@ def summarise_ensemble(
         len(indices),
         len(values) - len(indices),
         percentile,
+        drop_zeroes,
+        missing,
+        expected_count,
     )

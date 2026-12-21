@@ -85,3 +85,12 @@ def test_linear_percentiles_and_population_rejection() -> None:
 def test_invalid_weights(weights: list[float]) -> None:
     with pytest.raises(ValueError, match=r"weight|No contributing"):
         summarise_ensemble([1, 2], statistic="weighted_mean", weights=weights)
+
+
+def test_directional_selection_on_constant_fractional_values() -> None:
+    result = summarise_ensemble([0.1] * 3, statistic="mean_nonzero", representative="at_or_above", expected_count=3)
+    assert result.value == 0.1
+    assert result.index == 0
+    assert result.exclude_zeroes
+    assert result.missing == "reject"
+    assert result.expected_count == 3
