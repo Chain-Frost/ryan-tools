@@ -18,6 +18,8 @@ from shapely.geometry import Point
 from shapely.geometry.base import BaseGeometry
 
 from ...functions.excel_export import ExcelExporter
+from ...functions.file_publication import staged_new_output
+from ...functions.file_verification import hash_file
 from ...functions.hydrology import datapack_ifd
 from ...functions.hydrology.nested_storm_cache import ArrPointCache, CachedResponse, PointRequest, point_request
 from ...functions.hydrology.nested_storm_catchments import (
@@ -33,7 +35,13 @@ from ...functions.hydrology.nested_storm_sources import (
     curve_from_arr_response,
     validate_arr_climate,
 )
-from ...functions.hydrology.nested_storm_tuflow import RainKind, validate_column_bundle, write_column_bundle
+from ...functions.hydrology.nested_storm_tuflow import (
+    RainKind,
+    check_storm_files,
+    column_bundle_files,
+    validate_column_bundle,
+    write_column_bundle,
+)
 from ...functions.hydrology.nested_storms import (
     EventLosses,
     GridEvidence,
@@ -377,7 +385,8 @@ def prepare_batch(config: BatchConfig) -> BatchPlan:  # noqa: C901
     if config.wa_root is None and config.cache.exists() and not config.cache.is_dir():
         msg = f"ARR cache is not a directory: {config.cache}"
         raise ValueError(msg)
-    if config.wa_root is None and config.cache.absolute().is_relative_to(config.output.absolute()):
+    # Compare physical containment through links and .. before allowing persistent cache writes.
+    if config.wa_root is None and config.cache.resolve().is_relative_to(config.output.resolve()):
         msg = "Use a persistent cache outside the new output folder"
         raise ValueError(msg)
     scenarios: list[Climate] = [None] if config.include_baseline else []
@@ -568,8 +577,14 @@ def _plot(path: Path, storm: StormResult) -> None:
         figure.savefig(stream, format="png")
 
 
-def run_batch(plan: BatchPlan) -> bool:  # noqa: C901
-    """Generate complete batch or QA-only failure; never overwrite or mutate model inputs."""
+def run_batch(plan: BatchPlan) -> bool:
+    """Publish a complete run or diagnostic-only failure. I/O errors leave no new destination."""
+    plan.config.output.parent.mkdir(parents=True, exist_ok=True)
+    with staged_new_output(plan.config.output) as output:
+        return _write_batch(plan, output)
+
+
+def _write_batch(plan: BatchPlan, output: Path) -> bool:  # noqa: C901
     config = plan.config
     native = _wa_curves(plan)
     requests = _requests(plan) if config.wa_root is None else {}
@@ -587,8 +602,7 @@ def run_batch(plan: BatchPlan) -> bool:  # noqa: C901
     if missing and (not config.allow_network or len(missing) > config.max_requests):
         msg = f"{len(missing)} ARR cache misses; explicit network opt-in and sufficient request budget required"
         raise ValueError(msg)
-    output = config.output
-    output.mkdir(parents=True, exist_ok=False)
+    output.mkdir()
     qa = output / "qa"
     qa.mkdir()
     event_rows: list[Row] = []
@@ -667,21 +681,32 @@ def run_batch(plan: BatchPlan) -> bool:  # noqa: C901
                     validate_column_bundle(bundle, kind=kind)
         except ValueError as exc:
             failures.append({"Catchment": "BATCH", "Event": "EXPORT", "Reason": str(exc)})
+    expected = {
+        "catchment_inventory.gpkg",
+        "catchment_inventory.csv",
+        "qa/event_summary.csv",
+        "qa/rolling_depth_checks.csv",
+        "qa/failed_events.csv",
+    }
     if not failures:
         for kind in config.kinds:
             parent = output / f"rainfall_{kind}"
-            if config.mode == "combined":
-                write_column_bundle(parent, storms, kind=kind)
-            else:
+            if config.mode != "combined":
                 parent.mkdir()
-                for name, values in storms.items():
-                    write_column_bundle(parent / name, {name: values}, kind=kind)
+            for bundle in bundles:
+                folder = parent if config.mode == "combined" else parent / next(iter(bundle))
+                expected.update(
+                    (folder / member).relative_to(output).as_posix() for member in column_bundle_files(bundle)
+                )
+                write_column_bundle(folder, bundle, kind=kind)
         if config.plots:
             plots = output / "plots"
             plots.mkdir()
             for name, values in storms.items():
                 for event_name, storm in values.items():
-                    _plot(plots / f"{name}_{event_name}.png", storm)
+                    plot = plots / f"{name}_{event_name}.png"
+                    expected.add(plot.relative_to(output).as_posix())
+                    _plot(plot, storm)
     for row in event_rows:
         row["Export status"] = "not exported (batch incomplete)" if failures else "exported"
     inventory: list[Row] = []
@@ -712,10 +737,9 @@ def run_batch(plan: BatchPlan) -> bool:  # noqa: C901
     _write_rows(qa / "event_summary.csv", event_rows, ("Catchment", "Event", "Status"))
     _write_rows(qa / "rolling_depth_checks.csv", check_rows, ("Catchment", "Event", "Nested duration min"))
     _write_rows(qa / "failed_events.csv", failures, ("Catchment", "Event", "Reason"))
-    files = sorted(str(path.relative_to(output)) for path in output.rglob("*") if path.is_file())
-    files.append("qa/manifest.json")
     if config.workbook:
-        files.append("qa/nested_storm_summary.xlsx")
+        expected.add("qa/nested_storm_summary.xlsx")
+    files = sorted(expected | {"qa/manifest.json"})
     provenance: Row = {
         "status": "failed" if failures else "complete",
         "native_qualified": False,
@@ -773,6 +797,8 @@ def run_batch(plan: BatchPlan) -> bool:  # noqa: C901
             output_directory=qa,
             file_name="nested_storm_summary.xlsx",
         )
+    check_storm_files(output, expected)
+    provenance["sha256"] = {name: hash_file(output / name).hex() for name in sorted(expected)}
     with (qa / "manifest.json").open("x", encoding="utf-8") as stream:
         json.dump(provenance, stream, indent=2, default=str, allow_nan=False)
     return not failures

@@ -15,6 +15,7 @@ from math import fsum, isclose, isfinite
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
+from ..file_publication import staged_new_output
 from .rainfall_loss_screening import LossSpec, rainfall_excess_increments, reduced_burst_initial_loss
 
 Loading = Literal["FL", "ML", "BL"]
@@ -499,7 +500,7 @@ def write_tuflow_csv(path: Path, storms: Mapping[str, StormResult], *, kind: Lit
             msg = "Missing or invalid selected rainfall series"
             raise ValueError(msg)
         columns.append((0.0, *values, 0.0))
-    with path.open("x", encoding="utf-8", newline="") as stream:
+    with staged_new_output(path) as staged, staged.open("x", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(["Time", *storms])
         for index in range(max(map(len, columns))):

@@ -17,6 +17,7 @@ import pytest
 from openpyxl import load_workbook
 from shapely.geometry import MultiPolygon, Polygon, box, mapping
 
+from ryan_library.functions.excel_export import ExcelExporter
 from ryan_library.functions.hydrology import datapack_ifd
 from ryan_library.functions.hydrology.nested_storm_cache import ArrPointCache, point_request
 from ryan_library.functions.hydrology.nested_storm_catchments import (
@@ -176,6 +177,13 @@ def test_batch_offline_replay_equivalence_and_no_clobber(tmp_path: Path, monkeyp
     assert len(list(config.cache.glob("*.json"))) == 2
     manifest = json.loads((config.output / "qa/manifest.json").read_text(encoding="utf-8"))
     assert manifest["requested_events"] == manifest["generated_events"] == 12
+    assert set(manifest["files"]) == set(manifest["sha256"]) | {"qa/manifest.json"}
+    assert manifest["sha256"] == {
+        file.relative_to(config.output).as_posix(): hashlib.sha256(file.read_bytes()).hexdigest()
+        for file in config.output.rglob("*")
+        if file.is_file() and file.name != "manifest.json"
+    }
+    assert manifest["configuration"]["output"] == str(config.output)
     assert manifest["arf_override"] is None
     csv_path = config.output / "rainfall_gross/A/A.csv"
     curve = curve_from_arr_response(
@@ -218,6 +226,8 @@ def test_request_identity_and_provider_stop(tmp_path: Path, monkeypatch: pytest.
     assert not (config.output / "rainfall_gross").exists()
     manifest = json.loads((config.output / "qa/manifest.json").read_text(encoding="utf-8"))
     assert manifest["status"] == "failed"
+    assert "qa/failed_events.csv" in manifest["sha256"]
+    assert not any(name.startswith("rainfall_") for name in manifest["files"])
     assert manifest["generated_events"] == 0
 
 
@@ -507,3 +517,44 @@ def test_catchment_cli_preview(tmp_path: Path, selector: str, capsys: pytest.Cap
     count = 2 if selector == "--search-directories" else 1
     assert f"{count} catchments x 1 events = {count} rainfall series" in capsys.readouterr().out
     assert not output.exists()
+
+
+@pytest.mark.parametrize("failure", ["workbook", "omitted", "publish"])
+def test_batch_late_failure_preserves_cache_and_allows_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    requests = _mock_arr(monkeypatch)
+    config = _config(tmp_path, (_site(tmp_path / "A.gpkg"),))
+    plan = prepare_batch(config)
+
+    def fail_workbook(*_args: Any, **_kwargs: Any) -> None:
+        assert not config.output.exists()
+        if failure == "workbook":
+            msg = "simulated late Excel write failure"
+            raise OSError(msg)
+        if failure == "publish":
+            config.output.mkdir()
+            (config.output / "other.txt").write_text("other writer", encoding="utf-8")
+            original(*_args, **_kwargs)
+
+    with monkeypatch.context() as patch:
+        original = ExcelExporter.export_dataframes
+        patch.setattr(ExcelExporter, "export_dataframes", fail_workbook)
+        with pytest.raises(OSError):
+            run_batch(plan)
+    assert not list(tmp_path.glob(".ryan-stage-*"))
+    if failure == "publish":
+        assert list(config.output.iterdir()) == [config.output / "other.txt"]
+        assert (config.output / "other.txt").read_text(encoding="utf-8") == "other writer"
+        config = replace(config, output=tmp_path / "retry")
+    else:
+        assert not config.output.exists()
+    assert run_batch(prepare_batch(replace(config, allow_network=False, max_requests=0)))
+    assert len(requests) == 1
+
+
+def test_cache_cannot_enter_output_through_parent_segments(tmp_path: Path) -> None:
+    config = _config(tmp_path, (_site(tmp_path / "A.gpkg"),))
+    with pytest.raises(ValueError, match="persistent cache"):
+        prepare_batch(replace(config, cache=tmp_path / "other" / ".." / "output" / "cache"))
+    assert not config.output.exists()

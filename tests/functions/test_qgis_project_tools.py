@@ -549,3 +549,75 @@ def test_auxiliary_inspection_is_immutable_and_rejects_wal_state(tmp_path: Path)
     with pytest.raises(ValueError, match="WAL"):
         inspect_auxiliary_storage(auxiliary)
     assert wal.read_bytes() == b"simulated uncheckpointed edits"
+
+
+def test_qgs_repair_renames_attachment_archive_with_project(tmp_path: Path) -> None:
+    project = tmp_path / "model.v1.qgs"
+    project.write_bytes(_xml(("id", "Layer", "ogr", "./data.gpkg")))
+    archive = tmp_path / "model.v1_attachments.zip"
+    with ZipFile(archive, "w") as files:
+        files.writestr("A_legend.txt", b"check legend")
+        files.writestr("custom/notes.txt", b"keep this too")
+    original = archive.read_bytes()
+    output = tmp_path / "delivery" / "fixed.v2.qgs"
+    output.parent.mkdir()
+    changes = plan_source_path_changes(project, output_project_path=output, relative=False)
+    write_project_path_changes(project, output, changes)
+    assert (output.parent / "fixed.v2_attachments.zip").read_bytes() == original
+    assert archive.read_bytes() == original
+
+
+@pytest.mark.parametrize("with_archive", [False, True])
+def test_repair_refuses_existing_attachment_archive(tmp_path: Path, *, with_archive: bool) -> None:
+    project = tmp_path / "model.qgs"
+    project.write_bytes(_xml(("id", "Layer", "ogr", "./data.gpkg")))
+    if with_archive:
+        (tmp_path / "model_attachments.zip").write_bytes(b"source")
+    output = tmp_path / "fixed.qgs"
+    reserved = tmp_path / "fixed_attachments.zip"
+    reserved.write_bytes(b"unrelated")
+    changes = plan_source_path_changes(project, relative=False)
+    with pytest.raises(FileExistsError, match=r"fixed_attachments\.zip"):
+        write_project_path_changes(project, output, changes)
+    assert reserved.read_bytes() == b"unrelated"
+    assert not output.exists()
+
+
+def test_attachment_copy_failure_cleans_only_new_outputs(tmp_path: Path) -> None:
+    project = tmp_path / "model.qgs"
+    project.write_bytes(_xml(("id", "Layer", "ogr", "./data.gpkg")))
+    project.with_suffix(".qgd").write_bytes(b"source QGD")
+    (tmp_path / "model_attachments.zip").write_bytes(b"source ZIP")
+    before = {path: path.read_bytes() for path in tmp_path.iterdir()}
+    output = tmp_path / "fixed.qgs"
+    changes = plan_source_path_changes(project, relative=False)
+    with (
+        patch("ryan_library.functions.qgis_project.shutil.copyfileobj", side_effect=[None, OSError("disk full")]),
+        pytest.raises(OSError, match="disk full"),
+    ):
+        write_project_path_changes(project, output, changes)
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == before
+
+
+def test_qgs_repair_does_not_silently_drop_unreadable_companions(tmp_path: Path) -> None:
+    project = tmp_path / "model.qgs"
+    project.write_bytes(_xml(("id", "Layer", "ogr", "./data.gpkg")))
+    changes = plan_source_path_changes(project, relative=False)
+    output = tmp_path / "fixed.qgs"
+    (tmp_path / "model_attachments.zip").mkdir()
+    with pytest.raises(ValueError, match="regular QGS companion"):
+        write_project_path_changes(project, output, changes)
+    assert not output.exists()
+
+
+def test_qgs_repair_refuses_stale_destination_journal(tmp_path: Path) -> None:
+    project = tmp_path / "model.qgs"
+    project.write_bytes(_xml(("id", "Layer", "ogr", "./data.gpkg")))
+    changes = plan_source_path_changes(project, relative=False)
+    output = tmp_path / "fixed.qgs"
+    journal = tmp_path / "fixed.qgd-wal"
+    journal.write_bytes(b"another session")
+    with pytest.raises(ValueError, match="WAL"):
+        write_project_path_changes(project, output, changes)
+    assert not output.exists()
+    assert journal.read_bytes() == b"another session"

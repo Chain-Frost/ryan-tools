@@ -18,6 +18,11 @@ The workflow is split by repository responsibility:
 No HDS-5 or other culvert hydraulic equations are implemented in these workflow modules. Crossing definitions are
 converted to public `culvert_solver` objects and the public solver APIs perform the hydraulic calculations.
 
+The Python solve, design, uncertainty and floodway assessment APIs can run without importing GIS libraries,
+`run_hy8` or plotting. The existing `ryan_library.functions.culvert` exports load the corresponding adapters
+when requested. Plotting loads Matplotlib when drawing a figure. The standard Ryan Tools installation includes
+the plotting, GIS and HY-8 Python dependencies for those workflows.
+
 ## Supported first increment
 
 The initial workflow supports:

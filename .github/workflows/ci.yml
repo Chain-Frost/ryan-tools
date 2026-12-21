@@ -432,7 +432,6 @@ jobs:
           "passed=true" >> $env:GITHUB_OUTPUT
 
       - name: Run hosted test boundary
-        # Temporarily exclude two slow sweeps; see docs/work/2026-10-15-release-automation.md.
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path test-results/current | Out-Null
@@ -451,8 +450,6 @@ jobs:
             --ignore=tests/scripts/test_promoted_utilities.py `
             --ignore=tests/scripts/test_archive_compress.py `
             -m "not gdal and not gui and not external" `
-            --deselect=tests/floodway/test_sweep.py::test_discharge_sweep_detects_overtopping_and_retains_non_aep_interior_states `
-            --deselect=tests/floodway/test_sweep.py::test_discharge_sweep_honours_explicit_minimum_bound `
             -rs `
             --durations=15 `
             --junitxml=test-results/current/hosted-tests.xml
@@ -596,7 +593,7 @@ jobs:
           python -m pip install --no-deps --target $target $wheel[0].FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # The ryan-tools wheel no longer contains these separately published packages.
-          python -m pip install --no-deps --target $target "run-hy8>=2026.11.24.1" "ryan-culverts>=26.11.24.1"
+          python -m pip install --no-deps --target $target "run-hy8>=2026.11.24.1" "ryan-culverts>=26.12.21.1"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --target $target pyrorb
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

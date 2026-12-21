@@ -25,6 +25,7 @@ from ryan_library.functions.tuflow.po_timeseries_checks import (
     MALFORMED_INPUT_STATUSES,
     StabilityCheckConfig,
     StabilityCheckResult,
+    add_missing_po_locations,
     analyze_stability_csv,
     analyze_stability_q_csv,
     collect_timeseries_files,
@@ -71,7 +72,10 @@ def _file_detail(*, rows: list[dict[str, object]], file_path: Path, status: Work
     """Format file-level dashboard detail and log the full path on failure."""
     if status == "FAIL":
         reason = describe_invalid_input(rows)
-        logger.error("Malformed CSV input {}: {}", file_path, reason)
+        if any(row.get("status") == "MISSING_LOCATION" for row in rows):
+            logger.error("Incomplete PO coverage {}: {}", file_path, reason)
+        else:
+            logger.error("Malformed CSV input {}: {}", file_path, reason)
         return f"Invalid: {reason}"
     return f"{len(rows)} diagnostic/result row(s)"
 
@@ -100,6 +104,7 @@ def main_processing(
     location_include: Sequence[str] = (),
     location_exclude: Sequence[str] = (),
     location_case_sensitive: bool = False,
+    required_po_locations: Sequence[str] = (),
     flat_tol: float = 1e-6,
     diff_rel_tol: float = 0.01,
     diff_abs_tol: float = 1e-6,
@@ -124,7 +129,9 @@ def main_processing(
         datatype_case_sensitive: Whether datatype filtering is case-sensitive.
         location_include: Optional location allow-list.
         location_exclude: Optional location block-list.
-        location_case_sensitive: Whether location filtering is case-sensitive.
+        location_case_sensitive: Whether location filtering and required names are case-sensitive.
+        required_po_locations: Names required in each PO file after all filters. Empty disables
+            this check. One matching selected datatype is sufficient. Does not check sample quality.
         flat_tol: Range threshold for considering a series flat.
         diff_rel_tol: Relative tolerance (of range) for ignoring step noise.
         diff_abs_tol: Absolute tolerance for ignoring step noise.
@@ -181,11 +188,15 @@ def main_processing(
                     labels=[f"{result_type}: {path.name}" for path, result_type in files],
                     files=[path for path, _ in files],
                 )
-                if not files:
-                    selected_patterns = [result_type_globs[result_type] for result_type in effective_result_types]
-                    logger.info("No files matched {} in the provided directories.", selected_patterns)
-                    dashboard.finish(outcome="SKIPPED", detail="no matching timeseries CSV files")
-                    return True
+                if not files or (required_po_locations and not any(kind == "PO" for _, kind in files)):
+                    detail = (
+                        f"No PO files selected for required locations: {', '.join(required_po_locations)}"
+                        if required_po_locations
+                        else "No matching timeseries CSV files."
+                    )
+                    logger.log("ERROR" if required_po_locations else "INFO", "{}", detail)
+                    dashboard.finish(outcome="FAILED" if required_po_locations else "SKIPPED", detail=detail)
+                    return not required_po_locations
 
                 logger.info(
                     "Processing {} timeseries CSV file(s) for stability checks ({}).",
@@ -224,9 +235,14 @@ def main_processing(
                             dashboard=dashboard,
                             refresh_per_second=live_refresh_per_second,
                         )
+                        path, result_type = files[index - 1]
+                        if result_type == "PO":
+                            add_missing_po_locations(
+                                rows, path=path, required=required_po_locations, case_sensitive=location_case_sensitive
+                            )
                         status = _file_outcome(rows)
                         status_counts[status] += 1
-                        detail = _file_detail(rows=rows, file_path=files[index - 1][0], status=status)
+                        detail = _file_detail(rows=rows, file_path=path, status=status)
                         dashboard.mark_finished(index=index, status=status, detail=detail)
                         if rows:
                             all_rows.extend(rows)
@@ -288,11 +304,11 @@ def main_processing(
 
                 if status_counts["FAIL"]:
                     logger.error(
-                        "{} input file(s) had malformed data; diagnostic rows were retained in the report.",
+                        "{} input file(s) failed validation; diagnostic rows were retained in the report.",
                         status_counts["FAIL"],
                     )
                     dashboard.finish(
-                        outcome="FAILED", detail=f"{status_counts['FAIL']} malformed file(s); partial report exported"
+                        outcome="FAILED", detail=f"{status_counts['FAIL']} failed file(s); partial report exported"
                     )
                     return False
                 if not status_counts["OK"]:
