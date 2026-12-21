@@ -309,15 +309,16 @@ Do not combine `--config` with catchment selectors. Both modes require explicit 
 engineering acceptance limits and outstanding native/provider checks remain in the linked records.
 
 The generator stages each standalone CSV, TUFLOW bundle or whole catchment run beside its destination.
-It publishes by exclusive rename on Windows and Linux. Existing outputs are preserved, including files
+It publishes by exclusive rename on Windows and on Linux with renameat2 support. Writes on other
+platforms, including macOS, fail safely. Existing outputs are preserved, including files
 created by another writer during generation. Allow space for the full run on the destination filesystem.
 On a write or inventory error, correct the reported cause and retry. A forced process stop can leave a
 private `.ryan-stage-*` directory. Never use it as model input. Validated ARR cache receipts remain
 available separately for offline replay.
 
-For catchment runs, inspect `qa/manifest.json` before using rainfall. A failed event produces a
+For catchment runs, inspect qa/manifest.json before using rainfall. A failed event produces a
 `failed` run with diagnostics and no rainfall exports. Choose a new output path for its replacement.
-Complete and failed batch manifests and the single-boundary bundle's `manifest.json` record SHA-256
+Complete and failed batch manifests and the single-boundary bundle's manifest.json record SHA-256
 digests for each payload file under `sha256`, keyed by relative path. The manifest excludes its own
 digest. Checksums verify file identity only. Review rainfall and losses before engineering use.
 
