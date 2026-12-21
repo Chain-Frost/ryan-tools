@@ -123,6 +123,7 @@ but they are not current architectural policy when they conflict with the canoni
 | [Integration #365: PR #364 provenance](audits/integration-365/pr-364.md) | Qualified canonical PyRORB producer, calibration and core integration; retained acceptance and source commit lineage |
 | [Integration #365: PR #360 provenance](audits/integration-365/pr-360.md) | Qualified core integration of archive, runner and climate-loss changes; retained acceptance and source commit lineage |
 | [Engineering calculation adoption](work/2026-12-19-engineering-calculations.md) | Shared frequency, Excel, regional methods and phased adoption under #406 |
+| [Hydrology calculation ownership](work/2026-12-21-hydrology-ownership.md) | #449 and #406 compatibility inventory, Windows test cost and ownership decision |
 | [Storm sensitivity and engineering review](work/2026-12-20-ensemble-review.md) | Optional RORB and TUFLOW rankings, criterion checks and report reconciliation |
 | [Core utilities, archive and dashboard reliability](work/2026-11-29-core-dashboard-reliability.md) | #308, #310 and #341 implementation, validation and integration handoff |
 | [Raster source provenance and duration styles](work/2026-12-07-raster-provenance-qgis.md) | Optional source rasters, duration styles, validation and separate resource/repather handoff |
