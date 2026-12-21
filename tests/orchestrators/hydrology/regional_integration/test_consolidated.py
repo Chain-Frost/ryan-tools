@@ -24,7 +24,7 @@ from ryan_library.orchestrators.hydrology.regional_hydrology_workflow import dig
 from .test_workflow import FIXTURES, make_config
 
 
-def _records(book: Any, name: str) -> list[dict[str, Any]]:
+def workbook_records(book: Any, name: str) -> list[dict[str, Any]]:
     values = list(book[name].values)
     return [dict(zip(values[3], row, strict=True)) for row in values[4:]]
 
@@ -68,11 +68,11 @@ def test_consolidated_parity(tmp_path: Path) -> None:
         ):
             assert duplicate not in book.sheetnames
         assert len(book.sheetnames) == len(set(book.sheetnames))
-        assert _records(book, "Regional Flow Summary") == _records(original, "Regional Flow Summary")
+        assert workbook_records(book, "Regional Flow Summary") == workbook_records(original, "Regional Flow Summary")
         for name in ("Optional RFFP Max", "Flavell 2000", "Flavell 2006", "RFFE Requests"):
-            assert _records(book, name) == _records(original, name)
-        native = _records(original, "Flows")
-        merged = _records(book, RESULTS)
+            assert workbook_records(book, name) == workbook_records(original, name)
+        native = workbook_records(original, "Flows")
+        merged = workbook_records(book, RESULTS)
         assert len(native) == len(merged) == 36
         indexed = {r["CSV record"]: r for r in merged}
         for row in native:
@@ -93,11 +93,13 @@ def test_consolidated_parity(tmp_path: Path) -> None:
                 assert final[col] == row[col]
         assert sum(r["Peak flow (m³/s)"] is not None for r in merged) == 18
         assert sum(r["Record origin"] == "Sealed project + comparison batch" for r in merged) == 30
-        methods = _records(book, "Method Catalogue")
+        methods = workbook_records(book, "Method Catalogue")
         assert len({r["Method ID"] for r in methods}) == len(methods)
         assert any(r["Method ID"] == "ARR_RFFE" for r in methods)
-        assert {"Method limit", "Catchment check"} == {r["Scope"] for r in _records(book, "Method Applicability")}
-        assert any(r["Batch events"] for r in _records(book, "Calculation Trace"))
+        assert {"Method limit", "Catchment check", "Method selection"} == {
+            r["Scope"] for r in workbook_records(book, "Method Applicability")
+        }
+        assert any(r["Batch events"] for r in workbook_records(book, "Calculation Trace"))
         graphs = book[CHARTS]._charts
         assert len(graphs) == 1
         assert len(graphs[0].series) == 3
@@ -147,12 +149,12 @@ def test_additional_regional_method(tmp_path: Path) -> None:
     path = export_consolidated(project, tmp_path / "combined", sites=sites, methods=[leinster_screening.SLOPE])
     book = dependencies().load_workbook(path)
     try:
-        additional = [r for r in _records(book, RESULTS) if r["Method ID"] == leinster_screening.SLOPE]
+        additional = [r for r in workbook_records(book, RESULTS) if r["Method ID"] == leinster_screening.SLOPE]
         assert len(additional) == 6
         assert all(r["Peak flow (m³/s)"] is not None and r["Status code"] == "COMPARISON_ONLY" for r in additional)
         assert "GF-L12-S (m³/s)" in list(book["Regional Flow Summary"].values)[3]
-        assert any(r["GF-L12-S (m³/s)"] is not None for r in _records(book, "Regional Flow Summary"))
-        assert any(r["Method ID"] == leinster_screening.SLOPE for r in _records(book, "Calculation Trace"))
+        assert any(r["GF-L12-S (m³/s)"] is not None for r in workbook_records(book, "Regional Flow Summary"))
+        assert any(r["Method ID"] == leinster_screening.SLOPE for r in workbook_records(book, "Calculation Trace"))
         assert len(book[CHARTS]._charts[0].series) == 2
     finally:
         book.close()
@@ -178,7 +180,7 @@ def test_default_project_publishes_one_workbook(tmp_path: Path) -> None:
     book = dependencies().load_workbook(files[0])
     try:
         assert "Data Dictionary" in book.sheetnames
-        notes = _records(book, "Method notes")
+        notes = workbook_records(book, "Method notes")
         assert any(r["Section"] == leinster_screening.SLOPE and "Q(T)" in r["Equation"] for r in notes if r["Equation"])
         assert any(r["Section"] == "ARR1987 PRM" for r in notes)
         assert not any(r["Section"] == "Held methods" for r in notes)
@@ -275,7 +277,7 @@ def test_published_leinster_catchment_replay(
     try:
         result = next(
             r
-            for r in _records(book, RESULTS)
+            for r in workbook_records(book, RESULTS)
             if r["Method ID"] == leinster_screening.SLOPE and r["Event"] == "1 in 20 years"
         )
         assert result["Peak flow (m³/s)"] == pytest.approx(expected, rel=1e-12)

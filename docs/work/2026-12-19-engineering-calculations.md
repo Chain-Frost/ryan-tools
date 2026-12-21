@@ -190,3 +190,30 @@ The earlier candidate head `9ccc5bc3bd9cd675c5f970abb3a5a02261cca55f` passed hos
 Method notes now explains Leinster, Kimberley, Wheatbelt and every available ARR1987 IFM/PRM branch. Shared branches and common symbolic terms are documented once; source constants/factor nodes are listed against their events, including interpolation rules and held source limitations. No calculation kernel was changed. Scope: 805 passed, five skipped in the local reconstructed regional/wrapper suite (historical source interop, extracted WA IFD and GRASS bridge not present); strict Pyright and Ruff passed on changed Python files. Test the hosted full checkout on the submitted head. Synthetic matched-selection workbook retains all 16 other sheets' exact cell values and has 227 Method notes rows (17 tabs total).
 
 Published catchment replay: Flavell (2012), [Design flood estimation in Western Australia](https://doi.org/10.7158/13241583.2012.11465400), Table 11 p.13, eq.35. Using rounded published geometry and no assumed coordinates, rainfall or RFFE data, default workflow gives 2.192, 6.190 and 16.162 m³/s for Leinster study catchments 3, 9 and 10 at source ARI 20. Paper RORB estimates 2.13, 6.43 and 15.64 m³/s; differences +2.90%, -3.73%, +3.34%. These are calibration-study model estimates, not independent observed flow validation or acceptance thresholds. Results remain comparison-only. Native Microsoft Excel/Windows and share checks, independent observed-flow validation in other regions, engineering source qualification and independent review remain open. No real project data transmitted. Keep PR unmerged until reviewed and approved.
+
+### 2026-12-21 — Step 3: reviewed regional method selection
+
+The consolidated project accepts a pinned, versioned `regional_selection` file
+with per-catchment reviewed coverage and boundary distances, project radius and
+independent method-specific physical reviews. Shared geometry and MAR come from
+the sealed handoff. Historical rainfall reuses the original pinned ARR1987
+receipt and curve qualification at exact method durations; no provider requests,
+automatic coordinate-to-region assumptions or fabricated input substitutes.
+Existing independent screening traces are not promoted to numerical results.
+Every catchment has a decision for all 32 implemented local method variants in
+the existing Method Applicability sheet. Nearby results remain comparison only
+in Flow Results; they do not enter the summary or charts. An explicit nearby
+Pilbara result may supplement a native geographic refusal without overwriting
+its original status, and disagreements with other holds still fail closed.
+
+Synthetic workflow test covers Pilbara, ARR1987 IFM/PRM, Leinster, Kimberley,
+Wheatbelt, held geometry and unknown regions: 192 selection decisions for six
+catchments. A separate zero-distance crossing case checks that the original
+native Pilbara refusal is retained, nearby results are omitted from charts,
+and a held catchment cannot be enriched. Tampered selection evidence is refused.
+The reconstructed regional suite passed 806 tests with five skips before the
+additional fringe regression; both new end-to-end tests passed together.
+See the [regional guide](../REGIONAL_HYDROLOGY.md#reviewed-regional-selection-step-3).
+Actual reviewed region polygons, representative real catchment evidence,
+native Excel/Windows, current-head hosted CI and independent review remain open.
+Do not infer engineering approval or merge without review.

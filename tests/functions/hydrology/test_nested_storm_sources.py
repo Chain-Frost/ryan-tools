@@ -111,6 +111,11 @@ def test_tuflow_bundle(tmp_path: Path) -> None:
     assert "Set Variable IL_RF == 5.0" in trd or "Set Variable IL_RF == 5\n" in trd
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["native_qualified"] is False
+    assert manifest["sha256"] == {
+        path.relative_to(folder).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in folder.rglob("*")
+        if path.is_file() and path.name != "manifest.json"
+    }
     assert "evidence" not in manifest["events"]["AEP1_60_FL"]["curve"]
     with pytest.raises(FileExistsError):
         write_tuflow_bundle(folder, storms, boundary_name="RF", kind="gross")

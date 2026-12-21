@@ -117,6 +117,7 @@ class Config:
     geometry_review: ReviewedInput | None = None
     historical_ifd: tuple[HistoricalIFD, ...] = ()
     arr1987_requests: ReviewedInput | None = None
+    regional_selection: ReviewedInput | None = None
 
 
 def reviewed_input(value: object, base: Path) -> ReviewedInput:
@@ -144,6 +145,7 @@ def load_config(path: Path) -> Config:  # noqa: C901 - retain the benchmarked wo
     raw.setdefault("geometry_review", None)
     raw.setdefault("historical_ifd", [])
     raw.setdefault("arr1987_requests", None)
+    raw.setdefault("regional_selection", None)
     exact_keys(
         raw,
         {
@@ -160,6 +162,7 @@ def load_config(path: Path) -> Config:  # noqa: C901 - retain the benchmarked wo
             "geometry_review",
             "historical_ifd",
             "arr1987_requests",
+            "regional_selection",
         },
     )
     if raw["schema"] != CONFIG_VERSION:
@@ -236,7 +239,8 @@ def load_config(path: Path) -> Config:  # noqa: C901 - retain the benchmarked wo
     if arr1987_requests is not None and "arr1987" not in names:
         msg = "ARR1987 screening requests require the arr1987 family"
         raise ValueError(msg)
-    inputs = [item for item in (geometry_manifest, geometry_review, arr1987_requests) if item is not None]
+    selection = reviewed_input(raw["regional_selection"], base) if raw["regional_selection"] is not None else None
+    inputs = [item for item in (geometry_manifest, geometry_review, arr1987_requests, selection) if item is not None]
     inputs.extend(source for item in historical_ifd for source in (item.manifest, item.raw_source))
     if any(item.path.is_relative_to(output) for item in inputs):
         msg = "Output cannot contain original evidence"
@@ -257,6 +261,7 @@ def load_config(path: Path) -> Config:  # noqa: C901 - retain the benchmarked wo
         geometry_review,
         tuple(historical_ifd),
         arr1987_requests,
+        selection,
     )
 
 
@@ -594,7 +599,13 @@ def _run_staged(config_path: Path, config: Config, output: Path, *, legacy_repor
     if not legacy_report:
         modules.extend(
             f"ryan_library.orchestrators.hydrology.{module}"
-            for module in ("regional_consolidated", "regional_equation_notes", "regional_batch", "regional_workbook")
+            for module in (
+                "regional_consolidated",
+                "regional_equation_notes",
+                "regional_batch",
+                "regional_workbook",
+                "regional_selection",
+            )
         )
         modules.extend(
             f"ryan_library.functions.hydrology.{module}"
@@ -609,6 +620,12 @@ def _run_staged(config_path: Path, config: Config, output: Path, *, legacy_repor
         )
     versions = {module: module_hashes(module) for module in modules}
     input_evidence = validate_input_evidence(config, output, holds)
+    if config.regional_selection is not None:
+        config.regional_selection.verify()
+        (output / "regional_selection.json").write_bytes(config.regional_selection.path.read_bytes())
+        if digest(output / "regional_selection.json") != config.regional_selection.sha256:
+            msg = "Regional selection changed during staging"
+            raise ValueError(msg)
     if config.arr1987_requests is not None:
         held_records.extend(run_arr1987_screening(config, output, holds))
     run, diagnostic, report = (output / name for name in ("native_run", "diagnostic", "excel"))
@@ -705,13 +722,17 @@ def _run_staged(config_path: Path, config: Config, output: Path, *, legacy_repor
             "rffe_review_evidence": config.rffe.review_evidence if config.rffe else None,
             "screening_trace_inputs": [item.sha256 for item in config.screening_traces],
             "arr1987_requests_sha256": config.arr1987_requests.sha256 if config.arr1987_requests else None,
+            "regional_selection_sha256": config.regional_selection.sha256 if config.regional_selection else None,
+            "regional_selection_review_evidence": config.regional_selection.review_evidence
+            if config.regional_selection
+            else None,
             "input_evidence": input_evidence,
             "outputs": {p.relative_to(output).as_posix(): digest(p) for p in sorted(output.rglob("*")) if p.is_file()},
         },
     )
 
 
-def _consolidate_staged(staged: Path, sites: Sequence["BatchSite"] | None) -> None:
+def _consolidate_staged(staged: Path, sites: Sequence["BatchSite"] | None, *, nearby_km: float = 0) -> None:
     """Seal calculation evidence before generating the one project workbook.
 
     Preserve the exact evidence manifest that the workbook cites; the final
@@ -725,7 +746,7 @@ def _consolidate_staged(staged: Path, sites: Sequence["BatchSite"] | None) -> No
     evidence = read_json(marker)
     with TemporaryDirectory(prefix=".regional-report-", dir=staged.parent) as temp:
         report = Path(temp) / "excel"
-        workbook = export_consolidated(staged, report, sites=sites)
+        workbook = export_consolidated(staged, report, sites=sites, nearby_km=nearby_km)
         final = bound_manifest(report, "report_manifest.json", {NAME})
         if workbook != report / NAME or final.get("integration_manifest_sha256") != evidence_hash:
             msg = "Consolidated report evidence mismatch"
@@ -755,7 +776,7 @@ def _consolidate_staged(staged: Path, sites: Sequence["BatchSite"] | None) -> No
     write_json(marker, evidence)
 
 
-def run_project(
+def run_project(  # noqa: C901 - preserve atomic validation and publication order
     config_path: Path,
     *,
     report_format: Literal["consolidated", "legacy"] = "consolidated",
@@ -778,13 +799,26 @@ def run_project(
     if digest(config_path) != config_hash:
         msg = "Configuration changed while reading"
         raise ValueError(msg)
+    if config.regional_selection is not None and (report_format == "legacy" or comparison_sites is not None):
+        msg_0 = "Regional selection requires consolidated reporting and cannot be combined with explicit sites"
+        raise ValueError(msg_0)
     with TemporaryDirectory(prefix=".regional-stage-", dir=config.output.parent) as temporary:
         staged = Path(temporary)
         if report_format == "legacy":
             _run_staged(config_path, config, staged)
         else:
             _run_staged(config_path, config, staged, legacy_report=False)
-            _consolidate_staged(staged, comparison_sites)
+            if config.regional_selection is not None:
+                from .regional_selection import load_selection
+
+                selection = load_selection(config, staged / "native_run" / "catchments.csv")
+                _consolidate_staged(staged, selection.sites, nearby_km=selection.nearby_km)
+                config.regional_selection.verify()
+                for item in config.historical_ifd:
+                    item.manifest.verify()
+                    item.raw_source.verify()
+            else:
+                _consolidate_staged(staged, comparison_sites)
         if digest(config_path) != config_hash:
             msg = "Configuration changed while staging"
             raise ValueError(msg)

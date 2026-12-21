@@ -1,6 +1,6 @@
 # RORB reader audit and MCP implementation scope
 
-## Current delivery status — 2026-12-20
+## Current delivery status — 2026-12-21
 
 **Status:** Complete — consumer integration.
 
@@ -9,6 +9,29 @@
 [#344](https://github.com/Chain-Frost/ryan-tools/pull/344) and [#365](https://github.com/Chain-Frost/ryan-tools/pull/365) are merged. #346 is closed completed with the matched archive and published-wheel evidence ([receipt](https://github.com/Chain-Frost/ryan-tools/issues/346#issuecomment-7879212809)). Native matched STM #349 has a separate record; upstream PyRORB #197/#144 and incubation scope remain external, not completed here.
 
 The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Script reader comparison — 2026-12-21
+
+[Ownership review #449](https://github.com/Chain-Frost/ryan-tools/issues/449#issuecomment-7889237611)
+P1/P2 uses the released batch and CSV readers. The
+[script guide](../../ryan-scripts/RORB-python/README.md) describes validation, fallbacks and the two rainfall
+clocks. The PyRORB boundary exporter already owns complete sections. It cannot reproduce an arbitrary
+row slice with the legacy first-bin merge and malformed-depth substitution. Keep that presentation separate.
+Calibration and native STM verification are outside this change.
+
+On Python 3.12, compare against `a551d15d` with public fixtures `b7fca698` and the following focused command.
+
+```console
+python -m pytest -q tests/functions/RORB tests/scripts/test_repository_only_rorb_peaks.py tests/scripts/test_rorb_hydrograph_import.py tests/scripts/test_rorb_hydrograph_wrapper.py tests/scripts/test_rorb_rainfall_export_wrapper.py
+```
+
+All 84 tests passed with PyRORB 26.12.20.1 / pandas 2.2.3 and PyRORB 26.12.21.1 / pandas 3.1.2.
+The four original batch reports produced identical CSV text for 113 grouped results. In a separate
+comparison, copies of all 1,130 hydrograph CSVs were given matching temporary names to exercise the
+12-hour filter. All 438,130 rows and frame types matched. The original names selected 120 files
+(48,120 rows) with the integer AEP and 12-hour filters. A local verification wheel exported 802 data rows
+and a plot from two original files. The PR for `refactor/449-rorb-script-readers` records Windows validation.
+No new CLI, dependency, MCP entry or package release is required for the reader APIs.
 
 ## Historical evidence (prior checkpoints)
 

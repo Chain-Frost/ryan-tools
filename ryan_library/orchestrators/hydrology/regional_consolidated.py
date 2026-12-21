@@ -31,7 +31,8 @@ from ...functions.hydrology.regional_flow_reporting.report import (
     prepare,
     sha,
 )
-from .regional_batch import BatchSite, compare_catchments, pilbara_sites, project_rffe_points
+from ...functions.hydrology.regional_methods import method_catalogue, method_info
+from .regional_batch import BatchRow, BatchSite, compare_catchments, pilbara_sites, project_rffe_points
 from .regional_equation_notes import detailed_method_notes
 from .regional_hydrology_workflow import digest, geometry_holds, object_value, read_json
 from .regional_workbook import add_frequency_charts, comparison_tables
@@ -90,7 +91,19 @@ def _merge_batch_row(joined: dict[Key, Record], seen: set[Key], row: Record) -> 
     seen.add(key)
     existing = joined.get(key)
     if existing is not None:
-        if any(not excel.same(row.get(k), existing.get(k)) for k in ("flow_m3s", "aep_percent")):
+        fringe = (
+            existing.get("record_origin") == "Sealed project"
+            and existing.get("status") == "UNSUITABLE_REGION"
+            and existing.get("flow_m3s") is None
+            and row.get("category") == "nearby"
+            and row.get("flow_m3s") is not None
+            and excel.same(row.get("aep_percent"), existing.get("aep_percent"))
+        )
+        if fringe:
+            # Retain the native regional refusal and the explicitly qualified
+            # fringe comparison on the same event row. Never override other holds.
+            existing["flow_m3s"] = row["flow_m3s"]
+        elif any(not excel.same(row.get(k), existing.get(k)) for k in ("flow_m3s", "aep_percent")):
             msg = f"Overlapping project and batch results disagree: {key}"
             raise ValueError(msg)
         existing["record_origin"] = str(existing["record_origin"]) + " + comparison batch"
@@ -128,7 +141,11 @@ def _merge_results(project: dict[str, Sheet], batch: dict[str, Sheet]) -> Sheet:
         row.setdefault("source_event_value", key[3])
         row["event"] = _event(key)
         row["method_label"] = METHOD_LABELS.get(str(key[1]), str(key[1]).replace("_", " ") or "No candidate")
-        row["status_label"] = STATUS_LABELS.get(str(row.get("status")), row.get("status"))
+        row["status_label"] = (
+            "Nearby comparison only"
+            if row.get("category") == "nearby" and row.get("flow_m3s") is not None
+            else STATUS_LABELS.get(str(row.get("status")), row.get("status"))
+        )
         output.append(row)
     # Chart references use contiguous numeric points from this authoritative table.
     output.sort(
@@ -152,6 +169,7 @@ def _merge_results(project: dict[str, Sheet], batch: dict[str, Sheet]) -> Sheet:
         "lower_m3s",
         "upper_m3s",
         "status_label",
+        "category",
         "reason",
         "warnings",
         "batch_status",
@@ -175,7 +193,6 @@ def _merge_results(project: dict[str, Sheet], batch: dict[str, Sheet]) -> Sheet:
         "source_trace_path",
         "source_trace_record",
         "record_origin",
-        "category",
         "batch_region",
         "distance_km",
         "region_source",
@@ -186,7 +203,7 @@ def _merge_results(project: dict[str, Sheet], batch: dict[str, Sheet]) -> Sheet:
     return _sheet(
         RESULTS,
         "One row per catchment, method and original event. Blank is unavailable, not zero. "
-        "Expand audit columns for event basis, sealed source records and batch geography. Distinct batch statuses, reasons and warnings are listed; matching text is not repeated. Review only.",
+        "Expand audit columns for event basis, sealed source records and batch geography. Distinct batch statuses, reasons and warnings are listed; matching text is not repeated. Nearby peaks are comparison only and excluded from the headline summary and charts. Review only.",
         columns,
         output,
     )
@@ -213,13 +230,18 @@ def _summary(original: Sheet, results: Sheet) -> Sheet:
     for r in rows:
         for method in extra:
             case = indexed.get((r["catchment_id"], r["event"], method))
-            r["Q_method_" + method] = case["flow_m3s"] if case else None
+            r["Q_method_" + method] = case["flow_m3s"] if case and case.get("category") != "nearby" else None
         if extra:
             r["summary_review"] = (
                 str(r.get("summary_review") or "Review required") + "; see Flow Results for additional methods"
             )
     cols = (*original.columns[:-2], *("Q_method_" + m for m in extra), *original.columns[-2:])
-    return _sheet(original.name, original.note + " Additional methods are comparison only.", cols, rows)
+    return _sheet(
+        original.name,
+        original.note + " Additional methods are comparison only; nearby peaks are shown separately in Flow Results.",
+        cols,
+        rows,
+    )
 
 
 def _catalogue(project: dict[str, Sheet], batch: Sheet) -> Sheet:
@@ -243,8 +265,82 @@ def _catalogue(project: dict[str, Sheet], batch: Sheet) -> Sheet:
     )
 
 
-def _applicability(bounds: Sheet, checks: Sheet) -> Sheet:
-    rows = [dict(r, scope="Method limit") for r in records(bounds)]
+def _selection_decisions(
+    sites: Sequence[BatchSite],
+    batch_rows: Sequence[BatchRow],
+    holds: Mapping[str, str],
+    nearby_km: float,
+    methods: Sequence[str] | None,
+    mode: str,
+) -> list[Record]:
+    """Account for every implemented method, including unassessed geography."""
+    indexed: dict[tuple[str, str], list[BatchRow]] = defaultdict(list)
+    for row in batch_rows:
+        indexed[row.catchment_id, row.method].append(row)
+    result: list[Record] = []
+    for site in sites:
+        cid = site.inputs.catchment_id
+        regions = {r.name: r for r in site.regions}
+        for method in method_catalogue():
+            info = method_info(method)
+            region = regions.get(info.region)
+            events = indexed.get((cid, method), [])
+            category = None if region is None else "applicable" if region.covers_catchment else "nearby"
+            if cid in holds:
+                state, reason = "Geometry held", holds[cid]
+            elif region is None:
+                state, reason = (
+                    "Not assessed",
+                    "No reviewed evidence for this method region; not proof of being outside.",
+                )
+            elif region.distance_km > nearby_km:
+                state, reason = (
+                    "Outside search radius",
+                    f"Region is {region.distance_km:g} km from catchment; search radius {nearby_km:g} km.",
+                )
+            elif methods is not None and method not in methods:
+                state, reason = "Not requested", "Excluded by explicit method selection."
+            elif mode == "applicable" and category == "nearby":
+                state, reason = "Nearby not requested", "Nearby comparison not enabled for this run."
+            else:
+                calculated = sum(r.flow_m3s is not None for r in events)
+                blocked = len(events) - calculated
+                state = (
+                    "Calculated (comparison only)"
+                    if calculated and not blocked
+                    else "Partly calculated"
+                    if calculated
+                    else "Blocked"
+                )
+                reasons = [
+                    f"1 in {r.ari_years} years: {r.error or (r.outcome.reason if r.outcome else '')}"
+                    for r in events
+                    if r.flow_m3s is None
+                ]
+                reason = f"{calculated} calculated; {blocked} blocked. " + (
+                    " | ".join(reasons) if reasons else "See Flow Results for event values and warnings."
+                )
+                if category == "nearby":
+                    reason = "Nearby comparison only; not geographically applicable. " + reason
+            result.append(
+                {
+                    "scope": "Method selection",
+                    "catchment_id": cid,
+                    "method": method,
+                    "field": "Geographic and input eligibility",
+                    "check": state,
+                    "reason": reason,
+                    "category": category,
+                    "region": info.region,
+                    "distance_km": region.distance_km if region else None,
+                    "region_source": region.source if region else None,
+                }
+            )
+    return result
+
+
+def _applicability(bounds: Sheet, checks: Sheet, decisions: Sequence[Record]) -> Sheet:
+    rows = [*decisions, *(dict(r, scope="Method limit") for r in records(bounds))]
     rows.extend(dict(r, scope="Catchment check", event=event_label(int(str(r["ari_years"])))) for r in records(checks))
     columns = (
         "scope",
@@ -261,10 +357,15 @@ def _applicability(bounds: Sheet, checks: Sheet) -> Sheet:
         "maximum",
         "actual",
         "check",
+        "reason",
+        "category",
+        "region",
+        "distance_km",
+        "region_source",
     )
     return _sheet(
         "Method Applicability",
-        "Method limits include the full catalogue; catchment checks apply only to attempted events. "
+        "Method selection accounts for every local method per catchment; nearby is comparison only. Method limits and attempted event checks follow. "
         "Numerical bounds alone do not establish engineering eligibility.",
         columns,
         rows,
@@ -354,7 +455,7 @@ def _references(native: Sheet, batch: Sheet) -> Sheet:
     )
 
 
-def _assemble(source: Report, comparison: tuple[Sheet, ...]) -> Report:
+def _assemble(source: Report, comparison: tuple[Sheet, ...], decisions: Sequence[Record]) -> Report:
     project = {s.name: s for s in source.sheets}
     batch = {s.name: s for s in comparison}
     result = _merge_results(project, batch)
@@ -377,11 +478,14 @@ def _assemble(source: Report, comparison: tuple[Sheet, ...]) -> Report:
     chart_rows: list[Record] = []
     for cid, group in groupby(point_rows, lambda r: r["catchment_id"]):
         entries = list(group)
-        count = sum(r["flow_m3s"] is not None and r["aep_percent"] is not None for r in entries)
+        count = sum(
+            r["flow_m3s"] is not None and r["aep_percent"] is not None and r.get("category") != "nearby"
+            for r in entries
+        )
         chart_rows.append({"catchment_id": cid, "plotted_points": count, "omitted_points": len(entries) - count})
     charts = _sheet(
         CHARTS,
-        "Comparison only. Actual annual AEP axis (%), not nominal ARI labels. No interpolation. "
+        "Comparison only. Actual annual AEP axis (%), not nominal ARI labels. No interpolation. Nearby peaks omitted. "
         "Missing flows/unresolved AEP omitted. Points link directly to Flow Results.",
         ("catchment_id", "plotted_points", "omitted_points"),
         chart_rows,
@@ -408,7 +512,7 @@ def _assemble(source: Report, comparison: tuple[Sheet, ...]) -> Report:
         *(project[n] for n in ("Flavell 2000", "Flavell 2006") if n in project),
         detailed_method_notes(project["Method notes"]),
         _catalogue(project, batch["Method Catalogue"]),
-        _applicability(batch["Method Bounds"], batch["Applicability Checks"]),
+        _applicability(batch["Method Bounds"], batch["Applicability Checks"], decisions),
         _references(project["References"], batch["References"]),
         result,
         _trace(project["Calculation Trace"], batch["Calculation Trace"]),
@@ -424,7 +528,11 @@ def _ranges(report: Report) -> dict[str, list[tuple[str, int, int]]]:
     groups: dict[str, list[tuple[str, int, int]]] = defaultdict(list)
     indexed = enumerate(records(result), excel.HEADER_ROW + 1)
     for (cid, method), members in groupby(indexed, lambda t: (t[1]["catchment_id"], t[1]["method"])):
-        valid = [n for n, r in members if r["flow_m3s"] is not None and r["aep_percent"] is not None]
+        valid = [
+            n
+            for n, r in members
+            if r["flow_m3s"] is not None and r["aep_percent"] is not None and r.get("category") != "nearby"
+        ]
         if valid:
             if valid != list(range(valid[0], valid[-1] + 1)):
                 msg = "Non-contiguous chart source"
@@ -595,7 +703,7 @@ def export_consolidated(
             for s in native_sites
         ]
     bound_sites = _bind_sites(sites, native_sites, holds)
-    mode = "both" if methods is not None or nearby_km else "applicable"
+    mode = "both" if supplied or methods is not None or nearby_km else "applicable"
     rows = compare_catchments(bound_sites, aris, methods=methods, nearby_km=nearby_km, mode=mode)
     batch = comparison_tables(bound_sites, rows, basis or {}, external)
     # Record the batch selection and extra reviewed inputs without repeating the
@@ -627,7 +735,7 @@ def export_consolidated(
             for s in source.sheets
         ),
     )
-    report = _assemble(source, batch)
+    report = _assemble(source, batch, _selection_decisions(bound_sites, rows, holds, nearby_km, methods, mode))
     with TemporaryDirectory(prefix="regional-consolidated-") as temp:
         staged = Path(temp) / NAME
         excel.write_workbook(

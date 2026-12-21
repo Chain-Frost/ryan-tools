@@ -157,7 +157,7 @@ def presentation(sheet: Sheet) -> tuple[Sheet, int]:  # noqa: C901 - retain repo
     """Order normal review fields first, preserving **all** original fields in the audit group."""
     keys = sheet.columns
     if sheet.name == "Flow Results":
-        return sheet, 12
+        return sheet, 13
     if sheet.name in {"Flavell Summary", "RFFE Summary"}:
         front = ("catchment_id", "method_label", *(k for k in keys if k.startswith("Q_")), "summary_review")
     elif sheet.name == "Catchments":

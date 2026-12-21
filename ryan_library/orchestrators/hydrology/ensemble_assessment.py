@@ -13,6 +13,7 @@ from ...functions.hydrology.ensemble_review import review_peak_ensemble
 from ...functions.project_criteria import Criterion, Observation, assess_project
 from ...functions.report_reconciliation import Entry, Finding, reconcile
 from ...functions.RORB.ensemble_analysis import calculate_peak_flows, read_rorb_parquet
+from ...functions.tuflow.population_review import PopulationPlan, require_population
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -104,7 +105,12 @@ def assess_rorb(source: Path, *, plan: AssessmentPlan, output: Path) -> dict[str
 
 
 def assess_tuflow(
-    paths: Sequence[Path], *, plan: AssessmentPlan, output: Path, flow_type: str = "Flow"
+    paths: Sequence[Path],
+    *,
+    plan: AssessmentPlan,
+    output: Path,
+    flow_type: str = "Flow",
+    population: PopulationPlan | None = None,
 ) -> dict[str, pd.DataFrame]:
     """Run existing peak discovery and batch checks for a single discharge type.
 
@@ -117,6 +123,8 @@ def assess_tuflow(
 
     def export(*, aggregated_df: pd.DataFrame, **_options: object) -> None:
         selected = aggregated_df.loc[aggregated_df["Type"].eq(flow_type)]
+        if population is not None:
+            require_population(population, selected)
         if selected.empty:
             msg = f"No discharge records for {flow_type}"
             raise ValueError(msg)

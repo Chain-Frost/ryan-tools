@@ -28,6 +28,7 @@ from ...functions.tuflow.closure_durations_functions import (
     calculate_threshold_durations,
     collect_po_data,
     summarise_results,
+    validate_sampled_thresholds,
 )
 from ...functions.tuflow.roadway_closure_reports import POIntervalOptions, build_po_interval_tables
 from ...functions.tuflow.tuflow_common import (
@@ -76,6 +77,8 @@ def run_closure_durations(
     if thresholds is None:
         values: set[int] = set(list(range(1, 10)) + list(range(10, 100, 2)) + list(range(100, 2100, 10)))
         thresholds = [float(v) for v in values]
+    if interval_options is None:
+        validate_sampled_thresholds(thresholds)
     normalized_locations = BaseProcessor.normalize_locations(locations=allowed_locations)
     batch_progress = FileBatchProgress()
     dashboard = LiveWorkflowDashboard(

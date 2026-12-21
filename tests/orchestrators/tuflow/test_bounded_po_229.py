@@ -166,3 +166,12 @@ def test_empty_selection_and_duplicate_event_refused(po_files: list[Path], tmp_p
 def test_nonfinite_threshold_refused_before_discovery(tmp_path: Path, threshold: float) -> None:
     with pytest.raises(ValueError, match="thresholds must be finite"):
         build_sampled_po_closure_tables([tmp_path / "missing"], [0.0, threshold])
+
+
+def test_irregular_po_does_not_publish_a_dry_or_complete_duration(tmp_path: Path) -> None:
+    source = tmp_path / "Model_01p_00060m_TP01_PO.csv"
+    source.write_text("Dummy,Time,Q\nDummy,Time,A\nrow,0,0\nrow,1,2\nrow,10,5\n", encoding="utf-8")
+    raw, summary = build_sampled_po_closure_tables([tmp_path], [1.0], measurement_type="Q")
+    assert raw["Event_Status"].tolist() == ["UNUSABLE"]
+    assert raw["Duration_Exceeding"].isna().all()
+    assert summary["tp_population_status"].tolist() == ["UNUSABLE"]

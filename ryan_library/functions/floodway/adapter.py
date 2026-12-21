@@ -1,7 +1,19 @@
 """Adapt authoritative culvert-solver roadway results into floodway workflow state."""
 
+from culvert_solver import HydraulicResultStatus
+
 from ...classes.culvert.results import ScenarioResult
 from ...classes.floodway import FloodwayScenarioHydraulics, RoadwaySegmentHydraulicState, RoadwaySegmentState
+
+
+def require_resolved_hydraulics(result: ScenarioResult) -> None:
+    """Keep unresolved crossing solutions out of threshold searches and governing envelopes."""
+    if result.hydraulic_result.status is HydraulicResultStatus.UNRESOLVED:
+        msg = (
+            f"Unresolved floodway hydraulics for {result.crossing_name!r}, {result.scenario_name!r} "
+            f"at Q={result.hydraulic_result.total_discharge!r} m³/s (warnings={result.warning_codes!r})."
+        )
+        raise RuntimeError(msg)
 
 
 def build_floodway_scenario_hydraulics(result: ScenarioResult) -> FloodwayScenarioHydraulics:
@@ -11,6 +23,7 @@ def build_floodway_scenario_hydraulics(result: ScenarioResult) -> FloodwayScenar
     attributes retained by ``ScenarioResult``. It does not reconstruct roadway
     discharge from crest geometry or numerical integration weights.
     """
+    require_resolved_hydraulics(result)
     roadway_result = result.hydraulic_result.roadway_result
     if roadway_result is None:
         segments: tuple[RoadwaySegmentHydraulicState, ...] = ()

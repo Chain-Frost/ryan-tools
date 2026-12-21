@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
-WRAPPER_VERSION = "2026-12-20.1"
+WRAPPER_VERSION = "2026-12-21.1"
 PAUSE_ON_FINISH = True
 
 CONSOLE_LOG_LEVEL = "INFO"
@@ -29,6 +29,8 @@ DATATYPE_CASE_SENSITIVE: bool = False
 LOCATION_INCLUDE: list[str] = []  # e.g. ["PO-009", "PO-010", "PO-011"]
 LOCATION_EXCLUDE: list[str] = []
 LOCATION_CASE_SENSITIVE: bool = False
+# Every selected PO CSV must contain each name after filtering. Empty disables this check.
+REQUIRED_PO_LOCATIONS: list[str] = []
 
 # Warning thresholds (hours from end)
 WARN_2HOURS: float = 2.0
@@ -65,6 +67,7 @@ def main(
     console_log_level: str | None = None,
     include_data_types: tuple[str, ...] | None = None,
     locations_to_include: tuple[str, ...] | None = None,
+    required_po_locations: tuple[str, ...] | None = None,
     export_mode: Literal["excel", "parquet", "both"] | None = None,
     paths_to_process: tuple[Path, ...] | None = None,
     working_directory: Path | None = None,
@@ -78,6 +81,7 @@ def main(
         console_log_level: Overrides CONSOLE_LOG_LEVEL.
         include_data_types: Overrides DATATYPE_INCLUDE.
         locations_to_include: Overrides LOCATION_INCLUDE.
+        required_po_locations: Overrides REQUIRED_PO_LOCATIONS independently of selection.
         export_mode: Overrides EXPORT_MODE.
         paths_to_process: Explicit folder roots to scan for result files.
         working_directory: Overrides WORKING_DIR.
@@ -123,6 +127,7 @@ def main(
             location_include=effective_locations,
             location_exclude=tuple(LOCATION_EXCLUDE),
             location_case_sensitive=LOCATION_CASE_SENSITIVE,
+            required_po_locations=REQUIRED_PO_LOCATIONS if required_po_locations is None else required_po_locations,
             warn_2hours=WARN_2HOURS,
             warn_1hour=WARN_1HOUR,
             flat_tol=FLAT_TOL,
@@ -151,6 +156,12 @@ def _parse_cli_arguments() -> argparse.Namespace:
     add_common_cli_arguments(parser=parser)
     add_export_mode_cli_argument(parser=parser)
     parser.add_argument(
+        "--required-po-locations",
+        nargs="+",
+        metavar="NAME",
+        help="Require these locations in each selected PO CSV after filtering. An absent location fails the check.",
+    )
+    parser.add_argument(
         "--paths-to-process",
         nargs="+",
         type=Path,
@@ -167,6 +178,7 @@ if __name__ == "__main__":
         console_log_level=common_options.console_log_level,
         include_data_types=common_options.data_types,
         locations_to_include=common_options.locations_to_include,
+        required_po_locations=tuple(args.required_po_locations) if args.required_po_locations is not None else None,
         export_mode=args.export_mode,
         paths_to_process=tuple(args.paths_to_process) if args.paths_to_process is not None else None,
         working_directory=common_options.working_directory,

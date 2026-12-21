@@ -133,3 +133,74 @@ The consolidated output includes a SHA-256 manifest; all original source
 artifacts remain authoritative. Native desktop Excel, supported Windows
 runtimes and independent engineering acceptance remain separate gates. No design
 flow is automatically adopted.
+### Reviewed regional selection (Step 3)
+
+For the default consolidated project workflow, add the optional `regional_selection`
+reviewed input to the project JSON, using the existing `path`, `sha256`, and
+`review_evidence` fields. This is an input to Python, not an editable workbook
+sheet. It cannot be combined with the legacy report or explicit `comparison_sites`.
+The file uses `regional-selection-v1`:
+
+```json
+{
+  "schema": "regional-selection-v1",
+  "nearby_km": 10,
+  "sites": [
+    {
+      "catchment_id": "Example-A",
+      "regions": [
+        {"name": "leinster", "source": "Reviewed map and delineation reference", "covers_catchment": true, "distance_km": 0},
+        {"name": "arid_interior", "source": "Reviewed ARR1987 boundary reference", "covers_catchment": false, "distance_km": 5}
+      ],
+      "leinster": {"physical_class": "representative_incised_channel", "physical_reference": "Reviewed field and imagery evidence"}
+    }
+  ]
+}
+```
+
+Illustrative only: no default geographic distance, region, or physical class is
+assumed. Provide exactly one record per sealed catchment; use `regions: []` for
+unassessed or held geometry. Do not add physical inputs to held sites. Review full
+polygon coverage and nearest boundary distance using the original study area
+and source edition; the existing `regional_methods.map_regions` API can measure
+reviewed polygons in a common metre CRS. A crossing or touching extent with zero
+distance but incomplete coverage is nearby, including at zero radius. A missing
+region assessment is **not** evidence of being outside. ARR1987 catalogue region
+IDs are distinct from the Flavell study-area IDs. Native typical Pilbara
+classification and supplied Flavell Pilbara coverage must agree.
+
+Optional site properties (only supply independently reviewed information):
+
+| Property | Required review fields |
+| --- | --- |
+| `arr1987` | `physical_class`, `physical_evidence`; `mar_basis` and `mar_source` for historical MAR; `clearing_percent` where the branch requires it. MAR value comes from the sealed catchment CSV. |
+| `leinster` | `physical_class`, `physical_reference`; `missing_slope_reason` only when slope really is unavailable; no substitution for a supplied EAS. |
+| `kimberley` | `physical_class`, `physical_reference`, `study_region` (reviewed northern, central or southeastern Kimberley ID). |
+| `wheatbelt` | `soil`, `clearing` (three disjoint percentages for agricultural, other and unknown), `history`, `storage`, `physical_reference`; optional `growth` (`semi-log` or `log-log`, independently reviewed). |
+
+Use the physical classification codes required by the existing method screens
+and Method Catalogue; absence is not acceptance. Shared geometry and MAR are
+taken from the sealed catchment handoff, not duplicated in this file. Qualified
+historic IFD inputs use the existing `historical_ifd` manifest and raw receipt
+entries. Replay the pinned ARR87 curves with the existing receipt/node/duration
+checks: exact PRM durations, Kimberley 24-hour events, and Wheatbelt 12-hour
+events and 24-hour screening depth. Missing exact curves block affected
+events; modern IFDs, reference-only receipts and unverified nodes cannot substitute.
+Retain the source receipt's explicit historical freshness policy. No network
+requests or fabricated rainfall values.
+
+The **Method Applicability** sheet begins with one selection decision per
+catchment and each of the 32 available local method variants, followed by the
+existing source limits and event-specific checks. Distinguish full coverage
+from proximity, missing input/physical/scope refusals, unsupported events,
+partial calculation, missing geography and outside-radius exclusions.
+The **Flow Results** sheet keeps nearby calculations explicitly labelled,
+with source event identities; nearby peaks are not included in the headline
+summary or frequency charts. All estimates remain comparison-only. The pinned
+selection file is copied into the sealed project evidence, and the workbook
+records the selection and qualified inputs in Provenance. Existing external RFFE
+and optional Pilbara RFFP diagnostics remain separate from the 32 local variants.
+Existing held screening traces are not automatically converted into calculated
+flows: conflicting records fail closed. Until actual study-region polygon evidence
+is reviewed, no automatic geographic assignment from a centroid is performed.
+
