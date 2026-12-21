@@ -73,6 +73,10 @@ def test_summary_uses_upper_middle_critical_duration_and_includes_zeroes() -> No
     assert row["Low_Value"] == 0.0
     assert row["High_Value"] == 10.0
     assert row["Average_Value"] == 5.0
+    # Legacy "Closest" fields describe the upper-middle event. The actual
+    # nearest-to-mean rule would break the tie in favour of the lower value at TP 2.
+    assert row["Closest_Tpcrit"] == row["Critical_Tp"] == 3
+    assert row["Closest_Value"] == row["Central_Value"] == 9.0
 
 
 def test_summary_uses_the_middle_record_for_an_odd_pattern_count() -> None:

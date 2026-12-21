@@ -58,6 +58,8 @@ class _RasterDataset(Protocol):
 
     def write(self, data: npt.NDArray[np.generic], band_index: int, *, window: object | None = None) -> None: ...
 
+    def update_tags(self, *, ns: str, **tags: str) -> None: ...
+
     def close(self) -> None: ...
 
 
@@ -471,6 +473,49 @@ def compute_diff(
         temporary_wet_dry.unlink(missing_ok=True)
 
 
+def _write_statistic_tags(
+    destination: _RasterDataset,
+    profile: dict[str, object],
+    *,
+    statistic: str,
+    nodata_policy: NodataPolicy,
+    mean_value_method: MeanValueMethod,
+    write_source: bool,
+) -> None:
+    """Embed provenance only in TIFF profiles that store GDAL metadata internally."""
+    if (
+        statistic not in {"mean", "median"}
+        or str(profile.get("driver", "")).casefold() != "gtiff"
+        or str(profile.get("profile", "GDALGeoTIFF")).casefold() != "gdalgeotiff"
+    ):
+        # Sidecars would have temporary names and are outside the output contract.
+        return
+
+    if statistic == "median":
+        statistic_name = "upper_median"
+        value_method = "upper_middle_value"
+        source_selection = "upper_middle_rank"
+        ties = "stable_input_order_at_selected_rank"
+    else:
+        statistic_name = "arithmetic_mean"
+        value_method = "nearest_contributing_value" if mean_value_method == "closest_source" else "arithmetic_mean"
+        if mean_value_method == "asc_to_asc":
+            source_selection = "lowest_value_at_or_above_mean"
+            ties = "first_input_with_selected_value"
+        else:
+            source_selection = "nearest_to_mean"
+            ties = "higher_value_then_first_input"
+
+    destination.update_tags(
+        ns="ryan_tools",
+        statistic=statistic_name,
+        value_method=value_method,
+        source_selection=source_selection if write_source else "none",
+        ties=ties,
+        nodata_policy=nodata_policy,
+    )
+
+
 def compute_stat(
     stat_type: str,
     input_files: list[str],
@@ -505,9 +550,16 @@ def compute_stat(
     With ``write_source=True``, a 1-based source-ID raster named
     ``<output_stem>_src`` and a ``<output_stem>_src_legend.csv`` mapping are
     written beside the value raster. IDs follow the caller-provided input
-    order. Equal values select the first matching input. A source cell is zero
+    order. Mean source selection uses the first matching input for equal
+    values. Median source selection uses a stable sort, so the selected
+    rank within equal values follows input order. A source cell is zero
     (the source raster's NoData) wherever the value output is NoData. Source
     output is disabled by default.
+
+    Mean and median value rasters using the GDALGeoTIFF profile embed the
+    statistic, value method, source selection, tie rule and NoData policy in
+    the ``ryan_tools`` metadata domain. Other formats receive no metadata sidecar
+    from this operation.
 
     Only mean, median, minimum and maximum statistics are supported.
     """
@@ -539,6 +591,14 @@ def compute_stat(
                 raise ValueError(msg)
             profile, output_nodata = _output_profile(datasets[0], extra_args)
             destination = stack.enter_context(closing(_open_raster(temporary_path, "w", profile)))
+            _write_statistic_tags(
+                destination,
+                profile,
+                statistic=normalized_stat,
+                nodata_policy=nodata_policy,
+                mean_value_method=mean_value_method,
+                write_source=write_source,
+            )
             source_destination: _RasterDataset | None = None
             source_counts: npt.NDArray[np.int64] = np.zeros(len(datasets) + 1, dtype=np.int64)
             if write_source:

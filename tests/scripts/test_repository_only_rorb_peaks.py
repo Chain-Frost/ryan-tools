@@ -94,6 +94,8 @@ def test_main_writes_upper_median_tpat_beside_script_without_chdir(tmp_path: Pat
     assert result.returncode == 0, result.stderr
     assert "Total files processed: 1" in result.stdout
     assert "Total files skipped: 1" in result.stdout
+    assert "upper-middle run" in result.stdout
+    assert "For ten runs this is the sixth value." in result.stdout
     report = script.parent / "processed_output.csv"
     assert report.is_file()
     with report.open(encoding="utf-8", newline="") as stream:

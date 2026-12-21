@@ -10,6 +10,15 @@
 | Baseline | Ryan Tools main 57fd77d8, branch feat/ensemble-review-evidence |
 | Scope | Optional Python APIs. Existing defaults are unchanged. Planned delivery review is optional. |
 
+## Ensemble statistics — 2026-12-21
+
+The [calculation standard](../ENGINEERING_CALCULATION_STANDARD.md#ensemble-statistics-and-event-selection)
+records the scalar API, selection rules, population policies and existing reporting conventions.
+Branch `feat/ensemble-statistics` starts at `d0c1e3dd`. Review the Windows reports on the PR for
+the exact tested revision. The comparison tests cover reversed duration rankings, missing members,
+tie handling, zeroes, weights, report provenance and raster source selection. No calibration changes.
+Keep the GeoTIFF provenance call when reconciling the separate raster work in #356.
+
 ## Check a delivery before exporting results
 
 The delivery review extends the [run, GIS and map checks](https://github.com/phantom-branch/improvement-opportunities/pull/81)

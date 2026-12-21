@@ -231,15 +231,37 @@ def _export_closure_duration_artifacts(
         if not durations_df.empty
         else ()
     )
+    metadata = {"Workflow": "Closure durations"}
+    if not summary_df.empty:
+        metadata.update(
+            {
+                "Central_Value": (
+                    "Actual upper-middle temporal-pattern closure duration. "
+                    "Zeroes count and non-finite results are excluded. Equal values use temporal-pattern label order."
+                ),
+                "Critical_Duration": (
+                    "Storm duration with the largest upper-middle value. Equal results keep the first duration "
+                    "in sorted duration-label order."
+                ),
+                "Average_Value": "Arithmetic mean of finite results at the selected storm duration, including zeroes.",
+                "Closest_Tpcrit and Closest_Value": "Legacy fields that repeat Critical_Tp and Central_Value.",
+            }
+        )
     ExcelExporter().export_dataframes(
         export_dict=export_dict,
         output_directory=Path.cwd(),
         export_mode=export_mode,
         parquet_compression="gzip",
         include_data_dictionary=True,
-        data_dictionary_metadata={"Workflow": "Closure durations"},
+        data_dictionary_metadata=metadata,
         raw_exports=raw_exports,
     )
+    if not summary_df.empty and export_mode in ("parquet", "both"):
+        logger.info(
+            "Closure summary uses the largest upper-middle value across storm durations. "
+            "Average_Value is the arithmetic mean at the selected duration, including zeroes. "
+            "Closest_Tpcrit and Closest_Value repeat Critical_Tp and Central_Value."
+        )
 
 
 def _run_interval_report(
