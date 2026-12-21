@@ -91,8 +91,11 @@ def test_hold_before_export(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     assert not list(tmp_path.glob("*.xlsx"))
 
 
-def test_performance_and_decision_history(tmp_path: Path) -> None:
+@pytest.mark.parametrize("footer", ["", "Final Cumulative ME: 0.21 %\n"])
+def test_performance_and_decision_history(tmp_path: Path, footer: str) -> None:
     runs = (_run(tmp_path, "Base", "A"), _run(tmp_path, "Check", "B", 2.5))
+    with runs[1].log.open("a", encoding="utf-8") as stream:
+        stream.write(footer)
     plan = PopulationPlan("P1", tuple(PeakKey(x, "L", "Flow") for x in ("Base", "Check", "Missing")), runs, ())
     attempts = tmp_path / "attempts.csv"
     attempts.write_text(

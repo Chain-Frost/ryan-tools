@@ -9,7 +9,7 @@ from pathlib import Path
 
 from pandas import DataFrame
 
-from ..parse_tlf import search_for_completion
+from ..parse_tlf import is_complete_tlf, search_for_completion
 from .population_review import Attempt, PopulationPlan, attempt_problem
 
 _CONDITIONS = ("solver_build", "host", "execution_profile", "workload_ref")
@@ -48,7 +48,7 @@ def _hours(attempt: Attempt) -> float | None:
     except OSError:
         return None
     hours = float(values.get("Final_RunTime", 0))
-    return hours if flag == 1 and isfinite(hours) and hours > 0 else None
+    return hours if is_complete_tlf(values, flag) and isfinite(hours) and hours > 0 else None
 
 
 def _comparison(
