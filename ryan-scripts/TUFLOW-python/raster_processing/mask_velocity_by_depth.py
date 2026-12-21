@@ -46,7 +46,9 @@ def derive_depth_path(velocity_path: Path) -> Path:
 def _read_values(dataset: rasterio.io.DatasetReader) -> np.ndarray:
     """Apply independent validity and numeric NoData together, including external masks."""
     dtype = np.float32 if dataset.dtypes[0] == "float32" else np.float64
-    values = read_masked_raster_band(dataset.name).astype(dtype).filled(np.nan)
+    source = read_masked_raster_band(dataset.name)
+    values = np.array(source.data, dtype=dtype, copy=True)
+    values[np.ma.getmaskarray(source)] = np.nan
     if dataset.nodata is not None:
         values[values == dataset.nodata] = np.nan
     values[~np.isfinite(values)] = np.nan
