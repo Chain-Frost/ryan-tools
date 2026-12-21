@@ -37,6 +37,8 @@ from ryan_library.functions.tuflow.wrapper_helpers import (
 )
 from ryan_library.processors.tuflow.base_processor import BaseProcessor
 
+from ...functions.tuflow.population_review import PopulationPlan, require_population
+
 DEFAULT_DATA_TYPES: tuple[str, ...] = ("POMM", "RLL_Qmx")
 ACCEPTED_DATA_TYPES: frozenset[str] = frozenset(DEFAULT_DATA_TYPES)
 
@@ -65,11 +67,13 @@ def run_peak_report_workflow(
     use_live_dashboard: bool = True,
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
+    population: PopulationPlan | None = None,
 ) -> bool:
     """Aggregate and export POMM peak data with a truthful whole-workflow outcome.
 
     Shared file outcomes drive the input rows and prohibit exporting an
-    incomplete batch. The report remains open through aggregation and export.
+    incomplete batch. Supply population to check the entire raw result scope
+    against the planned run ledger before exporting. The report remains open through aggregation and export.
     """
     script_directory = script_directory or Path.cwd()
     effective_paths_to_process: list[Path] = list((script_directory,) if paths_to_process is None else paths_to_process)
@@ -130,6 +134,8 @@ def run_peak_report_workflow(
                         f"{batch_progress.completed} completed; report not exported"
                     )
                     raise RuntimeError(msg)
+                if population is not None:
+                    require_population(population, aggregated_df)
                 if aggregated_df.empty:
                     warn_on_invalid_types(
                         invalid_types=invalid_types,
@@ -178,6 +184,7 @@ def export_median_peak_report(
     use_live_dashboard: bool = True,
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
+    population: PopulationPlan | None = None,
 ) -> bool:
     """Locate and process POMM files and export **median-based** peak values.
 
@@ -194,6 +201,7 @@ def export_median_peak_report(
         use_live_dashboard=use_live_dashboard,
         live_refresh_per_second=live_refresh_per_second,
         live_max_rows=live_max_rows,
+        population=population,
     )
 
 
@@ -210,6 +218,7 @@ def export_mean_peak_report(
     use_live_dashboard: bool = True,
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
+    population: PopulationPlan | None = None,
 ) -> bool:
     """Locate and process POMM files and export **mean-based** peak values.
 
@@ -228,6 +237,7 @@ def export_mean_peak_report(
         use_live_dashboard=use_live_dashboard,
         live_refresh_per_second=live_refresh_per_second,
         live_max_rows=live_max_rows,
+        population=population,
     )
 
 
