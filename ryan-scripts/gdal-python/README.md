@@ -100,6 +100,9 @@ NoData removal and GeoPackage vacuuming.
 
 Stage-storage volumes are reported in cubic metres. The input DEM must have CRS metadata for a projected,
 metre-based coordinate system; geographic and non-metre projected CRSs are rejected.
+Bounds and volumes exclude non-finite values, masked cells and the effective NoData value. An explicit
+NoData override replaces only the numeric sentinel. Independent raster masks still apply. Both routines
+raise `ValueError` for a DEM with no valid cells. Valid terrain entirely above a stage gives zero volume.
 
 ## AI and automation discovery
 
@@ -199,6 +202,18 @@ python gdal_flood_extent.py "D:\Imagery" --patterns "*.ecw" --recursive --input-
 python gdal_flood_extent.py "D:\Results" --patterns "*.tif" --recursive --cutoff 0.1 --sieve-pixels 8 --connectedness 8 --keep-intermediate-masks
 ```
 
+The flood extent workflow writes a `*_FE_*m.settings.json` receipt beside each completed pair. Reuse requires
+matching source name, cutoff, band, sieve and connectivity settings, raw mask request, raster profile and vector
+format. Source and product checks use file sizes and modification times, including source `.msk`, `.aux.xml`,
+`.hdr`, `.prj`, `.tfw` and `.wld` companions. A changed source or missing product in a recognised set triggers
+regeneration. Use a fresh folder for sources with external dependencies such as VRTs or changes that preserve
+both size and timestamp.
+
+Use separate working folders for different settings. Changed settings, edited products and older outputs
+without a matching receipt require a fresh folder or explicit `--overwrite`. Back up prior products before
+overwriting. A failed rebuild may leave partial outputs without a valid receipt. An old raw mask or vector
+of another format left in the directory is outside the new result. Avoid concurrent runs on the same files.
+
 ### Mosaics
 
 ```powershell
@@ -220,6 +235,28 @@ overviews. Review representative filenames and the one-based field-removal rule 
 ```powershell
 python build_VRT.py "D:\Model\Results" --remove-field 2 --suffixes d_HR_Max h_HR_Max V_Max DEM_Z_HR
 ```
+
+Check each group's source grid before processing. The grouped workflow expects north-up tiles in one CRS with
+matching cell dimensions. Tile origins may differ by whole pixels along each axis. A half-cell shift can duplicate
+an edge value during mosaicking. The grid check runs before any group is published. If all tiles lack a CRS, verify
+their common local coordinate system independently.
+
+When grids differ, select a target CRS, cell size, origin, extent, NoData rule and resampling method explicitly.
+Warp to new files on that grid, inspect seams and coverage, then group the new files. The wrapper's
+`--resampling` setting controls overviews only.
+
+### File geodatabase delivery
+
+Use a fresh destination for each delivery. For example, run
+
+```powershell
+python convert_gdb_to_gpkg.py -i "D:\GIS\source.gdb" -o "D:\GIS\review-02" -f gpkg --single-database --no-pause
+```
+
+An existing output stays untouched. Review `skipped_outputs` in the export summary even if the command succeeds.
+A skip leaves the file unchecked. An unrelated or corrupt database can occupy the intended path. Reconcile each
+source layer against the intended output, including feature IDs, counts, geometry, CRS, attributes and NULLs.
+Check database integrity separately. If any check fails, export to a new directory and repeat the comparison.
 
 ### Metadata, footprints, and point clouds
 

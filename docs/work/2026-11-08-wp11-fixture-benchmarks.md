@@ -2,13 +2,32 @@
 
 | Field | Value |
 | --- | --- |
-| Status | RT2-F processor and selected-QA optimisation candidate; #228/#229 remain open |
+| Status | #228 closed. #229 active after #433 and #441 |
 | Owner | WP11 implementation / maintainer |
 | Created | 2026-11-08 |
-| Updated | 2026-12-02 |
-| Next review | 2026-12-09 |
+| Updated | 2026-12-20 |
+| Next review | 2026-12-27 |
 | Baseline | #251 feature branch fix/tlf-hyphenated-variables-239 at dc6d74455e092d3611b975f0fc3975a977578ecc |
 | Tracking | [WP11 in #240](https://github.com/Chain-Frost/ryan-tools/issues/240), [fixtures #228](https://github.com/Chain-Frost/ryan-tools/issues/228), [scalability #229](https://github.com/Chain-Frost/ryan-tools/issues/229) |
+
+## 2026-12-20 — Current PO processing and remaining checks
+
+[#433](https://github.com/Chain-Frost/ryan-tools/pull/433) streams one PO source at a time.
+[#441](https://github.com/Chain-Frost/ryan-tools/pull/441) batches sampled reductions after parsing.
+The 65,536-row target keeps a location together even if it exceeds the target. The PO reader still
+parses and expands the selected data for one whole file. Snapshot restoration loads the collection.
+
+On a prebuilt 120,000-row frame with eight locations, the peak incremental allocation traced during
+reduction fell from 16,744,581 to 8,962,103 bytes with identical results. This comparison excludes
+CSV parsing and process-wide memory. Keep the original benchmark as historical evidence.
+
+Follow the [workstation handoff](https://github.com/Chain-Frost/ryan-tools/issues/240#issuecomment-7888075592).
+For #229, use the installed wheel on representative inputs with many locations and a single long
+location. Record source dimensions, selected columns, peak process memory, time, dependency versions
+and exact event and summary comparisons. On a disposable SMB destination, verify no overwrite,
+cleanup after a late failure, and source freshness. Report results on #229 and #240. Preserve source
+health checks before considering earlier filtering. #228 is closed. The older fixture planning
+sections below describe previous milestones.
 
 ## 2026-12-20 follow-up — ensemble and flow regime report readback
 

@@ -14,6 +14,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any, Protocol, cast
 
+from ..file_publication import staged_new_output
 from .nested_storm_catchments import Catchment
 from .nested_storm_sources import ArrClient, ArrResponse, arr_point_request
 
@@ -125,6 +126,6 @@ class ArrPointCache:
         }
         path = self.path(request)
         self.directory.mkdir(parents=True, exist_ok=True)
-        with path.open("x", encoding="utf-8") as stream:
+        with staged_new_output(path) as staged, staged.open("x", encoding="utf-8") as stream:
             stream.write(_encoded(receipt).decode("utf-8") + "\n")
         return CachedResponse(response, digest, path, retrieved, receipt["source_version"])

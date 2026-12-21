@@ -7,11 +7,12 @@ different raster band, and remove small connected regions with GDAL's sieve
 filter. Polygon output defaults to GeoPackage.
 """
 
+import json
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from loguru import logger
 
@@ -61,7 +62,7 @@ def main_processing(
         profile: Storage profile used for flood-mask GeoTIFFs.
         vector_format: Polygon output format; ``gpkg`` (default) or ``shp``.
         workers: Optional upper limit for concurrent source rasters.
-        overwrite: Force regeneration of current outputs.
+        overwrite: Permit replacement of unverified products or changed settings and force regeneration.
 
     Returns:
         Alternating raster and vector paths for every source/cutoff pair.
@@ -82,6 +83,12 @@ def main_processing(
         if not matched_files:
             logger.warning(f"No files matching {file_patterns} found to process.")
             return []
+
+        if len({path.with_suffix("") for path in matched_files}) != len(matched_files):
+            msg = (
+                "Inputs with the same directory and stem would write the same extent. Process them in separate folders."
+            )
+            raise ValueError(msg)
 
         concurrency: GdalConcurrency = plan_gdal_concurrency(len(matched_files), workers)
         logger.info(
@@ -113,6 +120,69 @@ def main_processing(
         return outputs
 
 
+def _file_stamps(paths: list[Path]) -> dict[str, list[int]]:
+    """Track file changes without reading large raster contents."""
+    stamps: dict[str, list[int]] = {}
+    for path in paths:
+        try:
+            stat = path.stat()
+        except FileNotFoundError:
+            continue
+        stamps[path.name] = [stat.st_size, stat.st_mtime_ns]
+    return stamps
+
+
+def _source_stamps(source: Path) -> dict[str, list[int]]:
+    paths = [source, source.with_name(source.name + ".msk"), source.with_name(source.name + ".aux.xml")]
+    paths.extend(source.with_suffix(ext) for ext in (".hdr", ".prj", ".tfw", ".wld"))
+    return _file_stamps(paths)
+
+
+def _can_reuse(
+    receipt: Path,
+    settings: dict[str, object],
+    inputs: dict[str, list[int]],
+    products: list[Path],
+) -> bool:
+    """Refresh changed sources and missing products only for a known combination."""
+    present = _file_stamps(products)
+    if not present and not receipt.exists():
+        return False
+    try:
+        record: object = json.loads(receipt.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        record = None
+    if isinstance(record, dict):
+        fields = cast("dict[str, object]", record)
+        recorded = fields.get("outputs")
+        if fields.get("settings") == settings and isinstance(recorded, dict):
+            stamps = cast("dict[str, object]", recorded)
+            if all(stamps.get(name) == stamp for name, stamp in present.items()):
+                return len(present) == len(products) and fields.get("inputs") == inputs
+    msg = f"Unverified flood extent outputs or changed settings for {products[0]}. Use a fresh folder or --overwrite."
+    raise FileExistsError(msg)
+
+
+def _record_completion(
+    receipt: Path,
+    settings: dict[str, object],
+    filepath: Path,
+    inputs: dict[str, list[int]],
+    products: list[Path],
+) -> None:
+    """Publish the receipt only after every requested product has been created."""
+    if inputs != _source_stamps(filepath):
+        msg = f"Source files changed while processing flood extent: {filepath}"
+        raise RuntimeError(msg)
+    completed = _file_stamps(products)
+    if len(completed) != len(products):
+        msg = f"Incomplete flood extent outputs for {filepath}"
+        raise RuntimeError(msg)
+    result = {"settings": settings, "inputs": inputs, "outputs": completed}
+    with receipt.open("x", encoding="utf-8") as stream:
+        json.dump(result, stream, indent=2)
+
+
 def process_file(
     filepath: Path,
     *,
@@ -129,32 +199,50 @@ def process_file(
     """Create flood-mask rasters and vector datasets beside one depth raster.
 
     Output names follow ``<input-stem>_FE_<cutoff>m``. When sieving is enabled,
-    the classified mask is filtered before polygonization. A pair is current
-    only when the final mask is newer than the source and the vector dataset is
-    newer than the final mask.
+    the classified mask is filtered before polygonization. Reuse requires
+    matching settings and file stamps in a receipt from a completed run.
+    Use overwrite to replace outputs with changed or unknown settings.
     """
     outputs: list[Path] = []
+    if len({format_cutoff_value(value) for value in cutoff_values}) != len(set(cutoff_values)):
+        msg = "Different cutoffs would produce the same flood extent filenames. Run them in separate folders."
+        raise ValueError(msg)
     logger.info(f"Processing flood extents: {filepath}")
     for cutoff in cutoff_values:
         suffix: str = format_cutoff_value(cutoff)
         output_raster: Path = filepath.with_name(f"{filepath.stem}_FE_{suffix}m.tif")
         vector_extension: Literal[".gpkg"] | Literal[".shp"] = ".gpkg" if vector_format == "gpkg" else ".shp"
         output_vector: Path = filepath.with_name(f"{filepath.stem}_FE_{suffix}m{vector_extension}")
-        current: bool = (
-            output_raster.exists()
-            and output_vector.exists()
-            and output_raster.stat().st_mtime >= filepath.stat().st_mtime
-            and output_vector.stat().st_mtime >= output_raster.stat().st_mtime
-        )
-        # Treat the raster and vector dataset as one product so partial outputs are rebuilt.
-        if current and not overwrite:
+        receipt = output_raster.with_suffix(".settings.json")
+        raw_mask = output_raster.with_name(f"{output_raster.stem}_mask.tif")
+        products = [output_raster, output_vector]
+        if vector_format == "shp":
+            products.extend(output_vector.with_suffix(ext) for ext in (".shx", ".dbf"))
+        retain_raw = sieve_pixels is not None and keep_intermediate_masks
+        if retain_raw:
+            products.append(raw_mask)
+        settings: dict[str, object] = {
+            "version": 1,
+            "source": filepath.name,
+            "cutoff": cutoff,
+            "band": input_band,
+            "sieve_pixels": sieve_pixels,
+            "connectedness": connectedness if sieve_pixels is not None else None,
+            "retain_raw": retain_raw,
+            "profile": profile,
+            "vector_format": vector_format,
+        }
+        inputs = _source_stamps(filepath)
+        if not overwrite and _can_reuse(receipt, settings, inputs, products):
             logger.info(f"Flood extent outputs are current: {output_vector}")
         else:
+            # Invalidate before any GDAL write. A failed rebuild must never authenticate a mixed pair.
+            receipt.unlink(missing_ok=True)
             with ExitStack() as stack:
                 calculation_output: Path = output_raster
                 if sieve_pixels is not None:
                     if keep_intermediate_masks:
-                        calculation_output = output_raster.with_name(f"{output_raster.stem}_mask.tif")
+                        calculation_output = raw_mask
                     else:
                         temp_dir = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="ryan_fe_")))
                         calculation_output = temp_dir / output_raster.name
@@ -183,6 +271,7 @@ def process_file(
                 vector_format=vector_format,
                 overwrite=output_vector.exists(),
             )
+            _record_completion(receipt, settings, filepath, inputs, products)
         outputs.extend((output_raster, output_vector))
     return outputs
 

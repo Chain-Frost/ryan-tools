@@ -3,18 +3,30 @@
 from __future__ import annotations
 
 import multiprocessing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from loguru import logger
 
 from ...functions.gdal.vector_conversion import (
     VectorFormat,
+    VectorOutputExistsError,
     get_vector_layer_names,
     require_vector_driver,
     translate_vector_dataset,
 )
 from ...functions.path_stuff import PathOrList, sanitize_windows_filename, to_path_list
+
+
+@dataclass(frozen=True, slots=True)
+class FileGeodatabaseSkippedOutput:
+    """Existing destination left unchecked. A null layer denotes the whole source database."""
+
+    source: Path
+    destination: Path
+    layer: str | None = None
+    status: Literal["skipped_unchecked"] = field(default="skipped_unchecked", init=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +37,7 @@ class FileGeodatabaseExportResult:
     converted: int
     skipped: int
     errors: tuple[str, ...]
+    skipped_outputs: tuple[FileGeodatabaseSkippedOutput, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,9 +48,11 @@ class FileGeodatabaseExportSummary:
     converted: int
     skipped: int
     errors: tuple[str, ...]
+    skipped_outputs: tuple[FileGeodatabaseSkippedOutput, ...] = ()
 
     @property
     def succeeded(self) -> bool:
+        """Return whether the export ran without errors. Skipped outputs remain unchecked."""
         return not self.errors
 
 
@@ -105,8 +120,9 @@ def export_file_geodatabase(
         output_path = destination_root / f"{output_stem}{spec.extension}"
         try:
             translate_vector_dataset(source_path, output_path, vector_format=normalized_format)
-        except FileExistsError:
-            return FileGeodatabaseExportResult(source_path, 0, 1, ())
+        except VectorOutputExistsError:
+            skip = FileGeodatabaseSkippedOutput(source_path, output_path)
+            return FileGeodatabaseExportResult(source_path, 0, 1, (), (skip,))
         except Exception as exc:
             return FileGeodatabaseExportResult(source_path, 0, 0, (str(exc),))
         return FileGeodatabaseExportResult(source_path, 1, 0, ())
@@ -119,7 +135,7 @@ def export_file_geodatabase(
     output_directory = destination_root / sanitize_windows_filename(source_path.stem)
     output_stems = _unique_layer_stems(layer_names)
     converted = 0
-    skipped = 0
+    skipped_outputs: list[FileGeodatabaseSkippedOutput] = []
     errors: list[str] = []
     for layer_name, output_stem in zip(layer_names, output_stems, strict=True):
         output_path = output_directory / f"{output_stem}{spec.extension}"
@@ -130,13 +146,15 @@ def export_file_geodatabase(
                 vector_format=normalized_format,
                 layer_name=layer_name,
             )
-        except FileExistsError:
-            skipped += 1
+        except VectorOutputExistsError:
+            skipped_outputs.append(FileGeodatabaseSkippedOutput(source_path, output_path, layer_name))
         except Exception as exc:
             errors.append(f"{layer_name}: {exc}")
         else:
             converted += 1
-    return FileGeodatabaseExportResult(source_path, converted, skipped, tuple(errors))
+    return FileGeodatabaseExportResult(
+        source_path, converted, len(skipped_outputs), tuple(errors), tuple(skipped_outputs)
+    )
 
 
 def _run_export_task(task: _ExportTask) -> FileGeodatabaseExportResult:
@@ -202,4 +220,5 @@ def export_file_geodatabases(
         converted=sum(result.converted for result in results),
         skipped=sum(result.skipped for result in results),
         errors=tuple(errors),
+        skipped_outputs=tuple(output for result in results for output in result.skipped_outputs),
     )

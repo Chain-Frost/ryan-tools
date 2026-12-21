@@ -4,9 +4,17 @@
 | --- | --- |
 | Status | Canonical converter handoff merged/released; matched RORBwin 6.52 reference and recession remain open (#349) |
 | Owner | #118 maintainer |
-| Updated | 2026-12-03 |
-| Next review | 2026-12-05 |
+| Updated | 2026-12-21 |
+| Next review | 2027-01-04 |
 | Delivery | [PR #118](https://github.com/Chain-Frost/ryan-tools/pull/118), branch `fix/rorb-stm-rainfall-and-library-integration`. Merged into main as `5a237cb94841dfff250b30a376451c26680440c8`. Public conversion evidence uses reconciled implementation `97122284`. |
+
+## 2026-12-21 · PyRORB time column
+
+[Issue #473](https://github.com/Chain-Frost/ryan-tools/issues/473) covers the CSV handoff from PyRORB.
+The controlled example uses four 15-minute intervals with gross depths 0, 5, 0 and 3 mm. Check the
+entire sequence including the zero anchor and exporter tail. An 8 mm total alone cannot detect a timing shift.
+[Native comparison #349](https://github.com/Chain-Frost/ryan-tools/issues/349) still requires the matched project
+run and full recession. Retain original exports and event metadata.
 
 ## 2026-12-03 delivery reconciliation
 

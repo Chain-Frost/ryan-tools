@@ -71,7 +71,7 @@ These documents stay near the code they describe so that browsing a target direc
 | DataFrame examples | [DataFrame examples](../examples/dataframes/README.md) | Table assembly and Excel/Parquet export helpers |
 | Rock-protection lookup data | [Outlet rock-protection data](../ryan_library/functions/data/README.md) | Source, interpretation and limits of the bundled multi-pipe lookup tables |
 | Maintenance benchmarks | [Benchmark guide](../repo-scripts/benchmarks/README.md) | Running and interpreting file-collection or DataFrame backend benchmarks |
-| Accepted temporary PyTuflow wheel | [Vendored PyTuflow wheel and provenance](../repo-scripts/wheels/pytuflow/0121101650fd8e931af8d09cadb23bd43f6fefbd/README.md) | Immutable third-party parser wheel, checksum verification, GitHub Actions build provenance and retirement policy |
+| Accepted temporary PyTuflow wheel | [Vendored PyTuflow wheel and provenance](../repo-scripts/wheels/pytuflow/14b4bc08fe016c1f5af28be49954008a56d23e64/README.md) | Immutable third-party parser wheel, checksum verification, GitHub Actions build provenance and retirement policy |
 | Superseded PyTuflow 1.3.1 wheel | [Prior 4ca2dbe provenance](../repo-scripts/wheels/pytuflow/4ca2dbe35c1d7e6a1c7b7150fbea622b1aa0ddb0/README.md) | Retained historical artifact; no longer selected for installation |
 | Superseded PyTuflow 1.3.0 wheel | [Prior 887534ea provenance](../repo-scripts/wheels/pytuflow/887534ea8c15b80d185a38a7ead1d42ab42a7167/README.md) | Retained historical artifact; no longer selected for installation |
 | 3D similarity transformations | [Similarity transform API](GEOMETRY_SIMILARITY.md) | Supported fit function, parameters and transform conventions |
@@ -123,6 +123,7 @@ but they are not current architectural policy when they conflict with the canoni
 | [Integration #365: PR #364 provenance](audits/integration-365/pr-364.md) | Qualified canonical PyRORB producer, calibration and core integration; retained acceptance and source commit lineage |
 | [Integration #365: PR #360 provenance](audits/integration-365/pr-360.md) | Qualified core integration of archive, runner and climate-loss changes; retained acceptance and source commit lineage |
 | [Engineering calculation adoption](work/2026-12-19-engineering-calculations.md) | Shared frequency, Excel, regional methods and phased adoption under #406 |
+| [Hydrology calculation ownership](work/2026-12-21-hydrology-ownership.md) | #449 and #406 compatibility inventory, Windows test cost and ownership decision |
 | [Storm sensitivity and engineering review](work/2026-12-20-ensemble-review.md) | Optional RORB and TUFLOW rankings, criterion checks and report reconciliation |
 | [Core utilities, archive and dashboard reliability](work/2026-11-29-core-dashboard-reliability.md) | #308, #310 and #341 implementation, validation and integration handoff |
 | [Raster source provenance and duration styles](work/2026-12-07-raster-provenance-qgis.md) | Optional source rasters, duration styles, validation and separate resource/repather handoff |
@@ -195,9 +196,10 @@ but they are not current architectural policy when they conflict with the canoni
 | [GitHub CI implementation handoff](work/2026-10-07-github-ci.md) | Implemented hosted checks, external-software boundaries and validation record |
 | [WP15 culvert/HY-8 engineering evidence](work/2026-11-08-wp15-culvert-engineering-evidence.md) | #101–#103 current physical source/API matrix, upstream evidence, native package and blockage-data gates, Windows validation handoff |
 | [TUFLOW culvert engine validation](work/2026-10-08-tuflow-culvert-engines-99.md) | PR #100 retained-wheel repair, numerical evidence and outstanding source-data acceptance |
+| [Crossing assessment ownership and import boundaries](work/2026-12-21-crossing-assessment-ownership.md) | #449 crossing API inventory, dependency isolation and evidence required for an ownership decision |
 | [PyPI release automation](work/2026-10-15-release-automation.md) | Merge-only release policy, release opt-outs, validation and historical publication evidence |
 | [CI validation efficiency](work/2026-10-15-ci-validation.md) | Actionlint enforcement, focused dependencies and publication-wheel smoke validation |
-| [Temporary floodway CI exclusions](work/2026-10-16-floodway-ci-exclusions.md) | Deferred review of the two slow sweep tests temporarily excluded from hosted CI |
+| [Floodway sweep CI coverage](work/2026-10-16-floodway-ci-exclusions.md) | Restored sweep coverage, supported discharge bounds and unresolved hydraulic cases |
 | [Safe GeoTIFF recompression](work/2026-10-15-safe-geotiff-recompression.md) | Ready-for-review lossless audit, compression, verification and replacement workflow |
 | [TUFLOW shared filesystem verification](work/2026-10-15-tuflow-shared-verification-110.md) | Follow-up to PR #109: shared file snapshots, hashing, raster conversion comparison and CRS safeguards |
 | [Floodway work record](work/2026-09-13-floodway-design-87.md) | Floodway implementation and validation |
@@ -256,6 +258,7 @@ main README links and paths and verifies that every tracked Markdown document is
 - [Office protection safety work](work/2026-11-04-office-protection-safety-199.md): issue #199 implementation and validation.
 
 - [PyTuflow PR #17 1.3.1 dependency refresh](work/2026-11-15-pytuflow-pr17-131.md)
+- [PyTuflow 1.3.1 optional mesh wheel](../repo-scripts/wheels/pytuflow/14b4bc08fe016c1f5af28be49954008a56d23e64/README.md)
 - [PyTuflow 1.3.1 vendored artifact](../repo-scripts/wheels/pytuflow/0121101650fd8e931af8d09cadb23bd43f6fefbd/README.md)
 
 - [Python 3.11–3.14 compatibility migration](work/2026-11-24-python311-compatibility.md) — current cross-repository delivery and validation.

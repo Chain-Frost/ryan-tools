@@ -10,6 +10,10 @@ waits for Enter for interactive runs. Use ``--no-pause`` for headless execution
 and ``--input-directory`` to process a disposable or project folder instead.
 Review filename parsing and plotted hydrograph selection when adapting it to a
 different RORB naming convention.
+
+With PyRORB installed, RORBWin hydrograph CSVs use its bounded reader (32 MiB).
+Invalid series are reported and skipped. Project CSVs with alternate preambles
+or labels and standalone copies without PyRORB retain the pandas importer.
 """
 
 # pyright: reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false
@@ -18,6 +22,7 @@ import argparse
 import re
 import sys
 from datetime import datetime
+from importlib.util import find_spec
 from inspect import signature
 from pathlib import Path
 
@@ -31,7 +36,12 @@ selected_hydrograph: str | None = "Calculated hydrograph:  Outlet"  # Example: "
 # --- End of User Configuration ---
 
 
-SCRIPT_VERSION = "2026-11-07.2"
+SCRIPT_VERSION = "2026-12-21.1"
+
+if find_spec("pyrorb") is not None:
+    from pyrorb.rorb_readers.readers import read_rorb_file
+else:
+    read_rorb_file = None
 
 # Standalone use remains supported without installing ryan-tools.
 try:
@@ -85,6 +95,33 @@ def _aep_sort_key(aep: str) -> int:
     return int(match.group()) if match is not None else 0
 
 
+def _read_hydrographs(path: Path) -> pd.DataFrame:
+    """Keep source increments, which the closure-analysis DataFrame adapter omits."""
+    if read_rorb_file is not None:
+        document = read_rorb_file(path)
+        if document.kind == "hydrograph_csv":
+            if document.status != "invalid":
+                return pd.DataFrame.from_records(document.section("hydrographs").rows).drop(columns=["line"])
+
+            # Custom preambles and nonstandard headings (including empty labels)
+            # predate PyRORB. Never retry malformed numeric rows or clocks with pandas.
+            for issue in document.diagnostics:
+                if issue.severity != "error":
+                    continue
+                if issue.code == "csv_preamble":
+                    continue
+                if issue.code == "csv_structure" and issue.line == 3:
+                    columns = document.section("hydrographs").columns
+                    if columns and len(set(columns)) == len(columns):
+                        print(f"Using legacy CSV headings in {path.name}: {issue.message}")
+                        continue
+                message = f"{issue.code} at line {issue.line}: {issue.message}"
+                raise ValueError(message)
+
+    # Preserve the standalone script and historical two-line project exports.
+    return pd.read_csv(path, sep=",", skiprows=2)
+
+
 def import_data(
     script_directory: Path,
     selected_combinations: list[tuple[str, str]],
@@ -135,8 +172,7 @@ def import_data(
         print(f"Processing file: {file_name}")
 
         try:
-            # Read the CSV file using pandas with comma delimiter and skip first two lines
-            df = pd.read_csv(file_path, sep=",", skiprows=2)
+            df = _read_hydrographs(file_path)
         except Exception as e:
             print(f"Error reading {file_name}: {e}")
             continue  # Skip to the next file

@@ -227,3 +227,44 @@ not demonstrate TUFLOW-equivalent hydraulic behavior.
 `run-hy8` owns HY-8 serialization, execution and parsing. `ryan-culverts` owns
 native culvert hydraulic equations. Missing hydraulic capability belongs in the
 appropriate engine rather than being reimplemented in this integration layer.
+
+## Export a Maximums CSV as an HY-8 screening project
+
+```powershell
+python ryan-scripts/TUFLOW-python/culvert_results/tuflow_to_hy8.py -i Maximums.csv -o review.hy8 --no-pause
+```
+
+The [bridge](../ryan_library/functions/hy8/run_hy8_bridge.py) builds a new project for review.
+The wrapper refuses an existing project and preserves identifier text such as leading zeroes.
+It does not launch HY-8. The project requires every row to convert and each generated crossing
+name to be unique. Filter unwanted rows before export. The lower-level
+`maximums_dataframe_to_crossings` helper retains its logged omission of missing required inputs.
+
+- Use SI units, a single-line `Chan ID`, positive `Q` (m³/s), `Height` and `Length` (m),
+  `US Invert` and `DS Invert` (m), and constant `DS_h` (m) at or above the downstream invert.
+  Supply `internalName` or `trim_runcode` to distinguish runs. Independent maxima may not coincide.
+  The design flow is the supplied Q. The minimum-flow floor only applies below the design flow.
+  The obsolete `tailwater_minimum_gap` argument remains accepted and no longer shifts the invert.
+- Supply EOF `Type` C for circular or R for rectangular. Legacy `Flags` C/R are accepted if
+  Type is missing. Boxes require `Diam_Width` or `Width` (m). Circular dimensions must agree.
+  Supply `Num_barrels` (also `num_barrels` or `Barrels`). Without a count, a supplied
+  `Area_Culv` (m²) must give a whole number of full barrels within floating-point precision.
+  Supply the count explicitly for rounded areas. With neither field, the default is one.
+- An explicit `Material` such as concrete, RCP, CSP or HDPE and a compatible `Inlet Configuration`
+  from the [run-hy8 v8 catalogue](https://github.com/Chain-Frost/run-hy8/blob/main/docs/hy8_v8_inlet_configurations.md)
+  override the bridge assumptions. For example, use `RCP` with `grooved-end-projecting`.
+  Defaults remain corrugated steel for C, concrete for R and the first straight inlet in that
+  material/shape context. Supply positive Manning roughness in `n or Cd` or `Mannings_n`
+  only if the field represents Manning's n. Missing roughness uses the run-hy8 material default.
+- The project exporter only represents unblocked culverts. Missing `pBlockage` assumes zero.
+  Nonzero or unresolved blockage is refused. TUFLOW loss coefficients are excluded.
+- Inspect the crossing notes for input identity, adopted dimensions, discharge and defaults.
+  This screening roadway uses two equal-height endpoints centred on zero. By default the width
+  is at least 5 m and six times the height if larger. The crest is 0.5 m above the highest supplied
+  water level or end obvert, using invert plus height for a missing obvert. Check for overtopping.
+  The Python API retains custom roadway, flow and count builders through `Hy8CulvertOptions`.
+
+This workflow differs from the separate circular engine's deliberately high crest at
+inlet invert plus 50 m. File validation and reload verify the interchange, while hydraulic
+qualification remains tracked in [#102](https://github.com/Chain-Frost/ryan-tools/issues/102)
+and [#103](https://github.com/Chain-Frost/ryan-tools/issues/103).

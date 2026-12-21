@@ -354,22 +354,30 @@ def _chunk_windows(
         yield ((0, row_off), Window(0, row_off, width, row_count))
 
 
+def _needs_independent_mask(dataset: _RasterDataset) -> bool:
+    """Skip mask reads only when numeric validation covers the first band."""
+    return set(dataset.mask_flag_enums[0]) not in ({MaskFlags.all_valid}, {MaskFlags.nodata})
+
+
 def compute_max(input_files: list[str], output_file: str, extra_args: list[str] | None = None) -> None:
-    """Write the cell-wise maximum of one or more aligned rasters."""
+    """Write the maximum of valid contributors, or NoData where all are unavailable."""
     output_path: Path = Path(output_file).absolute()
     temporary_path: Path = _temporary_output(output_path)
     try:
         with ExitStack() as stack:
             stack.enter_context(rasterio.Env(GDAL_CACHEMAX=512, VSI_CACHE=True))
             _, datasets = _open_inputs(stack, input_files)
+            mask_reads = [_needs_independent_mask(dataset) for dataset in datasets]
             profile, output_nodata = _output_profile(datasets[0], extra_args)
             destination: _RasterDataset = stack.enter_context(closing(_open_raster(temporary_path, "w", profile)))
             for _, window in _chunk_windows(datasets[0], num_datasets=len(datasets)):
                 maximum = None
                 any_valid = None
-                for dataset in datasets:
+                for dataset, independent_mask in zip(datasets, mask_reads, strict=True):
                     data = np.asarray(dataset.read(1, window=window), dtype=np.float64)
                     valid = _valid_mask(data, dataset.nodata)
+                    if independent_mask:
+                        valid &= dataset.read_masks(1, window=window) != 0
                     values = np.where(valid, data, -np.inf)
                     maximum = values if maximum is None else np.maximum(maximum, values)
                     any_valid = valid if any_valid is None else any_valid | valid
@@ -412,11 +420,7 @@ def compute_diff(
             _, datasets = _open_inputs(stack, [file1, file2])
             first, second = datasets
             # A mask derived solely from numeric NoData must retain the dry-cell conventions.
-            masked_sources = [
-                dataset
-                for dataset in datasets
-                if set(dataset.mask_flag_enums[0]) not in ({MaskFlags.all_valid}, {MaskFlags.nodata})
-            ]
+            masked_sources = [dataset for dataset in datasets if _needs_independent_mask(dataset)]
             profile, output_nodata = _output_profile(first, extra_args)
             destination: _RasterDataset = stack.enter_context(closing(_open_raster(temporary_output, "w", profile)))
             wet_dry_destination: _RasterDataset | None = (

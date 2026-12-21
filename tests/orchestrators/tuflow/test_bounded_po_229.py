@@ -72,6 +72,39 @@ def test_stream_discards_previous_processors(po_files: list[Path], tmp_path: Pat
     assert write_processor_stream(stream(), tmp_path / "stream.parquetdir") == len(po_files)
 
 
+@pytest.mark.parametrize(("batch_rows", "expected_batches"), [(4, [6, 3, 3]), (7, [6, 6, 3])])
+def test_sampled_reduction_batches_complete_locations(
+    tmp_path: Path, batch_rows: int, expected_batches: list[int]
+) -> None:
+    source = tmp_path / "Model_01p_00060m_TP01_PO.csv"
+    source.write_text(
+        "Dummy,Time,Q,q,H,Q,Q\nDummy,Time,D,A,B,A,C\nrow,0,0,2,-99999,0,-99999\nrow,1,4,3,2,2,2\nrow,2,-1,0,3,4,1\n",
+        encoding="utf-8",
+    )
+    thresholds = [2.0, 0.0, -2.0, 2.0]
+    expected = calculate_threshold_durations(_process(source).df, thresholds, "q")
+
+    with (
+        patch("ryan_library.orchestrators.tuflow.bounded_po._SAMPLED_REDUCTION_BATCH_ROWS", batch_rows),
+        patch(
+            "ryan_library.orchestrators.tuflow.bounded_po.calculate_threshold_durations",
+            wraps=calculate_threshold_durations,
+        ) as reduce_batch,
+    ):
+        actual, summary = build_sampled_po_closure_tables([tmp_path], thresholds, measurement_type="q")
+        assert [len(call.args[0]) for call in reduce_batch.call_args_list] == expected_batches
+        batches = [set(call.args[0]["Location"]) for call in reduce_batch.call_args_list]
+        assert sum(map(len, batches)) == len({location for locations in batches for location in locations})
+        missing, missing_summary = build_sampled_po_closure_tables([tmp_path], thresholds, measurement_type="V")
+        assert reduce_batch.call_count == len(expected_batches)
+
+    pd.testing.assert_frame_equal(actual, expected)
+    pd.testing.assert_frame_equal(summary, summarise_results(expected))
+    assert set(actual["Event_Status"]) == {"OK", "UNUSABLE"}
+    assert missing.empty
+    assert missing_summary.empty
+
+
 def test_partial_population_and_interrupt_do_not_publish(po_files: list[Path], tmp_path: Path) -> None:
     bad = tmp_path / "Model_01p_00500m_TP99_PO.csv"
     bad.write_text("invalid", encoding="utf-8")
@@ -133,3 +166,12 @@ def test_empty_selection_and_duplicate_event_refused(po_files: list[Path], tmp_p
 def test_nonfinite_threshold_refused_before_discovery(tmp_path: Path, threshold: float) -> None:
     with pytest.raises(ValueError, match="thresholds must be finite"):
         build_sampled_po_closure_tables([tmp_path / "missing"], [0.0, threshold])
+
+
+def test_irregular_po_does_not_publish_a_dry_or_complete_duration(tmp_path: Path) -> None:
+    source = tmp_path / "Model_01p_00060m_TP01_PO.csv"
+    source.write_text("Dummy,Time,Q\nDummy,Time,A\nrow,0,0\nrow,1,2\nrow,10,5\n", encoding="utf-8")
+    raw, summary = build_sampled_po_closure_tables([tmp_path], [1.0], measurement_type="Q")
+    assert raw["Event_Status"].tolist() == ["UNUSABLE"]
+    assert raw["Duration_Exceeding"].isna().all()
+    assert summary["tp_population_status"].tolist() == ["UNUSABLE"]

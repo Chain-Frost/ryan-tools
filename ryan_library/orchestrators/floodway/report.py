@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from ...classes.floodway import FloodwayEventEnvelope, FloodwayScenarioAssessment
+from ...classes.floodway.protection import MrwaRockVelocityBand
 from ...functions.floodway.mrwa_protection import (
     MRWA_CURRENT_FLOODWAY_GUIDANCE,
     MRWA_CURRENT_FLOODWAY_GUIDANCE_SOURCE_ID,
@@ -15,6 +16,16 @@ def _format_optional(value: float | None, *, decimals: int = 3) -> str:
 
 def _format_bool(value: bool) -> str:
     return "yes" if value else "no"
+
+
+def _format_velocity_band(band: MrwaRockVelocityBand | None) -> str:
+    if band is None:
+        return "—"
+    if band.upper_ms is None:
+        return f"> {band.lower_ms:g}"
+    lower = "[" if band.lower_inclusive else "("
+    upper = "]" if band.upper_inclusive else ")"
+    return f"{lower}{band.lower_ms:g}, {band.upper_ms:g}{upper}"
 
 
 def render_floodway_scenario_markdown(assessment: FloodwayScenarioAssessment) -> str:
@@ -68,8 +79,11 @@ def render_floodway_scenario_markdown(assessment: FloodwayScenarioAssessment) ->
                 "",
                 "Table 5.1 dumped-rock selections are reported as legacy MRWA compliance evidence.",
                 "",
-                "| Zone | Station (m) | Velocity (m/s) | Rock class | Section thickness (m) | Applicability | Source |",
-                "| --- | ---: | ---: | --- | ---: | --- | --- |",
+                (
+                    "| Zone | Station (m) | Velocity (m/s) | Rock class | Section thickness (m) | Applicability | "
+                    "Source | Velocity band (m/s) |"
+                ),
+                "| --- | ---: | ---: | --- | ---: | --- | --- | --- |",
             ]
         )
         for item in mrwa_protection_rows:
@@ -87,6 +101,7 @@ def render_floodway_scenario_markdown(assessment: FloodwayScenarioAssessment) ->
                         _format_optional(result.section_thickness_m),
                         result.applicability.value,
                         result.source_id,
+                        _format_velocity_band(result.velocity_band),
                     )
                 )
                 + " |"

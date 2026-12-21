@@ -264,9 +264,13 @@ The common processing functions remain in `ryan_library.functions.qgis_project`.
 - `DEFAULT_OUTPUT = None` automatically names the copy
   `Model_repaired.qgs` / `Model_repaired.qgz` **beside the input project**,
   regardless of the working directory. `--output` or an edited
-  `DEFAULT_OUTPUT` selects another new file. Existing projects and QGD
-  companions are never overwritten; if the name already exists, the run
-  reports an error rather than silently incrementing or replacing it.
+  `DEFAULT_OUTPUT` selects another new file. Existing projects are never overwritten.
+- When copying `Model.qgs` to `Fixed.qgs`, the writer copies any `Model.qgd`
+  and `Model_attachments.zip` byte for byte to `Fixed.qgd` and
+  `Fixed_attachments.zip`. Use regular files for both source companions.
+  Both destination names must be vacant even if the source has no companions.
+  QGZ attachments remain inside the archive. Check the repaired copy in QGIS
+  before issue, including the attached files and layouts.
 
 ```powershell
 # Preview path repair without writing a file.
@@ -307,6 +311,20 @@ The [experimental nested storm wrapper](hydrology-python/generate_nested_storms.
 
 Do not combine `--config` with catchment selectors. Both modes require explicit write and network opt-in;
 engineering acceptance limits and outstanding native/provider checks remain in the linked records.
+
+The generator stages each standalone CSV, TUFLOW bundle or whole catchment run beside its destination.
+It publishes by exclusive rename on Windows and on Linux with renameat2 support. Writes on other
+platforms, including macOS, fail safely. Existing outputs are preserved, including files
+created by another writer during generation. Allow space for the full run on the destination filesystem.
+On a write or inventory error, correct the reported cause and retry. A forced process stop can leave a
+private `.ryan-stage-*` directory. Never use it as model input. Validated ARR cache receipts remain
+available separately for offline replay.
+
+For catchment runs, inspect qa/manifest.json before using rainfall. A failed event produces a
+`failed` run with diagnostics and no rainfall exports. Choose a new output path for its replacement.
+Complete and failed batch manifests and the single-boundary bundle's manifest.json record SHA-256
+digests for each payload file under `sha256`, keyed by relative path. The manifest excludes its own
+digest. Checksums verify file identity only. Review rainfall and losses before engineering use.
 
 ## Installed copies
 

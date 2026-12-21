@@ -1,4 +1,6 @@
 -r repo-scripts/pytuflow-requirement.txt
+# Keep mesh operations available on developer machines with the same pinned wheel.
+pytuflow[mesh]
 -e .[dev,mcp]
 # Upstream QGIS MCP server (external Python bridge, latest main).
 qgis-mcp @ https://github.com/nkarasiak/qgis-mcp/archive/refs/heads/main.zip

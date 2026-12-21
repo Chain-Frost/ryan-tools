@@ -273,7 +273,7 @@ def _successful_log_names(
         if on_progress is not None:
             on_progress(index, path, "RUNNING")
         try:
-            finished = _log_finished(path)
+            finished = log_finished(path)
         except OSError:
             if on_progress is not None:
                 on_progress(index, path, "FAIL")
@@ -285,7 +285,8 @@ def _successful_log_names(
     return successful
 
 
-def _log_finished(path: Path) -> bool:
+def log_finished(path: Path) -> bool:
+    """Check an explicitly selected attempt using the inventory stable finish marker."""
     before = path.stat()
     with path.open(encoding="utf-8", errors="replace") as stream:
         finished = any(line.strip() == "Simulation FINISHED" for line in stream)

@@ -800,7 +800,24 @@ Use `--paths-to-process` to select one or more input roots, with relative paths
 based on `WORKING_DIR`. A missing or non-directory root fails the scan, including
 when other roots are valid. Stability accepts `PO`, `Q`, and `all` for
 `--result-types`. An unsupported family fails discovery.
-A valid scan with no matching files is a successful skip without output.
+With no required locations, a valid scan with no matching files is a successful skip without output.
+
+To check a known PO schedule, set `REQUIRED_PO_LOCATIONS` in either wrapper,
+pass `required_po_locations` to its processing API, or supply the names on the command line.
+
+```powershell
+python check_po_timeseries_peaks.py --paths-to-process "D:\Results" --required-po-locations Pulse Shake Rise --no-live-dashboard --no-pause
+python check_timeseries_stability.py --paths-to-process "D:\Results" --result-types PO --required-po-locations Pulse Shake Rise --no-live-dashboard --no-pause
+```
+
+Each selected PO CSV must contain every required name after the data type and
+location filters. Apply the same case settings as the location filter. A missing
+site fails the batch and appears in the diagnostics. No matching PO file also
+fails when names are required. Q files cannot satisfy a PO requirement.
+The default empty list preserves discovery-only checks. Use the approved plan
+to identify missing runs and to group files with different location schedules.
+A check for a site alone does not establish that every intended quantity exists there.
+
 Worker or exporter failures are logged, marked FAILED, and give nonzero exit
 without claiming a completed report. Existing output collisions remain protected
 by the shared exporter. Headless use adds `--no-pause`; do not confuse console
@@ -822,6 +839,20 @@ The project-specific [plot_po_scenario_timeseries.py](po_and_timeseries/plot_po_
 Parquet cache after any CSV processing error. It prints the failed paths.
 Its cache manifest continues to cover the complete source inventory.
 
+For a paired comparison, set `EXPECTED_RUNS` to the exact `internalName` values
+from the run plan. Additional runs are allowed, so narrow the input folder or
+`INTERNAL_NAME_FILTER` when necessary. With the default `None`, an entirely
+absent run cannot be inferred. Set `PLOT_LOCATIONS` and `MEASUREMENT_TYPES`
+explicitly for required figures. The plotter checks the requested location and
+measurement coverage across selected runs before writing figures. An incomplete
+selection requires investigation, even if an earlier PNG exists.
+
+Colour identifies AEP. Read the line pattern, markers and full run label to
+separate scenarios with the same colour. A water-level value of `-99999`
+creates a gap at its original time. The legend reports the dry count. Signed
+flow values are retained. Rebuild caches from the previous script version in a
+fresh location before switching back to Parquet input.
+
 ## POMM peak and closure-duration dashboards
 
 [create_pomm_mean_peak_report.py](po_and_timeseries/create_pomm_mean_peak_report.py),
@@ -839,6 +870,17 @@ collected file size. Files excluded by a location filter can produce a valid
 skip. A failed or missing file outcome blocks report publication and the
 console retains the full source diagnostics. The workflow status is reported
 after aggregation and export.
+
+Sampled closure reports count samples strictly above each finite threshold and
+multiply by the first printed timestep in hours. The regular and bounded
+reducers require a strictly increasing, uniformly spaced clock. They allow
+one unit of six-decimal PO rounding (0.000001 h) in the spread of gaps
+and the departure from a uniform clock, subject to floating-point precision
+and a half-step cap. Duplicate, reversed or irregular samples in a supplied
+event produce an `UNUSABLE` observation with unknown duration. The CSV
+processor can reject corrupt timestamps earlier. A regular clock alone
+cannot detect uniformly omitted samples or missing endpoints. Use the
+interval workflow with an explicit maximum gap for irregular observations.
 
 ## Culvert, PO and POMM result dashboards
 
@@ -1374,6 +1416,13 @@ scenario scopes and preserves command order; the script does not implement a
 second TUFLOW conditional parser and intentionally accepts only one `-s1`
 scenario value.
 
+Terrain cropping requires the deferred `InputRunState.file_references` API.
+Follow the [environment setup](../../docs/ENVIRONMENTS.md#install-for-repository-development)
+to install the [pinned PyTUFLOW wheel](../../repo-scripts/pytuflow-requirement.txt)
+and verify its [source and wheel provenance](../../repo-scripts/wheels/pytuflow/14b4bc08fe016c1f5af28be49954008a56d23e64/provenance.json).
+Builds with the same version can expose different APIs. The crop stops before
+planning or writing if the installed parser lacks the required capability.
+
 The supplied analysis box is a hard outer limit. Within it, later terrain reads
 have precedence. Lower layers retain their uniquely required area plus the
 default 50 m seam allowance, leaving deliberate overlap around dataset edges
@@ -1443,7 +1492,7 @@ previous reports before rerunning. Publication uses Windows no-replace rename or
 [shared output contract](../../ryan_library/functions/excel_export.md) and
 [#194 work record](../../docs/work/2026-11-04-result-export-safety-194.md).
 
-The closure-duration wrapper always retains its legacy raw
+The default sampled closure-duration mode retains its legacy raw
 `<timestamp>_durex.csv` and `<timestamp>_durex.parquet.gzip` tables.
 `EXPORT_MODE` / `--export-mode` chooses the formatted Excel/Parquet report
 formats; it does not disable those raw outputs. Summary calculation completes
@@ -1451,3 +1500,35 @@ before any file is staged. Raw tables and formatted reports share one
 preflight and publication batch, so an existing raw or report filename stops
 the entire export before writing, and a writer failure publishes no new files.
 Existing formatted report names are unchanged.
+
+For interval closure reports, set `PO_PARQUET_SNAPSHOT` or pass
+`--po-parquet-snapshot` to use a trusted PO collection snapshot directory from
+`ryan_library.orchestrators.tuflow.bounded_po.export_po_parquet` or
+`ProcessorCollection.to_parquet()`. Keep the original source files and the
+snapshot's source path columns for freshness verification and report provenance.
+A relative snapshot path is interpreted from `WORKING_DIR` / `--working-directory`.
+Leave `PATHS_TO_PROCESS` empty when using a snapshot.
+
+```powershell
+python calculate_po_closure_durations.py --po-parquet-snapshot .\model.parquetdir --closure-method linear --thresholds 50 --max-gap-hours 0.05 --policy-description "Project closure criterion" --no-pause
+```
+
+Set the threshold and supported gap for the specific project. Interval and
+annualisation checks apply to the snapshot's saved PO events. A location filter
+can narrow the saved population, and annualisation still requires its complete
+declared cohort.
+
+## Depth-filtered velocity for maps
+
+Run `python raster_processing/mask_velocity_by_depth.py "D:\Results" --depth-threshold 0.05` on original TUFLOW grids. Each top-level `*_V_Max.tif` requires its matching `*_d_HR_Max.tif`. The new `*_V_Max_display.tif` is a separate display product. Repoint existing QGIS layers to this file and style band 1 with transparent zero. Retain any existing low-velocity style rule or supply an explicit minimum with `--velocity-threshold` in m/s (default 0). The depth setting is in metres.
+
+| Band 2 | Band 1 (m/s) | Meaning |
+| --- | --- | --- |
+| 1 | Source velocity | Meets both thresholds, including equality |
+| 2 | Valid zero | Below minimum depth, regardless of speed |
+| 3 | Valid zero | Meets depth threshold, below minimum speed |
+| NoData | NoData | Missing velocity or no valid contributing depth |
+
+Depth uses the maximum class across valid contributing fine cells. Numeric NoData, invalid mask cells and non-finite values do not contribute. With the default speed threshold, a genuine zero in deep water is class 1. Both bands use NaN for NoData. Never assign zero as NoData. Use the original grids for calculations.
+
+The script leaves originals and sidecars in place. If a legacy `*_V_Max_original.tif` exists, verify the original and its masks before copying the correct inputs to a clean folder. The script refuses that ambiguous pair. To regenerate from current inputs, use `--overwrite` only on recognised display products without sidecars. Keep old products separate after failures. On POSIX, first publication requires hard-link support on the destination filesystem.

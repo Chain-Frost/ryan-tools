@@ -161,14 +161,26 @@ jobs:
         run: |
           python repo-scripts/ci_gis_bootstrap.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Install immutable official 1.2.7 build lacking batch validation
+      - name: Resolve the accepted base dependencies and isolate the incompatible fixture
+        shell: pwsh
         run: |
-          python -m pip install --only-binary=h5py "pytuflow @ https://github.com/TUFLOW-Support/PyTuflow/archive/8012b8a530616a8e10dfe96a53189f8585ec2805.zip"
+          python repo-scripts/vendor_pytuflow_wheel.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m pip install -e . --no-deps
-      - name: Require capability failure even when the version matches accepted source
+          python -m pip install --only-binary=h5py -r repo-scripts/pytuflow-requirement.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Exercise the actual old parser without resolving its mandatory rendering stack.
+          python -m pip install --no-deps --target "$env:RUNNER_TEMP/legacy-parser" "pytuflow @ https://github.com/TUFLOW-Support/PyTuflow/archive/8012b8a530616a8e10dfe96a53189f8585ec2805.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Require rejection specifically for the missing batch API
+        env:
+          PYTHONPATH: ${{ runner.temp }}/legacy-parser
         run: >
-          python -c "from ryan_library.functions.tuflow.pytuflow_compatibility import
-          check_validation_capabilities; status=check_validation_capabilities();
-          print(status.message); assert status.version == '1.2.7';
-          assert not status.available; assert 'batch_validation' in status.problem"
+          python -c "import os; from pathlib import Path; from importlib.util import find_spec;
+          from ryan_library.functions.tuflow.pytuflow_compatibility import check_validation_capabilities;
+          assert all(find_spec(n) is None for n in ('pyvista', 'vtk', 'vtkmodules'));
+          status=check_validation_capabilities(); print(status.message);
+          assert Path(status.module_path).resolve().is_relative_to(Path(os.environ['PYTHONPATH']).resolve());
+          assert status.version == '1.2.7' and not status.available;
+          assert 'batch_validation' in status.problem"

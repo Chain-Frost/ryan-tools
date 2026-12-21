@@ -85,6 +85,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify the normal mesh installation resolves without installing it in CI
+        shell: pwsh
+        run: |
+          $parser = (Get-Content -Raw repo-scripts/pytuflow-requirement.txt).Trim()
+          python -m pip install --dry-run --only-binary=:all: --report mesh-plan.json "${parser}[mesh]"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "import json; from importlib.util import find_spec; assert all(find_spec(n) is None for n in ('pyvista', 'vtk', 'vtkmodules')); assert {'pyvista', 'vtk'} <= {p['metadata']['name'].lower() for p in json.load(open('mesh-plan.json', encoding='utf-8'))['install']}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run installer command regressions
         run: python -m pytest --noconftest -q -ra tests/repo_scripts/test_install_latest_wheel.py tests/repo_scripts/test_install_from_pypi.py
       - name: Verify native GIS and HDF5 coexist and installed parser is usable

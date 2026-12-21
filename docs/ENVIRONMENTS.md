@@ -55,7 +55,7 @@ For an end user, double-click [install-from-pypi.bat](../install-from-pypi.bat)
 
 This installs the current published `ryan-tools[mcp]` package from PyPI,
 the upstream QGIS MCP Python bridge and the [verified, local PyTuflow wheel](../repo-scripts/pytuflow-requirement.txt),
-built from exact contributor commit `0121101650fd` for upstream PR #17,
+built from fork commit `14b4bc08fe01` with the `mesh` extra (PyVista and VTK),
 using the highest installed Python 3 by default (overrideable with `RYAN_TOOLS_PYTHON`). Pip enforces Python-version metadata; Python versions below 3.11 are unsupported.
 On Windows CPython 3.15, the GIS bootstrap and normal package resolution also offer a hash-identified h5py 3.16.0 wheel from the existing GIS wheel provider's release using `--find-links`. Its index does not expose that wheel. Pip selects the compatible version, including newer compatible wheels from the indexes as they become available. Windows Python 3.11–3.14 retains its established h5py bound.
 
@@ -86,10 +86,10 @@ existing wheel without rebuilding. These commands do not replace developer
 editable installs (`pip install -r requirements.txt`).
 
 The vendored dependency wheel is checked into ordinary Git under
-[`repo-scripts/wheels/pytuflow/`](../repo-scripts/wheels/pytuflow/0121101650fd8e931af8d09cadb23bd43f6fefbd/README.md).
+[`repo-scripts/wheels/pytuflow/`](../repo-scripts/wheels/pytuflow/14b4bc08fe016c1f5af28be49954008a56d23e64/README.md).
 Run the repository requirements from the repository root, including if the checkout path contains spaces.
 A missing or corrupt wheel fails verification; installation never silently falls back to source code.
-Plain `pip install ryan-tools` resolves the published `pytuflow>=1.2,<2` version range through PyPI.
+Plain `pip install ryan-tools` resolves the published `pytuflow>=1.2` version range through PyPI.
 It does **not** automatically discover the wheel stored beside these repository scripts.
 That normal PyPI contract is unchanged; use the repository installer to require the accepted fork.
 
@@ -210,6 +210,11 @@ See the [CI work record](work/2026-11-08-ci-resource-efficiency.md) for delivery
 
 ### CI dependency profiles
 
+Both normal installers and `requirements.txt` request the pinned parser with its `mesh` extra.
+The hosted, typing and dependency jobs use its base wheel. CI checks that PyVista and VTK are absent.
+The Windows dependency job also checks a dry-run resolution of the full mesh extra.
+The parser payload matches `0121101650fd` byte for byte. Only the packaging metadata changed.
+
 Windows CI runs [`ci_gis_bootstrap.py`](../repo-scripts/ci_gis_bootstrap.py) around the existing binary GIS installation
 command. A failed download qualifies for recovery only when pip reports HTTP 502, 503 or 504 for a Fiona, Rasterio or
 GDAL wheel in `cgohlke/geospatial-wheels`. The helper resolves that exact release tag and filename through GitHub's
@@ -244,27 +249,28 @@ time before adopting a split. Pip caches store downloaded packages, not a ready-
 
 ### Hosted test and package boundaries
 
-The hosted test job first compiles the supported sources, installs the pytest-only helper profile and runs the
-CI-scope contracts on Windows before fixture checkout or native installation:
+For code changes, Ubuntu preflight compiles the library and runs the portable GIS bootstrap and PyTuflow
+wheel tests with pytest before Windows setup. These tests remain in Windows coverage as well.
+
+For each selected Python version, three Windows jobs start after preflight. Routing tests exercise real Git
+comparisons in parallel with the two hosted jobs. Reproduce routing with the helper profile and
+`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`. The command excludes the parent test-data hook.
 
 ```powershell
 python -m pytest -q tests/repo_scripts/test_ci_scope.py `
   --confcutdir=tests/repo_scripts -rs `
-  --junitxml=test-results/ci-scope.xml
+  --junitxml=ci-scope.xml
 ```
 
-Create `test-results` before running these commands. CI sets `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` only for this helper
-step. The scope contracts need no project imports or fixture submodules; `--confcutdir` excludes the parent
-test-data availability hook while retaining the root pytest configuration. On the first PR attempt, a failure stops
-this Hosted job before submodule/GIS work. Main/manual runs and PR reruns continue through the remaining broad suite
-for full diagnostics; an explicit check of the helper step's original outcome then fails Hosted even when that
-step used `continue-on-error`. The required MCP gate rejects the unsuccessful Hosted result. Policy and Package remain
-independent jobs after the shared preflight; this helper stage does not cancel their work.
+Each hosted job checks out only the required submodules (`qgis-resources` and `tests/test_data`), installs the
+full hosted profile after GIS bootstrap and checks Windows MCP exports before the main tests. The TUFLOW job
+runs the `tuflow` subdirectories of functions, processors, orchestrators and scripts plus `tests/culvert`.
+The general job runs all other hosted tests, including newly added directories, and checks MCP profiling.
+The TUFLOW job runs the additional pandas 2.3.3 checks after the default environment where supported.
+Neither job depends on the other. The required Hosted tests gate rejects failed, cancelled or skipped
+routing or hosted matrices and requires MCP evidence.
 
-The successful job then initialises only `qgis-resources` and `tests/test_data`. The QGIS repository supplies
-test/resource data; no QGIS application is launched. It installs the binary GIS bootstrap and full hosted dependency
-profile, sets `MPLBACKEND=Agg`, and runs the remaining hosted selection. Only the already-executed scope file is added
-to the existing ignore list, so each scope contract runs once:
+Reproduce both hosted selections together with `MPLBACKEND=Agg` after creating `test-results` using the following commands.
 
 ```powershell
 python -m pytest tests `
@@ -285,12 +291,10 @@ python -m pytest tests/functions/gdal/test_profiling.py -m "not gui and not exte
   --junitxml=test-results/mcp-profiling.xml
 ```
 
-The workflow also asserts the MCP module/tool exports. Most previous MCP tests already belong to the broad hosted
-selection; the explicit profiling command preserves the former MCP job's unique test file despite the broad
-command's directory exclusion. Default-environment profiling and MCP acceptance precede the separate pandas 2.3.3
-compatibility phase. The helper and broad JUnit reports together describe the original hosted test boundary;
-compare their union, not the smaller broad-suite count alone. All reports produced are retained after a test failure;
-a first-attempt helper failure may produce only `ci-scope.xml` because the broad suite does not start.
+Compare the combined JUnit cases from both hosted artifacts for each version. Routing has its own
+`ci-scope-<version>` artifact. The general artifact also includes the profiling report. Each hosted job
+summarises the slowest groups by cumulative test duration. Wall time includes setup and collection as well.
+Parallel installation costs additional runner minutes. All code changes retain the entire hosted selection.
 
 The ignored modules import `osgeo` directly or through production modules during collection, so marker deselection
 alone cannot define this hosted boundary. Rasterio/Fiona tests, native ASC processing, wrapper dry runs and mocked

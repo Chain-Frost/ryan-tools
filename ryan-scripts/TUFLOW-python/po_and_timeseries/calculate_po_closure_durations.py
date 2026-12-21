@@ -1,5 +1,5 @@
 # ryan-scripts\\TUFLOW-python\\po_and_timeseries\\calculate_po_closure_durations.py
-"""Wrapper for computing closure durations from TUFLOW PO files.
+"""Wrapper for computing closure durations from native TUFLOW PO or a verified PO snapshot.
 
 Edit the settings below or override them with command-line options.
 Sampled mode preserves the original count-times-timestep method and output.
@@ -13,7 +13,7 @@ from typing import Literal
 
 from ryan_library.functions.tuflow.roadway_closure_reports import POAnnualisationOptions
 
-WRAPPER_VERSION = "2026-12-03.1"
+WRAPPER_VERSION = "2026-12-20.1"
 PAUSE_ON_FINISH = True
 
 CONSOLE_LOG_LEVEL = "INFO"
@@ -35,6 +35,8 @@ ANNUALISATION_OPTIONS: POAnnualisationOptions | None = None
 WORKING_DIR: Path = Path(__file__).absolute().parent
 # Optional explicit folder roots to scan. If left empty, the wrapper scans WORKING_DIR recursively.
 PATHS_TO_PROCESS: list[Path] = []
+# Interval mode only. Path to a PO Parquet snapshot directory, relative to WORKING_DIR if needed.
+PO_PARQUET_SNAPSHOT: Path | None = None
 # WORKING_DIR: Path = Path(r"E:\path\to\custom\directory")
 
 import argparse
@@ -61,6 +63,7 @@ def main(
     locations_to_include: tuple[str, ...] | None = None,
     export_mode: Literal["excel", "parquet", "both"] | None = None,
     paths_to_process: tuple[Path, ...] | None = None,
+    po_parquet_snapshot: Path | None = None,
     working_directory: Path | None = None,
     use_live_dashboard: bool | None = None,
     live_refresh_per_second: float | None = None,
@@ -82,6 +85,8 @@ def main(
         Path(working_directory if working_directory is not None else WORKING_DIR).expanduser().absolute()
     )
     configured_paths = PATHS_TO_PROCESS if paths_to_process is None else paths_to_process
+    snapshot_setting = PO_PARQUET_SNAPSHOT if po_parquet_snapshot is None else po_parquet_snapshot
+    snapshot_path = (script_directory / snapshot_setting.expanduser()).absolute() if snapshot_setting else None
     effective_paths_to_process = [
         path.absolute() if path.is_absolute() else (script_directory / path).absolute()
         for configured_path in (configured_paths or (script_directory,))
@@ -105,8 +110,12 @@ def main(
             description=POLICY_DESCRIPTION if policy_description is None else policy_description,
             magnitude=MAGNITUDE if magnitude is None else magnitude,
         )
+        if snapshot_path is not None and configured_paths:
+            msg = "Set either PO_PARQUET_SNAPSHOT or PATHS_TO_PROCESS for a closure report"
+            raise ValueError(msg)
         outcome = run_closure_durations(
-            paths=effective_paths_to_process,
+            paths=effective_paths_to_process if snapshot_path is None else None,
+            po_parquet_snapshot=snapshot_path,
             thresholds=effective_thresholds if interval_options is None else None,
             data_type=MEASUREMENT_TYPE if measurement_type is None else measurement_type,
             interval_options=interval_options,
@@ -166,6 +175,9 @@ def _parse_cli_arguments() -> tuple[CommonWrapperOptions, argparse.Namespace]:
     parser.add_argument("--thresholds", type=float, nargs="+", help="Closure thresholds; interval mode requires one.")
     parser.add_argument("--closure-method", choices=("sampled", "linear", "previous"))
     parser.add_argument("--hydraulic-field", choices=("discharge", "depth", "velocity"))
+    parser.add_argument(
+        "--po-parquet-snapshot", type=Path, help="Read a verified PO Parquet snapshot directory in interval mode."
+    )
     parser.add_argument("--max-gap-hours", type=float, help="Maximum supported spacing in interval mode.")
     parser.add_argument("--policy-description", help="Project-specific closure policy and source.")
     parser.add_argument("--magnitude", action=argparse.BooleanOptionalAction, default=None)
@@ -181,6 +193,7 @@ if __name__ == "__main__":
         export_mode=cli.export_mode,
         thresholds=cli.thresholds,
         measurement_type=cli.measurement_type,
+        po_parquet_snapshot=cli.po_parquet_snapshot,
         closure_method=cli.closure_method,
         hydraulic_field=cli.hydraulic_field,
         max_gap_hours=cli.max_gap_hours,

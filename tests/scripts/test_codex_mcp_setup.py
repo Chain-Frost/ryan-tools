@@ -81,7 +81,7 @@ def test_wheel_installer_includes_qgis_mcp(tmp_path: Path) -> None:
     assert len(commands) == 4
     assert "nkarasiak/qgis-mcp" in commands[1][-1]
     parser = str(cast(Path, installer["WHEEL_PATH"]))
-    assert commands[-1][-2:] == [f"{wheel}[mcp]", parser]
+    assert commands[-1][-2:] == [f"{wheel}[mcp]", f"{parser}[mesh]"]
 
 
 def test_wheel_installer_allows_local_qgis_source(tmp_path: Path) -> None:
@@ -141,7 +141,7 @@ def test_pypi_installer_commands_use_distribution_not_local_wheel(
     assert "nkarasiak/qgis-mcp" in commands[1][-1]
     assert commands[-1][-2] == "ryan-tools[mcp]"
     accepted_parser = str(cast(Path, installer["WHEEL_PATH"]))
-    assert commands[-1][-1] == accepted_parser
+    assert commands[-1][-1] == f"{accepted_parser}[mesh]"
     # This remains the PyPI installer for ryan-tools; only the approved
     # PyTuflow dependency wheel is supplied from the repository.
     assert not any(

@@ -2,8 +2,9 @@
 
 Run this repository-only script in its own folder to scan *.out files
 recursively beneath that folder. It writes processed_output.csv beside
-the script. The existing header/filename assumptions remain unchanged;
-check results against representative RORB output before engineering use.
+the script. Install pyrorb to validate RORBWin batch summaries. Unbannered
+table extracts and pandas-only installations retain legacy parsing. Check
+results against representative RORB output before engineering use.
 
 Importing the module does not change the working directory, read files or
 write reports. Only calling main() or running this file starts processing.
@@ -12,13 +13,73 @@ write reports. Only calling main() or running this file starts processing.
 from __future__ import annotations
 
 import re
+import sys
+from codecs import BOM_UTF8
 from functools import reduce
+from importlib.util import find_spec
 from pathlib import Path
 
 import pandas as pd
 
+_PeakTable = tuple[dict[str, float], list[str], list[list[str]]]
+_RUN_HEADER = "Run        Duration             AEP"
 
-def _extract_parameters_and_rows(lines: list[str]) -> tuple[dict[str, float], list[str], list[list[str]]]:
+
+def _inline_losses(line: str, parameters: dict[str, float]) -> None:
+    """The separate native loss table never contributed extra CSV columns."""
+    values = re.findall(r"[-+]?\d*\.\d+|\d+", line)
+    if len(values) >= 2:
+        parameters["Initial_loss_mm"] = float(values[0])
+        parameters["Cont_loss_mm_per_h"] = float(values[1])
+
+
+def _batch_table(content: bytes, path: Path) -> _PeakTable | None:
+    """Use the validated native table without normalising printed group labels."""
+    if find_spec("pyrorb") is None:
+        print(f"Warning: {path}: install pyrorb for validation. Using unvalidated legacy parsing.", file=sys.stderr)
+        return _legacy_table(content.decode("latin1").splitlines())
+
+    from pyrorb.rorb_readers.readers import MAX_FILE_BYTES, read_rorb_bytes
+
+    if len(content) > MAX_FILE_BYTES:
+        print(f"Skipping {path}: exceeds PyRORB's {MAX_FILE_BYTES}-byte reader limit.", file=sys.stderr)
+        return None
+    document = read_rorb_bytes(content, path=path, encoding="latin1")
+    if document.status == "invalid":
+        error = next(item for item in document.diagnostics if item.severity == "error")
+        print(f"Skipping {path}: {error.code} - {error.message}", file=sys.stderr)
+        return None
+    if document.kind != "batch_output":
+        print(f"Skipping {path}: unrecognised batch summary.", file=sys.stderr)
+        return None
+
+    parameters: dict[str, float] = {}
+    for record in document.section("parameters").rows:
+        kc, m = record.get("kc"), record.get("m")
+        if isinstance(kc, float) and isinstance(m, float):
+            parameters.update(kc=kc, m=m)
+    for line in document.lines:
+        if "Initial loss (mm)" in line:
+            _inline_losses(line, parameters)
+
+    # Keep printed duration units, percentage/EY labels and zero-padded
+    # patterns. Pandas needs E in place of the validated Fortran D exponent.
+    tokens = document.section("runs").source_tokens
+    headers = [name for name in tokens[0] if name != "Unit"]
+    rows = [
+        [
+            raw["Run"],
+            f"{raw['Duration']} {raw['Unit']}",
+            raw["AEP"],
+            raw["TPat"],
+            *(raw[c].replace("D", "E").replace("d", "e") for c in headers[4:]),
+        ]
+        for raw in tokens
+    ]
+    return parameters, headers, rows
+
+
+def _legacy_table(lines: list[str]) -> _PeakTable:
     """Retain the original RORB marker and double-space parsing rules."""
     parameters: dict[str, float] = {}
     data_rows: list[list[str]] = []
@@ -32,12 +93,9 @@ def _extract_parameters_and_rows(lines: list[str]) -> tuple[dict[str, float], li
                 parameters["kc"] = float(values[0])
                 parameters["m"] = float(values[1])
         elif "Initial loss (mm)" in line:
-            values = re.findall(r"[-+]?\d*\.\d+|\d+", line)
-            if len(values) >= 2:
-                parameters["Initial_loss_mm"] = float(values[0])
-                parameters["Cont_loss_mm_per_h"] = float(values[1])
+            _inline_losses(line, parameters)
 
-        if "Run        Duration             AEP" in line:
+        if _RUN_HEADER in line:
             header_index = i
             headers = re.split(r"\s{2,}", line.strip())
 
@@ -85,13 +143,20 @@ def _build_median_frame(df: pd.DataFrame, peak_columns: list[str]) -> pd.DataFra
 def _process_out_file(file_path: Path, script_dir: Path) -> pd.DataFrame | None:
     """Return one parsed RORB summary or None for a skipped file."""
     try:
-        with file_path.open(encoding="latin1") as stream:
-            lines = stream.readlines()
-    except Exception:
+        content = file_path.read_bytes().removeprefix(BOM_UTF8)
+    except OSError:
         # Preserve the legacy behaviour: unreadable files are skipped individually.
         return None
 
-    parameters, headers, data_rows = _extract_parameters_and_rows(lines)
+    stripped = content.lstrip()
+    table = (
+        _batch_table(stripped, file_path)
+        if stripped.startswith(b"RORBWin Batch Run Summary")
+        else _legacy_table(content.decode("latin1").splitlines())
+    )
+    if table is None:
+        return None
+    parameters, headers, data_rows = table
     if not data_rows:
         return None
 

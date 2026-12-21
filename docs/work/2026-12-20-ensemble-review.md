@@ -5,10 +5,171 @@
 | Status | Software validation in progress, synthetic evidence only |
 | Owner | Unassigned |
 | Created | 2026-12-20 |
-| Updated | 2026-12-20 |
+| Updated | 2026-12-21 |
 | Next review | 2026-12-27 |
 | Baseline | Ryan Tools main 57fd77d8, branch feat/ensemble-review-evidence |
-| Scope | Optional Python APIs. Existing RORB and TUFLOW selection, summaries, scripts and MCP tools are unchanged. |
+| Scope | Optional Python APIs. Existing defaults are unchanged. Planned delivery review is optional. |
+
+## Check a delivery before exporting results
+
+The delivery review extends the [run, GIS and map checks](https://github.com/phantom-branch/improvement-opportunities/pull/81)
+and [performance ledger](https://github.com/phantom-branch/improvement-opportunities/pull/83).
+It is opt-in. Existing unguarded exports do not verify attempts. Treat a match as evidence
+for the stated check only. The project reviewer owns the run scope, input provenance,
+units, vertical datum, transformation choices and issue decision.
+
+### Reproduce the failed retry
+
+Run in a writable directory with no existing delivery.xlsx. The result was produced by
+attempt A. Attempt B superseded it and failed. The workbook retains a Hold row even
+though a result exists and its digest is correct.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pandas as pd
+
+from ryan_library.functions.engineering_review import write_review_workbook
+from ryan_library.functions.file_verification import hash_file
+from ryan_library.functions.tuflow.population_review import (
+    Attempt,
+    PeakKey,
+    PopulationPlan,
+    Receipt,
+    population_table,
+)
+
+with TemporaryDirectory() as folder:
+    root = Path(folder)
+    run = "Existing_01p_0060m_TP04"
+    old, retry = root / "A" / f"{run}.tlf", root / "B" / f"{run}.tlf"
+    old.parent.mkdir()
+    retry.parent.mkdir()
+    old.write_text("Simulation FINISHED", encoding="utf-8")
+    source = root / f"{run}_POMM.csv"
+    source.write_text("synthetic evidence", encoding="utf-8")
+    receipt = Receipt("A", source, hash_file(source).hex())
+    retry.write_text("Aborted", encoding="utf-8")
+    plan = PopulationPlan(
+        "P1",
+        (PeakKey(run, "Outlet", "Flow"),),
+        (Attempt(run, "A", 1, old, 0), Attempt(run, "B", 2, retry, 1)),
+        (receipt,),
+    )
+    raw = pd.DataFrame([{"internalName": run, "Location": "Outlet", "Type": "Flow", "path": source, "AbsMax": 0.0}])
+    tables = {"Population": population_table(plan, raw)}
+    assert tables["Population"].loc[0, "review_status"] == "Hold"
+    write_review_workbook(Path("delivery.xlsx"), tables)
+```
+
+Freeze the approved plan before discovery. For each TCF revision, scenario, AEP,
+duration, TP and variant, use the exact internal run name and one PeakKey per required
+location and type. Preserve unique launch references and primary logs in separate
+directories. Supply the complete execution history, including aborted retries. Use
+increasing positive launch sequence numbers within each run. A missing exit code
+is unverified. Capture the producer reference and SHA-256 for each immutable result
+at production time. A digest taken later from an unverified file cannot establish its
+producer. Archive prior files separately when paths are reused.
+
+Pass `population=plan` to `export_mean_peak_report`, `export_median_peak_report` or
+`run_peak_report_workflow` in `ryan_library.orchestrators.tuflow.pomm_max_items`.
+Plan for **all** returned rows after discovery and location filtering. Supply
+`include_data_types=("POMM",)` to limit discovery to POMM. For
+`ensemble_assessment.assess_tuflow`, plan for the selected discharge type only.
+A hold raises ValueError before the exporter runs. Processor errors still stop the
+batch. To diagnose a hold, use population_table on the unsummarised aggregate.
+No current-runner schema or inference from file timestamps is required. The caller
+must establish that the history is complete and applies to this revision.
+
+### Combine evidence in one workbook
+
+Build a dictionary of the tables below, then call `write_review_workbook(new_path, tables)`
+once. Use separate sheet names for each map. Store reports privately because they
+can contain local paths and review details.
+
+| Table | Inputs and interpretation |
+| --- | --- |
+| Population | `population_table(plan, raw)` keeps duplicates, missing keys and unplanned results. Distinguish result rows from unique runs. |
+| Attempts and Exceptions | Use `tables.update(performance_tables(plan, project="Demo", attempts=attempt_csv, exceptions=exception_csv, master=("M2", snapshot)))` from `ryan_library.functions.tuflow.performance_review`. Use the [IMP-021 schemas](https://github.com/phantom-branch/improvement-opportunities/tree/ddb23bc80e1d68b2e37064f7dc56935e090623cb/templates/model-performance) for a single project and plan. |
+| GIS | `gis_delivery_table(project, schedule)` compares persistent IDs, exact paths, provider, table or band and EPSG with the scheduled local data. Include standalone data with `in_project=False`. |
+| Afflux | `afflux_table(diff, transitions, controls, tolerance_m=0.0)` checks independent zero-based cell controls. Specify signed proposed minus existing in metres, a separate +99 or -99 validity code, or neither for unknown. NoData is distinct from zero. |
+| Extent | `extent_table(depth, mask, polygons, cutoff_m=0.125, expected_area_m2=400, tolerance_m2=0)` checks the inclusive raw depth threshold, coverage, valid value-1 polygons, centre agreement and areas. These numbers apply only to the synthetic example. |
+
+Supply one plan-scoped frozen master worksheet, default Log Summary, with Runcode,
+orig_log_path (absolute) and Final_RunTime (hours) in row one. Worksheet numbers
+are one-based. Extra unmapped rows stop the review. Missing master evidence holds
+the affected rows. Use exact archived log paths or unambiguous relative suffixes.
+Only compare verified positive clocks under identical build, host, execution
+profile and workload. Positive change means slower. An unresolved current exception
+remains on hold even when a calculation succeeds. Review historical decisions separately.
+
+The spatial functions are in `ryan_library.functions.delivery_spatial`. Supply
+`LayerRequirement(layer_id, source, epsg, table="A")` for a GeoPackage vector table
+or omit table for a local TIFF. Use authorised paths only. QGIS rendering, styles,
+filters, attachments, band use and vertical controls require native review. Supply
+`AffluxControl(row, column, rise_m, transition=None)` independently of the output.
+For north-up projected metre extents use a binary 0/1 mask and one polygon layer.
+Use `sieved=True` only after independently confirming the processing receipt and
+expected filtered footprint. The check reports changes from the raw threshold
+without reproducing the sieve. Record omissions, settings and independent decisions
+under [the project follow-up](https://github.com/phantom-branch/improvement-opportunities/issues/76).
+
+
+## Compare two revisions
+
+[Dependency roles](https://github.com/phantom-branch/improvement-opportunities/pull/61) and
+[report links](https://github.com/phantom-branch/improvement-opportunities/pull/63) come from
+improvement-opportunities at 6b74a25b. Ryan Tools reuses the same structured CSV reconciliation
+and verified Excel exporter as the assessment below. Run this example in a directory
+without an existing revisions.xlsx.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from ryan_library.functions import dependency_revisions as inputs
+from ryan_library.functions import result_revisions as results
+from ryan_library.functions.engineering_review import revision_tables, write_review_workbook
+
+rain = inputs.Role("Existing 1%", "rainfall")
+before = inputs.Record(role=rain, source="rain.csv", sha256=None, active=True, evidence_ref="A ledger 3")
+after = inputs.Record(role=rain, source="rain.csv", sha256=None, active=False, evidence_ref="B ledger 6")
+inventory = inputs.compare_revisions(baseline="A", candidate="B", expected=[rain], before=[before], after=[after])
+with TemporaryDirectory() as folder:
+    old, new = Path(folder) / "a.csv", Path(folder) / "b.csv"
+    header = "item,kind,location,scenario,run_id,quantity,aep_pct,value,unit,reference\n"
+    for path, run in [(old, "TP1"), (new, "TP2")]:
+        path.write_text(header + f"Q1,peak,North,Existing,{run},Flow,1,25,m3/s,peaks row 2\n", encoding="utf-8")
+    review = results.compare_revisions(
+        old,
+        new,
+        previous_revision="A",
+        current_revision="B",
+        expected_items=["Q1", "Q2"],
+        previous_links={"Q1": ("Table 2",)},
+        current_links={"Q1": ("Table 3",)},
+    )
+assert review.missing == (("A", "Q2"), ("B", "Q2"))
+assert review.affected == {"Table 2": ("Q1",), "Table 3": ("Q1",)}
+write_review_workbook(Path("revisions.xlsx"), revision_tables(dependencies=inventory, results=review))
+```
+
+Supply independent expected roles and stable result IDs required in both revisions.
+An omitted result plan means unchecked coverage. Empty plans and empty extracts are refused.
+Each missing or unexpected pair identifies the revision and item. A result absent in both
+revisions creates two gaps and no invented change. `compared_items` counts the observed union. Inspect `missing`, `unexpected` and `unmapped` even if `affected` is empty.
+Only map observed IDs. Resolve legitimate additions and removals against the issue schedule.
+The workbook repeats each result once per reference per side, or shows a placeholder.
+Filter differences to locate changes, including a new governing run with unchanged discharge.
+
+Only use a successful inventory hash when its scope matches the reviewed dependency.
+Blank means unknown. A digest cannot prove layer selection or model use. In this example,
+the activation change remains visible alongside both missing hashes. Compare the two
+sheets independently. Neither attributes result changes to a particular input.
+For project adoption follow [the separate evidence checks](https://github.com/phantom-branch/improvement-opportunities/issues/64).
+The synthetic checks in tests/functions/test_dependency_revisions.py and test_result_revisions.py
+exercise coverage, provenance, report links and workbook read-back.
 
 ## Run the combined assessment
 

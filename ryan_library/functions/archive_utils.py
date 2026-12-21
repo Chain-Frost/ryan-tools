@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -15,10 +16,14 @@ from pathlib import Path
 from typing import Literal
 
 
+def _archive_staging_prefix(archive: Path) -> str:
+    return f".{archive.name}.staging-"
+
+
 @contextmanager
 def _archive_staging_directory(output_archive: Path) -> Generator[str, None, None]:
     """Stage beside the destination, inheriting Windows share permissions."""
-    prefix = f".{output_archive.name}.staging-"
+    prefix = _archive_staging_prefix(output_archive)
     if os.name != "nt":
         with tempfile.TemporaryDirectory(prefix=prefix, dir=output_archive.parent) as directory:
             yield directory
@@ -59,6 +64,48 @@ def archive_path_for_folder(folder: Path) -> Path:
         msg = f"Cannot name an archive for a filesystem root: {folder}"
         raise ValueError(msg)
     return folder.with_name(f"{folder.name}.7z")
+
+
+def plan_folder_archives(folders: Sequence[Path]) -> dict[Path, Path]:
+    """Return sibling archive paths in input order, rejecting aliased destinations.
+
+    The caller selects the source folders. Resolve the parent only for
+    collision identity, preserving the supplied path spelling in the plan.
+    """
+    plan: dict[Path, Path] = {}
+    owners: dict[tuple[str, str], Path] = {}
+    for folder in dict.fromkeys(folders):
+        destination = archive_path_for_folder(folder)
+        identity = (str(destination.parent.resolve()).casefold(), destination.name.casefold())
+        if (previous := owners.get(identity)) is not None:
+            msg = (
+                f"Multiple selected folders would publish to the same archive: {previous} and {folder} -> {destination}"
+            )
+            raise ValueError(msg)
+        owners[identity] = folder
+        plan[folder] = destination
+    return plan
+
+
+def staged_archive_output_size(archive: Path, *, started_at: float) -> int:
+    """Measure new staging output, including 7-Zip temporary volume files."""
+    prefix = _archive_staging_prefix(archive)
+    total = 0
+    try:
+        for directory in archive.parent.iterdir():
+            if not directory.name.startswith(prefix):
+                continue
+            try:
+                if directory.stat().st_mtime < started_at:
+                    continue
+                for path in directory.iterdir():
+                    if path.is_file() and path.name.startswith(archive.name):
+                        total += path.stat().st_size
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return total
 
 
 def _existing_archive_artifact(archive: Path) -> Path | None:
@@ -105,6 +152,7 @@ def _run_7zip_to_stage(
     max_part_size_bytes: int | None,
     zip_format: bool,
     show_progress: bool,
+    input_directory: Path | None,
 ) -> None:
     volume_switch = [] if max_part_size_bytes is None else [f"-v{max_part_size_bytes}b"]
     command = [
@@ -115,11 +163,11 @@ def _run_7zip_to_stage(
         "-mmt=on" if zip_format else "-mmt=1",
         *(["-bsp1"] if zip_format and show_progress else []),
         *volume_switch,
-        str(staged_archive),
+        str(staged_archive.absolute()),
         *(str(value) for value in inputs),
         *exclusions,
     ]
-    result = subprocess.run(command, capture_output=not zip_format, text=True, check=False)
+    result = subprocess.run(command, cwd=input_directory, capture_output=not zip_format, text=True, check=False)
     if result.returncode != 0:
         diagnostic = (result.stderr or "").strip() or (result.stdout or "").strip() or "see console output"
         msg = f"7z exit code {result.returncode}: {diagnostic}"
@@ -163,6 +211,34 @@ def _staged_archive_outputs(
             msg = f"Archive volume exceeds the size limit: {output}"
             raise RuntimeError(msg)
     return outputs
+
+
+def _verify_7zip_members(executable: Path, archive: Path, expected: set[str]) -> None:
+    """Compare the staged archive's technical listing to the source inventory."""
+    result = subprocess.run(
+        [str(executable), "l", "-spd", "-slt", "-ba", "-sccUTF-8", str(archive.absolute())],
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or result.stdout.strip()
+        msg = f"Could not list staged 7-Zip archive (exit code {result.returncode}): {detail}"
+        raise RuntimeError(msg)
+    members = [
+        line.removeprefix("Path = ").replace(os.sep, "/")
+        for line in result.stdout.split("\n")
+        if line.startswith("Path = ")
+    ]
+    actual = set(members)
+    if actual != expected or len(actual) != len(members):
+        missing = min(expected - actual, default=None)
+        unexpected = min(actual - expected, default=None)
+        msg = (
+            f"Staged 7-Zip members do not match the source selection (expected {len(expected)}, "
+            f"listed {len(members)}, first missing {missing!r}, first unexpected {unexpected!r})"
+        )
+        raise RuntimeError(msg)
 
 
 def _validated_volume_limit(max_part_size_gib: int | None, max_part_size_bytes: int | None) -> int | None:
@@ -231,6 +307,8 @@ def create_7zip_archive(
     max_part_size_gib: int | None = None,
     max_part_size_bytes: int | None = None,
     show_progress: bool = False,
+    expected_members: set[str] | None = None,
+    input_directory: Path | None = None,
 ) -> tuple[Path, ...]:
     """Create complete archive/volumes in owned staging and publish without overwrite.
 
@@ -240,10 +318,14 @@ def create_7zip_archive(
     set requiring operator inspection; publishing several files is not atomic.
     A .zip destination preserves ZIP format, automatic threading, streamed
     diagnostics and the original single-volume .zip naming convention. Supply
-    at most one volume-size option.
+    at most one volume-size option. If supplied, the expected member paths
+    use forward slashes and are checked before any output is published.
+    Relative inputs use the optional input directory as their base.
     """
     max_part_size_bytes = _validated_volume_limit(max_part_size_gib, max_part_size_bytes)
     zip_format = output_archive.suffix.casefold() == ".zip"
+    if input_directory is not None and executable.parent != Path():
+        executable = executable.absolute()
 
     if existing := _existing_archive_artifact(output_archive):
         msg = f"Output archive already exists: {existing}"
@@ -272,6 +354,7 @@ def create_7zip_archive(
                 max_part_size_bytes=max_part_size_bytes,
                 zip_format=zip_format,
                 show_progress=show_progress,
+                input_directory=input_directory,
             )
             stages = _staged_archive_outputs(
                 staged_archive,
@@ -279,6 +362,8 @@ def create_7zip_archive(
                 destination=output_archive,
                 max_part_size_bytes=max_part_size_bytes,
             )
+            if expected_members is not None:
+                _verify_7zip_members(executable, stages[0], expected_members)
 
             if existing := _existing_archive_artifact(output_archive):
                 msg = f"Output archive already exists: {existing}"
@@ -333,11 +418,48 @@ class FolderCompressionResult:
     message: str = ""
 
 
+def _folder_members(folder: Path, exclusions: Sequence[str]) -> set[str]:
+    """Inventory the paths matched by the folder wrapper's 7-Zip selection."""
+    flags = re.IGNORECASE if os.name == "nt" else 0
+    selectors: list[tuple[re.Pattern[str], bool, bool]] = []
+    for exclusion in exclusions:
+        switch, pattern = exclusion.split("!", 1)
+        # 7-Zip supports * and ? wildcards, and treats brackets literally.
+        normalized = Path(pattern).as_posix()
+        wildcard = re.escape(normalized).replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
+        selectors.append(
+            (re.compile(wildcard, flags), switch == "-xr" and "/" not in normalized, pattern.endswith(("/", os.sep)))
+        )
+
+    expected: set[str] = set()
+    pending = [folder]
+    while pending:
+        directory = pending.pop()
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                path = directory / entry.name
+                relative = path.relative_to(folder).as_posix()
+                is_directory = entry.is_dir(follow_symlinks=False)
+                if any(
+                    (is_directory or not directories_only) and pattern.fullmatch(entry.name if recursive else relative)
+                    for pattern, recursive, directories_only in selectors
+                ):
+                    continue
+                if "\r" in entry.name or "\n" in entry.name:
+                    msg = f"Cannot verify a 7-Zip member name containing a line break: {str(path)!r}"
+                    raise ValueError(msg)
+                expected.add(relative)
+                if is_directory:
+                    pending.append(path)
+    return expected
+
+
 def compress_folder_7zip(job: FolderCompressionJob) -> FolderCompressionResult:
     """Compress one directory, retaining its original on failure.
 
     Dotted folder names keep their entire name before .7z; inputs are never
     deleted, and existing archive/volume destinations are not overwritten.
+    All selected members must be present in staging before publication.
     """
     archive = archive_path_for_folder(job.folder)
     if existing := _existing_archive_artifact(archive):
@@ -353,9 +475,11 @@ def compress_folder_7zip(job: FolderCompressionJob) -> FolderCompressionResult:
         outputs = create_7zip_archive(
             executable=job.executable,
             output_archive=archive,
-            inputs=[f"{job.folder}\\*"],
+            inputs=["*"],
             exclusions=exclusions,
             max_part_size_gib=job.max_part_size_gib,
+            expected_members=_folder_members(job.folder, exclusions),
+            input_directory=job.folder,
         )
     except (OSError, RuntimeError, ValueError) as exc:
         return FolderCompressionResult(job.folder, archive, "ERROR", str(exc))

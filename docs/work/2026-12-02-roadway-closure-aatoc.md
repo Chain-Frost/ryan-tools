@@ -2,13 +2,30 @@
 
 ## Current delivery status — 2026-12-20
 
-**Status:** Merged bounded calculations; additional formats/site input open.
+**Status:** CSV and verified PO snapshot input merged. Site-specific adoption remains open.
 
 **Next review:** 2027-01-03 or when the specified evidence or owner decision becomes available.
 
 #377/#379/#380/#381 formally merged via #387 at `3c97400c`; #92 closed. Preserve legacy sampled default, actual source-health and incomplete/censored protections. #249 remains open for additional formats; local thresholds, tail and trafficability choices require explicit site inputs, not inferred defaults.
 
-The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+The current snapshot contract follows. Earlier planning and acceptance records are retained as history.
+
+### Verified PO Parquet snapshot input (#249)
+
+The interval wrapper can read a trusted PO Parquet snapshot using
+`--po-parquet-snapshot` or the editable `PO_PARQUET_SNAPSHOT` setting.
+The native-CSV workflow remains the default. Source freshness, loaded-member
+integrity, original source provenance and PO processor health are required.
+Interval and explicit annualisation policies, including declared cohort
+completeness, use the same calculations and protected publication as native
+input. See the [TUFLOW wrapper guide](../../ryan-scripts/TUFLOW-python/README.md#pomm-peak-and-closure-duration-dashboards).
+
+The copied wrapper was exercised on the native TUFLOW tutorial example using
+both input routes. Stale and partially rejected snapshots, and mixed input
+options, were exercised separately. [#444](https://github.com/Chain-Frost/ryan-tools/pull/444) merged.
+An installed combined wheel reproduced six Module 09 events and seven intervals from the same six PO
+files. The CSV and snapshot routes produced byte-identical CSV and Parquet reports. Trafficability,
+frequency and tail choices remain under the existing project acceptance gates.
 
 ## Historical evidence (prior checkpoints)
 

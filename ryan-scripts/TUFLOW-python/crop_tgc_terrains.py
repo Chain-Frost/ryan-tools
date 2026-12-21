@@ -23,7 +23,7 @@ from __future__ import annotations
 # pyright: reportCallIssue=false, reportGeneralTypeIssues=false
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-12-02.1"
+WRAPPER_VERSION = "2026-12-21.1"
 
 TGC = Path("model/GEOM_01.tgc")
 SCENARIO = "EXG"
@@ -43,7 +43,7 @@ import re
 import sys
 from collections.abc import Sequence
 from dataclasses import asdict
-from typing import Any, cast
+from typing import Any
 
 from pytuflow import TGC as PyTuflowTGC
 from pytuflow import Context
@@ -108,7 +108,18 @@ def resolve_terrain_layers(tgc_path: Path, scenario: str) -> list[TerrainLayer]:
             )
             raise ValueError(message)
         run_input = build_input.context(context=context)
-        references = cast(tuple[Any, ...], tuple(run_input.file_references))
+        file_references = getattr(run_input, "file_references", None)
+        if file_references is None:
+            message = (
+                "Incompatible PyTUFLOW build: terrain cropping requires InputRunState.file_references. "
+                "From the Ryan Tools repository root, use the same Python interpreter to run "
+                "'python -m pip install --force-reinstall --no-deps -r repo-scripts/pytuflow-requirement.txt', "
+                "then verify the installed wheel provenance with "
+                "'python repo-scripts/vendor_pytuflow_wheel.py --installed'. "
+                "Different builds can report the same version."
+            )
+            raise RuntimeError(message)
+        references: tuple[Any, ...] = tuple(file_references)
         if not references:
             message = f"Line {run_input.line_number} has no resolved raster reference: {run_input.rhs}"
             raise ValueError(message)

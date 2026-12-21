@@ -595,3 +595,24 @@ def test_mean_and_max_jobs_use_result_type_nodata_policy(tmp_path: Path) -> None
 
         max_jobs = discover_max_jobs(mean_jobs=mean_jobs, output_root=tmp_path / "output")
         assert max_jobs[0][0].nodata_policy == expected_policy
+
+
+@pytest.mark.parametrize("internal", [True, False])
+@pytest.mark.parametrize("reverse", [True, False])
+def test_max_excludes_masked_contributors_independently(tmp_path: Path, internal: bool, reverse: bool) -> None:
+    first, second, output = (tmp_path / name for name in ("first.tif", "second.tif", "maximum.tif"))
+    _write_raster(first, [100, 103, 200, NODATA, 100, NODATA, -1, -3, NODATA])
+    _write_raster(second, [100.125, 102.75, 200, 40, NODATA, NODATA, -7, -5, NODATA])
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=internal):
+        writer = cast("_RasterWriter", rasterio.open(first, "r+"))
+        try:
+            # The last pixel is marked valid but still contains numeric NoData.
+            writer.write_mask(np.array([[255, 0, 255, 0, 0, 0, 0, 255, 255]], dtype=np.uint8))
+        finally:
+            writer.close()
+    assert first.with_suffix(".tif.msk").exists() != internal
+
+    inputs = [str(first), str(second)]
+    raster_operations.compute_max(inputs[::-1] if reverse else inputs, str(output))
+
+    np.testing.assert_array_equal(_read_raster(output), [[100.125, 102.75, 200, 40, NODATA, NODATA, -7, -3, NODATA]])

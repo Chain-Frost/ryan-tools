@@ -13,7 +13,7 @@ from pathlib import Path
 
 # ==============================================================================
 # WRAPPER IDENTITY
-WRAPPER_VERSION = "2026-11-07.2"
+WRAPPER_VERSION = "2026-12-21.1"
 
 # EDITABLE DEFAULTS
 DEFAULT_INPUT = Path()
@@ -87,8 +87,19 @@ def main(
 
     for error in summary.errors:
         logger.error("{}", error)
+    for output in summary.skipped_outputs:
+        logger.warning(
+            "Skipped existing output (unchecked): {} | source: {} | layer: {}",
+            output.destination,
+            output.source,
+            output.layer if output.layer is not None else "all layers",
+        )
+    if summary.skipped:
+        logger.warning(
+            "Verify the skipped outputs against the source before delivery, or rerun into a fresh directory."
+        )
     logger.success(
-        "Finished: {} outputs converted, {} skipped, {} errors.",
+        "Finished: {} outputs converted, {} skipped unchecked, {} errors.",
         summary.converted,
         summary.skipped,
         len(summary.errors),

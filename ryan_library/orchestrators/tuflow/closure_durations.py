@@ -2,7 +2,7 @@
 """Orchestrator for computing closure durations from TUFLOW PO processors.
 
 This script:
-1. Loads PO files via the TUFLOW processors (`bulk_read_and_merge_tuflow_csv`).
+1. Loads native PO CSVs or, in interval mode, a verified PO Parquet snapshot.
 2. Optionally filters locations using `ProcessorCollection`.
 3. Calculates exceedance durations per threshold and location.
 4. Summarises results (median/mean stats) and exports Excel/Parquet artefacts.
@@ -28,6 +28,7 @@ from ...functions.tuflow.closure_durations_functions import (
     calculate_threshold_durations,
     collect_po_data,
     summarise_results,
+    validate_sampled_thresholds,
 )
 from ...functions.tuflow.roadway_closure_reports import POIntervalOptions, build_po_interval_tables
 from ...functions.tuflow.tuflow_common import (
@@ -56,6 +57,7 @@ def run_closure_durations(
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
     interval_options: POIntervalOptions | None = None,
+    po_parquet_snapshot: Path | None = None,
 ) -> bool:
     """Process PO closure durations with a dashboard that lasts through export.
 
@@ -63,12 +65,20 @@ def run_closure_durations(
     publication batch. Shared per-file outcomes prevent publication of a partial
     input population; hydraulic validity is owned by the processor contract.
     Explicit interval_options selects a separate interval/annualisation report.
+    A Parquet snapshot replaces CSV discovery in interval mode. Trust only
+    snapshots from the PO collection writer and retain the original native files
+    for the existing source-freshness verification.
     """
+    if po_parquet_snapshot is not None and (paths is not None or interval_options is None):
+        msg = "A PO Parquet snapshot requires interval mode and replaces native CSV paths"
+        raise ValueError(msg)
     if paths is None:
         paths = [Path.cwd()]
     if thresholds is None:
         values: set[int] = set(list(range(1, 10)) + list(range(10, 100, 2)) + list(range(100, 2100, 10)))
         thresholds = [float(v) for v in values]
+    if interval_options is None:
+        validate_sampled_thresholds(thresholds)
     normalized_locations = BaseProcessor.normalize_locations(locations=allowed_locations)
     batch_progress = FileBatchProgress()
     dashboard = LiveWorkflowDashboard(
@@ -87,6 +97,13 @@ def run_closure_durations(
     ) as log_queue:
         with dashboard, log_queue.drain_console_on_exit():
             try:
+                if po_parquet_snapshot is not None and interval_options is not None:
+                    dashboard.set_phase("Restoring PO snapshot")
+                    snapshot = _read_po_snapshot(po_parquet_snapshot)
+                    _run_interval_report(
+                        snapshot, normalized_locations, data_type, interval_options, export_mode, dashboard
+                    )
+                    return True
                 dashboard.set_phase("Discovering")
                 collection: ProcessorCollection = bulk_read_and_merge_tuflow_csv(
                     paths_to_process=list(paths),
@@ -116,6 +133,22 @@ def run_closure_durations(
                 logger.exception("Closure duration workflow failed during processing or export.")
                 dashboard.finish(outcome="FAILED", detail="processing or export failed")
                 raise
+
+
+def _read_po_snapshot(directory: Path) -> ProcessorCollection:
+    # Restore all PO processors before selection so it cannot conceal unhealthy inputs.
+    collection = ProcessorCollection.from_parquet(directory, data_types=("PO",))
+    if not collection.processors:
+        msg = f"PO Parquet snapshot has no PO processors: {directory}"
+        raise ValueError(msg)
+    if any(
+        not {"path", "directory_path"}.issubset(processor.df.columns)
+        for processor in collection.processors
+        if not processor.df.empty
+    ):
+        msg = f"PO Parquet snapshot must retain original source path and directory columns: {directory}"
+        raise ValueError(msg)
+    return collection
 
 
 def _run_sampled_report(

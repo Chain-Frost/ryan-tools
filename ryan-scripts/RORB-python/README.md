@@ -2,6 +2,42 @@
 
 The RORB folder contains standalone or library-backed utilities for RORB storm data, hydrographs, calibration, and model results. Scripts retain their individual input/output contracts. See the [script selection guide](../README.md).
 
+## Ensemble plotting
+
+[plot_ensemble_results.py](plot_ensemble_results.py) reduces each selected
+run to a peak and, optionally, the span from first to last exceedance.
+Supply a stable `RunID` for independent runs with the same model, location,
+method, climate, AEP, duration and temporal pattern. Existing single-run
+groups without that column remain supported. Missing grouping values,
+blank run identifiers and repeated times within a group are rejected before
+plotting. Without identifiers, independent runs with disjoint clocks cannot
+be distinguished. The closure span includes gaps between exceedances.
+
+## Peak summaries and hydrographs
+
+The normal Ryan Tools installation includes PyRORB. Both scripts use its
+[readers](../../ryan_library/functions/RORB/README.md) for recognised RORBWin reports.
+The reader limit is 32 MiB per file. Check the diagnostics and file counts when combining
+runs. An invalid run table or hydrograph data series is skipped as a unit so that a missing
+row cannot silently change a median or a plotted series.
+
+- [rorb-peaks_v2.py](rorb-peaks_v2.py) scans beneath its own folder and writes
+  `processed_output.csv` there. PyRORB reads native batch summaries. Ryan Tools groups by
+  printed duration and frequency, keeping EY and percent labels distinct. For each site
+  it selects the upper middle peak and its temporal pattern (sixth in ascending order
+  for ten patterns). This is a reporting convention specific to this script. Missing
+  routing parameters stay absent. Extracts without the batch banner still use the
+  historical fixed marker and double-space layout.
+- [hydrograph_extract_rorb_csv.py](hydrograph_extract_rorb_csv.py) uses the PyRORB
+  hydrograph records directly because the closure-analysis adapter drops `Inc`.
+  It preserves each source increment and time in hours. Filename filters, series selection,
+  Excel export and plotting remain local. The historical two-line project preambles and
+  nonstandard headings still use pandas. Use `--input-directory PATH --no-pause` for
+  a headless run with the configured selections.
+
+Copies run without PyRORB use the older parsing rules and lack the native reader checks.
+Use the normal installation for validated inputs.
+
 ## RORB command-line calibration
 
 [rorb_calibrate.py](rorb_calibrate.py) is a maintained **standalone, locally validated prototype** generalised from an older Pilgangoora parameter-sweep script. It requires a locally installed and licensed version of RORB_CMD.exe; RORB_CMD is **not** distributed with ryan-tools. The original project .catg/.stm files and results are not committed.
@@ -196,6 +232,39 @@ final zero for non-standard filenames, only after reviewing the CSV. No other
 rainfall values are silently removed. Inputs with negative depths, a nonzero
 time-zero value, non-uniform steps or mismatched named durations are rejected.
 
+### Import a PyRORB STEPPED export
+
+Use the original CSV written by PyRORB's `export_tuflow_rainfall` with
+`kind="gross"`. Its `Time_hours` header identifies elapsed hours and the
+selected `Catchment_mm` or `Subarea_<label>_mm` column contains millimetres
+assigned to the interval ending at each timestamp. Select a single column
+whose rainfall is appropriate across the whole model. The converter applies
+the same depth spatially everywhere in the RORB storm.
+
+Verify gross rainfall against the source and export receipt before passing
+`--gross-rainfall` (Python API `gross_rainfall=True`). Gross and excess
+exports share the same headers. RORB applies the receiving model's configured
+losses to the imported gross rainfall. Keep the source and receipt with the
+approved event's AEP, duration, temporal pattern, climate scenario and loss
+convention. Supply the event's model and output filename explicitly if the
+source path and column do not provide them.
+
+When a `Time_hours` CSV ends dry and its filename does not encode the storm
+duration, compare the ending timestamp with the approved duration and check
+`trailing_zero_added` on the export receipt. Use `--terminal-zero drop` for
+an added dry tail or `--terminal-zero keep` for a dry last storm interval.
+For example, the following command preflights a verified 60-minute gross
+export with an added zero after the event.
+
+```powershell
+py -3.14 tuflow_bc_to_rorb_stm.py gross.csv --column Catchment_mm --gross-rainfall --terminal-zero drop --model-name QA --output-name Storm_QA_01p_60m_tp07.stm --dry-run --no-pause
+```
+
+Use the same column through `--column-template` in batch mode. Apply
+`--gross-rainfall` only to a batch whose selected exports are verified gross.
+
+### Simulation horizon
+
 The default `--run-increments` is **200**, matching RORBwin 6.52's documented
 simulation default. This **does not guarantee** the computed runoff hydrograph
 recedes within that period. Increase it after checking the model runoff tail.
@@ -229,6 +298,12 @@ still supports the original no-argument editable row-range batch and `*_Rainfall
 presentation output with source/row metadata. Its legacy initial-bin combination and
 coercion of malformed numbers to zero are retained for compatibility only. **Do not use
 those presentation CSVs as qualified TUFLOW STEPPED boundaries.**
+
+For example, three printed subarea depths of 3, 0.25 and 1.25 mm starting at 0.250 h
+with 0.125 h increments produce different clocks. The presentation combines the first
+two values at 0.375 h and ends at 0.625 h. The boundary writes 3 mm at 0.375 h,
+0.25 mm at 0.500 h and 1.25 mm at 0.625 h, then a zero at 0.750 h. PyRORB requires
+a complete valid section for this export and rejects malformed depths.
 
 For a new metric boundary, use the published PyRORB exporter explicitly with a release that provides
 the canonical `pyrorb` import namespace and this API:
