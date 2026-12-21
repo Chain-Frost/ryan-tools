@@ -17,8 +17,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, TypeAlias
 
-from loguru import logger
-
 from ...classes.tuflow_string_classes import TuflowStringParser
 from ...functions.tuflow.asc_to_asc_raster_operations import MeanValueMethod, NodataPolicy, source_output_paths
 from ...functions.tuflow.asc_to_asc_runner import RasterOperationJob
@@ -444,7 +442,6 @@ def run_stat_then_max_workflow(
     if style_source and not write_source:
         print("ERROR: duration styling requires source raster output")
         return 1
-    logger.disable("ryan_library")
     try:
         rasters: list[ParsedRaster] = discover_rasters(
             search_root=search_root,
