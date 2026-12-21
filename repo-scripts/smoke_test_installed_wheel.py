@@ -21,6 +21,7 @@ import culvert_solver
 import numpy as np
 import run_hy8
 from mcp.server.mcpserver.exceptions import ToolError
+from smoke_test_installed_rorb import check_installed_rorb_readers, require_installed_below
 
 import ryan_library
 import vendor
@@ -31,35 +32,6 @@ from ryan_library.mcp.installed_scripts import available_wrappers, copy_wrapper
 from ryan_library.mcp.registry import WorkflowRegistry
 from ryan_library.mcp.server import REGISTRY as SERVER_REGISTRY
 from ryan_library.mcp.server import list_workflows, mcp
-
-
-def _require_installed_below(module_file: str | None, expected_root: Path, package: str) -> None:
-    """Require an imported package to resolve below the isolated install root."""
-    if module_file is None or not Path(module_file).resolve().is_relative_to(expected_root):
-        msg = f"{package} resolved outside the expected install root: {module_file}"
-        raise RuntimeError(msg)
-
-
-def _check_installed_rorb_readers(expected_root: Path) -> None:
-    """Verify the six compatibility modules and canonical dependency are installed together."""
-    version = importlib.metadata.version("pyrorb")
-    for module_name in (
-        "associations",
-        "output_reader",
-        "parameter_reader",
-        "reader_types",
-        "readers",
-        "result_readers",
-    ):
-        legacy = importlib.import_module(f"ryan_library.functions.RORB.{module_name}")
-        canonical = importlib.import_module(f"pyrorb.rorb_readers.{module_name}")
-        _require_installed_below(legacy.__file__, expected_root, legacy.__name__)
-        _require_installed_below(canonical.__file__, expected_root, canonical.__name__)
-        names = [name for name in vars(legacy) if not name.startswith("_")]
-        if not names or any(getattr(legacy, name) is not getattr(canonical, name) for name in names):
-            msg = f"Installed RORB compatibility exports differ from canonical PyRORB: {module_name}"
-            raise RuntimeError(msg)
-    print(f"Installed PyRORB {version} reader origin and compatibility exports verified.")
 
 
 def _check_installed_import_isolation(expected_root: Path) -> None:
@@ -507,10 +479,10 @@ def main(argv: list[str] | None = None) -> int:
             ("vendor", vendor.__file__),
             ("vendor.simil", vendor_simil.__file__),
         ):
-            _require_installed_below(module_file, expected_root, package)
+            require_installed_below(module_file, expected_root, package)
 
         _check_installed_import_isolation(expected_root)
-        _check_installed_rorb_readers(expected_root)
+        check_installed_rorb_readers(expected_root)
 
     resources = importlib.resources.files("ryan_library.resources")
     for relative_path in (

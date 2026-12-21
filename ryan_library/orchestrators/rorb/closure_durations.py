@@ -16,6 +16,7 @@ from pandas import DataFrame
 
 from ...functions.loguru_helpers import LogQueue, finish_worker_pool, setup_logger, worker_initializer
 from ...functions.pandas.median_calc import median_stats as median_stats_func
+from ...functions.RORB._pyrorb import require_result_readers
 from ...functions.RORB.read_rorb_files import analyze_hydrograph, find_batch_files, parse_batch_output
 
 
@@ -183,6 +184,7 @@ def run_closure_durations(
         msg = "At least one threshold is required"
         raise ValueError(msg)
 
+    require_result_readers()
     with setup_logger(console_log_level=log_level) as log_queue:
         batch_df: DataFrame = _collect_batch_data(paths=search_paths)
         if batch_df.empty:

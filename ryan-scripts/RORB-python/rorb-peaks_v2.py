@@ -35,11 +35,15 @@ def _inline_losses(line: str, parameters: dict[str, float]) -> None:
 
 def _batch_table(content: bytes, path: Path) -> _PeakTable | None:
     """Use the validated native table without normalising printed group labels."""
-    if find_spec("pyrorb") is None:
+    if find_spec("pyrorb") is None and find_spec("runoff_routing") is None:
         print(f"Warning: {path}: install pyrorb for validation. Using unvalidated legacy parsing.", file=sys.stderr)
         return _legacy_table(content.decode("latin1").splitlines())
 
-    from pyrorb.rorb_readers.readers import MAX_FILE_BYTES, read_rorb_bytes
+    try:
+        from pyrorb.rorb_readers.readers import MAX_FILE_BYTES, read_rorb_bytes
+    except ImportError as exc:
+        message = "Upgrade PyRORB for RORB batch reading: python -m pip install --upgrade pyrorb"
+        raise ImportError(message) from exc
 
     if len(content) > MAX_FILE_BYTES:
         print(f"Skipping {path}: exceeds PyRORB's {MAX_FILE_BYTES}-byte reader limit.", file=sys.stderr)

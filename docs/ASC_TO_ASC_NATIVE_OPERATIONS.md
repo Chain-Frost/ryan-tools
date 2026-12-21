@@ -148,8 +148,11 @@ The five jobs use the same explicitly chosen policy, not elevation-specific
 TP statistics defaults. Under zero, invalid cells contribute zero only when
 at least one input is valid; all-invalid cells remain NoData. Under exclude,
 the maximum uses only valid inputs and leaves all-invalid cells as NoData.
-Both explicit policies use a NaN output sentinel to preserve finite valid
-values, including zero and negative values. The library and TP workflows
+The default `require_all` policy requires valid values from every input.
+Original-run jobs always use a NaN output sentinel so a finite result can
+remain valid even if it equals another input's NoData sentinel. Configured
+searches retain their native sentinel under `require_all` ([#483](https://github.com/Chain-Frost/ryan-tools/issues/483)).
+The manifest records the sentinel for each job. The library and TP workflows
 retain their default output sentinel. The workflow applies no
 TP/duration grouping or implicit resampling. Row normalization is independently
 opt-in, and all resource options from the ensemble wrappers are available.

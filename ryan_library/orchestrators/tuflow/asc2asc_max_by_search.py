@@ -184,7 +184,7 @@ def _discover_jobs(
                 output_file=output_file,
                 nodata_policy=nodata_policy,
                 normalize_raster_row_direction=normalize_raster_row_direction,
-                output_nodata_nan=nodata_policy != "require_all",
+                output_nodata_nan=search.original_result_type is not None or nodata_policy != "require_all",
                 write_source=write_source,
             )
         )
@@ -307,11 +307,12 @@ def run_max_workflow(
         print(f"ERROR: {error}")
         return 1
 
+    output_nodata = ["NaN" if job.output_nodata_nan else "native default" for job in jobs]
     manifest = {
         "input_root": str(search_root.absolute()),
         "output_root": str((output_root or search_root).absolute()),
         "nodata_policy": nodata_policy,
-        "output_nodata": "NaN" if jobs[0].output_nodata_nan else "native default",
+        "output_nodata": output_nodata[0] if len(set(output_nodata)) == 1 else "per job",
         "normalize_raster_row_direction": normalize_raster_row_direction,
         "workers": plan.workers,
         "cache_mb": cache_mb,
@@ -325,10 +326,11 @@ def run_max_workflow(
                 "input_glob": search.input_glob,
                 "original_result_type": search.original_result_type,
                 "output": str(job.output_file),
+                "output_nodata": sentinel,
                 "input_count": len(job.input_files),
                 "inputs": [str(path) for path in job.input_files],
             }
-            for search, job in zip(searches, jobs, strict=True)
+            for search, job, sentinel in zip(searches, jobs, output_nodata, strict=True)
         ],
     }
     manifest_text = json.dumps(manifest, indent=2)

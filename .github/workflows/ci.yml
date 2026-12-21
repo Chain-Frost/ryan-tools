@@ -29,6 +29,7 @@ jobs:
     outputs:
       full: ${{ steps.scope.outputs.full }}
       has_types: ${{ steps.scope.outputs.type_files != '[]' }}
+      nested_storm_compatibility: ${{ steps.nested-storm-scope.outputs.run }}
       runtime_versions: ${{ steps.runtime-matrix.outputs.versions }}
     steps:
       - name: Checkout repository with comparison history
@@ -57,6 +58,28 @@ jobs:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || format('{0}^', github.sha) }}
           CI_SCOPE_PATH: ${{ runner.temp }}/ci-scope.json
         run: python repo-scripts/ci_scope.py
+
+      - name: Select nested storm Shapely compatibility coverage
+        id: nested-storm-scope
+        if: steps.scope.outputs.full != 'false'
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || format('{0}^', github.sha) }}
+          COMPARISON_AVAILABLE: ${{ steps.scope.outputs.comparison_available }}
+        run: |
+          if [[ "$EVENT_NAME" != workflow_dispatch && "$COMPARISON_AVAILABLE" == true ]] &&
+             git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- \
+               .github/workflows/ci.yml pyproject.toml \
+               repo-scripts/ci-test-requirements.txt repo-scripts/pytuflow-requirement.txt \
+               ryan_library/functions/hydrology \
+               ryan_library/orchestrators/hydrology/nested_storm_batch.py \
+               ryan-scripts/hydrology-python/generate_nested_storms.py \
+               tests/functions/hydrology/test_nested_storm_batch.py tests/functions/hydrology/fixtures/arr_cached; then
+            echo 'run=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Select supported runtime qualification matrix
         id: runtime-matrix
@@ -478,6 +501,28 @@ jobs:
             tests/orchestrators/tuflow/test_tuflow_culverts_finite_216.py `
             tests/orchestrators/tuflow/test_tuflow_culverts_mean.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run nested storm batch compatibility tests with Shapely 2.2.0 and 2.0.7
+        # Reuse the hosted environment after the full default-dependency suite.
+        if: matrix.suite == 'general' && matrix.python-version == '3.11' && needs.fast-checks.outputs.nested_storm_compatibility == 'true'
+        shell: pwsh
+        run: |
+          $deprecation = "error:The 'shapely.ops.transform()' function is deprecated:DeprecationWarning"
+          foreach ($version in @('2.2.0', '2.0.7')) {
+            $packages = @("shapely==$version")
+            if ($version -eq '2.0.7') {
+              # GeoPandas 1.2 requires Shapely 2.1 or later.
+              $packages += 'geopandas==1.1.4'
+            }
+            python -m pip install --only-binary=:all: @packages
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -m pip check
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -c "import h5py, shapely, sys; assert shapely.__version__ == sys.argv[1], shapely.__version__; print('Shapely', shapely.__version__)" $version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -m pytest -q -rs -W $deprecation tests/functions/hydrology/test_nested_storm_batch.py --junitxml="test-results/current/nested-storm-shapely-$version.xml"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Summarise test time by package
         if: always()

@@ -66,3 +66,9 @@ The explicit policy now writes NaN NoData. Styling runs only for the current
 successfully processed products, including complete statistics when no maximum
 can run. Tests reproduce both cases and check an existing withheld style remains
 untouched.
+
+The final sentinel correction also covers the original-run default policy,
+`require_all`. It keeps a valid zero when another input declares zero as
+NoData, and retains the legacy configured-search default tracked in
+[#483](https://github.com/Chain-Frost/ryan-tools/issues/483). Each planned job
+records its output NoData sentinel.
