@@ -79,7 +79,7 @@ use `--report-format legacy` or `run_project(config_path, report_format="legacy"
 The existing data_dictionary configuration controls only that legacy layout.
 The standalone native-report and batch exporters remain available.
 
-To regenerate a separate combined review workbook for an already completed
+To generate a separate combined review workbook from an already completed
 (sealed) source project, use:
 
 ```python
@@ -98,14 +98,18 @@ In a Python project workflow, pass the path returned by `run_project(config)`
 as the first argument. The second argument must be a new directory outside the
 sealed project. The original project remains unchanged, including its audit
 workbook; only the consolidated workbook is the combined review deliverable.
-The separate regeneration API is unchanged. Do not use it unnecessarily after a default consolidated run.
+To reproduce a previous comparison selection, pass the same reviewed `sites=`,
+event choices, radius and frequency basis to this API. It does not reload the
+project's regional-selection sidecar.
 
 Default comparisons use the native Pilbara inputs and confirmed typical-region
 evidence only. Supply reviewed `BatchSite` records with documented regional
 evidence for additional regions, using `comparison_sites=` in the project API or `sites=` in the separate export API. For separate export use optionally `methods=`,
 `aris=`, `nearby_km=`, and `basis=`. Site identifiers must exactly match the
 project, valid shared geometry values must agree, and held geometry cannot acquire region
-evidence. The JSON wrapper alone still uses native Pilbara-reviewed input; explicit non-Pilbara regional evidence and historical rainfall remain required. Default mode calculates applicable candidates; explicitly selected or
+evidence. The JSON wrapper supports the reviewed selection file described below.
+Non-Pilbara methods require their own regional evidence and, where applicable,
+qualified historical rainfall. Default mode calculates applicable candidates; explicitly selected or
 nearby comparisons remain comparison-only. No region is inferred from a
 coordinate or missing metadata. Do not set an event basis without evidence.
 
@@ -133,6 +137,7 @@ The consolidated output includes a SHA-256 manifest; all original source
 artifacts remain authoritative. Native desktop Excel, supported Windows
 runtimes and independent engineering acceptance remain separate gates. No design
 flow is automatically adopted.
+
 ### Reviewed regional selection (Step 3)
 
 For the default consolidated project workflow, add the optional `regional_selection`
@@ -203,4 +208,3 @@ and optional Pilbara RFFP diagnostics remain separate from the 32 local variants
 Existing held screening traces are not automatically converted into calculated
 flows: conflicting records fail closed. Until actual study-region polygon evidence
 is reviewed, no automatic geographic assignment from a centroid is performed.
-

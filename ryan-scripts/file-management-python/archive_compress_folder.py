@@ -6,7 +6,9 @@ with native 7-Zip `-xr!` arguments. Existing archives are skipped (never
 overwritten). Input folders are not deleted.
 Dotted source names retain their entire name: `model.v1` becomes
 `model.v1.7z`, rather than colliding with `model.v2.7z`.
-Archives are staged beside their destination and no output is overwritten.
+Archives are staged beside their destination. The staged member paths must
+match the selected source contents before publication. Keep source folders
+stable during compression.
 Split-volume publication is not a multi-file atomic transaction; an abrupt
 process/machine failure can leave a partial volume set to inspect.
 Use ``--max-part-size-gib 5`` for upload-sized volumes or ``--dry-run`` to
@@ -31,7 +33,7 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 # Wrapper identity and editable project settings (CLI options override these)
 # ---------------------------------------------------------------------------
-WRAPPER_VERSION = "2026-12-20.1"
+WRAPPER_VERSION = "2026-12-21.1"
 
 DEFAULT_INPUT_PATHS: list[Path] = [Path.cwd()]
 DEFAULT_WORKING_DIRECTORY: Path | None = None  # None = first input directory

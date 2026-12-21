@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from pyrorb import rorb_codec
+from pyrorb.tuflow_rainfall import export_tuflow_rainfall
 
 from ryan_library.functions.RORB.storm_files import (
     ConversionError,
@@ -24,6 +25,122 @@ def rainfall_csv(path: Path, times: list[float], values: list[float]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(body, encoding="utf-8")
     return path
+
+
+@pytest.fixture
+def pyrorb_trial_out(tmp_path: Path) -> Path:
+    source = tmp_path / "trial.out"
+    source.write_text(
+        "RORBWin Output File\n"
+        "Program version 6.52\n"
+        "Vector file : trial.catg\n"
+        "Time increment (hours)= 0.25\n"
+        "Rainfall times: 0 4\n"
+        "Rainfall, mm, in time inc. following time shown\n"
+        " Time Sub-\n Catch Area\n Incs ment X\n\n"
+        "0 0 1\n1 5 2\n2 0 0\n3 3 1\n\n"
+        "Tot. 8 4\nPluvi. ref. no. 1\n\n"
+        "Rainfall-excess, mm, in time inc. following time shown\n"
+        " Time Sub-\n Catch Area\n Incs ment X\n\n"
+        "0 0 0\n1 2 2\n2 0 0\n3 0 0\n\n"
+        "Tot. 2 2\n\nRouting results:\n",
+        encoding="utf-8",
+    )
+    return source
+
+
+def test_pyrorb_raw_gross_export_preserves_clock_depth_and_interval_order(pyrorb_trial_out: Path) -> None:
+    csv_path = pyrorb_trial_out.with_suffix(".csv")
+    receipt = export_tuflow_rainfall(pyrorb_trial_out, csv_path, kind="gross", columns=("Subarea_X_mm", "Catchment_mm"))
+    assert receipt.trailing_zero_added
+    assert receipt.totals_mm == receipt.reported_totals_mm == (4, 8)
+    header, *rows = csv_path.read_text(encoding="utf-8").splitlines()
+    assert header == "Time_hours,Subarea_X_mm,Catchment_mm"
+    assert [[Decimal(cell) for cell in row.split(",")] for row in rows] == [
+        [0, 0, 0],
+        [Decimal("0.25"), 1, 0],
+        [Decimal("0.50"), 2, 5],
+        [Decimal("0.75"), 0, 0],
+        [1, 1, 3],
+        [Decimal("1.25"), 0, 0],
+    ]
+
+    with pytest.raises(ConversionError, match="requires confirmation of gross rainfall"):
+        read_rainfall_series(csv_path, "Catchment_mm", terminal_zero="drop")
+    with pytest.raises(ConversionError, match="use --terminal-zero keep or drop"):
+        read_rainfall_series(csv_path, "Catchment_mm", gross_rainfall=True)
+
+    series = read_rainfall_series(csv_path, "Catchment_mm", terminal_zero="drop", gross_rainfall=True)
+    assert series == RainfallSeries("Catchment_mm", 0.25, (0, 5, 0, 3))
+    assert series.depth_mm == 8
+    model = rorb_codec.parse_direct_design_stm(build_stm("QA", series).encode("utf-8")).model
+    assert model.timestep_hours == Decimal("0.25")
+    assert model.interval_depths_mm == (0, 5, 0, 3)
+    assert model.finish_increment == 4
+
+
+@pytest.mark.parametrize("dry_last", [False, True])
+def test_pyrorb_named_duration_distinguishes_tail_from_dry_last_interval(
+    pyrorb_trial_out: Path, dry_last: bool
+) -> None:
+    if dry_last:
+        content = pyrorb_trial_out.read_text(encoding="utf-8")
+        pyrorb_trial_out.write_text(content.replace("3 3 1", "3 0 0").replace("Tot. 8 4", "Tot. 5 3"), encoding="utf-8")
+    csv_path = pyrorb_trial_out.with_name("QA_RF_01.00p00060m.csv")
+    receipt = export_tuflow_rainfall(pyrorb_trial_out, csv_path, kind="gross", columns=("Catchment_mm",))
+    assert receipt.trailing_zero_added == (not dry_last)
+    expected = (0, 5, 0, 0 if dry_last else 3)
+    series = read_rainfall_series(csv_path, "Catchment_mm", gross_rainfall=True)
+    assert series.values == expected
+    assert series.depth_mm == sum(expected)
+    if dry_last:
+        unnamed = csv_path.rename(csv_path.with_name("trial.csv"))
+        series = read_rainfall_series(unnamed, "Catchment_mm", terminal_zero="keep", gross_rainfall=True)
+        assert series.values == expected
+
+
+def test_pyrorb_excess_export_cannot_supply_gross_confirmation(pyrorb_trial_out: Path) -> None:
+    csv_path = pyrorb_trial_out.with_name("excess.csv")
+    receipt = export_tuflow_rainfall(pyrorb_trial_out, csv_path, kind="excess", columns=("Catchment_mm",))
+    assert not receipt.trailing_zero_added
+    assert receipt.totals_mm == (2,)
+    assert csv_path.read_text(encoding="utf-8").splitlines()[0] == "Time_hours,Catchment_mm"
+    with pytest.raises(ConversionError, match="Verify the PyRORB export kind"):
+        read_rainfall_series(csv_path, "Catchment_mm", terminal_zero="keep")
+
+
+@pytest.mark.parametrize(
+    ("header", "column", "message"),
+    [
+        ("Time_minutes,Catchment_mm", "Catchment_mm", "No rainfall header"),
+        ("Time_hours,Time (minutes),Catchment_mm", "Catchment_mm", "Ambiguous rainfall time headers"),
+        ("Time_hours,Time [minutes],Catchment_mm", "Catchment_mm", "Ambiguous rainfall time headers"),
+        ("Time_hours,Catchment_mm\nTime (hours),Catchment_mm", "Catchment_mm", "multiple header rows"),
+        ("Time_hours,Catchment_mm,catchment_MM", "Catchment_mm", "Ambiguous or invalid rainfall column"),
+        ("Time_hours,Catchment_in", "Catchment_in", "requires a PyRORB depth column"),
+        ("Time_hours,Subarea_X_mm", "Catchment_mm", "Rainfall column .* not found"),
+    ],
+)
+def test_rejects_ambiguous_headers_and_unsupported_units(
+    tmp_path: Path, header: str, column: str, message: str
+) -> None:
+    path = tmp_path / "trial.csv"
+    path.write_text(f"{header}\n0,0\n0.25,5\n", encoding="utf-8")
+    with pytest.raises(ConversionError, match=message):
+        read_rainfall_series(path, column, gross_rainfall=True)
+
+
+def test_pyrorb_does_not_drop_small_positive_final_depth(tmp_path: Path) -> None:
+    path = tmp_path / "trial.csv"
+    path.write_text("Time_hours,Catchment_mm\n0,0\n0.25,5\n0.5,0.0000000000001\n", encoding="utf-8")
+    with pytest.raises(ConversionError, match="non-zero terminal"):
+        read_rainfall_series(path, "Catchment_mm", gross_rainfall=True, terminal_zero="drop")
+
+
+def test_legacy_unnamed_rainfall_preserves_a_dry_final_interval(tmp_path: Path) -> None:
+    path = tmp_path / "ordinary.csv"
+    path.write_text("Event ID,RF\nTime (hours),TP07\n0,0\n0.25,5\n0.50,0\n", encoding="utf-8")
+    assert read_rainfall_series(path, "TP07").values == (5, 0)
 
 
 def test_manual_first_ordinate_is_first_rainfall_interval(tmp_path: Path) -> None:

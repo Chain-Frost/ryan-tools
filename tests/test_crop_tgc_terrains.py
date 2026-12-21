@@ -8,6 +8,7 @@ import importlib.util
 import sys
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import fiona
 import numpy as np
@@ -78,6 +79,46 @@ def test_pytuflow_selects_one_scenario_without_constructing_full_tgc(
 
     assert [item.source.name for item in selected] == ["base.tif", "exg.tif"]
     assert [item.line_number for item in selected] == [1, 3]
+
+
+@pytest.mark.parametrize("write_flag", ["--no-write", "--write"])
+def test_incompatible_pytuflow_reports_reinstall_instructions_before_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], write_flag: str
+) -> None:
+    tgc = tmp_path / "geometry.tgc"
+    original = "Read Grid Zpts == terrain.tif\n"
+    tgc.write_text(original, encoding="utf-8")
+    model = MODULE.PyTuflowTGC(tgc)
+    build_input = next(iter(model.find_input(lhs="Read Grid Zpts", recursive=True)))
+    monkeypatch.setattr(build_input, "context", Mock(return_value=object()))
+    monkeypatch.setattr(MODULE, "PyTuflowTGC", Mock(return_value=model))
+    output = tmp_path / "cropped"
+
+    result = MODULE.main(
+        [
+            "--tgc",
+            str(tgc),
+            "--scenario",
+            "EXG",
+            "--bounds",
+            "0",
+            "0",
+            "100",
+            "100",
+            "--output-dir",
+            str(output),
+            write_flag,
+            "--no-pause",
+        ]
+    )
+
+    assert result == 1
+    error = capsys.readouterr().err
+    assert "InputRunState.file_references" in error
+    assert "pip install --force-reinstall --no-deps -r repo-scripts/pytuflow-requirement.txt" in error
+    assert "repo-scripts/vendor_pytuflow_wheel.py --installed" in error
+    assert set(tmp_path.iterdir()) == {tgc}
+    assert tgc.read_text(encoding="utf-8") == original
 
 
 @pytest.mark.parametrize("write", [False, True])
