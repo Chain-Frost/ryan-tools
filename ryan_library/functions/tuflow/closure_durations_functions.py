@@ -10,14 +10,16 @@ unit-tested independently of the orchestration layer.
 
 __lazy_modules__ = ["pandas"]
 
-from math import isfinite
+from itertools import pairwise
+from math import isfinite, ulp
 from typing import cast
 
 import pandas as pd
 from loguru import logger
 from pandas import DataFrame
 
-from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
+from ...processors.tuflow.processor_collection import ProcessorCollection
+from ..hydrology.closure_intervals import validate_time_axis
 
 
 def first_value(series: pd.Series) -> str:
@@ -31,14 +33,42 @@ def first_value(series: pd.Series) -> str:
 
 
 def timestep_from_series(time_values: pd.Series) -> float | None:
-    """Return the timestep using the first two finite, distinct time values."""
-    numeric = pd.to_numeric(time_values, errors="coerce")
-    finite_times = numeric[numeric.notna() & numeric.abs().ne(float("inf"))].unique()
-    if len(finite_times) < 2:
+    """Retain the first printed step only for an increasing, uniform PO clock.
+
+    Native Module 09 minute clocks alternate 0.016666 and 0.016667 h.
+    A uniform series printed to six decimals has at most one last-place
+    difference between gaps and one last-place departure from the straight
+    line between the endpoints. Test both to catch progressive clock drift.
+    """
+    times: list[float] = (
+        pd.to_numeric(time_values, errors="coerce").to_numpy(dtype="float64", na_value=float("nan")).tolist()
+    )
+    if len(times) < 2 or -99999.0 in times:
         return None
-    sorted_times: pd.Series = pd.Series(finite_times).sort_values(ignore_index=True)
-    timestep = float(sorted_times.iloc[1] - sorted_times.iloc[0])
-    return timestep if isfinite(timestep) and timestep > 0 else None
+    try:
+        validate_time_axis(times, max_gap_hours=None)
+    except ValueError:
+        return None
+    step = times[1] - times[0]
+    mean_step = (times[-1] - times[0]) / (len(times) - 1)
+    # Bound float subtraction error at the clock scale. Never admit an
+    # omitted interval even on clocks finer than the native print precision.
+    tolerance = min(1e-6 + 4 * max(ulp(times[0]), ulp(times[-1])), mean_step / 2)
+    smallest = largest = step
+    for index, (left, right) in enumerate(pairwise(times), start=1):
+        gap = right - left
+        smallest = min(smallest, gap)
+        largest = max(largest, gap)
+        if largest - smallest > tolerance or abs((right - times[0]) - index * mean_step) > tolerance:
+            return None
+    return step
+
+
+def validate_sampled_thresholds(thresholds: list[float]) -> None:
+    """Reject invalid comparison levels before discovery or reduction."""
+    if not all(isfinite(threshold) for threshold in thresholds):
+        message = "Sampled closure thresholds must be finite numbers"
+        raise ValueError(message)
 
 
 def collect_po_data(collection: ProcessorCollection) -> DataFrame:
@@ -58,6 +88,7 @@ def calculate_threshold_durations(
     unusable timestep make the event unusable, not a dry event: its duration is
     NaN and it remains visible in the raw population and summary counts.
     """
+    validate_sampled_thresholds(thresholds)
     if po_df.empty:
         return DataFrame()
 
@@ -90,12 +121,11 @@ def calculate_threshold_durations(
         timestep = timestep_from_series(time_values=group["Time"])
         # -99999 is TUFLOW's documented no-data marker; negative flows and
         # ordinary zeroes remain legitimate hydraulic observations.
-        valid_time = group["Time"].notna() & group["Time"].abs().ne(float("inf")) & group["Time"].ne(-99999.0)
         valid_value = group["Value"].notna() & group["Value"].abs().ne(float("inf")) & group["Value"].ne(-99999.0)
-        valid_event = timestep is not None and bool((valid_time & valid_value).all())
+        valid_event = timestep is not None and bool(valid_value.all())
         if not valid_event:
             logger.warning(
-                "Unusable PO event at location '{}': missing/nonfinite sample, no-data marker or timestep; "
+                "Unusable PO event at location '{}': missing/nonfinite sample, no-data marker or invalid/irregular clock; "
                 "closure will not be reported as zero.",
                 first_value(group["Location"]),
             )

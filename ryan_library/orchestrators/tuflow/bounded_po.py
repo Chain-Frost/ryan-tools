@@ -10,7 +10,6 @@ __lazy_modules__: list[str] = ["pandas"]
 
 from bisect import bisect_left, bisect_right
 from collections.abc import Collection, Iterable, Iterator
-from math import isfinite
 from pathlib import Path
 
 import pandas as pd
@@ -18,7 +17,11 @@ from loguru import logger
 from pandas import DataFrame
 
 from ...classes.suffixes_and_dtypes import SuffixesConfig
-from ...functions.tuflow.closure_durations_functions import calculate_threshold_durations, summarise_results
+from ...functions.tuflow.closure_durations_functions import (
+    calculate_threshold_durations,
+    summarise_results,
+    validate_sampled_thresholds,
+)
 from ...functions.tuflow.tuflow_common import collect_files, process_file
 from ...processors.tuflow.base_processor import BaseProcessor
 from ...processors.tuflow.parquet_bundle import write_processor_stream
@@ -107,9 +110,7 @@ def build_sampled_po_closure_tables(
     summary; no approximate or partition-median statistics are introduced.
     Returns compact duration observations and the standard summary.
     """
-    if not all(isfinite(threshold) for threshold in thresholds):
-        message = "Sampled closure thresholds must be finite numbers"
-        raise ValueError(message)
+    validate_sampled_thresholds(thresholds)
     frames: list[DataFrame] = []
     seen: set[tuple[object, ...]] = set()
     for processor in _iter_po_processors(paths, locations):

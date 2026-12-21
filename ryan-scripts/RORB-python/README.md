@@ -2,6 +2,17 @@
 
 The RORB folder contains standalone or library-backed utilities for RORB storm data, hydrographs, calibration, and model results. Scripts retain their individual input/output contracts. See the [script selection guide](../README.md).
 
+## Ensemble plotting
+
+[plot_ensemble_results.py](plot_ensemble_results.py) reduces each selected
+run to a peak and, optionally, the span from first to last exceedance.
+Supply a stable `RunID` for independent runs with the same model, location,
+method, climate, AEP, duration and temporal pattern. Existing single-run
+groups without that column remain supported. Missing grouping values,
+blank run identifiers and repeated times within a group are rejected before
+plotting. Without identifiers, independent runs with disjoint clocks cannot
+be distinguished. The closure span includes gaps between exceedances.
+
 ## Peak summaries and hydrographs
 
 The normal Ryan Tools installation includes PyRORB. Both scripts use its

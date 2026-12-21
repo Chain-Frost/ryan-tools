@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
+import pytest
 from pandas import DataFrame
 
 from ryan_library.functions.tuflow import closure_durations_functions as cdf
@@ -19,7 +20,8 @@ def test_first_value() -> None:
 
 def test_timestep_from_series() -> None:
     s = pd.Series([0, 1.5, 3.0, "not_a_number"])
-    assert cdf.timestep_from_series(s) == 1.5
+    assert cdf.timestep_from_series(s) is None
+    assert cdf.timestep_from_series(s.iloc[:3]) == 1.5
 
     s_short = pd.Series([1.0])
     assert cdf.timestep_from_series(s_short) is None
@@ -53,7 +55,7 @@ def test_calculate_threshold_durations() -> None:
     df = pd.DataFrame(
         {
             "Type": ["Flow", " Flow ", "V", "Flow"],
-            "Time": [0, 1, 2, 3],
+            "Time": [0, 1, 1.5, 2],
             "Value": [10, 20, 50, 30],
             "Location": ["Loc1", "Loc1", "Loc1", "Loc1"],
             "aep_text": ["1% AEP"] * 4,
@@ -128,3 +130,34 @@ def test_summarise_results() -> None:
     assert "Central_Value" in result.columns
     assert result.iloc[0]["Central_Value"] == 15.0
     assert result.iloc[0]["trim_runcode"] == "run1" if "trim_runcode" in result.columns else True
+
+
+@pytest.mark.parametrize(
+    "times",
+    [
+        [0, 1, 1, 2],
+        [0, 1, 10],
+        [0, 2, 1],
+        [0, 1e-7, 3e-7],
+        [0, 1, 2, 3, 4.000001, 5.000002, 6.000003],
+    ],
+)
+def test_invalid_clock_stays_in_population(times: list[float]) -> None:
+    df = pd.DataFrame({"Type": "Flow", "Time": times, "Value": 1.0, "Location": "Site"})
+    result = cdf.calculate_threshold_durations(df, [0.0, 2.0], "Flow")
+    assert result["Event_Status"].tolist() == ["UNUSABLE", "UNUSABLE"]
+    assert result["Duration_Exceeding"].isna().all()
+    assert cdf.summarise_results(result)["count_unusable_TP_aep"].tolist() == [1, 1]
+
+
+def test_native_clock_rounding_keeps_first_step() -> None:
+    times = [round(index / 60, 6) for index in range(181)]
+    df = pd.DataFrame({"Type": "Flow", "Time": times, "Value": 1.0, "Location": "Site"})
+    result = cdf.calculate_threshold_durations(df, [0.0], "Flow")
+    assert result.iloc[0]["Duration_Exceeding"] == 181 * 0.016667
+
+
+@pytest.mark.parametrize("threshold", [float("nan"), float("inf"), float("-inf")])
+def test_nonfinite_threshold_fails_even_with_no_data(threshold: float) -> None:
+    with pytest.raises(ValueError, match="thresholds must be finite"):
+        cdf.calculate_threshold_durations(pd.DataFrame(), [threshold], "Flow")
