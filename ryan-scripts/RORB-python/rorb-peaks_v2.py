@@ -231,6 +231,12 @@ def main() -> None:
     print("\nProcessing Summary:")
     print(f"Total files processed: {processed_count}")
     print(f"Total files skipped: {skipped_count}")
+    print(
+        "Each Median_Peak and its Median_TPat come from the upper-middle run after sorting that peak "
+        "in ascending order within each file, duration and AEP or EY group. "
+        "For ten runs this is the sixth value. Zeroes count and ties follow pandas sort order. "
+        "Missing peaks in legacy tables sort last and still count towards the rank."
+    )
     print(f"Results have been saved to '{output_path}'.")
 
 

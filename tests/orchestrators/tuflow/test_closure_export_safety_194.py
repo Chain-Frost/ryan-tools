@@ -74,6 +74,16 @@ def test_raw_tables_retained_in_every_mode_with_selected_report_formats(
                 tuple(summary.columns),
                 *summary.itertuples(index=False, name=None),
             ]
+            dictionary = {
+                row[1]: row[2]
+                for row in workbook[exports.DATA_DICTIONARY_SHEET_NAME].values
+                if row[0] == "metadata"
+            }
+            assert "upper-middle temporal-pattern" in dictionary["Central_Value"]
+            assert "including zeroes" in dictionary["Average_Value"]
+            assert dictionary["Closest_Tpcrit and Closest_Value"] == (
+                "Legacy fields that repeat Critical_Tp and Central_Value."
+            )
     if mode != "excel":
         expected.update((DURATION_REPORT, SUMMARY_REPORT))
         pd.testing.assert_frame_equal(pd.read_parquet(tmp_path / DURATION_REPORT), durations.reset_index(drop=True))

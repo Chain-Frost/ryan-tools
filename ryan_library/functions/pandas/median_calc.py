@@ -9,6 +9,8 @@ from typing import Literal, TypedDict
 import pandas as pd
 from pandas import DataFrame
 
+from ..ensemble_statistics import upper_middle_position as upper_middle_position
+
 
 class MedianStatistics(TypedDict, total=False):
     """Known fields emitted by the median-statistics workflow."""
@@ -36,9 +38,10 @@ class MedianStatistics(TypedDict, total=False):
     mean_file: object
 
 
-def upper_middle_position(row_count: int) -> int:
-    """Return the upper-middle position for the valid members of a TUFLOW ensemble."""
-    return row_count // 2
+def nearest_mean_position(series: pd.Series, *, mean: float | None = None) -> int:
+    """Choose the first nearest observation in a finite ascending series, retaining pandas arithmetic."""
+    target = float(series.mean()) if mean is None else mean
+    return int((series - target).abs().to_numpy().argmin())
 
 
 def finite_sorted_rows(group: DataFrame, value_column: str) -> DataFrame:
@@ -121,7 +124,7 @@ def summarise_duration_statistics(durgrp: DataFrame, stat_col: str, tp_col: str,
     stat_series = ensemblestat[stat_col]
     mean_including_zeroes = float(stat_series.mean())
     mean_excluding_zeroes = float(stat_series[stat_series != 0].mean())
-    mean_position = int((stat_series - mean_including_zeroes).abs().to_numpy().argmin())
+    mean_position = nearest_mean_position(stat_series, mean=mean_including_zeroes)
     mean_row = ensemblestat.iloc[mean_position]
     median_row = ensemblestat.iloc[upper_middle_position(row_count=contributing_count)]
 

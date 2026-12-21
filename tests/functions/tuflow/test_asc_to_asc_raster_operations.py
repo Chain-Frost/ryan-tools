@@ -45,17 +45,19 @@ class _RasterReader(Protocol):
 
     def read_masks(self, indexes: int) -> npt.NDArray[np.uint8]: ...
 
+    def tags(self, *, ns: str) -> dict[str, str]: ...
+
     def close(self) -> None: ...
 
 
-def _write_raster(path: Path, values: list[float]) -> None:
+def _write_raster(path: Path, values: list[float], *, driver: str = "GTiff") -> None:
     data = np.asarray([values], dtype=np.float32)
     destination = cast(
         "_RasterWriter",
         rasterio.open(
             path,
             "w",
-            driver="GTiff",
+            driver=driver,
             width=data.shape[1],
             height=data.shape[0],
             count=1,
@@ -74,6 +76,14 @@ def _read_raster(path: Path) -> npt.NDArray[np.float32]:
     source = cast("_RasterReader", rasterio.open(path))
     try:
         return source.read(1)
+    finally:
+        source.close()
+
+
+def _statistic_tags(path: Path) -> dict[str, str]:
+    source = cast("_RasterReader", rasterio.open(path))
+    try:
+        return source.tags(ns="ryan_tools")
     finally:
         source.close()
 
@@ -341,6 +351,13 @@ def test_compute_stat_can_write_arithmetic_mean(tmp_path: Path) -> None:
     )
 
     np.testing.assert_array_equal(_read_raster(output), np.asarray([[3.0, 12.0]], dtype=np.float32))
+    assert _statistic_tags(output) == {
+        "statistic": "arithmetic_mean",
+        "value_method": "arithmetic_mean",
+        "source_selection": "none",
+        "ties": "higher_value_then_first_input",
+        "nodata_policy": "require_all",
+    }
 
 
 def test_compute_stat_can_use_asc_to_asc_mean_selection(tmp_path: Path) -> None:
@@ -364,20 +381,36 @@ def test_compute_stat_can_use_asc_to_asc_mean_selection(tmp_path: Path) -> None:
     # the lowest contributing value at or above that mean.
     np.testing.assert_array_equal(_read_raster(output), np.asarray([[5.0, 5.0]], dtype=np.float32))
     np.testing.assert_array_equal(_read_raster(tmp_path / "mean_src.tif"), np.asarray([[3, 3]], dtype=np.int32))
+    assert _statistic_tags(output) == {
+        "statistic": "arithmetic_mean",
+        "value_method": "arithmetic_mean",
+        "source_selection": "lowest_value_at_or_above_mean",
+        "ties": "first_input_with_selected_value",
+        "nodata_policy": "require_all",
+    }
 
 
 def test_compute_stat_uses_upper_median_for_even_contributors(tmp_path: Path) -> None:
     inputs: list[str] = []
-    for index, value in enumerate([1.0, 3.0, 7.0, 9.0], start=1):
+    for index, values in enumerate([[1.0, 3.0], [3.0, 3.0], [7.0, 3.0], [9.0, 9.0]], start=1):
         input_path = tmp_path / f"input_{index}.tif"
-        _write_raster(input_path, [value])
+        _write_raster(input_path, values)
         inputs.append(str(input_path))
     output = tmp_path / "median.tif"
 
     compute_stat("-statMedian", inputs, str(output), write_source=True)
 
-    np.testing.assert_array_equal(_read_raster(output), np.asarray([[7.0]], dtype=np.float32))
-    np.testing.assert_array_equal(_read_raster(tmp_path / "median_src.tif"), np.asarray([[3]], dtype=np.int32))
+    np.testing.assert_array_equal(_read_raster(output), [[7.0, 3.0]])
+    # The tied value in the second cell keeps the contributor at the selected rank.
+    np.testing.assert_array_equal(_read_raster(tmp_path / "median_src.tif"), [[3, 3]])
+    assert _statistic_tags(output) == {
+        "statistic": "upper_median",
+        "value_method": "upper_middle_value",
+        "source_selection": "upper_middle_rank",
+        "ties": "stable_input_order_at_selected_rank",
+        "nodata_policy": "require_all",
+    }
+    assert not list(tmp_path.glob("*.aux.xml"))
 
 
 def test_compute_stat_writes_source_ids_and_legend(tmp_path: Path) -> None:
@@ -429,6 +462,26 @@ def test_compute_stat_source_ids_follow_closest_mean_and_nodata_policy(tmp_path:
     # 4 is nearest to 16/3; the equal-distance 4/8 tie selects the higher value.
     np.testing.assert_array_equal(_read_raster(output), np.asarray([[4.0, 8.0, NODATA]], dtype=np.float32))
     np.testing.assert_array_equal(_read_raster(tmp_path / "mean_src.tif"), np.asarray([[2, 3, 0]], dtype=np.int32))
+    assert _statistic_tags(output) == {
+        "statistic": "arithmetic_mean",
+        "value_method": "nearest_contributing_value",
+        "source_selection": "nearest_to_mean",
+        "ties": "higher_value_then_first_input",
+        "nodata_policy": "exclude",
+    }
+
+
+def test_aaigrid_mean_keeps_single_file_output(tmp_path: Path) -> None:
+    input_path = tmp_path / "input.asc"
+    output = tmp_path / "mean.asc"
+    _write_raster(input_path, [3.0, 5.0], driver="AAIGrid")
+    initial_files = set(tmp_path.iterdir())
+
+    compute_stat("mean", [str(input_path)], str(output))
+
+    np.testing.assert_array_equal(_read_raster(output), [[3.0, 5.0]])
+    assert _statistic_tags(output) == {}
+    assert set(tmp_path.iterdir()) == initial_files | {output}
 
 
 def test_compute_stat_does_not_write_source_outputs_by_default(tmp_path: Path) -> None:

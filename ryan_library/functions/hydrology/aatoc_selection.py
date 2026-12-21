@@ -4,13 +4,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import product
 from math import isfinite
-from statistics import fmean
-from typing import Literal
+from typing import Literal, get_args
 
+from ..ensemble_statistics import Representative, summarise_ensemble
 from .aatoc import FrequencyDuration
 from .roadway_closure import ClosureAssessment, EventIdentity
 
-TPStatistic = Literal["upper_median", "mean"]
+TPStatistic = Literal["upper_median", "mean", "median", "median_lower", "median_upper"]
 
 
 @dataclass(frozen=True)
@@ -83,11 +83,18 @@ def _validate_events(events: Sequence[DesignEvent]) -> None:
 
 
 def _statistic(events: Sequence[DesignEvent], statistic: TPStatistic) -> tuple[float, str | None]:
-    if statistic == "mean":
-        return fmean(event.closure_hours for event in events), None
-    ranked = sorted(events, key=lambda event: (event.closure_hours, event.identity.tp))
-    representative = ranked[len(ranked) // 2]
-    return representative.closure_hours, representative.identity.tp
+    # The caller supplies members in ascending TP label order to break equal closure-hour ties.
+    method = "median_upper" if statistic == "upper_median" else statistic
+    representative: Representative = "none"
+    if method == "median_lower":
+        representative = "lower_middle"
+    elif method == "median_upper":
+        representative = "upper_middle"
+    summary = summarise_ensemble(
+        [event.closure_hours for event in events], statistic=method, representative=representative
+    )
+    tp = events[summary.index].identity.tp if summary.index is not None else None
+    return summary.value, tp
 
 
 def select_critical_durations(
@@ -101,12 +108,16 @@ def select_critical_durations(
     """Require an explicit complete rectangular TP/duration/frequency grid.
 
     Require a common nonempty source directory or explicit in-memory cohort
-    scope. Select the maximum duration-bin statistic at each frequency; ties choose
-    the shortest storm. Upper median uses the actual upper-middle TP (ties
-    ordered by TP identifier). Mean is an expectation, not a representative
-    TP. Censored and duplicate members are refused, not treated as zero.
+    scope. At each frequency, select the largest statistic across storm durations.
+    Tied durations choose the shortest storm. All statistics include zero closure.
+
+    ``mean`` and ``median`` return a calculated value with no representative TP.
+    For an even population the median averages its two middle closure durations.
+    ``median_lower`` and ``median_upper`` select an actual member, ordered by
+    closure duration and then TP identifier. ``upper_median`` is the existing alias
+    for ``median_upper``. Censored, incomplete and duplicate cohorts raise ValueError.
     """
-    if tp_statistic not in ("mean", "upper_median"):
+    if tp_statistic not in get_args(TPStatistic):
         msg = "Unsupported TP statistic"
         raise ValueError(msg)
     _validate_events(events)
