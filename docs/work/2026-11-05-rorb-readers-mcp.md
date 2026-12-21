@@ -46,6 +46,11 @@ and that Ryan Tools diagnoses the missing APIs. It then checks the reader export
 malformed batch and CSV inputs, and direct STM output after upgrading to 26.11.30.1 and the latest release.
 The workflow installs only dependencies needed by the probe alongside the Ryan Tools wheel.
 
+Both Windows endpoint jobs passed on PR #481 revision `ada49feb`. On each endpoint, pip retained 26.11.29.2
+without an explicit upgrade, the probe reported the missing APIs and upgrade command, and 26.11.30.1 and
+26.12.21.1 passed installed reader identity and the valid/malformed batch, CSV and direct STM probes.
+[Windows run receipt](https://github.com/Chain-Frost/ryan-tools/actions/runs/50773695448).
+
 ## Historical evidence (prior checkpoints)
 
 | Field | Value |

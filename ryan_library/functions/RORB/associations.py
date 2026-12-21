@@ -18,7 +18,8 @@ try:
         read_rorb_file,
     )
 except ImportError as exc:
-    raise _pyrorb_upgrade_error("the canonical RORB batch and CSV readers") from exc
+    error = _pyrorb_upgrade_error("the canonical RORB batch and CSV readers")
+    raise error from exc
 
 __all__ = [
     "BatchEventKey",
