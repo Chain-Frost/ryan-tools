@@ -4,7 +4,8 @@ Input stems are split on underscores and plus signs. The selected one-based
 field is removed to form a group name. Each group is assembled through a
 temporary VRT and retained as ``merged_<group>.tif`` with external overviews.
 
-I don't know what this actually does. Too long ago.
+Tiles must share a north-up grid. The workflow checks all groups before
+creating or refreshing mosaics and overviews.
 
 For example, removing field 2 groups files whose names differ only in that
 field. Only rasters ending in one of ``ALLOWED_SUFFIXES`` participate. Edit the
@@ -80,7 +81,7 @@ def main(
                 workers=workers if workers is not None else WORKERS,
                 overwrite=OVERWRITE if overwrite is None else overwrite,
             )
-            logger.info(f"Processing complete: {len(outputs)} mosaic(s).")
+            logger.info("Processing complete: {} mosaic(s).", len(outputs))
         except Exception:
             logger.exception("Grouped mosaic creation failed.")
             return 1
@@ -103,7 +104,11 @@ def _parse_cli_arguments() -> argparse.Namespace:
     parser.add_argument("--suffixes", nargs="+", metavar="SUFFIX")
     parser.add_argument("--profile", choices=("tuflow", "efficient"))
     parser.add_argument("--levels", nargs="+", type=int, metavar="LEVEL")
-    parser.add_argument("--resampling", choices=("nearest", "average", "bilinear", "cubic", "mode"))
+    parser.add_argument(
+        "--resampling",
+        choices=("nearest", "average", "bilinear", "cubic", "mode"),
+        help="Resampling algorithm used to build overviews.",
+    )
     parser.add_argument("--workers", type=int, help="Maximum concurrent mosaic groups.")
     parser.add_argument("--overwrite", action="store_true", default=None)
     parser.add_argument("--no-pause", action="store_true", help="Do not pause an interactive console on completion.")

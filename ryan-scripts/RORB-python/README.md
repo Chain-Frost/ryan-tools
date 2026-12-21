@@ -232,6 +232,39 @@ final zero for non-standard filenames, only after reviewing the CSV. No other
 rainfall values are silently removed. Inputs with negative depths, a nonzero
 time-zero value, non-uniform steps or mismatched named durations are rejected.
 
+### Import a PyRORB STEPPED export
+
+Use the original CSV written by PyRORB's `export_tuflow_rainfall` with
+`kind="gross"`. Its `Time_hours` header identifies elapsed hours and the
+selected `Catchment_mm` or `Subarea_<label>_mm` column contains millimetres
+assigned to the interval ending at each timestamp. Select a single column
+whose rainfall is appropriate across the whole model. The converter applies
+the same depth spatially everywhere in the RORB storm.
+
+Verify gross rainfall against the source and export receipt before passing
+`--gross-rainfall` (Python API `gross_rainfall=True`). Gross and excess
+exports share the same headers. RORB applies the receiving model's configured
+losses to the imported gross rainfall. Keep the source and receipt with the
+approved event's AEP, duration, temporal pattern, climate scenario and loss
+convention. Supply the event's model and output filename explicitly if the
+source path and column do not provide them.
+
+When a `Time_hours` CSV ends dry and its filename does not encode the storm
+duration, compare the ending timestamp with the approved duration and check
+`trailing_zero_added` on the export receipt. Use `--terminal-zero drop` for
+an added dry tail or `--terminal-zero keep` for a dry last storm interval.
+For example, the following command preflights a verified 60-minute gross
+export with an added zero after the event.
+
+```powershell
+py -3.14 tuflow_bc_to_rorb_stm.py gross.csv --column Catchment_mm --gross-rainfall --terminal-zero drop --model-name QA --output-name Storm_QA_01p_60m_tp07.stm --dry-run --no-pause
+```
+
+Use the same column through `--column-template` in batch mode. Apply
+`--gross-rainfall` only to a batch whose selected exports are verified gross.
+
+### Simulation horizon
+
 The default `--run-increments` is **200**, matching RORBwin 6.52's documented
 simulation default. This **does not guarantee** the computed runoff hydrograph
 recedes within that period. Increase it after checking the model runoff tail.

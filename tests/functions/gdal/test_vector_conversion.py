@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from ryan_library.functions.gdal.vector_conversion import (
+    VectorOutputExistsError,
     get_unique_attribute_values,
     get_vector_layer_names,
     resolve_vector_format,
@@ -66,6 +67,35 @@ def test_translate_vector_dataset_publishes_completed_output(tmp_path: Path) -> 
 
     with pytest.raises(FileExistsError):
         translate_vector_dataset(source, output, vector_format="fgb", layer_name="roads")
+
+
+def test_translate_vector_dataset_removes_staging_for_missing_layer(tmp_path: Path) -> None:
+    source = tmp_path / "source.gdb"
+    _create_gdb(source, ("roads",))
+    output = tmp_path / "missing.gpkg"
+
+    with pytest.raises(RuntimeError, match="absent"):
+        translate_vector_dataset(source, output, vector_format="gpkg", layer_name="absent")
+
+    assert not output.exists()
+    assert not list(tmp_path.glob(".missing.converting-*"))
+
+
+def test_translate_vector_dataset_preserves_dangling_destination_symlink(tmp_path: Path) -> None:
+    source = tmp_path / "source.gdb"
+    _create_gdb(source, ("roads",))
+    output = tmp_path / "roads.gpkg"
+    missing_target = tmp_path / "missing.gpkg"
+    try:
+        output.symlink_to(missing_target)
+    except OSError as exc:
+        pytest.skip(f"File symlinks are unavailable: {exc}")
+
+    with pytest.raises(VectorOutputExistsError):
+        translate_vector_dataset(source, output, vector_format="gpkg", layer_name="roads")
+
+    assert output.readlink() == missing_target
+    assert not missing_target.exists()
 
 
 def test_unique_values_and_filtered_translation(tmp_path: Path) -> None:

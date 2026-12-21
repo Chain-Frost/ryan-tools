@@ -1290,6 +1290,13 @@ scenario scopes and preserves command order; the script does not implement a
 second TUFLOW conditional parser and intentionally accepts only one `-s1`
 scenario value.
 
+Terrain cropping requires the deferred `InputRunState.file_references` API.
+Follow the [environment setup](../../docs/ENVIRONMENTS.md#install-for-repository-development)
+to install the [pinned PyTUFLOW wheel](../../repo-scripts/pytuflow-requirement.txt)
+and verify its [source and wheel provenance](../../repo-scripts/wheels/pytuflow/14b4bc08fe016c1f5af28be49954008a56d23e64/provenance.json).
+Builds with the same version can expose different APIs. The crop stops before
+planning or writing if the installed parser lacks the required capability.
+
 The supplied analysis box is a hard outer limit. Within it, later terrain reads
 have precedence. Lower layers retain their uniquely required area plus the
 default 50 m seam allowance, leaving deliberate overlap around dataset edges

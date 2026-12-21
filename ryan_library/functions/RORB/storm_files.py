@@ -33,6 +33,10 @@ _CSV_NAME_RE = re.compile(
 )
 _TP_COLUMN_RE = re.compile(r"^TP(?P<digits>\d{1,2})(?:_|$)", re.IGNORECASE)
 _AEP_RE = re.compile(r"^(?P<value>\d+(?:\.\d+)?)p$", re.IGNORECASE)
+_PYRORB_TIME_HEADER = "time_hours"
+_HOUR_HEADERS = {"time (hour)", "time (hours)", _PYRORB_TIME_HEADER}
+_TIME_HEADER_RE = re.compile(r"time(?:\s*(?:\([^)]*\)|\[[^\]]*\])|_.+)?", re.IGNORECASE)
+_PYRORB_DEPTH_HEADER_RE = re.compile(r"(?:catchment|subarea_.+)_mm", re.IGNORECASE)
 
 
 class ConversionError(ValueError):
@@ -114,14 +118,18 @@ def _read_csv_column(csv_path: Path, column_name: str) -> tuple[list[list[str]],
         message = f"Could not read input CSV {csv_path}: {exc}"
         raise ConversionError(message) from exc
 
-    header_pos = next(
-        (index for index, row in enumerate(rows) if row and row[0].casefold() in {"time (hour)", "time (hours)"}),
-        None,
-    )
-    if header_pos is None:
-        message = "No rainfall header beginning 'Time (hour)' was found."
+    header_positions = [index for index, row in enumerate(rows) if row and row[0].casefold() in _HOUR_HEADERS]
+    if not header_positions:
+        message = "No rainfall header beginning 'Time (hour)', 'Time (hours)' or 'Time_hours' was found."
         raise ConversionError(message)
+    if len(header_positions) > 1:
+        message = "Ambiguous rainfall time headers: found multiple header rows."
+        raise ConversionError(message)
+    header_pos = header_positions[0]
     header = rows[header_pos]
+    if any(_TIME_HEADER_RE.fullmatch(name) for name in header[1:]):
+        message = "Ambiguous rainfall time headers: expected a single time column."
+        raise ConversionError(message)
     column_indices = [index for index, name in enumerate(header) if name.casefold() == column_name.casefold()]
     if not column_indices:
         message = f"Rainfall column {column_name!r} not found; available: {header[1:]}"
@@ -148,6 +156,9 @@ def _validate_timestamps(times: list[float], depths: list[float], header_pos: in
         message = "Rainfall times must increase."
         raise ConversionError(message)
     for line, (before, after) in enumerate(pairwise(times), start=header_pos + 3):
+        if after <= before:
+            message = f"Rainfall times must increase at CSV line {line}."
+            raise ConversionError(message)
         if not math.isclose(after - before, timestep, rel_tol=1e-8, abs_tol=1e-9):
             message = f"Irregular rainfall timestep at CSV line {line}."
             raise ConversionError(message)
@@ -190,18 +201,21 @@ def _apply_terminal_zero_policy(
     depths: list[float],
     timestep: float,
     terminal_zero: TerminalZeroPolicy,
+    *,
+    pyrorb_export: bool,
 ) -> tuple[float, ...]:
     """Remove only the TUFLOW t=0 placeholder and a documented extra terminal zero."""
     interval_depths = depths[1:]
     duration = _nominal_duration_hours(csv_path)
+    final_is_zero = interval_depths[-1] == 0 if pyrorb_export else math.isclose(interval_depths[-1], 0, abs_tol=1e-12)
     if terminal_zero == "drop":
-        if not math.isclose(interval_depths[-1], 0, abs_tol=1e-12):
+        if not final_is_zero:
             message = "Cannot drop a non-zero terminal rainfall interval."
             raise ConversionError(message)
         interval_depths = interval_depths[:-1]
     elif terminal_zero == "auto" and duration is not None:
         if math.isclose(times[-1], duration + timestep, rel_tol=1e-8, abs_tol=1e-9):
-            if not math.isclose(interval_depths[-1], 0, abs_tol=1e-12):
+            if not final_is_zero:
                 message = "Extra terminal interval after named storm duration is non-zero."
                 raise ConversionError(message)
             interval_depths = interval_depths[:-1]
@@ -211,6 +225,12 @@ def _apply_terminal_zero_policy(
                 "use --terminal-zero keep for an intentional extended series."
             )
             raise ConversionError(message)
+    elif terminal_zero == "auto" and pyrorb_export and final_is_zero:
+        message = (
+            "Time_hours CSV ends with a zero and has no filename-defined storm duration. "
+            "Confirm the event duration and use --terminal-zero keep or drop."
+        )
+        raise ConversionError(message)
     if not interval_depths:
         message = "No rainfall intervals remain after removing boundary placeholders."
         raise ConversionError(message)
@@ -222,21 +242,41 @@ def read_rainfall_series(
     column_name: str,
     *,
     terminal_zero: TerminalZeroPolicy = "auto",
+    gross_rainfall: bool = False,
 ) -> RainfallSeries:
     """Parse one uniform-step TUFLOW rainfall hyetograph as RORB interval depths.
 
     Auto strips one trailing zero only when the filename-defined duration is
-    exactly one increment shorter than the data's timespan. Use keep or drop
-    for non-standard files; all interior dry intervals are retained.
+    exactly one increment shorter than the data's timespan. All dry intervals
+    within the storm are retained. Use keep or drop when a Time_hours export
+    ends dry and the filename has no duration. Confirm gross rainfall from
+    the source record before enabling gross_rainfall for Time_hours exports.
     """
     if terminal_zero not in {"auto", "keep", "drop"}:
         message = f"Unknown terminal zero policy: {terminal_zero!r}"
         raise ConversionError(message)
     rows, header_pos, column_index = _read_csv_column(csv_path, column_name)
+    column = rows[header_pos][column_index]
+    pyrorb_export = rows[header_pos][0].casefold() == _PYRORB_TIME_HEADER
+    if pyrorb_export:
+        if not gross_rainfall:
+            message = (
+                "Time_hours CSV requires confirmation of gross rainfall "
+                "(gross_rainfall=True or --gross-rainfall). Verify the PyRORB export kind."
+            )
+            raise ConversionError(message)
+        if not _PYRORB_DEPTH_HEADER_RE.fullmatch(column):
+            message = "Time_hours CSV requires a PyRORB depth column (Catchment_mm or Subarea_<label>_mm)."
+            raise ConversionError(message)
     times, depths, timestep = _parse_csv_timesteps(rows, header_pos, column_index)
-    intervals = _apply_terminal_zero_policy(csv_path, times, depths, timestep, terminal_zero)
+    if pyrorb_export and (times[0] != 0 or depths[0] != 0):
+        message = "Time_hours CSV requires an exact zero timestamp and depth in the anchor row."
+        raise ConversionError(message)
+    intervals = _apply_terminal_zero_policy(
+        csv_path, times, depths, timestep, terminal_zero, pyrorb_export=pyrorb_export
+    )
     return RainfallSeries(
-        column_name=rows[header_pos][column_index],
+        column_name=column,
         timestep_hours=timestep,
         values=intervals,
     )
