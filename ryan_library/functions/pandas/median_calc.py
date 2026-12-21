@@ -3,12 +3,12 @@
 
 __lazy_modules__ = ["pandas"]
 
-from collections.abc import Callable
 from typing import Literal, TypedDict
 
 import pandas as pd
 from pandas import DataFrame
 
+from .. import ensemble_settings as params
 from .. import ensemble_statistics
 
 
@@ -43,10 +43,29 @@ def upper_middle_position(row_count: int) -> int:
     return ensemble_statistics.upper_middle_position(row_count)
 
 
-def nearest_mean_position(series: pd.Series, *, mean: float | None = None) -> int:
-    """Choose the first nearest observation in a finite ascending series, retaining pandas arithmetic."""
+def middle_position(row_count: int, median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE) -> int:
+    """Return the selected ascending rank for a nonempty population."""
+    return (
+        upper_middle_position(row_count)
+        if params.MIDDLE(median_rank) == params.MIDDLE.UPPER_MIDDLE
+        else (row_count - 1) // 2
+    )
+
+
+def nearest_mean_position(
+    series: pd.Series,
+    *,
+    mean: float | None = None,
+    mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
+) -> int:
+    """Choose the configured representative in a finite ascending series, retaining pandas arithmetic."""
     target = float(series.mean()) if mean is None else mean
-    return int((series - target).abs().to_numpy().argmin())
+    rule = params.MEAN(mean_representative)
+    position = ensemble_statistics.representative_position(series.tolist(), target, rule.value)
+    if position is None:
+        msg = "A mean representative must select an observation"
+        raise ValueError(msg)
+    return position
 
 
 def finite_sorted_rows(group: DataFrame, value_column: str) -> DataFrame:
@@ -93,14 +112,32 @@ def upper_middle_row(group: DataFrame, value_column: str) -> pd.Series:
 
 def upper_middle_value(group: DataFrame, value_column: str) -> object:
     """Return the upper-middle finite value, or NA without a finite population."""
+    return middle_value(group, value_column)
+
+
+def middle_value(
+    group: DataFrame, value_column: str, median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE
+) -> object:
+    """Return the chosen finite middle member or NA for no usable values."""
+    median_rank = params.MIDDLE(median_rank)
     ordered = finite_sorted_rows(group=group, value_column=value_column)
     if ordered.empty:
         return pd.NA
-    return ordered[value_column].iloc[upper_middle_position(row_count=len(ordered))]
+    return ordered[value_column].iloc[middle_position(len(ordered), median_rank)]
 
 
-def summarise_duration_statistics(durgrp: DataFrame, stat_col: str, tp_col: str, dur_col: str) -> MedianStatistics:
+def summarise_duration_statistics(
+    durgrp: DataFrame,
+    stat_col: str,
+    tp_col: str,
+    dur_col: str,
+    *,
+    mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
+    median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
+) -> MedianStatistics:
     """Calculate finite-member TP statistics and coherent selected-event metadata."""
+    mean_representative = params.MEAN(mean_representative)
+    median_rank = params.MIDDLE(median_rank)
     observed_count = len(durgrp)
     ensemblestat = finite_sorted_rows(group=durgrp, value_column=stat_col)
     contributing_count = len(ensemblestat)
@@ -124,14 +161,15 @@ def summarise_duration_statistics(durgrp: DataFrame, stat_col: str, tp_col: str,
             "tp_population_status": status,
         }
 
-    # Sort by statistic first so an equal-distance mean tie adopts the lower
-    # observed flow; then the stable TP/source keys determine any exact tie.
+    # Stable TP/source keys resolve duplicate observed flows.
     stat_series = ensemblestat[stat_col]
     mean_including_zeroes = float(stat_series.mean())
     mean_excluding_zeroes = float(stat_series[stat_series != 0].mean())
-    mean_position = nearest_mean_position(stat_series, mean=mean_including_zeroes)
+    mean_position = nearest_mean_position(
+        stat_series, mean=mean_including_zeroes, mean_representative=mean_representative
+    )
     mean_row = ensemblestat.iloc[mean_position]
-    median_row = ensemblestat.iloc[upper_middle_position(row_count=contributing_count)]
+    median_row = ensemblestat.iloc[middle_position(contributing_count, median_rank)]
 
     stats: MedianStatistics = {
         "mean_including_zeroes": mean_including_zeroes,
@@ -158,7 +196,12 @@ def summarise_duration_statistics(durgrp: DataFrame, stat_col: str, tp_col: str,
 
 
 def calculate_median_statistics(
-    thinned_df: pd.DataFrame, stat_col: str, tp_col: str, dur_col: str
+    thinned_df: pd.DataFrame,
+    stat_col: str,
+    tp_col: str,
+    dur_col: str,
+    *,
+    median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
 ) -> tuple[MedianStatistics, list[MedianStatistics]]:
     """Return per-duration stats and the record with the largest median.
     The logic is based on the ``stats`` function in ``TUFLOW_2023_max_med_from POMM_v9.py``.
@@ -185,6 +228,7 @@ def calculate_median_statistics(
     """
     max_stats_dict: MedianStatistics = {}
     bin_stats_list: list[MedianStatistics] = []
+    median_rank = params.MIDDLE(median_rank)
     tracking_median: float = float("-inf")
     count_TP_aep = 0
     unusable_TP_aep = 0
@@ -193,7 +237,7 @@ def calculate_median_statistics(
 
     for _, durgrp in thinned_df.groupby(by=dur_col):
         stats_dict: MedianStatistics = summarise_duration_statistics(
-            durgrp=durgrp, stat_col=stat_col, tp_col=tp_col, dur_col=dur_col
+            durgrp=durgrp, stat_col=stat_col, tp_col=tp_col, dur_col=dur_col, median_rank=median_rank
         )
 
         median_value: float | None = stats_dict.get("median")
@@ -242,15 +286,13 @@ def median_calc(
 
 
 # Backwards compatibility for older imports
-median_stats: Callable[[pd.DataFrame, str, str, str], tuple[MedianStatistics, list[MedianStatistics]]] = (
-    calculate_median_statistics
-)
+median_stats = calculate_median_statistics
 
 
-def _review_closure_group(group: DataFrame) -> DataFrame:
-    """Use the production upper-middle ranking with a unique source-row index."""
+def _review_closure_group(group: DataFrame, median_rank: params.MedianRank) -> DataFrame:
+    """Use the production ranking with a unique source-row index."""
     stat = "Duration_Exceeding"
-    selected, _ = calculate_median_statistics(group, stat, "TP", "Duration")
+    selected, _ = calculate_median_statistics(group, stat, "TP", "Duration", median_rank=median_rank)
     review = DataFrame(index=group.index)
     review["selection_status"] = "missing duration"
     review["duration_representative"] = False
@@ -262,7 +304,7 @@ def _review_closure_group(group: DataFrame) -> DataFrame:
         ordered = finite_sorted_rows(members, stat)
         if ordered.empty:
             continue
-        position = upper_middle_position(len(ordered))
+        position = middle_position(len(ordered), median_rank)
         chosen = ordered.index[position]
         value = ordered[stat].iloc[position]
         review.loc[ordered.index, "selection_status"] = "included"
@@ -279,7 +321,12 @@ def _review_closure_group(group: DataFrame) -> DataFrame:
     return review
 
 
-def review_closure_events(observations: DataFrame, *, model: Literal["RORB", "TUFLOW"]) -> DataFrame:
+def review_closure_events(
+    observations: DataFrame,
+    *,
+    model: Literal["RORB", "TUFLOW"],
+    median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
+) -> DataFrame:
     """Explain the existing critical closure-duration selection, preserving original event rows.
 
     Parameters
@@ -296,7 +343,7 @@ def review_closure_events(observations: DataFrame, *, model: Literal["RORB", "TU
     DataFrame
         Original order, index and fields plus selection_status, duration_representative,
         representative_tie, critical_duration_tie and selected_event. The representative
-        is the upper-middle finite member. A tied critical value keeps the first
+        is the configured middle finite member (default upper). A tied critical value keeps the first
         duration in group order. No finite members means no selected event.
 
     Raises
@@ -311,6 +358,7 @@ def review_closure_events(observations: DataFrame, *, model: Literal["RORB", "TU
     >>> review_closure_events(frame, model="TUFLOW")["selected_event"].tolist()
     [True]
     """
+    median_rank = params.MIDDLE(median_rank)
     if model not in ("RORB", "TUFLOW"):
         msg = "Choose RORB or TUFLOW"
         raise ValueError(msg)
@@ -336,7 +384,7 @@ def review_closure_events(observations: DataFrame, *, model: Literal["RORB", "TU
             keys.insert(1, "trim_runcode")
         source = source.assign(tp_text=source["TP"].astype("string"))
     groups = source.groupby(keys, sort=False, dropna=model == "RORB", observed=True)
-    parts = [_review_closure_group(group) for _, group in groups]
+    parts = [_review_closure_group(group, median_rank) for _, group in groups]
     flags = pd.concat(parts) if parts else DataFrame(columns=fields)
     result = observations.copy()
     result["selection_status"] = (

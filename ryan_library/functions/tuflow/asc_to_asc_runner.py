@@ -41,7 +41,7 @@ def run_python_raster_job(*, job: RasterOperationJob) -> Path:
     """Execute one supported native raster operation.
 
     Supported operations are ``-max`` and the ``-statMean``, ``-statMedian``,
-    ``-statMin`` and ``-statMax`` subset. Statistical jobs honour the job's
+    ``-statMin`` and ``-statMax`` subset, plus native ``median_lower``. Statistical jobs honour the job's
     Python-specific NoData and mean-value policies and also write source rasters
     and per-result source legends.
     """
@@ -52,7 +52,7 @@ def run_python_raster_job(*, job: RasterOperationJob) -> Path:
     try:
         if operation == "-max":
             compute_max(input_files=input_files, output_file=str(job.output_file))
-        elif operation in {"-statmean", "-statmedian", "-statmin", "-statmax"}:
+        elif operation in {"-statmean", "-statmedian", "median_lower", "-statmin", "-statmax"}:
             compute_stat(
                 stat_type=job.operation,
                 input_files=input_files,
@@ -88,13 +88,16 @@ def run_asc_to_asc_job(*, executable: Path, job: RasterOperationJob, output_file
     acceptance has varied between ASC_to_ASC builds; callers comparing those
     builds should account for any source rasters and legends they create.
     """
+    operation: str = job.operation.casefold()
+    if operation == "median_lower":
+        msg = "Lower-middle median is available through the Python raster workflow"
+        raise ValueError(msg)
     if not executable.is_file():
         msg = f"ASC_to_ASC executable does not exist: {executable}"
         raise FileNotFoundError(msg)
 
     requested_output: Path = output_file or job.output_file
     requested_output.parent.mkdir(parents=True, exist_ok=True)
-    operation: str = job.operation.casefold()
     command: list[str] = [str(executable), "-b"]
     if operation in {"-min", "-max"}:
         command.append("-src")

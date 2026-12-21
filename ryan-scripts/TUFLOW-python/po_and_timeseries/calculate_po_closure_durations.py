@@ -6,14 +6,25 @@ Sampled mode preserves the original count-times-timestep method and output.
 Linear and previous-sample interval modes require an explicit project policy,
 one threshold and a positive maximum supported observation gap.
 All table reports use the existing protected export batch.
+
+Sampled summaries default to the sixth-smallest closure duration for ten
+usable temporal patterns. Choose ``--median-rank lower_middle`` to select the
+fifth. Both rank real events before choosing the storm duration with the
+largest selected closure.
+
+For interval mode with an explicit annualisation cohort, use
+``--tp-statistic median`` to take the midpoint of the two middle closures,
+or ``--tp-statistic median_lower`` to select the actual lower-middle event.
+The supplied flag overrides the statistic configured in ANNUALISATION_OPTIONS.
 """
 
 from pathlib import Path
 from typing import Literal
 
+from ryan_library.functions import ensemble_settings as params
 from ryan_library.functions.tuflow.roadway_closure_reports import POAnnualisationOptions
 
-WRAPPER_VERSION = "2026-12-20.1"
+WRAPPER_VERSION = "2026-12-21.1"
 PAUSE_ON_FINISH = True
 
 CONSOLE_LOG_LEVEL = "INFO"
@@ -25,6 +36,8 @@ EXPORT_MODE: Literal["excel", "parquet", "both"] = "excel"
 MEASUREMENT_TYPE = "Flow"
 THRESHOLDS: list[float] | None = None
 CLOSURE_METHOD: Literal["sampled", "linear", "previous"] = "sampled"
+# Sampled mode only. None uses upper_middle. Set params.MIDDLE.LOWER_MIDDLE or "lower_middle" for the lower rank.
+MEDIAN_RANK: params.MedianRank | None = None
 HYDRAULIC_FIELD: Literal["discharge", "depth", "velocity"] = "discharge"
 MAX_GAP_HOURS: float | None = None
 POLICY_DESCRIPTION = ""
@@ -32,6 +45,9 @@ MAGNITUDE = False
 # Optional explicit complete-design-cohort mapping and annualisation policy.
 # See the RT2-G work record and POAnnualisationOptions; None disables AATOC.
 ANNUALISATION_OPTIONS: POAnnualisationOptions | None = None
+# Interval mode with ANNUALISATION_OPTIONS. None keeps that configuration's statistic.
+# Set params.TP.MEDIAN or "median" for the midpoint, or choose a middle event with "median_lower" or "median_upper".
+TP_STATISTIC: params.TPStatistic | None = None
 WORKING_DIR: Path = Path(__file__).absolute().parent
 # Optional explicit folder roots to scan. If left empty, the wrapper scans WORKING_DIR recursively.
 PATHS_TO_PROCESS: list[Path] = []
@@ -39,7 +55,8 @@ PATHS_TO_PROCESS: list[Path] = []
 PO_PARQUET_SNAPSHOT: Path | None = None
 # WORKING_DIR: Path = Path(r"E:\path\to\custom\directory")
 
-import argparse
+import argparse  # noqa: I001, RUF100
+from dataclasses import replace
 
 from loguru import logger
 
@@ -75,6 +92,8 @@ def main(
     max_gap_hours: float | None = None,
     policy_description: str | None = None,
     magnitude: bool | None = None,
+    median_rank: params.MedianRank | None = None,
+    tp_statistic: params.TPStatistic | None = None,
 ) -> int:
     print_wrapper_banner(
         wrapper_source="TUFLOW-python/po_and_timeseries/calculate_po_closure_durations.py",
@@ -92,9 +111,6 @@ def main(
         for configured_path in (configured_paths or (script_directory,))
         for path in (Path(configured_path).expanduser(),)
     ]
-    if not change_working_directory(target_dir=script_directory):
-        return 1
-
     effective_console_log_level: str = CONSOLE_LOG_LEVEL if console_log_level is None else console_log_level
     effective_locations: tuple[str, ...] | None = (
         tuple(LOCATIONS_TO_INCLUDE if locations_to_include is None else locations_to_include) or None
@@ -102,23 +118,33 @@ def main(
     effective_export_mode: Literal["excel", "parquet", "both"] = export_mode or EXPORT_MODE
     try:
         effective_thresholds = THRESHOLDS if thresholds is None else thresholds
+        method = CLOSURE_METHOD if closure_method is None else closure_method
+        rank_setting = MEDIAN_RANK if median_rank is None else median_rank
+        if rank_setting is not None and method != "sampled":
+            msg = "MEDIAN_RANK applies only to sampled closure reports. Use TP_STATISTIC for interval annualisation."
+            raise ValueError(msg)
+        effective_rank = params.MIDDLE(rank_setting) if rank_setting is not None else None
         interval_options = _interval_options(
-            method=CLOSURE_METHOD if closure_method is None else closure_method,
+            method=method,
             thresholds=effective_thresholds,
             field=HYDRAULIC_FIELD if hydraulic_field is None else hydraulic_field,
             max_gap_hours=MAX_GAP_HOURS if max_gap_hours is None else max_gap_hours,
             description=POLICY_DESCRIPTION if policy_description is None else policy_description,
             magnitude=MAGNITUDE if magnitude is None else magnitude,
+            tp_statistic=TP_STATISTIC if tp_statistic is None else tp_statistic,
         )
         if snapshot_path is not None and configured_paths:
             msg = "Set either PO_PARQUET_SNAPSHOT or PATHS_TO_PROCESS for a closure report"
             raise ValueError(msg)
+        if not change_working_directory(target_dir=script_directory):
+            return 1
         outcome = run_closure_durations(
             paths=effective_paths_to_process if snapshot_path is None else None,
             po_parquet_snapshot=snapshot_path,
             thresholds=effective_thresholds if interval_options is None else None,
             data_type=MEASUREMENT_TYPE if measurement_type is None else measurement_type,
             interval_options=interval_options,
+            median_rank=effective_rank,
             allowed_locations=effective_locations,
             log_level=effective_console_log_level,
             export_mode=effective_export_mode,
@@ -145,7 +171,11 @@ def _interval_options(
     max_gap_hours: float | None,
     description: str,
     magnitude: bool,
+    tp_statistic: params.TPStatistic | None = None,
 ) -> POIntervalOptions | None:
+    if tp_statistic is not None and (method == "sampled" or ANNUALISATION_OPTIONS is None):
+        msg = "TP_STATISTIC requires interval mode and an explicit ANNUALISATION_OPTIONS cohort"
+        raise ValueError(msg)
     if method == "sampled":
         if ANNUALISATION_OPTIONS is not None:
             msg = "Annualisation requires explicit interval mode"
@@ -154,11 +184,14 @@ def _interval_options(
     if thresholds is None or len(thresholds) != 1 or max_gap_hours is None:
         msg = "Interval mode requires exactly one threshold and --max-gap-hours"
         raise ValueError(msg)
+    annualisation = ANNUALISATION_OPTIONS
+    if annualisation is not None and tp_statistic is not None:
+        annualisation = replace(annualisation, tp_statistic=params.tp_statistic(tp_statistic))
     return POIntervalOptions(
         TrafficabilityPolicy(field, thresholds[0], description, magnitude),
         max_gap_hours,
         method,
-        ANNUALISATION_OPTIONS,
+        annualisation,
     )
 
 
@@ -174,6 +207,12 @@ def _parse_cli_arguments() -> tuple[CommonWrapperOptions, argparse.Namespace]:
     parser.add_argument("--measurement-type", help="Exact PO measurement label; use actual depth, not water level.")
     parser.add_argument("--thresholds", type=float, nargs="+", help="Closure thresholds; interval mode requires one.")
     parser.add_argument("--closure-method", choices=("sampled", "linear", "previous"))
+    parser.add_argument(
+        "--median-rank", type=params.MIDDLE, choices=list(params.MIDDLE), help=f"Sampled mode. {params.MIDDLE_HELP}"
+    )
+    parser.add_argument(
+        "--tp-statistic", type=params.TP, choices=list(params.TP), help=f"Interval annualisation. {params.TP_HELP}"
+    )
     parser.add_argument("--hydraulic-field", choices=("discharge", "depth", "velocity"))
     parser.add_argument(
         "--po-parquet-snapshot", type=Path, help="Read a verified PO Parquet snapshot directory in interval mode."
@@ -199,6 +238,8 @@ if __name__ == "__main__":
         max_gap_hours=cli.max_gap_hours,
         policy_description=cli.policy_description,
         magnitude=cli.magnitude,
+        median_rank=cli.median_rank,
+        tp_statistic=cli.tp_statistic,
         working_directory=common_options.working_directory,
         use_live_dashboard=common_options.use_live_dashboard,
         live_refresh_per_second=common_options.live_refresh_per_second,

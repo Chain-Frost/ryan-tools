@@ -8,7 +8,8 @@ without launching ``asc_to_asc.exe``:
   ``-change`` and ``-nowetdry`` semantics. ``combine_wd`` is a Python-only
   extension that writes the ``-99``/``+99`` wet/dry classes into the result.
 * :func:`compute_stat` supports ``-statMean``, ``-statMedian``, ``-statMin``
-  and ``-statMax`` value rasters, source rasters and source legends.
+  and ``-statMax`` value rasters, source rasters and source legends. The native
+  ``median_lower`` statistic selects the lower central contributor.
 
 ``-statFrac``, ``-statRank`` and ``-statAll`` are intentionally unsupported.
 The configurable NoData policies are project-aware Python behaviour and are
@@ -36,7 +37,7 @@ from ryan_library.functions.gdal.raster_processing import geotiff_creation_optio
 
 NodataPolicy: TypeAlias = Literal["require_all", "zero", "exclude"]
 MeanValueMethod: TypeAlias = Literal["closest_source", "arithmetic", "asc_to_asc"]
-StatisticType: TypeAlias = Literal["mean", "median", "min", "max"]
+StatisticType: TypeAlias = Literal["mean", "median", "median_lower", "min", "max"]
 
 
 class _RasterDataset(Protocol):
@@ -591,17 +592,18 @@ def _write_statistic_tags(
 ) -> None:
     """Embed provenance only in TIFF profiles that store GDAL metadata internally."""
     if (
-        statistic not in {"mean", "median"}
+        statistic not in {"mean", "median", "median_lower"}
         or str(profile.get("driver", "")).casefold() != "gtiff"
         or str(profile.get("profile", "GDALGeoTIFF")).casefold() != "gdalgeotiff"
     ):
         # Sidecars would have temporary names and are outside the output contract.
         return
 
-    if statistic == "median":
-        statistic_name = "upper_median"
-        value_method = "upper_middle_value"
-        source_selection = "upper_middle_rank"
+    if statistic in {"median", "median_lower"}:
+        rank = "lower" if statistic == "median_lower" else "upper"
+        statistic_name = f"{rank}_median"
+        value_method = f"{rank}_middle_value"
+        source_selection = f"{rank}_middle_rank"
         ties = "stable_input_order_at_selected_rank"
     else:
         statistic_name = "arithmetic_mean"
@@ -644,6 +646,8 @@ def compute_stat(
 
     Median uses ASC_to_ASC's upper-median convention: for an even number of
     contributing values, index ``n // 2`` in ascending order is returned.
+    Choose ``median_lower`` for index ``(n - 1) // 2``. Both use the same
+    central contributor for an odd count.
 
     For mean, the default ``closest_source`` method first calculates the
     arithmetic mean under the selected NoData policy, then returns the nearest
@@ -668,10 +672,10 @@ def compute_stat(
     the ``ryan_tools`` metadata domain. Other formats receive no metadata sidecar
     from this operation.
 
-    Only mean, median, minimum and maximum statistics are supported.
+    Mean, both median ranks, minimum and maximum are supported.
     """
     normalized_stat: str = stat_type.lower().removeprefix("-stat")
-    if normalized_stat not in {"mean", "median", "min", "max"}:
+    if normalized_stat not in {"mean", "median", "median_lower", "min", "max"}:
         msg = f"Unsupported stat_type: {stat_type}"
         raise ValueError(msg)
     if nodata_policy not in {"require_all", "zero", "exclude"}:
@@ -776,9 +780,13 @@ def compute_stat(
                 else:
                     selectable = np.where(eligible, adjusted_data, np.inf)
                     sorted_indexes = np.argsort(selectable, axis=0, kind="stable")
-                    upper_indexes: npt.NDArray[np.int64] = np.asarray(valid_count // 2, dtype=np.int64)
-                    expanded_upper_indexes: npt.NDArray[np.int64] = np.expand_dims(upper_indexes, axis=0)
-                    source_indexes = np.take_along_axis(sorted_indexes, expanded_upper_indexes, axis=0)[0]
+                    # Keep the index valid for cells with no eligible inputs.
+                    # The output mask handles those cells after selection.
+                    ranks = np.maximum(valid_count - 1, 0) if normalized_stat == "median_lower" else valid_count
+                    middle_indexes: npt.NDArray[np.int64] = np.asarray(ranks // 2, dtype=np.int64)
+                    source_indexes = np.take_along_axis(sorted_indexes, np.expand_dims(middle_indexes, axis=0), axis=0)[
+                        0
+                    ]
                     statistic = np.take_along_axis(selectable, source_indexes[np.newaxis, ...], axis=0)[0]
 
                 output_nodata = _write_value_window(

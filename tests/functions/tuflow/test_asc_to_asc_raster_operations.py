@@ -440,6 +440,35 @@ def test_compute_stat_uses_upper_median_for_even_contributors(tmp_path: Path) ->
     assert not list(tmp_path.glob("*.aux.xml"))
 
 
+def test_lower_median_preserves_mask_and_selects_stable_source(tmp_path: Path) -> None:
+    inputs: list[str] = []
+    for index, values in enumerate(
+        [
+            [1.0, 3.0, 9.0, -9999.0],
+            [3.0, 3.0, 7.0, -9999.0],
+            [7.0, 3.0, -9999.0, -9999.0],
+            [9.0, 9.0, -9999.0, -9999.0],
+        ],
+        start=1,
+    ):
+        input_path = tmp_path / f"input_{index}.tif"
+        _write_raster(input_path, values)
+        inputs.append(str(input_path))
+    output = tmp_path / "median.tif"
+
+    compute_stat("median_lower", inputs, str(output), nodata_policy="exclude", write_source=True)
+
+    np.testing.assert_array_equal(_read_raster(output), [[3.0, 3.0, 7.0, -9999.0]])
+    np.testing.assert_array_equal(_read_raster(tmp_path / "median_src.tif"), [[2, 2, 2, 0]])
+    assert _statistic_tags(output) == {
+        "statistic": "lower_median",
+        "value_method": "lower_middle_value",
+        "source_selection": "lower_middle_rank",
+        "ties": "stable_input_order_at_selected_rank",
+        "nodata_policy": "exclude",
+    }
+
+
 def test_compute_stat_writes_source_ids_and_legend(tmp_path: Path) -> None:
     first = tmp_path / "first.tif"
     second = tmp_path / "second.tif"

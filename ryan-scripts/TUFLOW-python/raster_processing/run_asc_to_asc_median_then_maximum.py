@@ -6,9 +6,17 @@ settings. Start with
 ``python run_asc_to_asc_median_then_maximum.py --dry-run`` to inspect discovered
 groups without creating rasters; use ``--help`` for worker and strictness options.
 
-The workflow completes all per-duration upper medians before calculating maxima across
-durations. Input globs may contain wildcards, but output naming templates must
-render concrete filenames and must not rediscover generated outputs.
+The workflow completes all per-duration medians before calculating maxima
+across durations. The default ``upper_middle`` selects the sixth value in
+ascending order at a cell with ten contributing temporal patterns. Choose
+``params.MIDDLE.LOWER_MIDDLE``, ``"lower_middle"`` or
+``--median-rank lower_middle`` to select the fifth value. An odd population has
+one centre for either setting. Each value comes from one input raster.
+Lower-middle products use separate folders and names containing
+``TPMedianLower`` so both median ranks can be retained.
+
+Input globs may contain wildcards, but output naming templates must render
+concrete filenames and must not rediscover generated outputs.
 
 Source rasters and CSV legends with per-source ``cell_count`` are enabled
 by default for both stages. Set ``WRITE_SOURCE_RASTERS = False`` or use
@@ -25,7 +33,9 @@ excluded from the statistic.
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-12-07.1"
+from ryan_library.functions import ensemble_settings as params
+
+WRAPPER_VERSION = "2026-12-21.1"
 
 WORKING_DIR: Path = Path(__file__).absolute().parent
 OUTPUT_DIRECTORY_NAME = "ensemble_statistics"
@@ -33,6 +43,7 @@ INPUT_GLOB = "*.tif"
 EXPECTED_TPS: list[int] = list(range(1, 11))
 SCENARIOS: list[str] = ["EXG", "DEV"]
 RESULT_TYPES: list[str] = ["d_HR_Max", "h_HR_Max", "V_Max"]
+MEDIAN_RANK: params.MedianRank = params.MIDDLE.UPPER_MIDDLE  # Sixth of ten ascending cell values.
 WORKERS: int | None = None
 DRY_RUN = False
 STRICT_INCOMPLETE_GROUPS = False
@@ -61,6 +72,7 @@ from ryan_library.orchestrators.tuflow.asc2asc_stat_then_max_by_search import ru
 @dataclass(slots=True, frozen=True)
 class CliOptions:
     common: CommonWrapperOptions
+    median_rank: params.MedianRank | None
     workers: int | None
     dry_run: bool | None
     strict: bool | None
@@ -72,6 +84,7 @@ class CliOptions:
 def main(
     *,
     working_directory: Path | None = None,
+    median_rank: params.MedianRank | None = None,
     workers: int | None = None,
     dry_run: bool | None = None,
     strict: bool | None = None,
@@ -84,6 +97,11 @@ def main(
     live_use_alternate_screen: bool | None = None,
 ) -> int:
     """Resolve wrapper settings and run the median-then-maximum orchestrator."""
+    try:
+        rank = params.MIDDLE(MEDIAN_RANK if median_rank is None else median_rank)
+    except ValueError as error:
+        print(f"ERROR: median rank: {error}")
+        return 1
     print_wrapper_banner(
         wrapper_source="TUFLOW-python/raster_processing/run_asc_to_asc_median_then_maximum.py",
         wrapper_file=Path(__file__),
@@ -94,7 +112,7 @@ def main(
         return 1
 
     exit_code: int = run_stat_then_max_workflow(
-        first_stage_statistic="median",
+        first_stage_statistic="median_lower" if rank is params.MIDDLE.LOWER_MIDDLE else "median",
         search_root=search_root,
         output_root=search_root / OUTPUT_DIRECTORY_NAME,
         input_glob=INPUT_GLOB,
@@ -124,6 +142,7 @@ def _parse_cli_arguments() -> CliOptions:
         description="Create TP medians and maximums across durations. CLI options override wrapper defaults."
     )
     add_common_cli_arguments(parser=parser)
+    parser.add_argument("--median-rank", type=params.MIDDLE, choices=list(params.MIDDLE), help=params.MIDDLE_HELP)
     parser.add_argument("--workers", type=int, help="Parallel native raster processes.")
     parser.add_argument(
         "--dry-run",
@@ -159,6 +178,7 @@ def _parse_cli_arguments() -> CliOptions:
     args: argparse.Namespace = parser.parse_args()
     return CliOptions(
         common=parse_common_cli_arguments(args=args),
+        median_rank=args.median_rank,
         workers=args.workers,
         dry_run=args.dry_run,
         strict=args.strict,
@@ -172,6 +192,7 @@ if __name__ == "__main__":
     cli_options: CliOptions = _parse_cli_arguments()
     result: int = main(
         working_directory=cli_options.common.working_directory,
+        median_rank=cli_options.median_rank,
         workers=cli_options.workers,
         dry_run=cli_options.dry_run,
         strict=cli_options.strict,

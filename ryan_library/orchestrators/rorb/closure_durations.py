@@ -14,6 +14,7 @@ import pandas as pd
 from loguru import logger
 from pandas import DataFrame
 
+from ...functions.ensemble_settings import MIDDLE
 from ...functions.loguru_helpers import LogQueue, finish_worker_pool, setup_logger, worker_initializer
 from ...functions.pandas.median_calc import median_stats as median_stats_func
 from ...functions.RORB._pyrorb import require_result_readers
@@ -114,10 +115,10 @@ def _process_hydrographs(
     return pd.concat(objs=populated_results, ignore_index=True) if populated_results else pd.DataFrame()
 
 
-def _summarise_results(df: pd.DataFrame) -> pd.DataFrame:
+def _summarise_results(df: pd.DataFrame, *, median_rank: MIDDLE = MIDDLE.UPPER_MIDDLE) -> pd.DataFrame:
     """Summarise each path, location, threshold, and AEP population.
 
-    The central value is the upper-middle temporal-pattern result for each
+    The central value is the configured middle temporal-pattern result for each
     duration, followed by the duration with the greatest such value. Low and
     high are the extrema across all durations; the critical-duration average
     includes zeroes.
@@ -139,7 +140,7 @@ def _summarise_results(df: pd.DataFrame) -> pd.DataFrame:
     rows: list[list[object]] = []
     grouped = df.groupby(["out_path", "Location", "ThresholdFlow", "AEP"], sort=False)
     for name, group in grouped:
-        stats, _ = median_stats_func(group, "Duration_Exceeding", "TP", "Duration")
+        stats, _ = median_stats_func(group, "Duration_Exceeding", "TP", "Duration", median_rank=median_rank)
         rows.append(
             [
                 *name,
@@ -167,6 +168,8 @@ def run_closure_durations(
     thresholds: list[float] | None = None,
     log_level: str = "INFO",
     pool_size: int | None = None,
+    *,
+    median_rank: MIDDLE = MIDDLE.UPPER_MIDDLE,
 ) -> None:
     """Process RORB ``batch.out`` files and export exceedance tables.
 
@@ -175,6 +178,7 @@ def run_closure_durations(
         thresholds: Flow thresholds. Defaults to the maintained ascending set.
         log_level: Minimum console log level.
         pool_size: Worker count, or ``None`` to select one automatically.
+        median_rank: Lower or upper middle event for each duration, ranked by closure hours.
     """
     search_paths: list[Path] = list(paths) if paths is not None else [Path.cwd()]
     threshold_values: list[float] = (
@@ -206,7 +210,7 @@ def run_closure_durations(
 
         result_df.to_parquet(path=f"{timestamp}_durex.parquet.gzip", compression="gzip", index=False)
         result_df.to_csv(path_or_buf=f"{timestamp}_durex.csv", index=False)
-        summary_df: DataFrame = _summarise_results(df=result_df)
+        summary_df: DataFrame = _summarise_results(df=result_df, median_rank=median_rank)
         summary_df["AEP_sort_key"] = pd.to_numeric(
             summary_df["AEP"].astype(str).str.extract(r"([0-9]*\.?[0-9]+)")[0],
             errors="coerce",
@@ -219,12 +223,13 @@ def run_closure_durations(
         summary_path = f"{timestamp}_QvsTexc.csv"
         summary_df.to_csv(path_or_buf=summary_path, index=False)
         logger.info(
-            "{} uses the largest upper-middle closure duration across storm durations. "
-            "The upper-middle value comes from an actual temporal pattern. "
+            "{} uses the largest {} closure duration across storm durations. "
+            "The selected value comes from an actual temporal pattern. "
             "Zeroes count and non-finite results are excluded. "
             "Equal closure values follow input order. Equal critical values keep the first sorted duration. "
             "Average_Value is the arithmetic mean at the selected duration, including zeroes. "
-            "Closest_Tpcrit and Closest_Value repeat the selected upper-middle pattern and value.",
+            "Closest_Tpcrit and Closest_Value repeat the selected pattern and value.",
             summary_path,
+            median_rank.value.replace("_", "-"),
         )
         logger.success("RORB closure-duration processing complete")

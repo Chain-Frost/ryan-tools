@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
+from ryan_library.functions import ensemble_settings as params
 from ryan_library.orchestrators.tuflow import pomm_max_items
 
 
@@ -66,8 +67,12 @@ class TestPommMaxItems:
 
         mock_workflow.assert_called_once()
         _, kwargs = mock_workflow.call_args
-        assert kwargs["exporter"] == pomm_max_items.save_peak_report_median
+        exporter = kwargs["exporter"]
+        assert exporter.func == pomm_max_items.save_peak_report_median
+        assert exporter.keywords["median_rank"] is params.MIDDLE.UPPER_MIDDLE
         assert kwargs["log_level"] == "DEBUG"
+        pomm_max_items.export_median_peak_report(median_rank="lower_middle")
+        assert mock_workflow.call_args.kwargs["exporter"].keywords["median_rank"] is params.MIDDLE.LOWER_MIDDLE
 
     @patch("ryan_library.orchestrators.tuflow.pomm_max_items.run_peak_report_workflow")
     def test_export_mean_peak_report(self, mock_workflow: MagicMock) -> None:
@@ -78,6 +83,8 @@ class TestPommMaxItems:
         _, kwargs = mock_workflow.call_args
         exporter = kwargs["exporter"]
         assert exporter.func == pomm_max_items.save_peak_report_mean
+        assert exporter.keywords["mean_representative"] is params.MEAN.NEAREST_LOWER
+        assert exporter.keywords["critical_ranking"] is params.RANK.REPRESENTATIVE
         assert exporter.keywords["expected_tp_count"] == 10
         assert exporter.keywords["standard_durations"] == pomm_max_items.STANDARD_DURATIONS_MINUTES
 

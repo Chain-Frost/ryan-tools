@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 from pandas import DataFrame
 
+from ryan_library.functions import ensemble_settings as params
 from ryan_library.functions.tuflow.pomm_utils import (
     find_aep_dur_max,
     find_aep_dur_mean,
@@ -161,3 +162,58 @@ def test_workbooks_preserve_counts_selected_run_and_dictionary(tmp_path: Path) -
             assert "Equal distances select the lower value" in str(metadata["Representative event"])
         else:
             assert "upper-middle rank" in str(metadata["Representative event"])
+
+
+@pytest.mark.parametrize(
+    ("choice", "expected_peak", "expected_tp"),
+    [
+        ("nearest_upper", 8, "TP02"),
+        ("at_or_above", 8, "TP02"),
+        ("at_or_below", 0, "TP01"),
+    ],
+)
+def test_configured_mean_representative_changes_only_the_selected_event(
+    choice: params.MeanRepresentative, expected_peak: float, expected_tp: str
+) -> None:
+    result = find_aep_dur_mean(_events([0, 8, float("nan")]), mean_representative=choice).iloc[0]
+    assert result["mean_including_zeroes"] == 4
+    assert result["mean_excluding_zeroes"] == 8
+    assert result["mean_PeakFlow"] == expected_peak
+    assert result["mean_TP"] == expected_tp
+    assert result["file"] == f"Scenario_01p_0060m_{expected_tp}_POMM.csv"
+    assert result["count_TP"] == 2
+
+
+def test_mean_workbook_can_rank_by_the_calculated_inclusive_mean(tmp_path: Path) -> None:
+    group = pd.concat([_events([0, 8], "0060m"), _events([3, 3], "0120m")], ignore_index=True)
+    save_peak_report_mean(
+        group,
+        script_directory=tmp_path,
+        timestamp="calculated",
+        mean_representative="at_or_below",
+        critical_ranking=params.RANK.STATISTIC,
+    )
+    with pd.ExcelFile(tmp_path / "calculated_mean_peaks.xlsx") as workbook:
+        report = workbook.parse("aep-mean-max")
+        dictionary = workbook.parse("data-dictionary")
+    assert report["duration_text"].tolist() == ["0060m"]
+    assert report["mean_including_zeroes"].tolist() == [4]
+    assert report["mean_PeakFlow"].tolist() == [0]
+    metadata = dictionary[dictionary["sheet"].eq("metadata")].set_index("column")["description"]
+    assert "at or below" in str(metadata["Representative event"])
+    assert "Maximum mean_including_zeroes across durations" in str(metadata["Critical duration ranking"])
+
+
+def test_median_workbook_can_rank_by_the_lower_middle_observation(tmp_path: Path) -> None:
+    group = pd.concat([_events([0, 8], "0060m"), _events([3, 3], "0120m")], ignore_index=True)
+    save_peak_report_median(group, script_directory=tmp_path, timestamp="lower", median_rank=params.MIDDLE.LOWER_MIDDLE)
+    with pd.ExcelFile(tmp_path / "lower_med_peaks.xlsx") as workbook:
+        durations = workbook.parse("aep-dur-max")
+        report = workbook.parse("aep-max")
+        dictionary = workbook.parse("data-dictionary")
+    assert durations["MedianAbsMax"].tolist() == [0, 3]
+    assert durations["median_TP"].tolist() == ["TP01", "TP01"]
+    assert report["duration_text"].tolist() == ["0120m"]
+    metadata = dictionary[dictionary["sheet"].eq("metadata")].set_index("column")["description"]
+    assert "Lower-middle finite AbsMax (fifth" in str(metadata["Duration statistic"])
+    assert "lower-middle rank" in str(metadata["Representative event"])

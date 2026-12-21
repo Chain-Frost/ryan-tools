@@ -1,15 +1,21 @@
 # ryan-scripts\TUFLOW-python\culvert_results\create_median_culvert_peak_report.py
-"""Wrapper Script: Culvert Median Peak Reports.
+"""Create Excel reports of median culvert peaks by AEP and duration.
 
-This script acts as a mutable wrapper for `run_culvert_median_report`.
-It generates a summary report calculating MEDIAN peak values across multiple durations for culverts.
-Users can edit the hard-coded constants in this file to control data types and raw output,
-or use command-line arguments to override these settings.
+The median rank selects an actual temporal pattern. For ten contributing
+patterns, the upper-middle rule uses the sixth ranked discharge and the
+lower-middle rule uses the fifth. The largest selected median discharge governs
+the critical duration.
+
+Edit the setting below or use the CLI.
+
+python create_median_culvert_peak_report.py --median-rank lower_middle --no-pause
 """
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-08.1"
+from ryan_library.functions import ensemble_settings as params
+
+WRAPPER_VERSION = "2026-12-21.1"
 
 # None chooses SUCCESS with a dashboard, INFO without; an explicit level overrides it.
 CONSOLE_LOG_LEVEL: str | None = None
@@ -19,6 +25,11 @@ WORKING_DIR: Path = Path(__file__).absolute().parent
 # Relative input/output paths are interpreted relative to WORKING_DIR.
 PATHS_TO_PROCESS: list[Path] = []
 EXPORT_RAW_MAXIMUMS = False
+
+# UPPER_MIDDLE or LOWER_MIDDLE selects a contributing result in each column.
+# For ten finite discharges, choose the sixth or fifth in ascending order.
+# The adopted event follows that rank in Q. You can also write "lower_middle".
+MEDIAN_RANK: params.MedianRank = params.MIDDLE.UPPER_MIDDLE
 USE_LIVE_DASHBOARD = True
 LIVE_REFRESH_PER_SECOND = 2.0
 LIVE_MAX_ROWS = 10
@@ -26,7 +37,7 @@ PAUSE_ON_FINISH = True
 LOG_FILE: Path | None = None  # Optional detailed logfile, relative to WORKING_DIR.
 FILE_LOG_LEVEL = "INFO"
 
-import argparse
+import argparse  # noqa: I001, RUF100
 import sys
 
 from ryan_library.functions.live_dashboard import validate_dashboard_settings
@@ -54,6 +65,7 @@ def main(
     log_file: Path | None = None,
     file_log_level: str | None = None,
     export_raw: bool | None = None,
+    median_rank: params.MedianRank | None = None,
 ) -> int:
     """Run the installed library workflow with effective editable and CLI options."""
     print_wrapper_banner(
@@ -62,6 +74,7 @@ def main(
         wrapper_version=WRAPPER_VERSION,
     )
     try:
+        effective_rank = params.MIDDLE(MEDIAN_RANK if median_rank is None else median_rank)
         script_directory = (
             Path(working_directory if working_directory is not None else WORKING_DIR).expanduser().absolute()
         )
@@ -107,6 +120,7 @@ def main(
             live_max_rows=effective_rows,
             log_file=str(effective_log_file) if effective_log_file is not None else None,
             file_log_level=effective_file_level,
+            median_rank=effective_rank,
         )
     except KeyboardInterrupt:
         print("Create median culvert peak report interrupted.", file=sys.stderr)
@@ -132,6 +146,7 @@ def _parse_cli_arguments() -> argparse.Namespace:
     )
     parser.add_argument("--log-file", type=Path, help="Optional detailed log file.")
     parser.add_argument("--file-log-level", help="File sink severity, e.g. DEBUG.")
+    parser.add_argument("--median-rank", type=params.MIDDLE, choices=list(params.MIDDLE), help=params.MIDDLE_HELP)
     return parser.parse_args()
 
 
@@ -150,6 +165,7 @@ if __name__ == "__main__":
         log_file=options.log_file,
         file_log_level=options.file_log_level,
         export_raw=args.export_raw,
+        median_rank=args.median_rank,
     )
     print_wrapper_banner(
         wrapper_source="TUFLOW-python/culvert_results/create_median_culvert_peak_report.py",
