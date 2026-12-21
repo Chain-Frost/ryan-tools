@@ -39,7 +39,7 @@ MALFORMED_INPUT_STATUSES: frozenset[str] = frozenset(
 
 
 def describe_invalid_input(rows: Sequence[dict[str, object]]) -> str:
-    """Summarise distinct malformed-input reasons from one CSV's result rows."""
+    """Summarise distinct failures from one CSV, including any missing required locations."""
     reasons: set[str] = set()
     for row in rows:
         status = str(row.get("status") or "INVALID_INPUT")
@@ -175,6 +175,48 @@ def _normalize_value(value: str, case_sensitive: bool) -> str:
 
 def _normalize_filter(values: Sequence[str], case_sensitive: bool) -> set[str]:
     return {_normalize_value(value=value, case_sensitive=case_sensitive) for value in values if value.strip()}
+
+
+def add_missing_po_locations(
+    rows: list[dict[str, object]],
+    *,
+    path: Path,
+    required: Sequence[str],
+    case_sensitive: bool,
+) -> None:
+    """Append one diagnostic per absent location after filtering a single PO file.
+
+    A selected column establishes presence only. Sample quality and hydraulic
+    findings are reported independently. A parser failure cannot prove absence.
+    """
+    if isinstance(required, str) or any(not name.strip() for name in required):
+        msg = "required_po_locations must be a sequence of non-blank location names."
+        raise ValueError(msg)
+    if not required or any(row.get("status") in MALFORMED_INPUT_STATUSES for row in rows):
+        return
+    seen = {_normalize_value(str(row.get("location", "")), case_sensitive) for row in rows}
+    missing: list[str] = []
+    for name in required:
+        key = _normalize_value(name, case_sensitive)
+        if key not in seen:
+            missing.append(name.strip())
+            seen.add(key)
+    if not missing:
+        return
+    meta = parse_run_meta_from_filename(path)
+    for name in missing:
+        rows.append(
+            {
+                **meta,
+                "file": str(path),
+                "run_code": meta.get("trim_run_code", path.stem),
+                "datatype": "",
+                "location": name,
+                "status": "MISSING_LOCATION",
+                "input_health": "INVALID",
+                "rejection_reasons": f"No selected PO series for {name}",
+            }
+        )
 
 
 def _datatype_allowed(dtype_name: str, include_set: set[str], case_sensitive: bool) -> bool:
