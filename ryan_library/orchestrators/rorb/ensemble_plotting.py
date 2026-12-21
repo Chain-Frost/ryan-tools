@@ -2,8 +2,10 @@
 
 # moved from unsorted, not tested in production yet - 2026-08-20
 
+from math import isfinite
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from loguru import logger
 
@@ -14,6 +16,58 @@ from ryan_library.functions.RORB.ensemble_analysis import (
     read_rorb_parquet,
 )
 from ryan_library.functions.RORB.ensemble_plotting import plot_exceedance_duration, plot_peak_flow_distribution
+
+
+def _read_ensemble(
+    input_path: Path, locations: list[str] | None, capacity_threshold: float | None
+) -> tuple[pd.DataFrame, list[str]]:
+    """Validate the selected population before publishing either distribution."""
+    if capacity_threshold is not None and not isfinite(capacity_threshold):
+        msg = "Closure threshold must be finite"
+        raise ValueError(msg)
+    df = read_rorb_parquet(input_path)
+    if not df.columns.is_unique:
+        msg = "RORB ensemble columns must be unique"
+        raise ValueError(msg)
+    required_columns = {"Flow", "Location", "AEP", "Duration"}
+    if capacity_threshold is not None:
+        required_columns.add("Time")
+    missing = sorted(required_columns - set(df.columns))
+    if missing:
+        msg = f"RORB data is missing required columns: {missing}"
+        raise ValueError(msg)
+
+    # Filter by locations if specified
+    if locations:
+        df = df.loc[df["Location"].isin(locations)].copy()
+    if df.empty:
+        msg = "No ensemble rows remain after applying location filters"
+        raise ValueError(msg)
+
+    return df, _validated_grouping(df, capacity_threshold)
+
+
+def _validated_grouping(df: pd.DataFrame, capacity_threshold: float | None) -> list[str]:
+    group_cols = ["Model", "Location", "Method", "CC", "AEP", "Duration", "TP", "RunID"]
+
+    # Ensure only existing grouping columns are used
+    group_cols = [col for col in group_cols if col in df.columns]
+
+    if df[group_cols].isna().any().any() or ("RunID" in df and df["RunID"].astype("string").str.strip().eq("").any()):
+        msg = "Missing RORB ensemble identity. Supply complete grouping fields, including RunID when present."
+        raise ValueError(msg)
+    if "Time" in df and df.duplicated([*group_cols, "Time"]).any():
+        msg = "Repeated RORB time within an event. Provide distinct RunID values for independent runs."
+        raise ValueError(msg)
+    for column in ("Flow", "Time") if capacity_threshold is not None else ("Flow",):
+        if (
+            not pd.api.types.is_numeric_dtype(df[column])
+            or not np.isfinite(df[column].to_numpy(dtype=float, na_value=np.nan)).all()
+        ):
+            msg = f"Expected finite numeric RORB {column} samples"
+            raise ValueError(msg)
+
+    return group_cols
 
 
 def orchestrate_ensemble_plotting(
@@ -27,30 +81,7 @@ def orchestrate_ensemble_plotting(
     logger.info("Starting ensemble plotting orchestration for source: {}", source)
 
     if source.lower() == "rorb":
-        df = read_rorb_parquet(input_path)
-        required_columns = {"Flow", "Location", "AEP", "Duration"}
-        if capacity_threshold is not None:
-            required_columns.add("Time")
-        missing = sorted(required_columns - set(df.columns))
-        if missing:
-            msg = f"RORB data is missing required columns: {missing}"
-            raise ValueError(msg)
-
-        # Filter by locations if specified
-        if locations:
-            df = df.loc[df["Location"].isin(locations)].copy()
-        if df.empty:
-            msg = "No ensemble rows remain after applying location filters"
-            raise ValueError(msg)
-
-        group_cols = ["Model", "Location", "Method", "CC", "AEP", "Duration", "TP"]
-
-        # Ensure only existing grouping columns are used
-        group_cols = [col for col in group_cols if col in df.columns]
-
-        if not group_cols:
-            msg = "No valid grouping columns found in the data."
-            raise ValueError(msg)
+        df, group_cols = _read_ensemble(input_path, locations, capacity_threshold)
 
         # 1. Plot Peak Flows
         logger.info("Processing Peak Flows")

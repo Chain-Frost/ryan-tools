@@ -714,6 +714,17 @@ skip. A failed or missing file outcome blocks report publication and the
 console retains the full source diagnostics. The workflow status is reported
 after aggregation and export.
 
+Sampled closure reports count samples strictly above each finite threshold and
+multiply by the first printed timestep in hours. The regular and bounded
+reducers require a strictly increasing, uniformly spaced clock. They allow
+one unit of six-decimal PO rounding (0.000001 h) in the spread of gaps
+and the departure from a uniform clock, subject to floating-point precision
+and a half-step cap. Duplicate, reversed or irregular samples in a supplied
+event produce an `UNUSABLE` observation with unknown duration. The CSV
+processor can reject corrupt timestamps earlier. A regular clock alone
+cannot detect uniformly omitted samples or missing endpoints. Use the
+interval workflow with an explicit maximum gap for irregular observations.
+
 ## Culvert, PO and POMM result dashboards
 
 The six maintained result wrappers under `culvert_results` and `po_and_timeseries` use the

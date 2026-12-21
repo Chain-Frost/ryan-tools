@@ -51,7 +51,7 @@ def calculate_peak_flows(
         msg = f"Flow column must be numeric: {flow_col}"
         raise ValueError(msg)
 
-    peak_flows: pd.DataFrame = df.groupby(group_cols, sort=False, as_index=False)[[flow_col]].max()
+    peak_flows: pd.DataFrame = df.groupby(group_cols, sort=False, as_index=False, observed=True)[[flow_col]].max()
     return peak_flows.rename(columns={flow_col: peak_flow_col_name})
 
 
@@ -95,7 +95,7 @@ def calculate_closure_times(
 
     records: list[dict[str, object]] = []
     grouper: str | list[str] = group_cols[0] if len(group_cols) == 1 else group_cols
-    for group_key, group_df in df.groupby(grouper, sort=False, dropna=False):
+    for group_key, group_df in df.groupby(grouper, sort=False, dropna=False, observed=True):
         if len(group_cols) == 1:
             key_values = (group_key,)
         else:
