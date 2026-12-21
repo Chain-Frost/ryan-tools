@@ -171,6 +171,7 @@ but they are not current architectural policy when they conflict with the canoni
 | [TUFLOW initialiser — validation.md](work/tuflow-initialiser/validation.md) | Historical integrity checks; retained representative acceptance #243–#245/#266 |
 | [TUFLOW initialiser — horizontal CRS and terrain qualification](work/tuflow-initialiser/terrain-horizontal-crs-qualification.md) | Synthetic terrain evidence and representative acceptance limits (#244, #266) |
 | [TUFLOW initialiser — windows-verification-handoff.md](work/tuflow-initialiser/windows-verification-handoff.md) | Historical standalone Windows/GRASS/TUFLOW receipts; current engineering work under #312 |
+| [TUFLOW runner CLI and agent results](work/2026-12-20-tuflow-runner-cli.md) | Thin project wrapper, installed CLI, JSON reporting and safe batch discovery |
 | [TUFLOW runner grouping and model progress](work/2026-11-04-tuflow-runner-progress.md) | New runner PR, PyTUFLOW filename prediction, bounded live-log observations and local acceptance |
 | [PyTuflow #63 and runner #235 local acceptance](work/2026-11-06-pytuflow-63-ryan-235-local-validation.md) | Current-model 390-run timing, native correctness, mapped/UNC safety, wrapper refresh and remaining hardware/policy gates |
 | [Live dashboard logging regression](work/2026-11-03-live-dashboard-logging.md) | Default stdout routing for older copied runners, regression evidence and PR delivery |

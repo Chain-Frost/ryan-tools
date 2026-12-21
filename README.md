@@ -238,6 +238,23 @@ maximums = collection.combine_1d_maximums()
 Processor-backed types currently include `POMM`, `PO`, `Cmx`, `Nmx`, `Chan`, `ccA`, `RLL_Qmx`, `Q`, `H`, `CF`,
 `V`, `EOF` and `TLF`. Use the processor development notes for combination behavior, caching and extension guidance.
 
+### Run TUFLOW models
+
+Use the installed [TUFLOW runner](ryan-scripts/TUFLOW-python/README.md#simulation-runner-inputs-and-launch-settings)
+for model batches, GPU allocation, input checks and Resume. Agents can preview
+the exact selection from the project directory without writing a launcher.
+
+```powershell
+tuflow-runner --tcf "runs/Model_~e1~_~s1~.tcf" --e1 Q20 Q100 --s1 EXG DES --gpu 0 1 --dry-run --compact --json
+```
+
+This previews four simulations. `--compact` hides the run list and dashboard.
+Use it alone for a short text summary or with `--json` for agents. Omit
+`--compact` to review the ordered runs. Use `--gpu 0 1` for two parallel runs or
+`--gpu "0,1"` for one run at a time using both GPUs. For an existing BAT/CMD/TXT
+selection use `--input-file runs.bat`. Check the plan before replacing `--dry-run`
+with `--run-simulations`, which may consume licences and overwrite results.
+
 ### Run a ready-made TUFLOW workflow
 
 Orchestrators are callable workflow controllers; wrappers add editable defaults, CLI handling, banners, exit codes and

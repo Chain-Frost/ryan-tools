@@ -151,7 +151,7 @@ def print_wrapper_banner(
     print_wrapper_identity(wrapper_file=actual_file, wrapper_version=actual_version, display_base=display_base)
     print_library_version(package_name=package_name)
     if package_name == "ryan-tools":
-        if wrapper_file is None or _wrapper_revision(actual_version) is None or not wrapper_source:
+        if wrapper_file is None or wrapper_revision(actual_version) is None or not wrapper_source:
             _print_wrapper_warning(
                 "WARNING: This script uses an outdated banner interface or unsupported revision. "
                 "Update the script to supply its original script path and embedded revision. "
@@ -162,7 +162,7 @@ def print_wrapper_banner(
         )
 
 
-def _wrapper_revision(value: str) -> tuple[date, int] | None:
+def wrapper_revision(value: str) -> tuple[date, int] | None:
     """Parse the maintained wrapper revision numerically, including its date."""
     match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})\.([1-9]\d*)", value)
     if match is None:
@@ -175,7 +175,7 @@ def _wrapper_revision(value: str) -> tuple[date, int] | None:
 
 def _warn_if_wrapper_is_older(*, wrapper_file: Path, wrapper_version: str, wrapper_source: str | None) -> None:
     """Compare allowlisted installed source without executing it or using a network."""
-    current = _wrapper_revision(wrapper_version)
+    current = wrapper_revision(wrapper_version)
     if current is None:
         return
     try:
@@ -204,7 +204,7 @@ def _warn_if_wrapper_is_older(*, wrapper_file: Path, wrapper_version: str, wrapp
             return
         original = Path(__file__).absolute().parents[2] / "ryan-scripts" / relative
         latest_text = _read_wrapper_revision(original)
-        latest = _wrapper_revision(latest_text) if latest_text is not None else None
+        latest = wrapper_revision(latest_text) if latest_text is not None else None
         if latest is not None and current < latest:
             _print_wrapper_warning(
                 f"WARNING: This wrapper ({wrapper_version}) is older than the installed package's "

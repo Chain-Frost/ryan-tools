@@ -95,6 +95,21 @@ class RunnerSettings:
     monitor_progress: bool = True
     progress_poll_interval_seconds: float = 10.0
     show_progress_diagnostics: bool = True
+    output_stem: Path | None = None
+    redirect_solver_stdout: bool = False
+    compact_output: bool = False
+
+    @property
+    def history_path(self) -> Path:
+        """Give each named batch an independent Resume history."""
+        stem = self.output_stem or self.wrapper_file.with_suffix("")
+        return stem.absolute().with_name(f"{stem.name}_runs.csv")
+
+    @property
+    def export_path(self) -> Path:
+        """Keep named exports and histories together even for dotted batch names."""
+        stem = self.output_stem or self.wrapper_file.with_suffix("")
+        return stem.absolute().with_name(f"{stem.name}.txt")
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +122,7 @@ class RunOutcome:
     finished_at: datetime
     pid: int | None
     error: str | None = None
+    gpu_flags: tuple[str, ...] | None = None
 
     @property
     def successful(self) -> bool:
@@ -340,7 +356,9 @@ def _flags(settings: RunnerSettings) -> tuple[tuple[str, tuple[str, ...]], ...]:
 
 def _generated_plan(settings: RunnerSettings, batch: tuple[str, ...]) -> CommandPlan:
     if settings.tcf is None:
-        message = "Generated parameter-product runs require a configured Python TCF"
+        message = (
+            "Generated parameter-product runs require a TCF. Set TCF or supply --tcf, or import runs with --input-file."
+        )
         raise CommandPlanError(message)
     base = settings.working_directory
     tcf = _at_base(settings.tcf, base)
@@ -350,8 +368,10 @@ def _generated_plan(settings: RunnerSettings, batch: tuple[str, ...]) -> Command
     present = {key for key, _ in variables}
     if missing := required - present:
         example = ", ".join(f"{key!r}: 'VALUE'" for key in sorted(missing))
+        options = " ".join(f"--{key} VALUE" for key in sorted(missing))
         message = (
-            f"TCF {tcf.name!r} requires missing generated flags {sorted(missing)}. Add {example} to RUN_VARIABLES_RAW."
+            f"TCF {tcf.name!r} requires missing generated flags {sorted(missing)}. "
+            f"Supply {options} or add {example} to RUN_VARIABLES_RAW."
         )
         raise CommandPlanError(message)
     source = settings.wrapper_file.absolute()
@@ -442,7 +462,8 @@ def prepare_plan(settings: RunnerSettings) -> CommandPlan:
                 ignored.line,
             )
     _warn_unusual_flag_values(result)
-    _log_plan_preview(result, settings)
+    if not settings.compact_output:
+        _log_plan_preview(result, settings)
     return result
 
 
@@ -666,7 +687,7 @@ def render_batch_commands(plan: CommandPlan, settings: RunnerSettings, *, destin
 
 def _protected_export_paths(plan: CommandPlan, settings: RunnerSettings) -> tuple[Path, ...]:
     wrapper = settings.wrapper_file.absolute()
-    history = wrapper.with_name(f"{wrapper.stem}_runs.csv")
+    history = settings.history_path
     return tuple(
         dict.fromkeys(
             (
@@ -1359,6 +1380,12 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
     stop: Event = interrupted if interrupted is not None else Event()
     # This cast applies to the genuine stdlib constructor, never to a fake.
     factory: _ProcessFactory = popen if popen is not None else cast(_ProcessFactory, subprocess.Popen)
+    # Python stdout redirection alone cannot isolate inherited OS handles.
+    streams: dict[str, object] = {}
+    if settings.compact_output:
+        streams["stdout"] = subprocess.DEVNULL
+    elif settings.redirect_solver_stdout:
+        streams["stdout"] = sys.stderr
     queue: deque[PlannedRun] = deque(plan.runs)
     active: list[_OwnedChild] = []
     owned_slots: set[int] = set()
@@ -1423,7 +1450,7 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
     # Resume keeps the original logical indices. The renderer owns separate,
     # contiguous display slots and shows original indices through metadata.
     display_indices = {run.index: index for index, run in enumerate(plan.runs, 1)}
-    launch_flag_layout = _launch_flag_layout(plan)
+    launch_flag_layout = None if settings.compact_output else _launch_flag_layout(plan)
 
     def close_progress() -> None:
         nonlocal progress_monitor
@@ -1490,6 +1517,9 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
         outcomes.append(result)
         if on_observed_completion is not None:
             on_observed_completion(result)
+        if settings.compact_output:
+            # The summary uses observed results directly. No console ordering buffer is needed.
+            return
         progress_update = finish_progress(result)
         ordered[result.run.index] = (result, progress_update)
         # Presentation can be ordered, but the lifecycle callback above cannot.
@@ -1541,11 +1571,12 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
             active.remove(child)
             if child.slot is not None:
                 owned_slots.discard(child.slot)
-            observed(RunOutcome(child.run, code, child.started_at, datetime.now(), child.process.pid))
+            group = groups[child.slot] if child.slot is not None else ()
+            observed(RunOutcome(child.run, code, child.started_at, datetime.now(), child.process.pid, gpu_flags=group))
             any_finished = True
         return any_finished
 
-    if settings.use_live_dashboard:
+    if settings.use_live_dashboard and not settings.compact_output:
         from ...functions.live_dashboard import LiveWorkflowDashboard, WorkflowColumn
 
         # Include any actual launch selection not supplied by the caller's
@@ -1708,9 +1739,14 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
                             cwd=str(settings.working_directory),
                             creationflags=subprocess.CREATE_NEW_CONSOLE if sys.platform == "win32" else 0,
                             startupinfo=_startupinfo(settings.minimize_on_launch),
+                            **streams,
                         )
                     except OSError as exc:
-                        observed(RunOutcome(run, None, started, datetime.now(), None, f"Launch failed: {exc}"))
+                        observed(
+                            RunOutcome(
+                                run, None, started, datetime.now(), None, f"Launch failed: {exc}", gpu_flags=group
+                            )
+                        )
                         continue
                     # A successful process start also spaces initial launches
                     # when several GPU groups are free concurrently.
@@ -1736,18 +1772,19 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
                         _apply_priority(process.pid, settings.computational_priority)
                     except Exception as exc:  # noqa: BLE001 - keep ownership after Popen succeeds
                         logger.warning("PID {} launched but process priority could not be set: {}", process.pid, exc)
-                    changing_flags, constant_flags = _launch_flag_text(run, launch_flag_layout)
-                    logger.opt(colors=True).info(
-                        "Run {} / {} | {}{}<dim>{}</dim> | PID {} [{}] | {}",
-                        f"{run.index:0{len(str(len(plan.runs)))}d}",
-                        len(plan.runs),
-                        changing_flags,
-                        " | " if changing_flags and constant_flags else "",
-                        constant_flags,
-                        process.pid,
-                        " ".join(group) or "Auto",
-                        display_runner_path(args[-1], settings.working_directory),
-                    )
+                    if launch_flag_layout is not None:
+                        changing_flags, constant_flags = _launch_flag_text(run, launch_flag_layout)
+                        logger.opt(colors=True).info(
+                            "Run {} / {} | {}{}<dim>{}</dim> | PID {} [{}] | {}",
+                            f"{run.index:0{len(str(len(plan.runs)))}d}",
+                            len(plan.runs),
+                            changing_flags,
+                            " | " if changing_flags and constant_flags else "",
+                            constant_flags,
+                            process.pid,
+                            " ".join(group) or "Auto",
+                            display_runner_path(args[-1], settings.working_directory),
+                        )
                     if dashboard is not None:
                         dashboard.mark_running(
                             index=display_indices[run.index],
