@@ -56,6 +56,8 @@ class _RasterDataset(Protocol):
 
     def read_masks(self, band_index: int, *, window: object | None = None) -> npt.NDArray[np.uint8]: ...
 
+    def tags(self, band_index: int, *, ns: str) -> dict[str, str]: ...
+
     def write(self, data: npt.NDArray[np.generic], band_index: int, *, window: object | None = None) -> None: ...
 
     def close(self) -> None: ...
@@ -204,15 +206,24 @@ def _replace_output(temporary_path: Path, output_path: Path) -> None:
 _RASTER_SIDECAR_SUFFIXES = (".msk", ".msk.aux.xml", ".aux.xml", ".ovr")
 
 
+def _check_raster_output_paths(output_path: Path) -> None:
+    if output_path.is_dir() and not output_path.is_symlink():
+        msg = f"Raster output path is a directory: {output_path}"
+        raise IsADirectoryError(msg)
+    for suffix in _RASTER_SIDECAR_SUFFIXES:
+        sidecar = output_path.with_name(output_path.name + suffix)
+        if sidecar.is_dir() and not sidecar.is_symlink():
+            msg = f"Raster sidecar path is a directory: {sidecar}"
+            raise IsADirectoryError(msg)
+
+
 def _replace_raster_output(temporary_path: Path, output_path: Path) -> None:
+    _check_raster_output_paths(output_path)
     backups: list[Path] = []
     with ExitStack() as rollback:
         for suffix in _RASTER_SIDECAR_SUFFIXES:
             temporary_sidecar = temporary_path.with_name(temporary_path.name + suffix)
             output_sidecar = output_path.with_name(output_path.name + suffix)
-            if output_sidecar.is_dir() and not output_sidecar.is_symlink():
-                msg = f"Raster sidecar path is a directory: {output_sidecar}"
-                raise IsADirectoryError(msg)
             if output_sidecar.exists() or output_sidecar.is_symlink():
                 # A previous mask, PAM override or overview describes the superseded pixels.
                 backup = temporary_sidecar.with_name(temporary_sidecar.name + ".old")
@@ -395,6 +406,23 @@ def _needs_independent_mask(dataset: _RasterDataset) -> bool:
     return set(dataset.mask_flag_enums[0]) not in ({MaskFlags.all_valid}, {MaskFlags.nodata})
 
 
+def _open_value_output(
+    stack: ExitStack, path: Path, profile: dict[str, object], nodata: float
+) -> tuple[_RasterDataset, np.dtype[np.floating[Any]], float]:
+    destination = stack.enter_context(closing(_open_raster(path, "w+", profile)))
+    dtype = np.dtype(destination.dtypes[0])
+    # Older GDAL exposes half-precision GeoTIFF bands as Float32 with an NBITS band tag.
+    if dtype == np.dtype(np.float32) and destination.tags(1, ns="IMAGE_STRUCTURE").get("NBITS") == "16":
+        dtype = np.dtype(np.float16)
+    if dtype == np.dtype(np.float16):
+        with np.errstate(over="ignore"):
+            representable = float(np.float16(nodata)) == nodata
+        if not representable:
+            nodata = np.nan
+            destination.nodata = nodata
+    return destination, dtype, nodata
+
+
 def _collides_with_nodata(stored: npt.NDArray[np.floating[Any]], valid: npt.NDArray[np.bool_], nodata: float) -> bool:
     matches = stored == nodata
     if nodata != 0:
@@ -408,6 +436,7 @@ def _collides_with_nodata(stored: npt.NDArray[np.floating[Any]], valid: npt.NDAr
 
 def _write_value_window(
     destination: _RasterDataset,
+    dtype: np.dtype[np.floating[Any]],
     window: Window,
     values: npt.NDArray[np.float64],
     valid: npt.NDArray[np.bool_],
@@ -415,14 +444,7 @@ def _write_value_window(
     windows: Callable[[], Iterable[tuple[tuple[int, int], Window]]],
 ) -> float:
     """Preserve the legacy sentinel unless it collides in the stored dtype."""
-    stored = values.astype(destination.dtypes[0])
-    if stored.dtype == np.dtype(np.float16) and np.isfinite(nodata):
-        # Explicit GeoTIFF NBITS=16 may narrow a Float32 creation profile.
-        with np.errstate(over="ignore"):
-            representable = float(np.float16(nodata)) == nodata
-        if not representable:
-            nodata = np.nan
-            destination.nodata = nodata
+    stored = values.astype(dtype)
     if np.isfinite(nodata) and _collides_with_nodata(stored, valid, nodata):
         # Earlier windows had no collisions, so their sentinel pixels are
         # exactly the invalid cells. Only revisit them when changing encoding.
@@ -449,7 +471,7 @@ def compute_max(input_files: list[str], output_file: str, extra_args: list[str] 
             _, datasets = _open_inputs(stack, input_files)
             mask_reads = [_needs_independent_mask(dataset) for dataset in datasets]
             profile, output_nodata = _output_profile(datasets[0], extra_args)
-            destination = stack.enter_context(closing(_open_raster(temporary_path, "w+", profile)))
+            destination, dtype, output_nodata = _open_value_output(stack, temporary_path, profile, output_nodata)
             windows = partial(_chunk_windows, datasets[0], num_datasets=len(datasets))
             for _, window in windows():
                 maximum = None
@@ -465,7 +487,9 @@ def compute_max(input_files: list[str], output_file: str, extra_args: list[str] 
                 if maximum is None or any_valid is None:
                     msg = "No raster values were read"
                     raise RuntimeError(msg)
-                output_nodata = _write_value_window(destination, window, maximum, any_valid, output_nodata, windows)
+                output_nodata = _write_value_window(
+                    destination, dtype, window, maximum, any_valid, output_nodata, windows
+                )
         _replace_raster_output(temporary_path, output_path)
     finally:
         _cleanup_temporary_raster(temporary_path)
@@ -502,13 +526,13 @@ def compute_diff(
             # A mask derived solely from numeric NoData must retain the dry-cell conventions.
             masked_sources = [dataset for dataset in datasets if _needs_independent_mask(dataset)]
             profile, output_nodata = _output_profile(first, extra_args)
-            destination = stack.enter_context(closing(_open_raster(temporary_output, "w+", profile)))
-            wet_dry_nodata = output_nodata
-            wet_dry_destination: _RasterDataset | None = (
-                None
-                if change or nowetdry or combine_wd
-                else stack.enter_context(closing(_open_raster(temporary_wet_dry, "w+", profile)))
-            )
+            destination, dtype, output_nodata = _open_value_output(stack, temporary_output, profile, output_nodata)
+            wet_dry_destination: _RasterDataset | None = None
+            wet_dry_dtype, wet_dry_nodata = dtype, output_nodata
+            if not change and not nowetdry and not combine_wd:
+                wet_dry_destination, wet_dry_dtype, wet_dry_nodata = _open_value_output(
+                    stack, temporary_wet_dry, profile, wet_dry_nodata
+                )
 
             windows = partial(_chunk_windows, first, num_datasets=len(datasets))
             for _, window in windows():
@@ -536,14 +560,16 @@ def compute_diff(
                     transition_valid &= known
 
                 output_nodata = _write_value_window(
-                    destination, window, difference, difference_valid, output_nodata, windows
+                    destination, dtype, window, difference, difference_valid, output_nodata, windows
                 )
                 if wet_dry_destination is not None:
                     wet_dry = np.where(first_valid, 99.0, -99.0)
                     wet_dry_nodata = _write_value_window(
-                        wet_dry_destination, window, wet_dry, transition_valid, wet_dry_nodata, windows
+                        wet_dry_destination, wet_dry_dtype, window, wet_dry, transition_valid, wet_dry_nodata, windows
                     )
 
+        if not change and not nowetdry and not combine_wd:
+            _check_raster_output_paths(wet_dry_path)
         _replace_raster_output(temporary_output, output_path)
         if not change and not nowetdry and not combine_wd:
             _replace_raster_output(temporary_wet_dry, wet_dry_path)
@@ -619,7 +645,7 @@ def compute_stat(
                 msg = "Too many input rasters for a 32-bit source-ID raster"
                 raise ValueError(msg)
             profile, output_nodata = _output_profile(datasets[0], extra_args)
-            destination = stack.enter_context(closing(_open_raster(temporary_path, "w+", profile)))
+            destination, dtype, output_nodata = _open_value_output(stack, temporary_path, profile, output_nodata)
             source_destination: _RasterDataset | None = None
             source_counts: npt.NDArray[np.int64] = np.zeros(len(datasets) + 1, dtype=np.int64)
             if write_source:
@@ -696,12 +722,14 @@ def compute_stat(
                     statistic = np.take_along_axis(selectable, source_indexes[np.newaxis, ...], axis=0)[0]
 
                 output_nodata = _write_value_window(
-                    destination, window, statistic, output_valid, output_nodata, windows
+                    destination, dtype, window, statistic, output_valid, output_nodata, windows
                 )
                 if source_destination is not None:
                     source_ids = np.asarray(np.where(output_valid, source_indexes + 1, 0), dtype=np.int32)
                     source_destination.write(source_ids, 1, window=window)
                     source_counts += np.bincount(source_ids.ravel(), minlength=source_counts.size)
+        if write_source:
+            _check_raster_output_paths(source_path)
         _replace_raster_output(temporary_path, output_path)
         if write_source:
             _replace_raster_output(temporary_source_path, source_path)

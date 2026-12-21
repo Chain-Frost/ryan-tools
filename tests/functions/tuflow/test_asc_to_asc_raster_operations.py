@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 from collections.abc import Callable, Iterable
+from functools import partial
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -792,3 +793,27 @@ def test_max_replaces_prior_mask_and_pam_nodata(tmp_path: Path, blocked: bool) -
     _assert_value_output(output, [[0, np.nan]], [[255, 0]], nodata=np.nan)
     assert not mask.exists()
     assert not pam.exists()
+
+
+@pytest.mark.parametrize("product", ["src", "wd"])
+def test_companion_sidecar_directory_preserves_previous_outputs(tmp_path: Path, product: str) -> None:
+    first, second, output = (tmp_path / name for name in ("a.tif", "b.tif", "result.tif"))
+    companion = output.with_name(f"result_{product}.tif")
+    _write_raster(first, [2, 0], nodata=0)
+    _write_raster(second, [2, NODATA])
+    _write_raster(output, [5, 6])
+    _write_raster(companion, [1, 2])
+    before = (output.read_bytes(), companion.read_bytes())
+    companion.with_suffix(".tif.aux.xml").mkdir()
+    operation = (
+        partial(compute_stat, "max", [str(first), str(second)], str(output), write_source=True)
+        if product == "src"
+        else partial(raster_operations.compute_diff, str(first), str(second), str(output))
+    )
+
+    with pytest.raises(IsADirectoryError, match="Raster sidecar path"):
+        operation()
+
+    assert (output.read_bytes(), companion.read_bytes()) == before
+    assert not (tmp_path / "result_src_legend.csv").exists()
+    assert not list(tmp_path.glob(".*.tmp.tif*"))
