@@ -1342,3 +1342,18 @@ Set the threshold and supported gap for the specific project. Interval and
 annualisation checks apply to the snapshot's saved PO events. A location filter
 can narrow the saved population, and annualisation still requires its complete
 declared cohort.
+
+## Depth-filtered velocity for maps
+
+Run `python raster_processing/mask_velocity_by_depth.py "D:\Results" --depth-threshold 0.05` on original TUFLOW grids. Each top-level `*_V_Max.tif` requires its matching `*_d_HR_Max.tif`. The new `*_V_Max_display.tif` is a separate display product. Repoint existing QGIS layers to this file and style band 1 with transparent zero. Retain any existing low-velocity style rule or supply an explicit minimum with `--velocity-threshold` in m/s (default 0). The depth setting is in metres.
+
+| Band 2 | Band 1 (m/s) | Meaning |
+| --- | --- | --- |
+| 1 | Source velocity | Meets both thresholds, including equality |
+| 2 | Valid zero | Below minimum depth, regardless of speed |
+| 3 | Valid zero | Meets depth threshold, below minimum speed |
+| NoData | NoData | Missing velocity or no valid contributing depth |
+
+Depth uses the maximum class across valid contributing fine cells. Numeric NoData, invalid mask cells and non-finite values do not contribute. With the default speed threshold, a genuine zero in deep water is class 1. Both bands use NaN for NoData. Never assign zero as NoData. Use the original grids for calculations.
+
+The script leaves originals and sidecars in place. If a legacy `*_V_Max_original.tif` exists, verify the original and its masks before copying the correct inputs to a clean folder. The script refuses that ambiguous pair. To regenerate from current inputs, use `--overwrite` only on recognised display products without sidecars. Keep old products separate after failures. First publication requires hard-link support on the destination filesystem.
