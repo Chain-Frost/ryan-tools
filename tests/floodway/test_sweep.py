@@ -79,6 +79,13 @@ def _scenario() -> Scenario:
     )
 
 
+def test_automatic_lower_probe_is_supported_below_the_stage_gap() -> None:
+    base = replace(_scenario(), discharge=0.43750756249999995)
+    onset = find_roadway_overtopping_onset(_crossing(), base)
+    assert onset is not None
+    assert onset == pytest.approx(0.42778422, abs=1e-6)
+
+
 def test_discharge_sweep_detects_overtopping_and_retains_non_aep_interior_states() -> None:
     crossing = _crossing()
     # End below the unsupported S2/M2 gap. The original 8 m³/s event

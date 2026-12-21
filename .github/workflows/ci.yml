@@ -638,7 +638,7 @@ jobs:
           python -m pip install --no-deps --target $target $wheel[0].FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # The ryan-tools wheel no longer contains these separately published packages.
-          python -m pip install --no-deps --target $target "run-hy8>=2026.11.24.1" "ryan-culverts>=26.12.21.1"
+          python -m pip install --no-deps --target $target "run-hy8>=2026.11.24.1" "ryan-culverts>=26.12.21.4"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --target $target pyrorb
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

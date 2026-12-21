@@ -49,7 +49,7 @@ dependencies = [
   "rich",
   "pytuflow>=1.2",
   "run-hy8>=2026.11.24.1",
-  "ryan-culverts>=26.12.21.1",
+  "ryan-culverts>=26.12.21.4",
   "pyrorb",
 ]
 description = "Collection of TUFLOW and data processing functions."
