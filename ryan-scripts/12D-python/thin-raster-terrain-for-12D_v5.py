@@ -74,7 +74,9 @@ def process_tile(
     """Write nonempty XYZ samples selected by global raster indices."""
     logger.info("Processing {} from {}.", tile_id, input_file)
     with rasterio.open(input_file) as src:
-        data = src.read(1, window=window, masked=True)
+        data = src.read(1, window=window)
+        # Read the GDAL validity band separately to preserve integer elevations.
+        mask = src.read_masks(1, window=window)
 
     row_off = int(window.row_off)
     col_off = int(window.col_off)
@@ -82,9 +84,8 @@ def process_tile(
         # The first local index is the next global multiple of the factor.
         row_start = (-row_off) % factor
         col_start = (-col_off) % factor
-        selected = data[row_start::factor, col_start::factor]
-        elevations = np.asarray(selected)
-        valid = ~np.ma.getmaskarray(selected) & np.isfinite(elevations)
+        elevations = data[row_start::factor, col_start::factor]
+        valid = (mask[row_start::factor, col_start::factor] != 0) & np.isfinite(elevations)
         rows, cols = np.nonzero(valid)
         if rows.size == 0:
             logger.info("{}: No valid samples for factor {}.", tile_id, factor)
