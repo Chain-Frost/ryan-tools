@@ -14,6 +14,7 @@ from rasterio.transform import from_origin
 from ryan_library.functions.tuflow.asc_to_asc_raster_operations import MeanValueMethod, source_output_paths
 from ryan_library.functions.tuflow.asc_to_asc_runner import run_python_raster_job
 from ryan_library.orchestrators.tuflow.asc2asc_stat_then_max_by_search import (
+    FirstStageStatistic,
     ParsedRaster,
     discover_max_jobs,
     discover_rasters,
@@ -37,53 +38,60 @@ def _write_cell(path: Path, value: float) -> None:
         dataset.write(np.array([[value]], dtype=np.float64), 1)
 
 
-def test_median_then_max_flattens_source_to_original_tp(tmp_path: Path) -> None:
-    rasters: list[ParsedRaster] = []
+@pytest.mark.parametrize(
+    ("statistic", "operation", "token", "maximum_folder", "expected_tp"),
+    [
+        ("median", "-statMedian", "TPMedian", "max_of_medians", 6),
+        ("median_lower", "median_lower", "TPMedianLower", "max_of_lower_medians", 5),
+    ],
+)
+def test_median_then_max_flattens_source_to_original_tp(
+    tmp_path: Path,
+    statistic: FirstStageStatistic,
+    operation: str,
+    token: str,
+    maximum_folder: str,
+    expected_tp: int,
+) -> None:
     grid_directory = tmp_path / "results" / "grids"
-    for duration_index, (duration, minutes) in enumerate((("00060m", 60.0), ("00120m", 120.0))):
+    for duration_index, duration in enumerate(("00060m", "00120m")):
         for tp in range(1, 11):
             source = grid_directory / f"Model_EXG_01.0p_{duration}_TP{tp:02d}_V_Max.tif"
             _write_cell(source, duration_index * 10.0 + tp)
-            rasters.append(
-                ParsedRaster(
-                    source,
-                    grid_directory,
-                    "EXG",
-                    "01.0p",
-                    duration,
-                    minutes,
-                    tp,
-                    "V_Max",
-                    "Model_EXG",
-                    f"Model_EXG_01.0p_{duration}_TPMedian_V_Max.tif",
-                    "Model_EXG_01.0p_TPMedian-DurMax_V_Max.tif",
-                )
-            )
 
+    rasters = discover_rasters(
+        search_root=grid_directory.parent,
+        input_glob="*.tif",
+        scenarios=("EXG",),
+        result_types=("V_Max",),
+        first_stage_statistic=statistic,
+    )
     stat_jobs, incomplete = discover_stat_jobs(
         rasters=rasters,
         output_root=tmp_path / "outputs",
         expected_tps=frozenset(range(1, 11)),
-        first_stage_statistic="median",
+        first_stage_statistic=statistic,
         write_source=True,
     )
     max_jobs = discover_max_jobs(stat_jobs=stat_jobs, output_root=tmp_path / "outputs", write_source=True)
 
     assert incomplete == []
     assert [details.duration for details in stat_jobs] == ["00060m", "00120m"]
-    assert all(details.job.operation == "-statMedian" for details in stat_jobs)
-    assert all("TPMedian" in details.job.output_file.name for details in stat_jobs)
+    assert all(details.job.operation == operation for details in stat_jobs)
+    assert all(details.job.output_file.name.endswith(f"_{token}_V_Max.tif") for details in stat_jobs)
     assert len(max_jobs) == 1
     maximum_job, durations = max_jobs[0]
     assert durations == ["00060m", "00120m"]
     assert maximum_job.original_input_groups == tuple(details.job.input_files for details in stat_jobs)
+    assert maximum_folder in maximum_job.output_file.parts
+    assert maximum_job.output_file.name.endswith(f"_{token}-DurMax_V_Max.tif")
 
     for details in stat_jobs:
         run_python_raster_job(job=details.job)
     run_python_raster_job(job=maximum_job)
 
     with rasterio.open(maximum_job.output_file) as dataset:
-        assert dataset.read(1)[0, 0] == 16.0
+        assert dataset.read(1)[0, 0] == 10.0 + expected_tp
     source_path, legend_path = source_output_paths(str(maximum_job.output_file))
     with rasterio.open(source_path) as dataset:
         source_id = int(dataset.read(1)[0, 0])
@@ -91,7 +99,7 @@ def test_median_then_max_flattens_source_to_original_tp(tmp_path: Path) -> None:
         legend = {int(row["source_id"]): Path(row["source_file"]) for row in csv.DictReader(stream)}
 
     winning_source = legend[source_id]
-    assert winning_source.name == "Model_EXG_01.0p_00120m_TP06_V_Max.tif"
+    assert winning_source.name == f"Model_EXG_01.0p_00120m_TP{expected_tp:02d}_V_Max.tif"
     assert "TPMedian" not in winning_source.name
 
 

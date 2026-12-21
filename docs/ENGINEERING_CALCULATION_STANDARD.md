@@ -115,6 +115,12 @@ of weighting. Stable input order resolves equal values at a rank. Preorder by TP
 
 ### Existing workflow conventions
 
+The table describes defaults and supported alternatives. The [TUFLOW settings guide](../ryan-scripts/TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic)
+shows how the choice of representative can reverse a duration ranking. Both mean peak reports
+expose the four directional and nearest rules and both ranking bases. Median wrappers, including
+[RORB reports](../ryan-scripts/RORB-python/README.md#peak-summaries-and-hydrographs), also support
+the lower middle. Keep the chosen rules alongside the outputs when comparing runs.
+
 | Workflow | Critical-duration or output rule |
 | --- | --- |
 | POMM mean | Rank the observed peak nearest the inclusive mean, lower value on equal distance. Also report the nonzero mean. |

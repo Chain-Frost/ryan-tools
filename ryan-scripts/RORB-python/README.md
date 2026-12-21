@@ -15,6 +15,18 @@ be distinguished. The closure span includes gaps between exceedances.
 
 ## Peak summaries and hydrographs
 
+Both peak and sampled closure summaries choose an actual event to keep the
+response and temporal pattern together. Use `--median-rank lower_middle` to
+override the upper-middle default for one run. Odd groups have one middle event.
+In [RORB-find-closure-durations.py](RORB-find-closure-durations.py) set
+`MEDIAN_RANK = params.MIDDLE.LOWER_MIDDLE` or `"lower_middle"` to persist the
+choice. The rank can change which duration governs.
+
+```powershell
+python rorb-peaks_v2.py --median-rank lower_middle
+python RORB-find-closure-durations.py --median-rank lower_middle --no-pause
+```
+
 The normal Ryan Tools installation includes PyRORB. Both scripts use its
 [readers](../../ryan_library/functions/RORB/README.md) for recognised RORBWin reports.
 The reader limit is 32 MiB per file. Check the diagnostics and file counts when combining
@@ -25,7 +37,9 @@ row cannot silently change a median or a plotted series.
   `processed_output.csv` there. PyRORB reads native batch summaries. Ryan Tools groups by
   printed duration and frequency, keeping EY and percent labels distinct. For each site
   it selects the upper middle peak and its temporal pattern (sixth in ascending order
-  for ten patterns). This is a reporting convention specific to this script. Missing
+  for ten patterns) by default. Set `MEDIAN_RANK = MIDDLE.LOWER_MIDDLE` or
+  `"lower_middle"` to take the fifth instead. The script defines its own enum
+  so a copied file still works with pandas alone. Missing
   routing parameters stay absent. Extracts without the batch banner still use the
   historical fixed marker and double-space layout.
 - [hydrograph_extract_rorb_csv.py](hydrograph_extract_rorb_csv.py) uses the PyRORB

@@ -1,4 +1,4 @@
-"""Extract higher-median peak-flow records from RORB .out files.
+"""Extract ranked median peak-flow records from RORB .out files.
 
 Run this repository-only script in its own folder to scan *.out files
 recursively beneath that folder. It writes processed_output.csv beside
@@ -12,14 +12,31 @@ write reports. Only calling main() or running this file starts processing.
 
 from __future__ import annotations
 
+import argparse
 import re
 import sys
 from codecs import BOM_UTF8
+from enum import StrEnum
 from functools import reduce
 from importlib.util import find_spec
 from pathlib import Path
+from typing import Literal
 
 import pandas as pd
+
+
+class MIDDLE(StrEnum):
+    """Local choices keep copied scripts usable with pandas alone."""
+
+    LOWER_MIDDLE = "lower_middle"
+    UPPER_MIDDLE = "upper_middle"
+
+
+# Choose a real run so the peak and TPat stay together. For ten ascending peaks
+# use MIDDLE.LOWER_MIDDLE (fifth) or MIDDLE.UPPER_MIDDLE (sixth, original default).
+# Equivalent text settings are "lower_middle" and "upper_middle".
+MEDIAN_RANK: MIDDLE | Literal["lower_middle", "upper_middle"] = MIDDLE.UPPER_MIDDLE
+
 
 _PeakTable = tuple[dict[str, float], list[str], list[list[str]]]
 _RUN_HEADER = "Run        Duration             AEP"
@@ -111,13 +128,13 @@ def _legacy_table(lines: list[str]) -> _PeakTable:
     return parameters, headers, data_rows
 
 
-def _get_higher_median_tpat(group: pd.DataFrame, peak_col: str) -> pd.Series:
-    """Use the upper median's TPat, retaining the original even-size rule."""
+def _get_median_tpat(group: pd.DataFrame, peak_col: str, median_rank: MIDDLE) -> pd.Series:
+    """Select the observed peak and TPat at the same rank."""
     sorted_group = group.sort_values(by=peak_col, ascending=True).reset_index(drop=True)
     n = len(sorted_group)
     if n == 0:
         return pd.Series({"Median_Peak": None, "Median_TPat": None})
-    median_index = n // 2
+    median_index = n // 2 if median_rank == MIDDLE.UPPER_MIDDLE else (n - 1) // 2
     try:
         median_peak = sorted_group.iloc[median_index][peak_col]
         median_tpat = sorted_group.iloc[median_index]["TPat"]
@@ -127,13 +144,13 @@ def _get_higher_median_tpat(group: pd.DataFrame, peak_col: str) -> pd.Series:
     return pd.Series(data={"Median_Peak": median_peak, "Median_TPat": median_tpat})
 
 
-def _build_median_frame(df: pd.DataFrame, peak_columns: list[str]) -> pd.DataFrame:
+def _build_median_frame(df: pd.DataFrame, peak_columns: list[str], median_rank: MIDDLE) -> pd.DataFrame:
     """Merge peak-column medians on Duration/AEP, as in the legacy script."""
     median_data: list[pd.DataFrame] = []
     for peak_col in peak_columns:
         median_df = (
             df.groupby(["Duration", "AEP"])[[peak_col, "TPat"]]
-            .apply(_get_higher_median_tpat, peak_col=peak_col)
+            .apply(_get_median_tpat, peak_col=peak_col, median_rank=median_rank)
             .reset_index()
         )
         median_data.append(
@@ -144,7 +161,9 @@ def _build_median_frame(df: pd.DataFrame, peak_columns: list[str]) -> pd.DataFra
     return reduce(lambda left, right: left.merge(right, on=["Duration", "AEP"], how="outer"), median_data)
 
 
-def _process_out_file(file_path: Path, script_dir: Path) -> pd.DataFrame | None:
+def _process_out_file(
+    file_path: Path, script_dir: Path, median_rank: MIDDLE = MIDDLE.UPPER_MIDDLE
+) -> pd.DataFrame | None:
     """Return one parsed RORB summary or None for a skipped file."""
     try:
         content = file_path.read_bytes().removeprefix(BOM_UTF8)
@@ -174,7 +193,7 @@ def _process_out_file(file_path: Path, script_dir: Path) -> pd.DataFrame | None:
     if not peak_columns:
         return None
 
-    final_median_df = _build_median_frame(df, peak_columns)
+    final_median_df = _build_median_frame(df, peak_columns, median_rank)
     for key, value in parameters.items():
         final_median_df[key] = value
 
@@ -204,8 +223,9 @@ def _process_out_file(file_path: Path, script_dir: Path) -> pd.DataFrame | None:
     return final_median_df[final_columns_order]
 
 
-def main() -> None:
+def main(median_rank: str = MEDIAN_RANK) -> None:
     """Process files beside this script; do not mutate the caller's cwd."""
+    rank = MIDDLE(median_rank.strip().lower())
     script_dir = Path(__file__).absolute().parent
     out_files = list(script_dir.rglob("*.out"))
     if not out_files:
@@ -216,7 +236,7 @@ def main() -> None:
     processed_count = 0
     skipped_count = 0
     for file_path in out_files:
-        result = _process_out_file(file_path, script_dir)
+        result = _process_out_file(file_path, script_dir, rank)
         if result is None:
             skipped_count += 1
             continue
@@ -235,14 +255,23 @@ def main() -> None:
     print("\nProcessing Summary:")
     print(f"Total files processed: {processed_count}")
     print(f"Total files skipped: {skipped_count}")
+    middle, ordinal = ("upper", "sixth") if rank == MIDDLE.UPPER_MIDDLE else ("lower", "fifth")
     print(
-        "Each Median_Peak and its Median_TPat come from the upper-middle run after sorting that peak "
+        f"Each Median_Peak and its Median_TPat come from the {middle}-middle run after sorting that peak "
         "in ascending order within each file, duration and AEP or EY group. "
-        "For ten runs this is the sixth value. Zeroes count and ties follow pandas sort order. "
+        f"For ten runs this is the {ordinal} value. Zeroes count and ties follow pandas sort order. "
         "Missing peaks in legacy tables sort last and still count towards the rank."
     )
     print(f"Results have been saved to '{output_path}'.")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--median-rank",
+        type=str.lower,
+        choices=list(MIDDLE),
+        default=MEDIAN_RANK,
+        help=f"Choose the fifth (lower_middle) or sixth (upper_middle) of ten ascending peaks. Odd groups use the same middle run. Default {MEDIAN_RANK}.",
+    )
+    main(parser.parse_args().median_rank)

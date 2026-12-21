@@ -1,15 +1,21 @@
 # ryan-scripts\TUFLOW-python\culvert_results\create_mean_culvert_peak_report.py
-"""Wrapper Script: Culvert Mean Peak Reports.
+"""Create Excel reports of arithmetic-mean culvert peaks by AEP and duration.
 
-This script acts as a mutable wrapper for `run_culvert_mean_report`.
-It generates a summary report calculating MEAN peak values across multiple durations for culverts.
-Users can edit the hard-coded constants in this file to control data types and raw output,
-or use command-line arguments to override these settings.
+Each group reports a mean discharge and adopts values from one actual temporal
+pattern selected relative to that mean. Critical duration defaults to the
+largest calculated mean discharge. It can instead follow the adopted discharge.
+
+Edit the settings below or use the CLI. For example, select the lowest
+discharge at or above the mean and rank durations using that adopted discharge.
+
+python create_mean_culvert_peak_report.py --mean-representative at_or_above --critical-ranking representative --no-pause
 """
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-08.1"
+from ryan_library.functions import ensemble_settings as params
+
+WRAPPER_VERSION = "2026-12-21.1"
 
 # None chooses SUCCESS with a dashboard, INFO without; an explicit level overrides it.
 CONSOLE_LOG_LEVEL: str | None = None
@@ -19,6 +25,15 @@ WORKING_DIR: Path = Path(__file__).absolute().parent
 # Relative input/output paths are interpreted relative to WORKING_DIR.
 PATHS_TO_PROCESS: list[Path] = []
 EXPORT_RAW_MAXIMUMS = False
+
+# Choose the temporal pattern whose discharge supplies the adopted Q, V and levels.
+# NEAREST_LOWER and NEAREST_UPPER choose the nearest discharge and resolve equal
+# distances toward the lower or higher value. AT_OR_BELOW and AT_OR_ABOVE choose
+# the closest discharge on that side of the mean. You can also write "at_or_above".
+MEAN_REPRESENTATIVE: params.MeanRepresentative = params.MEAN.NEAREST_LOWER
+# STATISTIC ranks duration groups by mean_Q. REPRESENTATIVE ranks by adopted_Q.
+# The workbook retains both values. Changing the ranking can change the selected duration.
+CRITICAL_RANKING: params.CriticalRanking = params.RANK.STATISTIC
 USE_LIVE_DASHBOARD = True
 LIVE_REFRESH_PER_SECOND = 2.0
 LIVE_MAX_ROWS = 10
@@ -26,7 +41,7 @@ PAUSE_ON_FINISH = True
 LOG_FILE: Path | None = None  # Optional detailed logfile, relative to WORKING_DIR.
 FILE_LOG_LEVEL = "INFO"
 
-import argparse
+import argparse  # noqa: I001, RUF100
 import sys
 
 from ryan_library.functions.live_dashboard import validate_dashboard_settings
@@ -54,6 +69,8 @@ def main(
     log_file: Path | None = None,
     file_log_level: str | None = None,
     export_raw: bool | None = None,
+    mean_representative: params.MeanRepresentative | None = None,
+    critical_ranking: params.CriticalRanking | None = None,
 ) -> int:
     """Run the installed library workflow with effective editable and CLI options."""
     print_wrapper_banner(
@@ -62,6 +79,10 @@ def main(
         wrapper_version=WRAPPER_VERSION,
     )
     try:
+        effective_representative = params.MEAN(
+            MEAN_REPRESENTATIVE if mean_representative is None else mean_representative
+        )
+        effective_ranking = params.RANK(CRITICAL_RANKING if critical_ranking is None else critical_ranking)
         script_directory = (
             Path(working_directory if working_directory is not None else WORKING_DIR).expanduser().absolute()
         )
@@ -107,6 +128,8 @@ def main(
             live_max_rows=effective_rows,
             log_file=str(effective_log_file) if effective_log_file is not None else None,
             file_log_level=effective_file_level,
+            mean_representative=effective_representative,
+            critical_ranking=effective_ranking,
         )
     except KeyboardInterrupt:
         print("Create mean culvert peak report interrupted.", file=sys.stderr)
@@ -132,6 +155,13 @@ def _parse_cli_arguments() -> argparse.Namespace:
     )
     parser.add_argument("--log-file", type=Path, help="Optional detailed log file.")
     parser.add_argument("--file-log-level", help="File sink severity, e.g. DEBUG.")
+    parser.add_argument("--mean-representative", type=params.MEAN, choices=list(params.MEAN), help=params.MEAN_HELP)
+    parser.add_argument(
+        "--critical-ranking",
+        type=params.RANK,
+        choices=list(params.RANK),
+        help=params.RANK_HELP + " For this report, statistic uses mean_Q and representative uses adopted_Q.",
+    )
     return parser.parse_args()
 
 
@@ -150,6 +180,8 @@ if __name__ == "__main__":
         log_file=options.log_file,
         file_log_level=options.file_log_level,
         export_raw=args.export_raw,
+        mean_representative=args.mean_representative,
+        critical_ranking=args.critical_ranking,
     )
     print_wrapper_banner(
         wrapper_source="TUFLOW-python/culvert_results/create_mean_culvert_peak_report.py",

@@ -1,9 +1,9 @@
 # ryan_library/orchestrators/tuflow/tuflow_culverts_mean.py
 """Generate AEP/Duration Mean and Median Summaries for Culvert Results.
 
-This module processes culvert result data to calculate mean or upper-middle median statistics across differing durations
-for each AEP event. It identifies the "critical" duration based on the highest flow metric and can "adopt"
-corresponding values for other columns from the simulation that matches the target flow statistic most closely.
+This module groups culvert results by AEP and duration and calculates arithmetic
+means or ranked medians. It adopts related values from a real simulation and
+identifies the critical duration using the chosen discharge metric.
 """
 
 from __future__ import annotations
@@ -30,11 +30,12 @@ from ryan_library.functions.tuflow.wrapper_helpers import (
 )
 from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
 
+from ...functions import ensemble_settings as params
 from ...functions.pandas.median_calc import (
     finite_sorted_rows,
+    middle_position,
+    middle_value,
     nearest_mean_position,
-    upper_middle_position,
-    upper_middle_value,
 )
 
 DEFAULT_DATA_TYPES: tuple[str, ...] = ("Nmx", "Cmx", "Chan", "ccA", "RLL_Qmx", "EOF")
@@ -55,8 +56,10 @@ def run_culvert_mean_report(
     live_max_rows: int = 10,
     log_file: str | None = None,
     file_log_level: str = "INFO",
+    mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
+    critical_ranking: params.CriticalRanking = params.RANK.STATISTIC,
 ) -> bool:
-    """Generate AEP/Duration mean statistics and export the existing Excel report."""
+    """Export arithmetic means with a selected event and the governing duration."""
     return _run_culvert_statistic_report(
         statistic="mean",
         output_suffix="mean",
@@ -71,6 +74,8 @@ def run_culvert_mean_report(
         live_max_rows=live_max_rows,
         log_file=log_file,
         file_log_level=file_log_level,
+        mean_representative=params.MEAN(mean_representative),
+        critical_ranking=params.RANK(critical_ranking),
     )
 
 
@@ -87,8 +92,9 @@ def run_culvert_median_report(
     live_max_rows: int = 10,
     log_file: str | None = None,
     file_log_level: str = "INFO",
+    median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
 ) -> bool:
-    """Generate upper-middle median statistics and export the existing Excel report."""
+    """Export ranked medians with the actual event selected by its discharge."""
     return _run_culvert_statistic_report(
         statistic="median",
         output_suffix="med",
@@ -103,6 +109,7 @@ def run_culvert_median_report(
         live_max_rows=live_max_rows,
         log_file=log_file,
         file_log_level=file_log_level,
+        median_rank=params.MIDDLE(median_rank),
     )
 
 
@@ -121,6 +128,9 @@ def _run_culvert_statistic_report(
     live_max_rows: int = 10,
     log_file: str | None = None,
     file_log_level: str = "INFO",
+    mean_representative: params.MEAN = params.MEAN.NEAREST_LOWER,
+    critical_ranking: params.RANK = params.RANK.STATISTIC,
+    median_rank: params.MIDDLE = params.MIDDLE.UPPER_MIDDLE,
 ) -> bool:
     """Compute existing peak statistics while reporting the full export lifecycle."""
     if script_directory is None:
@@ -203,6 +213,8 @@ def _run_culvert_statistic_report(
                 aep_dur_stat: pd.DataFrame = _find_culvert_aep_dur_statistic(
                     aggregated_df=aggregated_df,
                     statistic=statistic,
+                    mean_representative=mean_representative,
+                    median_rank=median_rank,
                 )
                 dashboard.set_metrics(
                     [
@@ -223,6 +235,7 @@ def _run_culvert_statistic_report(
                 aep_stat_max: pd.DataFrame = _find_culvert_aep_statistic_max(
                     aep_dur_stat=aep_dur_stat,
                     statistic=statistic,
+                    critical_ranking=critical_ranking,
                 )
                 dashboard.set_metrics(
                     [
@@ -250,7 +263,12 @@ def _run_culvert_statistic_report(
                     output_directory=script_directory,
                     file_name=output_name,
                     include_data_dictionary=True,
-                    data_dictionary_metadata=_report_metadata(statistic),
+                    data_dictionary_metadata=_report_metadata(
+                        statistic,
+                        mean_representative=mean_representative,
+                        critical_ranking=critical_ranking,
+                        median_rank=median_rank,
+                    ),
                 )
                 logger.info("Culvert {} report exported to {}", statistic, script_directory / output_name)
                 warn_on_invalid_types(
@@ -278,8 +296,16 @@ ADOPTED_CONTEXT_COLUMNS: tuple[str, ...] = ("tp_text", "internalName")
 EXCLUDED_MEAN_NUMERIC_COLUMNS: frozenset[str] = frozenset({"tp_numeric"})
 
 
-def _report_metadata(statistic: StatisticName) -> dict[str, str]:
+def _report_metadata(
+    statistic: StatisticName,
+    *,
+    mean_representative: params.MEAN,
+    critical_ranking: params.RANK,
+    median_rank: params.MIDDLE,
+) -> dict[str, str]:
     """Describe the reported statistic, adopted run and governing duration."""
+    median_label = "lower-middle" if median_rank == params.MIDDLE.LOWER_MIDDLE else "upper-middle"
+    governing_column = _governing_discharge_column(statistic, critical_ranking)
     return {
         "Workflow": f"Culvert {statistic} peak report",
         "Population": (
@@ -289,47 +315,76 @@ def _report_metadata(statistic: StatisticName) -> dict[str, str]:
         "Duration statistic": (
             "Calculate a separate arithmetic mean for each numeric result field."
             if statistic == "mean"
-            else "Select the upper-middle value of each numeric result field separately."
+            else f"Select the {median_label} value of each numeric result field separately."
         ),
         "Representative event": (
-            "The adopted values come from the TP with Q nearest the arithmetic mean Q. "
-            "Equal distances select the lower Q."
+            f"The adopted values come from the TP selected by {mean_representative.value}. "
+            + _mean_representative_description(mean_representative)
             if statistic == "mean"
-            else "The adopted values come from the TP with upper-middle Q."
+            else f"The adopted values come from the TP with {median_label} Q."
         ),
         "Representative value ties": (
             "Equal Q values are ordered by TP number, TP label, run name and file where available. "
             "Identical keys preserve input order."
         ),
         "Critical duration ranking": (
-            f"Maximum {statistic}_Q across durations. Equal maxima keep the first duration summary row."
+            f"Maximum {governing_column} across durations. Equal maxima keep the first duration summary row."
         ),
     }
 
 
-def find_culvert_aep_dur_mean(aggregated_df: pd.DataFrame) -> pd.DataFrame:
+def _mean_representative_description(method: params.MEAN) -> str:
+    """Explain which observed discharge can supply the adopted values."""
+    return {
+        params.MEAN.NEAREST_LOWER: "Use Q nearest the arithmetic mean Q. Equal distances select the lower Q.",
+        params.MEAN.NEAREST_UPPER: "Use Q nearest the arithmetic mean Q. Equal distances select the higher Q.",
+        params.MEAN.AT_OR_BELOW: "Use the highest observed Q at or below the arithmetic mean Q.",
+        params.MEAN.AT_OR_ABOVE: "Use the lowest observed Q at or above the arithmetic mean Q.",
+    }[method]
+
+
+def _governing_discharge_column(statistic: StatisticName, critical_ranking: params.RANK) -> str:
+    if critical_ranking == params.RANK.REPRESENTATIVE:
+        return "adopted_Q"
+    return f"{statistic}_Q"
+
+
+def find_culvert_aep_dur_mean(
+    aggregated_df: pd.DataFrame, *, mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER
+) -> pd.DataFrame:
     """Return mean statistics grouped by AEP, Duration, run variant and Culvert.
 
     Temporal patterns are intentionally collapsed here so each duration row represents
     the mean response across contributing TPs. Also determines "adopted" values: for
-    each group, it finds the simulation run closest to the mean Flow (Q) and adopts
-    its values for select columns (Q, V, DS_h, US_h).
+    each group, the representative rule selects an actual Q relative to the
+    arithmetic mean Q. That run supplies Q, V, DS_h and US_h.
     """
-    return _find_culvert_aep_dur_statistic(aggregated_df=aggregated_df, statistic="mean")
+    return _find_culvert_aep_dur_statistic(
+        aggregated_df=aggregated_df, statistic="mean", mean_representative=params.MEAN(mean_representative)
+    )
 
 
-def find_culvert_aep_dur_median(aggregated_df: pd.DataFrame) -> pd.DataFrame:
-    """Return upper-middle median statistics grouped by AEP, Duration, run variant and Culvert.
+def find_culvert_aep_dur_median(
+    aggregated_df: pd.DataFrame, *, median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE
+) -> pd.DataFrame:
+    """Return ranked medians grouped by AEP, duration, run variant and culvert.
 
     Temporal patterns are intentionally collapsed here so each duration row represents
-    the upper-middle median response across contributing TPs. Also determines "adopted"
-    values: for each group, it uses the simulation run at the upper-middle median Flow
-    (Q) and adopts its values for select columns (Q, V, DS_h, US_h).
+    the selected middle rank across contributing TPs. The run at that rank
+    of Q supplies the adopted Q, V, DS_h and US_h.
     """
-    return _find_culvert_aep_dur_statistic(aggregated_df=aggregated_df, statistic="median")
+    return _find_culvert_aep_dur_statistic(
+        aggregated_df=aggregated_df, statistic="median", median_rank=params.MIDDLE(median_rank)
+    )
 
 
-def _find_culvert_aep_dur_statistic(aggregated_df: pd.DataFrame, statistic: StatisticName) -> pd.DataFrame:
+def _find_culvert_aep_dur_statistic(
+    aggregated_df: pd.DataFrame,
+    statistic: StatisticName,
+    *,
+    mean_representative: params.MEAN = params.MEAN.NEAREST_LOWER,
+    median_rank: params.MIDDLE = params.MIDDLE.UPPER_MIDDLE,
+) -> pd.DataFrame:
     """Return grouped culvert statistics for each AEP/Duration/run/Culvert group."""
     if aggregated_df.empty:
         return pd.DataFrame()
@@ -373,7 +428,7 @@ def _find_culvert_aep_dur_statistic(aggregated_df: pd.DataFrame, statistic: Stat
         for key, group in grouped:
             statistic_entry: dict[str, object] = _group_key_values(group_columns=group_columns, key=key)
             for column in numeric_columns:
-                statistic_entry[column] = upper_middle_value(group=group, value_column=column)
+                statistic_entry[column] = middle_value(group=group, value_column=column, median_rank=median_rank)
             statistic_rows.append(statistic_entry)
         statistic_df = pd.DataFrame(data=statistic_rows)
     rename_map: dict[str, str] = {column: f"{statistic}_{column}" for column in numeric_columns}
@@ -406,7 +461,7 @@ def _find_culvert_aep_dur_statistic(aggregated_df: pd.DataFrame, statistic: Stat
         max_df = grouped[range_columns].max(numeric_only=True).reset_index()
         max_df = max_df.rename(columns={column: f"max_{column}" for column in range_columns})
 
-    # "Adopt" values from the run closest to the target Q statistic.
+    # Use one actual run for all adopted values.
     adopted_rows: list[dict[str, object]] = []
     if range_columns:
         for key, raw_group in grouped:
@@ -421,7 +476,9 @@ def _find_culvert_aep_dur_statistic(aggregated_df: pd.DataFrame, statistic: Stat
             if q_series is not None and bool(q_series.notna().any()):
                 ordered = finite_sorted_rows(group=group, value_column="Q")
                 position = (
-                    nearest_mean_position(ordered["Q"]) if statistic == "mean" else upper_middle_position(len(ordered))
+                    nearest_mean_position(ordered["Q"], mean_representative=mean_representative)
+                    if statistic == "mean"
+                    else middle_position(len(ordered), median_rank)
                 )
                 closest_row = ordered.iloc[position]
 
@@ -459,12 +516,13 @@ def _find_culvert_aep_dur_statistic(aggregated_df: pd.DataFrame, statistic: Stat
     return merged.loc[:, ordered_columns]
 
 
-def find_culvert_aep_mean_max(aep_dur_mean: pd.DataFrame) -> pd.DataFrame:
-    """Return the duration row containing the highest mean discharge (or specified metric) for each AEP/culvert group.
-
-    This finds the "Critical Duration" based on the mean-across-TP results calculated previously.
-    """
-    return _find_culvert_aep_statistic_max(aep_dur_stat=aep_dur_mean, statistic="mean")
+def find_culvert_aep_mean_max(
+    aep_dur_mean: pd.DataFrame, *, critical_ranking: params.CriticalRanking = params.RANK.STATISTIC
+) -> pd.DataFrame:
+    """Return the duration row with the highest calculated or adopted Q in each group."""
+    return _find_culvert_aep_statistic_max(
+        aep_dur_stat=aep_dur_mean, statistic="mean", critical_ranking=params.RANK(critical_ranking)
+    )
 
 
 def find_culvert_aep_median_max(aep_dur_median: pd.DataFrame) -> pd.DataFrame:
@@ -475,16 +533,25 @@ def find_culvert_aep_median_max(aep_dur_median: pd.DataFrame) -> pd.DataFrame:
     return _find_culvert_aep_statistic_max(aep_dur_stat=aep_dur_median, statistic="median")
 
 
-def _find_culvert_aep_statistic_max(aep_dur_stat: pd.DataFrame, statistic: StatisticName) -> pd.DataFrame:
+def _find_culvert_aep_statistic_max(
+    aep_dur_stat: pd.DataFrame,
+    statistic: StatisticName,
+    *,
+    critical_ranking: params.RANK = params.RANK.STATISTIC,
+) -> pd.DataFrame:
     """Return the duration row containing the highest statistic for each AEP/culvert group."""
     if aep_dur_stat.empty:
         return pd.DataFrame()
 
     # Discharge-based reports must not promote geometry or metadata to the
     # governing hydraulic statistic when Q is absent.
-    metric_column = _preferred_metric_column(aep_dur_stat=aep_dur_stat, statistic=statistic)
-    if metric_column != f"{statistic}_Q":
+    if _preferred_metric_column(aep_dur_stat=aep_dur_stat, statistic=statistic) != f"{statistic}_Q":
         logger.warning("No discharge Q statistic found for culvert {}-max calculation.", statistic)
+        return pd.DataFrame()
+
+    metric_column = _governing_discharge_column(statistic, critical_ranking)
+    if metric_column not in aep_dur_stat.columns:
+        logger.warning("No {} column found for culvert critical-duration ranking.", metric_column)
         return pd.DataFrame()
 
     # Group by AEP/Culvert (exclude duration) to find the max across durations.

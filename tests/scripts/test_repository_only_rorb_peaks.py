@@ -43,7 +43,7 @@ def test_import_does_not_scan_change_cwd_or_overwrite_existing_report(tmp_path: 
     code = (
         "import os, runpy, sys; "
         "original = os.getcwd(); "
-        "runpy.run_path(sys.argv[1], run_name='rorb_import_only'); "
+        "runpy.run_path(sys.argv.pop(), run_name='rorb_import_only'); "
         "assert os.getcwd() == original"
     )
     result = subprocess.run(
@@ -114,6 +114,15 @@ def test_main_writes_upper_median_tpat_beside_script_without_chdir(tmp_path: Pat
     assert float(row["Cont_loss_mm_per_h"]) == 2.0
     assert row["r0"] == "River"
     assert row["r1"] == "A"
+    result = _run(script, elsewhere, "--median-rank", "lower_middle")
+    assert result.returncode == 0, result.stderr
+    assert "fifth value" in result.stdout
+    with report.open(encoding="utf-8") as stream:
+        lower = next(csv.DictReader(stream))
+    assert (float(lower["Median_Peak_Flow"]), lower["Median_TPat_Peak_Flow"]) == (3.0, "TP02")
+    previous = report.read_bytes()
+    assert _run(script, elsewhere, "--median-rank", "midpoint").returncode == 2
+    assert report.read_bytes() == previous
     assert fixture.read_bytes() == payload.encode("latin1")
     assert not (elsewhere / "processed_output.csv").exists()
 
@@ -246,7 +255,7 @@ def test_pandas_only_copy_warns_before_legacy_batch_parsing(tmp_path: Path) -> N
         [
             sys.executable,
             "-c",
-            "import runpy, sys; sys.modules['pyrorb'] = None; runpy.run_path(sys.argv[1], run_name='__main__')",
+            "import runpy, sys; sys.modules['pyrorb'] = None; runpy.run_path(sys.argv.pop(), run_name='__main__')",
             str(script),
         ],
         cwd=tmp_path,

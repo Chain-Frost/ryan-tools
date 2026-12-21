@@ -17,7 +17,10 @@ records the scalar API, selection rules, population policies and existing report
 Branch `feat/ensemble-statistics` starts at `d0c1e3dd`. Review the Windows reports on the PR for
 the exact tested revision. The comparison tests cover reversed duration rankings, missing members,
 tie handling, zeroes, weights, report provenance and raster source selection. No calibration changes.
-Keep the GeoTIFF provenance call when reconciling the separate raster work in #356.
+#480 merged as `5669ce51`. The [wrapper options](../../ryan-scripts/TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic)
+and [RORB settings](../../ryan-scripts/RORB-python/README.md#peak-summaries-and-hydrographs) expose
+existing defaults and explicit alternatives. Test copied scripts against an installed wheel.
+Keep the GeoTIFF provenance call and both median ranks when reconciling the raster work in #356.
 
 ## Check a delivery before exporting results
 

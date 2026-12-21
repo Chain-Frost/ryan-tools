@@ -13,6 +13,57 @@ The `gis_processing/apply_qgis_styles_to_results.py` wrapper leaves `1d_ccA`
 layers, including those inside `Results1D.gpkg`, to the built-in styling in
 the TUFLOW QGIS plugin. It does not style these layers by default.
 
+## Choosing a storm or raster statistic
+
+Edit the settings near the top of the copied script, as in the TUFLOW runner.
+Type `params.MIDDLE.` in an editor for completion, or use the equivalent text.
+A command-line argument overrides the setting for that run. Use `--help` for the
+options supported by each script.
+
+```python
+MEDIAN_RANK: params.MedianRank = params.MIDDLE.LOWER_MIDDLE  # or "lower_middle"
+```
+
+```powershell
+python create_pomm_median_peak_report.py --median-rank lower_middle --no-pause
+python create_mean_culvert_peak_report.py --mean-representative at_or_above --critical-ranking statistic --no-pause
+```
+
+**Median reports.** POMM, culvert, sampled PO closure and raster median scripts
+default to `upper_middle`, the sixth of ten ascending responses. `lower_middle`
+takes the fifth. With nine responses both take the fifth. This preserves a real
+source event or cell. Averaging the middle pair could produce a value with no
+matching run. In the PO script leave `MEDIAN_RANK = None` to use the sampled
+default or to run interval mode.
+
+**Mean peak reports.** Choose the actual run and the critical duration separately.
+Both POMM and culvert reports include zeroes in the arithmetic mean.
+
+| Setting | Choices and effect |
+| --- | --- |
+| `MEAN_REPRESENTATIVE` or `--mean-representative` | `params.MEAN.NEAREST_LOWER` (default) and `nearest_upper` select the nearest response, breaking equal distances down or up. `at_or_below` and `at_or_above` restrict the search to one side. |
+| `CRITICAL_RANKING` or `--critical-ranking` | `params.RANK.STATISTIC` ranks the calculated mean (culvert default). `params.RANK.REPRESENTATIVE` ranks the selected run (POMM default). |
+
+For example, peaks of 0 and 8 at 60 minutes have mean 4 and a default
+representative of 0. Peaks of 3 and 3 at 120 minutes have mean and representative
+3. Ranking by mean selects 60 minutes. Ranking by representative selects
+120 minutes. Choosing `nearest_upper` adopts 8 for the first duration.
+With peaks of 0, 1 and 8, the mean is 3. Both nearest rules choose 1, while
+`at_or_above` chooses 8.
+
+**Interval closure annualisation.** Configure the interval policy and annualisation
+options first. `TP_STATISTIC` or `--tp-statistic` overrides the configured statistic.
+`mean` and `median` calculate values without adopting a TP (median averages an
+even middle pair). `median_lower` and `median_upper` adopt a ranked TP.
+`upper_median` remains an alias. Complete cohorts are still required.
+
+**Raster mean.** `MEAN_VALUE_METHOD` or `--mean-value-method` controls both the
+output value and the source ID. For cell values 0, 4, 8 and 10, `asc_to_asc`
+(default) writes the mean 5.5 and identifies source 8, the lowest value at or
+above the mean. `arithmetic` writes 5.5 and identifies the nearest source 4.
+`closest_source` writes 4 and identifies that source. Nearest ties favour the
+higher value. Lower-middle median products use separate `TPMedianLower` names.
+
 ## Raster source provenance
 
 The configurable maximum wrapper accepts `--source` / `--no-source`; its

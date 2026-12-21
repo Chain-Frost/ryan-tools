@@ -4,19 +4,27 @@ r"""Wrapper Script: POMM Median Peak Reports.
 This script locates TUFLOW POMM/RLL_Qmx CSV outputs in the working directory and produces a
 timestamped Excel workbook summarizing median peak values across AEPs and durations.
 Users can edit the hard-coded constants in this file to control data inclusion and filtering logic,
-or use command-line arguments to override these settings.
+or use command-line arguments to override these settings. The median worksheet retains an actual
+temporal-pattern result and reports the greatest selected value across durations.
 
 Outputs:
     - ``<timestamp>_med_peaks.xlsx`` saved in the working directory.
 
 Examples:
-    python create_pomm_median_peak_report.py --no-pause
+    python create_pomm_median_peak_report.py --median-rank lower_middle --no-pause
     python create_pomm_median_peak_report.py --working-directory E:\TUFLOW\Results --locations PO_01 PO_02
 """
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-08.1"
+from ryan_library.functions import ensemble_settings as params
+
+WRAPPER_VERSION = "2026-12-21.1"
+
+# Sort finite peaks from smallest to largest. UPPER_MIDDLE selects the sixth of ten peaks.
+# LOWER_MIDDLE selects the fifth. Both choose the single middle peak for odd counts.
+# Equivalent text includes "upper_middle". The report retains the selected run.
+MEDIAN_RANK: params.MedianRank = params.MIDDLE.UPPER_MIDDLE
 
 CONSOLE_LOG_LEVEL = "INFO"  # or "DEBUG"
 USE_LIVE_DASHBOARD = True
@@ -37,7 +45,7 @@ PATHS_TO_PROCESS: list[Path] = []
 # WORKING_DIR: Path = Path(r"E:\path\to\custom\directory")
 
 
-import argparse
+import argparse  # noqa: I001, RUF100
 
 from loguru import logger
 
@@ -62,6 +70,7 @@ def main(
     use_live_dashboard: bool | None = None,
     live_refresh_per_second: float | None = None,
     live_max_rows: int | None = None,
+    median_rank: params.MedianRank | None = None,
 ) -> int:
     """Main entry point for median peak reporting.
 
@@ -74,12 +83,19 @@ def main(
         locations_to_include: Overrides the LOCATIONS_TO_INCLUDE constant.
         paths_to_process: Explicit folder roots to scan for result files.
         working_directory: Overrides the default WORKING_DIR.
+        median_rank: Chooses the upper- or lower-middle TP for each duration.
     """
     print_wrapper_banner(
         wrapper_source="TUFLOW-python/po_and_timeseries/create_pomm_median_peak_report.py",
         wrapper_file=Path(__file__),
         wrapper_version=WRAPPER_VERSION,
     )
+    try:
+        rank = params.MIDDLE(MEDIAN_RANK if median_rank is None else median_rank)
+    except ValueError as exc:
+        logger.error("Invalid POMM median setting. {} {}", exc, params.MIDDLE_HELP)
+        return 1
+
     target_directory: Path = (WORKING_DIR if working_directory is None else working_directory).expanduser().absolute()
     if not change_working_directory(target_dir=target_directory):
         return 1
@@ -105,6 +121,7 @@ def main(
                 LIVE_REFRESH_PER_SECOND if live_refresh_per_second is None else live_refresh_per_second
             ),
             live_max_rows=LIVE_MAX_ROWS if live_max_rows is None else live_max_rows,
+            median_rank=rank,
         )
     except KeyboardInterrupt:
         logger.warning("POMM median peak report interrupted.")
@@ -115,12 +132,8 @@ def main(
     return 1 if outcome is False else 0
 
 
-def _parse_cli_arguments() -> CommonWrapperOptions:
-    """Parse command-line arguments to override script defaults.
-
-    Returns:
-        CommonWrapperOptions: Parsed and processed common arguments.
-    """
+def _parse_cli_arguments() -> tuple[CommonWrapperOptions, argparse.Namespace]:
+    """Parse command-line arguments to override script defaults."""
     parser = argparse.ArgumentParser(
         description=(
             "Combine median POMM peak statistics into a timestamped Excel report "
@@ -128,16 +141,17 @@ def _parse_cli_arguments() -> CommonWrapperOptions:
             "Command-line options override the script defaults."
         ),
         epilog=r"""Example:
-  python create_pomm_median_peak_report.py --working-directory E:\TUFLOW\Results --locations PO_01 PO_02 --no-pause""",
+  python create_pomm_median_peak_report.py --working-directory E:\TUFLOW\Results --median-rank lower_middle --no-pause""",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     add_common_cli_arguments(parser=parser)
+    parser.add_argument("--median-rank", type=params.MIDDLE, choices=list(params.MIDDLE), help=params.MIDDLE_HELP)
     args: argparse.Namespace = parser.parse_args()
-    return parse_common_cli_arguments(args=args)
+    return parse_common_cli_arguments(args=args), args
 
 
 if __name__ == "__main__":
-    common_options: CommonWrapperOptions = _parse_cli_arguments()
+    common_options, cli = _parse_cli_arguments()
     result: int = main(
         console_log_level=common_options.console_log_level,
         include_data_types=common_options.data_types,
@@ -146,6 +160,7 @@ if __name__ == "__main__":
         use_live_dashboard=common_options.use_live_dashboard,
         live_refresh_per_second=common_options.live_refresh_per_second,
         live_max_rows=common_options.live_max_rows,
+        median_rank=cli.median_rank,
     )
     print_wrapper_banner(
         wrapper_source="TUFLOW-python/po_and_timeseries/create_pomm_median_peak_report.py",
