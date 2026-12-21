@@ -198,7 +198,7 @@ but they are not current architectural policy when they conflict with the canoni
 | [Crossing assessment ownership and import boundaries](work/2026-12-21-crossing-assessment-ownership.md) | #449 crossing API inventory, dependency isolation and evidence required for an ownership decision |
 | [PyPI release automation](work/2026-10-15-release-automation.md) | Merge-only release policy, release opt-outs, validation and historical publication evidence |
 | [CI validation efficiency](work/2026-10-15-ci-validation.md) | Actionlint enforcement, focused dependencies and publication-wheel smoke validation |
-| [Temporary floodway CI exclusions](work/2026-10-16-floodway-ci-exclusions.md) | Deferred review of the two slow sweep tests temporarily excluded from hosted CI |
+| [Floodway sweep CI coverage](work/2026-10-16-floodway-ci-exclusions.md) | Restored sweep coverage, supported discharge bounds and unresolved hydraulic cases |
 | [Safe GeoTIFF recompression](work/2026-10-15-safe-geotiff-recompression.md) | Ready-for-review lossless audit, compression, verification and replacement workflow |
 | [TUFLOW shared filesystem verification](work/2026-10-15-tuflow-shared-verification-110.md) | Follow-up to PR #109: shared file snapshots, hashing, raster conversion comparison and CRS safeguards |
 | [Floodway work record](work/2026-09-13-floodway-design-87.md) | Floodway implementation and validation |
