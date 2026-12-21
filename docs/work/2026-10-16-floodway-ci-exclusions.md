@@ -2,12 +2,28 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Exclusions removed in this change |
-| Owner | RTA-1 |
+| Status | Restored and extended |
+| Owner | Unassigned |
 | Created | 2026-10-16 |
 | Updated | 2026-12-21 |
 | Next review | On a change to solver support or roadway sweep logic |
 | Baseline | main 42a7511; CI changes merged through PR #125 |
+
+## Mixed crossing and automatic lower probe, 2026-12-21
+
+[Ryan Culverts #58](https://github.com/Chain-Frost/ryan-culverts/pull/58) resolves the M1 driving head
+at very low flow. [#59](https://github.com/Chain-Frost/ryan-culverts/pull/59) recovers the shallow jump
+bracket. [#61](https://github.com/Chain-Frost/ryan-culverts/pull/61) balances the two lowest pipes
+directly when the relief box and roadway are dry. Version `26.12.21.4` is the first published wheel containing all three.
+
+The copied floodway wrapper uses the example project, zone B and the 20% AEP event at 3.5 m³/s.
+The default lower probe is 3.5e-6 m³/s. The output contains one event and 21 sweep states with no AEP
+assigned to the latter. A second regression exercises the automatic lower probe for the 600 mm
+floodway below the stage gap. Its overtopping onset is approximately 0.42778422 m³/s.
+
+[Ryan Culverts #50](https://github.com/Chain-Frost/ryan-culverts/issues/50) retains the physical
+control question. A successful forward balance does not qualify an inverse capacity. Keep the
+unsupported 0.45 m³/s total flow and the unresolved mixed-flow regressions.
 
 ## Sweep behaviour and CI restoration, 2026-12-21
 
