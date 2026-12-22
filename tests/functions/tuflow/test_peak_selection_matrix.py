@@ -94,3 +94,74 @@ def test_both_pomm_exporters_use_requested_measure(tmp_path: Path, preset: str) 
         assert row["duration_text"] == "0120m"
         assert row["statistic_value"] == row["representative_value"] == 5
         assert policy.describe() in book.parse(sheet_name="data-dictionary").to_numpy()
+
+
+@pytest.mark.parametrize("product", ["pomm", "culvert"])
+def test_comparison_uses_one_load_and_matches_single_policies(tmp_path: Path, product: str) -> None:
+    from unittest.mock import Mock, patch
+
+    from ryan_library.orchestrators.tuflow import pomm_max_items
+
+    frame = pd.concat([_inputs(), _inputs().iloc[[0]]], ignore_index=True)
+    frame.loc[len(frame) - 1, ["Q", "AbsMax"]] = float("nan")
+    original = frame.copy(deep=True)
+    selections = {
+        "midpoint": params.Policy(params.STAT.MEDIAN, params.REP.NONE, params.RANK.STATISTIC),
+        "lower-event": params.Policy(params.STAT.MEDIAN, params.REP.LOWER_MIDDLE, params.RANK.REPRESENTATIVE),
+    }
+
+    if product == "pomm":
+        comparison = pomm_utils.compare_pomm_peaks(frame, selections)
+        for name, policy in selections.items():
+            durations = pomm_utils.selection_rows(frame, policy)
+            pd.testing.assert_frame_equal(comparison[name].durations, durations)
+            pd.testing.assert_frame_equal(
+                comparison[name].critical, pomm_utils.find_aep_mean_max(durations, use_selection=True)
+            )
+        with patch.object(pomm_max_items, "aggregated_from_paths", return_value=frame) as load:
+            assert pomm_max_items.export_mean_peak_report(
+                script_directory=tmp_path, selections=selections, include_pomm=True, use_live_dashboard=False
+            )
+            load.assert_called_once()
+    else:
+        comparison = culverts.compare_culvert_peaks(frame, selections)
+        for name, policy in selections.items():
+            durations, critical = culverts.select_culvert_peaks(frame, policy)
+            pd.testing.assert_frame_equal(comparison[name].durations, durations)
+            pd.testing.assert_frame_equal(comparison[name].critical, critical)
+        collection = Mock(processors=[object()])
+        collection.combine_1d_maximums.return_value = frame
+        with patch.object(culverts, "bulk_read_and_merge_tuflow_csv", return_value=collection) as load:
+            assert culverts.run_culvert_mean_report(
+                script_directory=tmp_path, selections=selections, export_raw=True, use_live_dashboard=False
+            )
+            load.assert_called_once()
+            collection.combine_1d_maximums.assert_called_once()
+
+    pd.testing.assert_frame_equal(frame, original)
+    assert list(comparison) == list(selections)
+    (workbook,) = tmp_path.glob(f"*_{product}_comparison_peaks.xlsx")
+    with pd.ExcelFile(workbook) as book:
+        keys = book.parse("selections")
+        assert keys["selection_name"].tolist() == ["midpoint", "lower-event"]
+        assert keys["critical_ranking"].tolist() == ["statistic", "representative"]
+        durations_sheet = book.parse("aep-duration")
+        critical_sheet = book.parse("critical-duration")
+        assert len(durations_sheet) == 4
+        assert critical_sheet["selection_name"].tolist() == list(selections)
+        assert critical_sheet["duration_text"].tolist() == ["0060m", "0120m"]
+        assert len(book.parse("raw-peaks")) == len(frame)
+
+
+def test_comparison_settings_validate_and_respect_cli_precedence() -> None:
+    configured = [("mean", "mean", "none", "statistic")]
+    override = [("median", "median", "upper_middle", "representative")]
+    assert list(params.comparison_policies(configured, override, single_override=False)) == ["median"]
+    assert list(params.comparison_policies(configured, None, single_override=False)) == ["mean"]
+    assert params.comparison_policies(configured, None, single_override=True) == {}
+    with pytest.raises(ValueError, match="single-selection"):
+        params.comparison_policies(configured, override, single_override=True)
+    with pytest.raises(ValueError, match="distinct"):
+        params.comparison_policies(
+            configured, [*configured, ("Mean", "median", "none", "statistic")], single_override=False
+        )

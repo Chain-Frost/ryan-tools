@@ -16,7 +16,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
-WRAPPER_VERSION = "2026-12-21.1"
+WRAPPER_VERSION = "2026-12-22.1"
 PAUSE_ON_FINISH = True
 
 CONSOLE_LOG_LEVEL = "INFO"
@@ -62,7 +62,9 @@ from ryan_library.functions.wrapper_utils import (
     pause_console,
     print_wrapper_banner,
 )
-from ryan_library.orchestrators.tuflow.tuflow_timeseries_stability import main_processing
+from ryan_library.orchestrators.tuflow.tuflow_timeseries_stability import check_timeseries_stability
+
+main_processing = check_timeseries_stability
 
 
 def main(
@@ -125,7 +127,7 @@ def main(
     effective_export_mode: Literal["excel", "parquet", "both"] = export_mode or EXPORT_MODE
 
     try:
-        outcome = main_processing(
+        outcome = check_timeseries_stability(
             paths_to_process=effective_paths_to_process,
             result_types=effective_result_types,
             datatype_include=effective_data_types,

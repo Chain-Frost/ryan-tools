@@ -14,13 +14,23 @@ The script name describes the default. To override it, try
 ``--statistic median --representative nearest_lower --critical-ranking statistic``.
 Custom selections use a selection workbook with separate calculated and
 adopted peaks. Use ``--representative none`` to leave adopted fields blank.
+
+Repeat ``--selection NAME STATISTIC REPRESENTATIVE RANKING`` for one workbook
+comparing multiple named selections on the same inputs. For example, use
+``--selection midpoint median none statistic --selection upper median_upper upper_middle representative``.
+The workbook lists each policy, all duration results and each selection's critical durations.
 """
 
 from pathlib import Path
 
 from ryan_library.functions import ensemble_settings as params
 
-WRAPPER_VERSION = "2026-12-22.1"
+WRAPPER_VERSION = "2026-12-22.2"
+
+# Optional comparison. Each row contains a name, statistic, representative rule and ranking.
+# Example: ("midpoint", "median", "none", "statistic").
+# Leave empty for a single report. CLI --selection entries replace this list.
+PEAK_SELECTIONS: list[tuple[str, str, str, str]] = []
 
 # None chooses SUCCESS with a dashboard, INFO without; an explicit level overrides it.
 CONSOLE_LOG_LEVEL: str | None = None
@@ -55,6 +65,7 @@ LOG_FILE: Path | None = None  # Optional detailed logfile, relative to WORKING_D
 FILE_LOG_LEVEL = "INFO"
 
 import argparse  # noqa: I001, RUF100
+from collections.abc import Sequence
 import sys
 
 from ryan_library.functions.live_dashboard import validate_dashboard_settings
@@ -82,6 +93,7 @@ def main(
     log_file: Path | None = None,
     file_log_level: str | None = None,
     export_raw: bool | None = None,
+    selections: Sequence[Sequence[str]] | None = None,
     statistic: params.Statistic | None = None,
     representative: params.Representative | None = None,
     mean_representative: params.MeanRepresentative | None = None,
@@ -94,6 +106,13 @@ def main(
         wrapper_version=WRAPPER_VERSION,
     )
     try:
+        comparison = params.comparison_policies(
+            PEAK_SELECTIONS,
+            selections,
+            single_override=any(
+                value is not None for value in (statistic, representative, mean_representative, critical_ranking)
+            ),
+        )
         effective_representative = params.MEAN(
             MEAN_REPRESENTATIVE if mean_representative is None else mean_representative
         )
@@ -103,7 +122,7 @@ def main(
         if mean_representative is not None and representative is None:
             chosen_rep = None
         selection = None
-        if chosen_stat is not None or chosen_rep is not None:
+        if not comparison and (chosen_stat is not None or chosen_rep is not None):
             selection = params.policy(
                 chosen_stat,
                 chosen_rep,
@@ -158,6 +177,7 @@ def main(
             log_file=str(effective_log_file) if effective_log_file is not None else None,
             file_log_level=effective_file_level,
             selection=selection,
+            selections=comparison or None,
             mean_representative=effective_representative,
             critical_ranking=effective_ranking,
         )
@@ -187,6 +207,7 @@ def _parse_cli_arguments() -> argparse.Namespace:
     parser.add_argument("--file-log-level", help="File sink severity, e.g. DEBUG.")
     parser.add_argument("--mean-representative", type=params.MEAN, choices=list(params.MEAN), help=params.MEAN_HELP)
     params.add_selection_arguments(parser)
+    params.add_comparison_argument(parser)
     return parser.parse_args()
 
 
@@ -205,6 +226,7 @@ if __name__ == "__main__":
         log_file=options.log_file,
         file_log_level=options.file_log_level,
         export_raw=args.export_raw,
+        selections=args.selection,
         statistic=args.statistic,
         representative=args.representative,
         mean_representative=args.mean_representative,

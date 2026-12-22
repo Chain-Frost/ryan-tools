@@ -10,7 +10,7 @@ from __future__ import annotations
 
 __lazy_modules__ = ["pandas"]
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Literal, cast
@@ -37,6 +37,7 @@ from ...functions.pandas.median_calc import (
     middle_value,
     nearest_mean_position,
 )
+from ...functions.tuflow.peak_comparison import PeakSelectionResult, validate_selections, write_peak_comparison
 
 DEFAULT_DATA_TYPES: tuple[str, ...] = ("Nmx", "Cmx", "Chan", "ccA", "RLL_Qmx", "EOF")
 ACCEPTED_DATA_TYPES: frozenset[str] = frozenset(DEFAULT_DATA_TYPES)
@@ -57,13 +58,15 @@ def run_culvert_mean_report(
     log_file: str | None = None,
     file_log_level: str = "INFO",
     selection: params.Policy | None = None,
+    selections: Mapping[str, params.Policy] | None = None,
     mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
     critical_ranking: params.CriticalRanking = params.RANK.STATISTIC,
 ) -> bool:
-    """Export arithmetic means with a selected event and the governing duration."""
+    """Export arithmetic means, one custom selection, or a named comparison from one load."""
     return _run_culvert_statistic_report(
         statistic="mean",
         selection=selection,
+        selections=selections,
         output_suffix="mean",
         script_directory=script_directory,
         paths_to_process=paths_to_process,
@@ -133,6 +136,7 @@ def _run_culvert_statistic_report(
     log_file: str | None = None,
     file_log_level: str = "INFO",
     selection: params.Policy | None = None,
+    selections: Mapping[str, params.Policy] | None = None,
     mean_representative: params.MEAN = params.MEAN.NEAREST_LOWER,
     critical_ranking: params.RANK = params.RANK.STATISTIC,
     median_rank: params.MIDDLE = params.MIDDLE.UPPER_MIDDLE,
@@ -141,12 +145,18 @@ def _run_culvert_statistic_report(
     if script_directory is None:
         script_directory = Path.cwd()
     effective_paths_to_process: list[Path] = list((script_directory,) if paths_to_process is None else paths_to_process)
+    if selections is not None:
+        if selection is not None:
+            msg = "Supply selection or selections."
+            raise ValueError(msg)
+        validate_selections(selections)
+        output_suffix = "comparison"
     if selection is not None:
         statistic = "statistic"
         output_suffix = "selection"
         critical_ranking = selection.critical_ranking
         logger.info("Culvert selection {}", selection.describe())
-    context: str = f"Culvert {statistic} report"
+    context: str = f"Culvert {output_suffix if selections is not None else statistic} report"
 
     data_types, invalid_types = normalize_data_types(
         requested=include_data_types,
@@ -220,69 +230,99 @@ def _run_culvert_statistic_report(
                     dashboard.finish(outcome="FAILED" if progress.failed else "SKIPPED", detail="empty maximums")
                     return progress.failed == 0
 
-                aep_dur_stat: pd.DataFrame = _find_culvert_aep_dur_statistic(
-                    aggregated_df=aggregated_df,
-                    statistic=statistic,
-                    selection=selection,
-                    mean_representative=mean_representative,
-                    median_rank=median_rank,
-                )
-                dashboard.set_metrics(
-                    [
-                        WorkflowMetric("AEP-duration groups", len(aep_dur_stat), unit="groups"),
-                        WorkflowMetric("Files finished", progress.completed, total=progress.scheduled, unit="files"),
-                    ]
-                )
-                if aep_dur_stat.empty:
-                    warn_on_invalid_types(
-                        invalid_types=invalid_types,
-                        accepted_types=ACCEPTED_DATA_TYPES,
-                        context=f"{context} completed",
+                if selections is not None:
+                    comparison = compare_culvert_peaks(aggregated_df, selections)
+                    timestamp = datetime.now().strftime("%Y%m%d-%H%M")
+                    output_name = f"{timestamp}_culvert_comparison_peaks.xlsx"
+                    dashboard.set_metrics(
+                        [
+                            WorkflowMetric("AEP-duration rows", sum(len(r.durations) for r in comparison.values())),
+                            WorkflowMetric("Critical rows", sum(len(r.critical) for r in comparison.values())),
+                        ]
                     )
-                    logger.warning("Unable to calculate AEP/Duration {} statistics. Skipping export.", statistic)
-                    dashboard.finish(outcome="FAILED" if progress.failed else "SKIPPED", detail="no statistic groups")
-                    return progress.failed == 0
-
-                aep_stat_max: pd.DataFrame = _find_culvert_aep_statistic_max(
-                    aep_dur_stat=aep_dur_stat,
-                    statistic=statistic,
-                    critical_ranking=critical_ranking,
-                )
-                dashboard.set_metrics(
-                    [
-                        WorkflowMetric("AEP-duration groups", len(aep_dur_stat), unit="groups"),
-                        WorkflowMetric("Critical groups", len(aep_stat_max), unit="groups"),
-                    ]
-                )
-
-                timestamp: str = datetime.now().strftime("%Y%m%d-%H%M")
-                output_name: str = f"{timestamp}_culvert_{output_suffix}_peaks.xlsx"
-                sheet_names: list[str] = [f"aep-dur-{output_suffix}", f"aep-{output_suffix}-max"]
-                sheet_frames: list[pd.DataFrame] = [aep_dur_stat, aep_stat_max]
-                if export_raw:
-                    sheet_names.append("culvert-maximums")
-                    sheet_frames.append(aggregated_df)
-
-                dashboard.set_phase("Exporting")
-                ExcelExporter().export_dataframes(
-                    export_dict={
-                        Path(output_name).stem: {
-                            "dataframes": sheet_frames,
-                            "sheets": sheet_names,
-                        }
-                    },
-                    output_directory=script_directory,
-                    file_name=output_name,
-                    include_data_dictionary=True,
-                    data_dictionary_metadata=_report_metadata(
-                        statistic,
+                    if all(result.durations.empty for result in comparison.values()):
+                        dashboard.finish(
+                            outcome="FAILED" if progress.failed else "SKIPPED", detail="no statistic groups"
+                        )
+                        return progress.failed == 0
+                    dashboard.set_phase("Exporting")
+                    write_peak_comparison(
+                        script_directory / output_name,
+                        comparison,
+                        population=(
+                            "Only observations with finite Q contribute. Zero is valid. For each other numeric field, "
+                            "use the finite values among those observations."
+                        ),
+                        raw=aggregated_df if export_raw else None,
+                    )
+                else:
+                    aep_dur_stat: pd.DataFrame = _find_culvert_aep_dur_statistic(
+                        aggregated_df=aggregated_df,
+                        statistic=statistic,
                         selection=selection,
                         mean_representative=mean_representative,
-                        critical_ranking=critical_ranking,
                         median_rank=median_rank,
-                    ),
-                )
-                logger.info("Culvert {} report exported to {}", statistic, script_directory / output_name)
+                    )
+                    dashboard.set_metrics(
+                        [
+                            WorkflowMetric("AEP-duration groups", len(aep_dur_stat), unit="groups"),
+                            WorkflowMetric(
+                                "Files finished", progress.completed, total=progress.scheduled, unit="files"
+                            ),
+                        ]
+                    )
+                    if aep_dur_stat.empty:
+                        warn_on_invalid_types(
+                            invalid_types=invalid_types,
+                            accepted_types=ACCEPTED_DATA_TYPES,
+                            context=f"{context} completed",
+                        )
+                        logger.warning("Unable to calculate AEP/Duration {} statistics. Skipping export.", statistic)
+                        dashboard.finish(
+                            outcome="FAILED" if progress.failed else "SKIPPED", detail="no statistic groups"
+                        )
+                        return progress.failed == 0
+
+                    aep_stat_max: pd.DataFrame = _find_culvert_aep_statistic_max(
+                        aep_dur_stat=aep_dur_stat,
+                        statistic=statistic,
+                        critical_ranking=critical_ranking,
+                    )
+                    dashboard.set_metrics(
+                        [
+                            WorkflowMetric("AEP-duration groups", len(aep_dur_stat), unit="groups"),
+                            WorkflowMetric("Critical groups", len(aep_stat_max), unit="groups"),
+                        ]
+                    )
+
+                    timestamp: str = datetime.now().strftime("%Y%m%d-%H%M")
+                    output_name: str = f"{timestamp}_culvert_{output_suffix}_peaks.xlsx"
+                    sheet_names: list[str] = [f"aep-dur-{output_suffix}", f"aep-{output_suffix}-max"]
+                    sheet_frames: list[pd.DataFrame] = [aep_dur_stat, aep_stat_max]
+                    if export_raw:
+                        sheet_names.append("culvert-maximums")
+                        sheet_frames.append(aggregated_df)
+
+                    dashboard.set_phase("Exporting")
+                    ExcelExporter().export_dataframes(
+                        export_dict={
+                            Path(output_name).stem: {
+                                "dataframes": sheet_frames,
+                                "sheets": sheet_names,
+                            }
+                        },
+                        output_directory=script_directory,
+                        file_name=output_name,
+                        include_data_dictionary=True,
+                        data_dictionary_metadata=_report_metadata(
+                            statistic,
+                            selection=selection,
+                            mean_representative=mean_representative,
+                            critical_ranking=critical_ranking,
+                            median_rank=median_rank,
+                        ),
+                    )
+                logger.info("{} exported to {}", context, script_directory / output_name)
                 warn_on_invalid_types(
                     invalid_types=invalid_types,
                     accepted_types=ACCEPTED_DATA_TYPES,
@@ -406,6 +446,19 @@ def select_culvert_peaks(aggregated_df: pd.DataFrame, selection: params.Policy) 
     """Return per-duration and critical peaks for the same independent choices."""
     bins = _find_culvert_aep_dur_statistic(aggregated_df, "statistic", selection=selection)
     return bins, _find_culvert_aep_statistic_max(bins, "statistic", critical_ranking=selection.critical_ranking)
+
+
+def compare_culvert_peaks(
+    aggregated_df: pd.DataFrame,
+    selections: Mapping[str, params.Policy],
+) -> dict[str, PeakSelectionResult]:
+    """Run named selections against one loaded culvert maximums table in the supplied order."""
+    validate_selections(selections)
+    results: dict[str, PeakSelectionResult] = {}
+    for name, selection in selections.items():
+        durations, critical = select_culvert_peaks(aggregated_df, selection)
+        results[name] = PeakSelectionResult(selection, durations, critical)
+    return results
 
 
 def _find_culvert_aep_dur_statistic(

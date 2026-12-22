@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
-WRAPPER_VERSION = "2026-12-21.1"
+WRAPPER_VERSION = "2026-12-22.1"
 PAUSE_ON_FINISH = True
 
 CONSOLE_LOG_LEVEL = "INFO"
@@ -59,7 +59,9 @@ from ryan_library.functions.wrapper_utils import (
     pause_console,
     print_wrapper_banner,
 )
-from ryan_library.orchestrators.tuflow.peak_check_po_csvs import main_processing
+from ryan_library.orchestrators.tuflow.peak_check_po_csvs import check_po_timeseries_peaks
+
+main_processing = check_po_timeseries_peaks
 
 
 def main(
@@ -119,7 +121,7 @@ def main(
     effective_export_mode: Literal["excel", "parquet", "both"] = export_mode or EXPORT_MODE
 
     try:
-        outcome = main_processing(
+        outcome = check_po_timeseries_peaks(
             paths_to_process=effective_paths_to_process,
             csv_glob=CSV_GLOB,
             datatype_include=effective_data_types,

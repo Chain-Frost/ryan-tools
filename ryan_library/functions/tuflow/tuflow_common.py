@@ -71,6 +71,15 @@ class FileBatchProgress:
         return self.succeeded + self.skipped + self.failed
 
 
+@dataclass
+class CombinationRun:
+    """Optional accounting for a result combination, independent of the dashboard."""
+
+    discovered: int | None = None
+    progress: FileBatchProgress = field(default_factory=FileBatchProgress)
+    outputs: tuple[Path, ...] = ()
+
+
 def _result_status(processor: BaseProcessor | None) -> WorkflowStatus:
     """Classify only; adding processors retains the existing collection rules."""
     if processor is None:
