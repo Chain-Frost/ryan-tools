@@ -380,6 +380,14 @@ prepared CSV extracts. See [model](../../tests/fixtures/report-reconciliation/mo
 and [report](../../tests/fixtures/report-reconciliation/report.csv) for the exact schema.
 The key is item. References remain side by side. There is no implied rounding tolerance.
 Word output requires python-docx, already in the development extra.
+The installed command prints all findings as JSON. Omit `--word` for a read-only comparison.
+
+```sh
+python -m ryan_library.cli.report_reconciliation model.csv report.csv --word comparison.docx
+```
+
+Exit 0 indicates agreement, 1 indicates differences and 2 indicates invalid input
+or an output error. Existing Word files are never replaced.
 
 ```python
 from ryan_library.functions.report_reconciliation import reconcile, write_review
@@ -398,7 +406,7 @@ Source candidates in improvement-opportunities are [#52](https://github.com/phan
 at e4c8cb09, [#51](https://github.com/phantom-branch/improvement-opportunities/pull/51)
 at 7d0396fa and [#50](https://github.com/phantom-branch/improvement-opportunities/pull/50)
 at 7f995bf4. All three merged before the combined assessment. Their implementation blobs match the reviewed revisions at incubation main a23010d3.
-The transfer omits the incubation CLI. The destination adds model adapters, paired
+The initial transfer omitted the incubation CLI. Its command now lives in Ryan Tools. The destination adds model adapters, paired
 ranking methods, review tables and shared verified Excel export.
 
 20 December 2026. Linux CPython 3.12.16, Ruff 0.16.6 and strict Pyright. The focused
