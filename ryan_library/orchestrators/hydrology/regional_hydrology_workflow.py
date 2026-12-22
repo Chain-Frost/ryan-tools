@@ -118,6 +118,7 @@ class Config:
     historical_ifd: tuple[HistoricalIFD, ...] = ()
     arr1987_requests: ReviewedInput | None = None
     regional_selection: ReviewedInput | None = None
+    regional_boundary_catalogue: ReviewedInput | None = None
 
 
 def reviewed_input(value: object, base: Path) -> ReviewedInput:
@@ -146,6 +147,7 @@ def load_config(path: Path) -> Config:  # noqa: C901 - retain the benchmarked wo
     raw.setdefault("historical_ifd", [])
     raw.setdefault("arr1987_requests", None)
     raw.setdefault("regional_selection", None)
+    raw.setdefault("regional_boundary_catalogue", None)
     exact_keys(
         raw,
         {
@@ -163,6 +165,7 @@ def load_config(path: Path) -> Config:  # noqa: C901 - retain the benchmarked wo
             "historical_ifd",
             "arr1987_requests",
             "regional_selection",
+            "regional_boundary_catalogue",
         },
     )
     if raw["schema"] != CONFIG_VERSION:
@@ -240,7 +243,19 @@ def load_config(path: Path) -> Config:  # noqa: C901 - retain the benchmarked wo
         msg = "ARR1987 screening requests require the arr1987 family"
         raise ValueError(msg)
     selection = reviewed_input(raw["regional_selection"], base) if raw["regional_selection"] is not None else None
-    inputs = [item for item in (geometry_manifest, geometry_review, arr1987_requests, selection) if item is not None]
+    boundary_catalogue = (
+        reviewed_input(raw["regional_boundary_catalogue"], base)
+        if raw["regional_boundary_catalogue"] is not None
+        else None
+    )
+    if boundary_catalogue is not None and (geometry_manifest is None or geometry_review is None):
+        msg = "Regional boundary review requires a sealed catchment geometry handoff"
+        raise ValueError(msg)
+    inputs = [
+        item
+        for item in (geometry_manifest, geometry_review, arr1987_requests, selection, boundary_catalogue)
+        if item is not None
+    ]
     inputs.extend(source for item in historical_ifd for source in (item.manifest, item.raw_source))
     if any(item.path.is_relative_to(output) for item in inputs):
         msg = "Output cannot contain original evidence"
@@ -262,6 +277,7 @@ def load_config(path: Path) -> Config:  # noqa: C901 - retain the benchmarked wo
         tuple(historical_ifd),
         arr1987_requests,
         selection,
+        boundary_catalogue,
     )
 
 
@@ -605,6 +621,7 @@ def _run_staged(config_path: Path, config: Config, output: Path, *, legacy_repor
                 "regional_batch",
                 "regional_workbook",
                 "regional_selection",
+                "regional_boundary_review",
             )
         )
         modules.extend(
@@ -625,6 +642,29 @@ def _run_staged(config_path: Path, config: Config, output: Path, *, legacy_repor
         (output / "regional_selection.json").write_bytes(config.regional_selection.path.read_bytes())
         if digest(output / "regional_selection.json") != config.regional_selection.sha256:
             msg = "Regional selection changed during staging"
+            raise ValueError(msg)
+    if config.regional_boundary_catalogue is not None:
+        from .regional_boundary_review import review_boundaries
+
+        geometry = config.geometry_manifest
+        if geometry is None:
+            msg = "Missing sealed catchment geometry manifest"
+            raise ValueError(msg)
+        geometry.verify()
+        polygons = ReviewedInput(
+            geometry.path.parent / "catchments.gpkg",
+            required_text(
+                object_value(read_json(geometry.path)["files"])["catchments.gpkg"], "catchment polygons SHA-256"
+            ),
+            geometry.review_evidence,
+        )
+        catalogue = config.regional_boundary_catalogue
+        identifiers = {r["catchment_id"] for r in rows(config.catchments.path, INPUT_FIELDS)}
+        audit = review_boundaries(catalogue, polygons, identifiers, set(holds))
+        write_json(output / "regional_boundary_audit.json", audit)
+        (output / "regional_boundary_catalogue.json").write_bytes(catalogue.path.read_bytes())
+        if digest(output / "regional_boundary_catalogue.json") != catalogue.sha256:
+            msg = "Regional boundary catalogue changed during staging"
             raise ValueError(msg)
     if config.arr1987_requests is not None:
         held_records.extend(run_arr1987_screening(config, output, holds))
@@ -726,6 +766,11 @@ def _run_staged(config_path: Path, config: Config, output: Path, *, legacy_repor
             "regional_selection_review_evidence": config.regional_selection.review_evidence
             if config.regional_selection
             else None,
+            **(
+                {"regional_boundary_catalogue_sha256": config.regional_boundary_catalogue.sha256}
+                if config.regional_boundary_catalogue
+                else {}
+            ),
             "input_evidence": input_evidence,
             "outputs": {p.relative_to(output).as_posix(): digest(p) for p in sorted(output.rglob("*")) if p.is_file()},
         },
@@ -799,6 +844,9 @@ def run_project(  # noqa: C901 - preserve atomic validation and publication orde
     if digest(config_path) != config_hash:
         msg = "Configuration changed while reading"
         raise ValueError(msg)
+    if config.regional_boundary_catalogue is not None and report_format == "legacy":
+        msg = "Regional boundary review requires consolidated reporting"
+        raise ValueError(msg)
     if config.regional_selection is not None and (report_format == "legacy" or comparison_sites is not None):
         msg_0 = "Regional selection requires consolidated reporting and cannot be combined with explicit sites"
         raise ValueError(msg_0)
@@ -819,6 +867,10 @@ def run_project(  # noqa: C901 - preserve atomic validation and publication orde
                     item.raw_source.verify()
             else:
                 _consolidate_staged(staged, comparison_sites)
+        if config.regional_boundary_catalogue is not None:
+            from .regional_boundary_review import load_features
+
+            load_features(config.regional_boundary_catalogue)
         if digest(config_path) != config_hash:
             msg = "Configuration changed while staging"
             raise ValueError(msg)

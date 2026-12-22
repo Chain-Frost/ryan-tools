@@ -293,13 +293,99 @@ def _catalogue(project: dict[str, Sheet], batch: Sheet) -> Sheet:
     )
 
 
-def _selection_decisions(
+def _candidate_records(project: Path, outputs: dict[str, object], ids: set[str]) -> dict[str, list[dict[str, object]]]:
+    """Read only the audit already sealed in the existing project output manifest."""
+    name = "regional_boundary_audit.json"
+    if name not in outputs:
+        return {}
+    if digest(project / name) != outputs[name]:
+        msg = "Candidate boundary audit differs from sealed project"
+        raise ValueError(msg)
+    audit = read_json(project / name)
+    if (
+        audit.get("schema") != "regional-boundary-audit-v1"
+        or audit.get("status") != "CANDIDATE_ONLY_NO_GEOGRAPHIC_ACTIVATION"
+    ):
+        msg = "Invalid candidate boundary audit"
+        raise ValueError(msg)
+    sites = object_value(audit["sites"])
+    if sites.keys() != ids:
+        msg = "Candidate boundary audit catchment IDs differ from project"
+        raise ValueError(msg)
+    result: dict[str, list[dict[str, object]]] = {}
+    for cid, entries in sites.items():
+        if not isinstance(entries, list):
+            msg = "Invalid candidate boundary audit entries"
+            raise ValueError(msg)
+        result[cid] = [object_value(entry) for entry in cast(list[object], entries)]
+        if any(row.get("status") != "reviewed_candidate_not_approved" for row in result[cid]):
+            msg = "Candidate boundary review cannot activate methods"
+            raise ValueError(msg)
+    return result
+
+
+def _candidate_rows(candidates: Mapping[str, list[dict[str, object]]]) -> list[Record]:
+    """Report candidate overlap in the existing applicability sheet, not as a method."""
+    return [
+        {
+            "scope": "Geographic candidate review",
+            "catchment_id": cid,
+            "field": "Candidate catchment overlap",
+            "unit": "%",
+            "actual": cast(Cell, row["overlap_percent"]),
+            "check": "Not approved",
+            "category": "candidate only",
+            "region": cast(Cell, row["key"]),
+            "region_source": f"{row['source']}; SHA-256 {row['file_sha256']}; {row['layer']} FID {row['fid']}",
+            "reason": (
+                f"{str(row['comparison_role']).replace('_', ' ')}; nominal relation: {row['relation']}; "
+                f"overlap {float(cast(float, row['overlap_percent'])):.2f}%; "
+                f"distance to region {float(cast(float, row['distance_to_region_km'])):.2f} km; "
+                f"distance to edge {float(cast(float, row['distance_to_boundary_km'])):.2f} km; "
+                f"trial search radius {row['nearby_km']} km (approximate projected distance). "
+                f"{row['note']} Does not activate or exclude methods."
+            ),
+        }
+        for cid, rows_ in candidates.items()
+        for row in rows_
+        if row["comparison_role"] != "outside_search_radius"
+    ] + [
+        {
+            "scope": "Geographic candidate review",
+            "catchment_id": cid,
+            "check": "Geometry held" if not rows_ else "No candidate within radius",
+            "category": "candidate only",
+            "reason": "No geographic measurements for held geometry."
+            if not rows_
+            else "No reviewed candidate polygon intersects or falls within the trial radius; not evidence of exclusion.",
+        }
+        for cid, rows_ in candidates.items()
+        if not rows_ or all(row["comparison_role"] == "outside_search_radius" for row in rows_)
+    ]
+
+
+def _candidate_reason(rows_: Sequence[dict[str, object]], region: str) -> str:
+    matching = [row for row in rows_ if row["method_region"] == region]
+    if matching:
+        return "Reviewed candidate polygons not approved for method selection: " + "; ".join(
+            f"{row['key']} {str(row['comparison_role']).replace('_', ' ')} "
+            f"({float(cast(float, row['overlap_percent'])):.2f}% overlap; "
+            f"{float(cast(float, row['distance_to_region_km'])):.2f} km to region)"
+            for row in matching
+        )
+    if region in {"pilbara", "gascoyne", "arid_interior"}:
+        return "ARR1987 candidate zones do not resolve individual North West/Arid Interior method regions."
+    return "No approved or mapped candidate boundary for this method region; not proof of being outside."
+
+
+def _selection_decisions(  # noqa: C901 - preserve explicit method disposition ordering
     sites: Sequence[BatchSite],
     batch_rows: Sequence[BatchRow],
     holds: Mapping[str, str],
     nearby_km: float,
     methods: Sequence[str] | None,
     mode: str,
+    candidates: Mapping[str, list[dict[str, object]]] | None = None,
 ) -> list[Record]:
     """Account for every implemented method, including unassessed geography."""
     indexed: dict[tuple[str, str], list[BatchRow]] = defaultdict(list)
@@ -321,6 +407,8 @@ def _selection_decisions(
                     "Not assessed",
                     "No reviewed evidence for this method region; not proof of being outside.",
                 )
+                if candidates is not None and cid in candidates:
+                    reason = _candidate_reason(candidates[cid], info.region)
             elif region.distance_km > nearby_km:
                 state, reason = (
                     "Outside search radius",
@@ -763,7 +851,26 @@ def export_consolidated(
             for s in source.sheets
         ),
     )
-    report = _assemble(source, batch, _selection_decisions(bound_sites, rows, holds, nearby_km, methods, mode))
+    candidates = _candidate_records(project, manifest_outputs, {s.inputs.catchment_id for s in bound_sites})
+    decisions = _selection_decisions(bound_sites, rows, holds, nearby_km, methods, mode, candidates)
+    if candidates:
+        decisions.extend(_candidate_rows(candidates))
+        source = replace(
+            source,
+            sheets=tuple(
+                replace(
+                    s,
+                    rows=(
+                        *s.rows,
+                        ("regional_boundary_audit.json", "/sha256", manifest_outputs["regional_boundary_audit.json"]),
+                    ),
+                )
+                if s.name == "Provenance"
+                else s
+                for s in source.sheets
+            ),
+        )
+    report = _assemble(source, batch, decisions)
     with TemporaryDirectory(prefix="regional-consolidated-") as temp:
         staged = Path(temp) / NAME
         excel.write_workbook(
