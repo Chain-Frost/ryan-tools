@@ -19,8 +19,9 @@ from loguru import logger
 from pandas import DataFrame
 
 from ...processors.tuflow.processor_collection import ProcessorCollection
-from ..ensemble_settings import MIDDLE
+from .. import ensemble_settings as params
 from ..hydrology.closure_intervals import validate_time_axis
+from ..pandas.median_calc import closure_policy, summarise_closure_group
 
 
 def first_value(series: pd.Series) -> str:
@@ -161,10 +162,18 @@ def calculate_threshold_durations(
     return DataFrame(data=records)
 
 
-def summarise_results(df: DataFrame, *, median_rank: MIDDLE = MIDDLE.UPPER_MIDDLE) -> DataFrame:
-    """Summarise each scenario using the chosen middle rank among usable events."""
-    from ..pandas.median_calc import median_stats as median_stats_func
-
+def summarise_results(
+    df: DataFrame,
+    *,
+    median_rank: params.MedianRank | None = None,
+    statistic: params.Statistic | None = None,
+    representative: params.Representative | None = None,
+    critical_ranking: params.CriticalRanking | None = None,
+) -> DataFrame:
+    """Summarise each scenario's finite events using independent selection settings."""
+    policy = closure_policy(
+        median_rank, statistic=statistic, representative=representative, critical_ranking=critical_ranking
+    )
     final_columns: list[str] = [
         "Path",
         "trim_runcode",
@@ -184,6 +193,10 @@ def summarise_results(df: DataFrame, *, median_rank: MIDDLE = MIDDLE.UPPER_MIDDL
         "count_duration",
         "count_duration_unusable",
         "tp_population_status",
+        "Statistic",
+        "Representative",
+        "Critical_Ranking",
+        "Critical_Ranking_Value",
     ]
     if df.empty:
         return DataFrame(columns=final_columns)
@@ -196,29 +209,33 @@ def summarise_results(df: DataFrame, *, median_rank: MIDDLE = MIDDLE.UPPER_MIDDL
     records: list[dict[str, object]] = []
     for name, group in grouped:
         path, run_code, location, threshold, aep = cast("tuple[str, str, str, float, str]", name)
-        # Existing TP/source tie-breaking in median_stats is deterministic
+        # Existing TP/source tie-breaking is deterministic
         # when tp_text is present; raw closure observations use the TP column.
         group_for_stats = group.assign(tp_text=group["TP"].astype("string"))
-        stats, _ = median_stats_func(group_for_stats, "Duration_Exceeding", "TP", "Duration", median_rank=median_rank)
-        count_valid = stats.get("count_TP_aep", 0)
-        count_unusable = stats.get("count_unusable_TP_aep", 0)
+        stats = summarise_closure_group(group_for_stats, policy=policy)
+        count_valid = stats.contributing
+        count_unusable = stats.unusable
         population_status = "UNUSABLE" if count_valid == 0 else ("PARTIAL" if count_unusable else "OK")
         row: list[object] = [path, run_code, location, threshold, aep]
         row.extend(
             [
-                stats.get("median"),
-                stats.get("median_duration"),
-                stats.get("median_TP"),
-                stats.get("low"),
-                stats.get("high"),
-                stats.get("mean_including_zeroes"),
-                stats.get("median_TP"),
-                stats.get("median"),
+                stats.central_value,
+                stats.duration,
+                stats.representative_tp,
+                stats.low,
+                stats.high,
+                stats.average,
+                stats.representative_tp,
+                stats.representative_value,
                 count_valid,
                 count_unusable,
-                stats.get("count_duration", 0),
-                stats.get("count_duration_unusable", 0),
+                stats.durations,
+                stats.unusable_durations,
                 population_status,
+                policy.statistic.value,
+                policy.representative.value,
+                policy.critical_ranking.value,
+                stats.ranking_value,
             ]
         )
         records.append(dict(zip(final_columns, row, strict=True)))

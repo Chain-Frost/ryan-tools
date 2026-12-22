@@ -82,7 +82,7 @@ def test_raw_tables_retained_in_every_mode_with_selected_report_formats(
             assert "upper-middle temporal-pattern" in dictionary["Central_Value"]
             assert "including zeroes" in dictionary["Average_Value"]
             assert dictionary["Closest_Tpcrit and Closest_Value"] == (
-                "Legacy fields that repeat Critical_Tp and Central_Value."
+                "Adopted temporal pattern and its observed closure hours."
             )
     if mode != "excel":
         expected.update((DURATION_REPORT, SUMMARY_REPORT))

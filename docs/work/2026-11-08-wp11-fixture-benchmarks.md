@@ -12,7 +12,7 @@
 
 ## 2026-12-22 — RT7-A and C, selected PO and Q CSV reads
 
-On branch `rt7-memory`, `process_file` with selected PO locations checks record widths and
+In [#497](https://github.com/Chain-Frost/ryan-tools/pull/497), `process_file` with selected PO locations checks record widths and
 streams input batches. The full selected series and the current batch still consume memory.
 Whole-source rejection counts, dry levels, output order, source locations and row offsets
 remain part of the contract. Q stability checks now read only requested channels alongside
@@ -24,7 +24,15 @@ under IMP-065 and IMP9-A/B. No additional engineering review tools are needed th
 Linux CPython 3.12.16 and pandas 2.2.3, 15,000 rows by 80 flow channels, selecting one channel,
 produced exactly equal frames. Peak traced allocations during processing fell from 78,442,405
 to 32,933,593 bytes. These are in-process allocation measurements, not RSS or network timings.
-129 focused checks passed, including four combined HU/HD fixture checks. Ruff, strict Pyright,
+A second synthetic case used one run with 2,881 samples, 100 locations and Q/H/V, selecting 20
+locations. Separate processes returned identical 172,860-row frames. Linux peak RSS was
+195,268 KiB with full diagnostics and 157,176 KiB with batches. No SMB timing was measured.
+
+The initial hosted run exposed a dashboard test that mocked a DataFrame for a nonexistent file.
+Two tests now use real temporary CSVs to exercise the width check and batch reader.
+140 focused checks passed, including four combined HU/HD fixture checks. The installed wheel
+also matched all 181 EG02 timestamps and values per structure side with small batches.
+50 focused checks passed separately under pandas 3.0.3. Ruff, strict Pyright,
 logging policy and a verification wheel passed. Review hosted CI before merging.
 Keep #229 open for unfiltered expansion, very long individual series and workstation SMB/RSS
 checks below. The existing native reader gates in #236 and #237 remain unchanged.

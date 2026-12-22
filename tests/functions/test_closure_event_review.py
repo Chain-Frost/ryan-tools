@@ -1,10 +1,15 @@
 """Match event evidence to the shared closure statistic and retained source labels."""
 
+from collections.abc import Callable
+from typing import Literal
+
 import pandas as pd
 import pytest
 
+from ryan_library.functions import ensemble_settings as params
 from ryan_library.functions.pandas.median_calc import review_closure_events
 from ryan_library.functions.tuflow.closure_durations_functions import summarise_results
+from ryan_library.orchestrators.rorb.closure_durations import _summarise_results  # pyright: ignore[reportPrivateUsage]
 
 
 def _events() -> pd.DataFrame:
@@ -57,3 +62,62 @@ def test_no_selection_for_invalid_and_isolate_scenarios() -> None:
     assert review_closure_events(source.iloc[:0], model="TUFLOW").empty
     with pytest.raises(ValueError, match="selection columns"):
         review_closure_events(result, model="TUFLOW")
+
+
+@pytest.mark.parametrize("model", ["RORB", "TUFLOW"])
+@pytest.mark.parametrize(
+    ("statistic", "representative", "ranking", "duration", "central", "tp", "observed", "rank_value"),
+    [
+        ("mean", "none", "statistic", 120, 11, None, None, 11),
+        ("median", "upper_middle", "statistic", 120, 11, "03", 11, 11),
+        ("median", "upper_middle", "representative", 60, 10, "03", 15, 15),
+        ("mean", "nearest_lower", "representative", 120, 11, "01", 11, 11),
+        ("mean", "nearest_upper", "representative", 60, 10, "03", 15, 15),
+        ("median_lower", "at_or_above", "statistic", 120, 11, "01", 11, 11),
+        ("median_upper", "lower_middle", "statistic", 60, 15, "02", 5, 15),
+        ("mean", "at_or_below", "representative", 120, 11, "01", 11, 11),
+    ],
+)
+def test_closure_report_separates_calculation_adoption_and_ranking(
+    model: Literal["RORB", "TUFLOW"],
+    statistic: params.Statistic,
+    representative: params.Representative,
+    ranking: params.CriticalRanking,
+    duration: int,
+    central: float,
+    tp: str | None,
+    observed: float | None,
+    rank_value: float,
+) -> None:
+    source = _events().assign(
+        Duration=[60] * 4 + [120] * 4,
+        Duration_Exceeding=[0, 5, 15, 20, 11, 11, 11, 11],
+        TP=["01", "02", "03", "04"] * 2,
+    )
+    summarise = summarise_results if model == "TUFLOW" else _summarise_results
+    row = summarise(source, statistic=statistic, representative=representative, critical_ranking=ranking).iloc[0]
+    assert row["Statistic"] == statistic
+    assert row["Representative"] == representative
+    assert row["Critical_Ranking"] == ranking
+    assert row["Critical_Duration"] == duration
+    assert row["Central_Value"] == central
+    assert row["Critical_Ranking_Value"] == rank_value
+    review = review_closure_events(
+        source, model=model, statistic=statistic, representative=representative, critical_ranking=ranking
+    )
+    selected = review.loc[review["selected_event"]]
+    if tp is None:
+        assert pd.isna(row["Critical_Tp"])
+        assert pd.isna(row["Closest_Tpcrit"])
+        assert pd.isna(row["Closest_Value"])
+        assert selected.empty
+    else:
+        assert row["Critical_Tp"] == row["Closest_Tpcrit"] == tp
+        assert row["Closest_Value"] == observed
+        assert list(selected[["Duration", "TP"]].itertuples(index=False, name=None)) == [(duration, tp)]
+
+
+@pytest.mark.parametrize("summarise", [summarise_results, _summarise_results])
+def test_closure_requires_an_event_for_representative_ranking(summarise: Callable[..., pd.DataFrame]) -> None:
+    with pytest.raises(ValueError, match="representative=none"):
+        summarise(_events(), representative="none", critical_ranking="representative")

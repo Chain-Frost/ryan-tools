@@ -4,9 +4,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import product
 from math import isfinite
-from typing import Literal, get_args
+from typing import Literal
 
-from ..ensemble_statistics import Representative, summarise_ensemble
+from .. import ensemble_settings as params
+from ..ensemble_statistics import EnsembleSummary
 from .aatoc import FrequencyDuration
 from .roadway_closure import ClosureAssessment, EventIdentity
 
@@ -53,6 +54,9 @@ class DurationSelection:
     representative_tp: str | None
     tp_statistic: TPStatistic
     events: tuple[DesignEvent, ...]
+    representative_hours: float | None = None
+    ranking_hours: float | None = None
+    policy: params.Policy | None = None
 
 
 def _validate_events(events: Sequence[DesignEvent]) -> None:
@@ -82,19 +86,22 @@ def _validate_events(events: Sequence[DesignEvent]) -> None:
             raise ValueError(msg)
 
 
-def _statistic(events: Sequence[DesignEvent], statistic: TPStatistic) -> tuple[float, str | None]:
-    # The caller supplies members in ascending TP label order to break equal closure-hour ties.
-    method = "median_upper" if statistic == "upper_median" else statistic
-    representative: Representative = "none"
-    if method == "median_lower":
-        representative = "lower_middle"
-    elif method == "median_upper":
-        representative = "upper_middle"
-    summary = summarise_ensemble(
-        [event.closure_hours for event in events], statistic=method, representative=representative
+def annualisation_policy(
+    tp_statistic: TPStatistic,
+    *,
+    statistic: params.Statistic | None = None,
+    representative: params.Representative | None = None,
+    critical_ranking: params.CriticalRanking | None = None,
+) -> params.Policy:
+    """Resolve independent settings while preserving the existing TP statistic choices."""
+    method = params.STAT.MEDIAN_UPPER if tp_statistic == "upper_median" else params.STAT(tp_statistic)
+    default_rep = {
+        params.STAT.MEDIAN_LOWER: params.REP.LOWER_MIDDLE,
+        params.STAT.MEDIAN_UPPER: params.REP.UPPER_MIDDLE,
+    }.get(method, params.REP.NONE)
+    return params.policy(
+        statistic, representative, critical_ranking, default_statistic=method, default_representative=default_rep
     )
-    tp = events[summary.index].identity.tp if summary.index is not None else None
-    return summary.value, tp
 
 
 def select_critical_durations(
@@ -103,23 +110,24 @@ def select_critical_durations(
     expected_frequencies: Sequence[float],
     expected_storm_hours: Sequence[float],
     expected_tps: Sequence[str],
-    tp_statistic: TPStatistic,
+    tp_statistic: TPStatistic = "upper_median",
+    statistic: params.Statistic | None = None,
+    representative: params.Representative | None = None,
+    critical_ranking: params.CriticalRanking | None = None,
 ) -> tuple[DurationSelection, ...]:
     """Require an explicit complete rectangular TP/duration/frequency grid.
 
     Require a common nonempty source directory or explicit in-memory cohort
-    scope. At each frequency, select the largest statistic across storm durations.
+    scope. At each frequency compare storm durations using the chosen ranking, and
+    use the calculated statistic of the governing duration for annualisation.
     Tied durations choose the shortest storm. All statistics include zero closure.
-
-    ``mean`` and ``median`` return a calculated value with no representative TP.
-    For an even population the median averages its two middle closure durations.
-    ``median_lower`` and ``median_upper`` select an actual member, ordered by
-    closure duration and then TP identifier. ``upper_median`` is the existing alias
-    for ``median_upper``. Censored, incomplete and duplicate cohorts raise ValueError.
+    The legacy ``tp_statistic`` maps to a statistic and default representative.
+    Explicit settings override each of those choices independently.
     """
-    if tp_statistic not in get_args(TPStatistic):
-        msg = "Unsupported TP statistic"
-        raise ValueError(msg)
+    policy = annualisation_policy(
+        tp_statistic, statistic=statistic, representative=representative, critical_ranking=critical_ranking
+    )
+    selected_statistic: TPStatistic = tp_statistic if statistic is None else policy.statistic.value
     _validate_events(events)
     if not all(isfinite(frequency) and frequency >= 0 for frequency in expected_frequencies):
         msg = "Invalid expected frequencies"
@@ -142,17 +150,21 @@ def select_critical_durations(
 
     selections: list[DurationSelection] = []
     for frequency in sorted(expected_frequencies):
-        candidates: list[tuple[float, float, str | None]] = []
+        candidates: list[tuple[float, float, EnsembleSummary, str | None]] = []
         for hours in sorted(expected_storm_hours):
             members = tuple(observed[frequency, hours, tp] for tp in sorted(expected_tps))
-            duration, tp = _statistic(members, tp_statistic)
-            candidates.append((duration, hours, tp))
-        duration, hours, tp = max(candidates, key=lambda candidate: (candidate[0], -candidate[1]))
+            summary = policy.summarise([event.closure_hours for event in members])
+            tp = members[summary.index].identity.tp if summary.index is not None else None
+            candidates.append((summary.ranking_value(policy.critical_ranking.value), hours, summary, tp))
+        rank, hours, summary, tp = max(candidates, key=lambda candidate: candidate[0])
         scope = tuple(event for event in events if event.frequency == frequency)
         description = (
             f"{scope[0].identity.location}; {scope[0].identity.scenario}; "
-            f"{scope[0].policy_provenance}; {tp_statistic}; critical storm={hours!r} h; TP={tp!r}"
+            f"{scope[0].policy_provenance}; {selected_statistic}; critical storm={hours!r} h; TP={tp!r}; "
+            f"representative={policy.representative}; ranking={policy.critical_ranking}"
         )
-        point = FrequencyDuration(frequency, duration, description)
-        selections.append(DurationSelection(point, hours, tp, tp_statistic, scope))
+        point = FrequencyDuration(frequency, summary.value, description)
+        selections.append(
+            DurationSelection(point, hours, tp, selected_statistic, scope, summary.selected_value, rank, policy)
+        )
     return tuple(selections)

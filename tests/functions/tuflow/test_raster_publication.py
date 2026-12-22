@@ -10,6 +10,7 @@ import pytest
 import rasterio
 from rasterio.transform import from_origin
 
+from ryan_library.functions import ensemble_settings as params
 from ryan_library.functions.tuflow.asc_to_asc_raster_operations import (
     compute_diff,
     compute_max,
@@ -90,7 +91,10 @@ def test_unowned_projection_is_never_overwritten(tmp_path: Path, projected: bool
 
 
 @pytest.mark.parametrize("existing", [True, False])
-@pytest.mark.parametrize("blocked", ["result_src.asc", "result_src_legend.csv", "result_wd.asc", "result_src.prj"])
+@pytest.mark.parametrize(
+    "blocked",
+    ["result_src.asc", "result_src_legend.csv", "result_wd.asc", "result_src.prj", "result_representative.asc"],
+)
 def test_late_failure_restores_generation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blocked: str, existing: bool
 ) -> None:
@@ -100,7 +104,9 @@ def test_late_failure_restores_generation(
     _grid(a, (3, 5))
     _grid(b, (8, 9))
     result = tmp_path / "result.asc"
+    representative = tmp_path / "result_representative.asc"
     if existing:
+        _grid(representative, (11, 12))
         if "wd" in blocked:
             compute_diff(str(a), str(b), str(result))
         else:
@@ -125,7 +131,14 @@ def test_late_failure_restores_generation(
         if "wd" in blocked:
             compute_diff(str(b), str(a), str(result))
         else:
-            compute_stat("max", [str(a), str(b)], str(result), write_source=True)
+            compute_stat(
+                "mean",
+                [str(a), str(b)],
+                str(result),
+                write_source=True,
+                representative_output_file=str(representative),
+                selection=params.Policy(params.STAT.MEAN, params.REP.AT_OR_ABOVE, params.RANK.STATISTIC),
+            )
 
     with pytest.raises(OSError, match="locked companion"):
         publish()

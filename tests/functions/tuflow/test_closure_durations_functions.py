@@ -1,6 +1,6 @@
 """Unit tests for ryan_library.functions.tuflow.closure_durations_functions."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pandas as pd
 import pytest
@@ -110,25 +110,11 @@ def test_summarise_results() -> None:
         }
     )
 
-    # Mock median_stats to return dummy dict
-    with patch("ryan_library.functions.pandas.median_calc.median_stats") as mock_stats:
-        mock_stats.return_value = (
-            {
-                "median": 15.0,
-                "median_duration": "1.5hr",
-                "median_TP": "tp1",
-                "low": 10.0,
-                "high": 20.0,
-                "mean_including_zeroes": 15.0,
-            },
-            None,
-        )
-
-        result: DataFrame = cdf.summarise_results(df)
+    result: DataFrame = cdf.summarise_results(df)
 
     assert not result.empty
-    assert "Central_Value" in result.columns
-    assert result.iloc[0]["Central_Value"] == 15.0
+    assert result.iloc[0]["Central_Value"] == 20.0
+    assert result.iloc[0]["Critical_Duration"] == "2hr"
     assert result.iloc[0]["trim_runcode"] == "run1" if "trim_runcode" in result.columns else True
 
 

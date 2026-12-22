@@ -56,3 +56,17 @@ def test_review_uses_configured_rank_for_duration_and_event(model: Literal["RORB
     assert review_closure_events(frame, model=model)["selected_event"].tolist() == [False, True, False, False]
     lower = review_closure_events(frame, model=model, median_rank="lower_middle")
     assert lower["selected_event"].tolist() == [False, False, True, False]
+
+
+def test_none_and_midpoint_ties() -> None:
+    defaults = params.policy(
+        "median",
+        "none",
+        default_statistic="mean",
+        default_representative="nearest_lower",
+        default_ranking="representative",
+    )
+    assert defaults.critical_ranking == params.RANK.STATISTIC
+    for rule, value in [(params.REP.NEAREST_LOWER, 0.1), (params.REP.NEAREST_UPPER, 0.2)]:
+        policy = params.Policy(params.STAT.MEDIAN, rule, params.RANK.STATISTIC)
+        assert policy.summarise([0.2, 0.1]).selected_value == value

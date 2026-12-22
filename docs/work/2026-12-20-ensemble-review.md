@@ -5,10 +5,20 @@
 | Status | Software validation in progress, synthetic evidence only |
 | Owner | Unassigned |
 | Created | 2026-12-20 |
-| Updated | 2026-12-21 |
+| Updated | 2026-12-22 |
 | Next review | 2026-12-27 |
 | Baseline | Ryan Tools main 57fd77d8, branch feat/ensemble-review-evidence |
 | Scope | Optional Python APIs. Existing defaults are unchanged. Planned delivery review is optional. |
+
+## Independent choices across reports — 2026-12-22
+
+Follow-up to #480 and #488. The nine scripts accept the same statistic, event and
+ranking choices. The [selection guide](../../ryan-scripts/TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic)
+and `tests/functions/tuflow/test_peak_selection_matrix.py` share a ten-member example with PyRORB.
+Test the calculated value and the real event separately, including an absent event and a reversal
+of the winning duration. Keep native RORB verification and calibration outside this change.
+The guide includes a four-duration worked example and an exclusive-create CSV comparison of four statistics.
+Check [#491](https://github.com/Chain-Frost/ryan-tools/pull/491) for installed-wheel evidence. Reconcile all three choices with #356 before integrating it.
 
 ## Ensemble statistics — 2026-12-21
 

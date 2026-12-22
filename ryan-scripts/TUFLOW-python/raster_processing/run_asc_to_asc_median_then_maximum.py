@@ -15,6 +15,16 @@ one centre for either setting. Each value comes from one input raster.
 Lower-middle products use separate folders and names containing
 ``TPMedianLower`` so both median ranks can be retained.
 
+Set ``STATISTIC``, ``REPRESENTATIVE`` or ``CRITICAL_RANKING`` to customise
+the preset. For example, ``--statistic median --representative upper_middle
+--critical-ranking statistic`` writes the arithmetic median per duration and
+selects the upper-middle input for provenance. It takes the highest median
+across durations. Ranking by ``representative`` takes the highest selected value
+and writes that value to the final raster. Explicit selections use a folder
+named for the three settings and provide a per-duration representative value
+raster when a representative is selected. ``--representative none`` disables
+representative values and source outputs and requires statistic ranking.
+
 Input globs may contain wildcards, but output naming templates must render
 concrete filenames and must not rediscover generated outputs.
 
@@ -35,7 +45,7 @@ from pathlib import Path
 
 from ryan_library.functions import ensemble_settings as params
 
-WRAPPER_VERSION = "2026-12-21.1"
+WRAPPER_VERSION = "2026-12-21.2"
 
 WORKING_DIR: Path = Path(__file__).absolute().parent
 OUTPUT_DIRECTORY_NAME = "ensemble_statistics"
@@ -44,6 +54,13 @@ EXPECTED_TPS: list[int] = list(range(1, 11))
 SCENARIOS: list[str] = ["EXG", "DEV"]
 RESULT_TYPES: list[str] = ["d_HR_Max", "h_HR_Max", "V_Max"]
 MEDIAN_RANK: params.MedianRank = params.MIDDLE.UPPER_MIDDLE  # Sixth of ten ascending cell values.
+# None inherits the preset. Use params.REP.NONE to disable representative selection.
+# Calculate a value at each cell across the contributing TPs for one duration.
+STATISTIC: params.Statistic | None = None
+# Identify the contributing source cell. "none" suppresses representative values and IDs.
+REPRESENTATIVE: params.Representative | None = None
+# Write the maximum calculated or representative value across durations at each cell.
+CRITICAL_RANKING: params.CriticalRanking | None = None
 WORKERS: int | None = None
 DRY_RUN = False
 STRICT_INCOMPLETE_GROUPS = False
@@ -73,6 +90,9 @@ from ryan_library.orchestrators.tuflow.asc2asc_stat_then_max_by_search import ru
 class CliOptions:
     common: CommonWrapperOptions
     median_rank: params.MedianRank | None
+    statistic: params.Statistic | None
+    representative: params.Representative | None
+    critical_ranking: params.CriticalRanking | None
     workers: int | None
     dry_run: bool | None
     strict: bool | None
@@ -85,6 +105,9 @@ def main(
     *,
     working_directory: Path | None = None,
     median_rank: params.MedianRank | None = None,
+    statistic: params.Statistic | None = None,
+    representative: params.Representative | None = None,
+    critical_ranking: params.CriticalRanking | None = None,
     workers: int | None = None,
     dry_run: bool | None = None,
     strict: bool | None = None,
@@ -119,6 +142,9 @@ def main(
         expected_tps=frozenset(EXPECTED_TPS),
         scenarios=tuple(SCENARIOS),
         result_types=tuple(RESULT_TYPES),
+        statistic=STATISTIC if statistic is None else statistic,
+        representative=REPRESENTATIVE if representative is None else representative,
+        critical_ranking=CRITICAL_RANKING if critical_ranking is None else critical_ranking,
         workers=workers if workers is not None else WORKERS,
         dry_run=DRY_RUN if dry_run is None else dry_run,
         strict=STRICT_INCOMPLETE_GROUPS if strict is None else strict,
@@ -139,10 +165,11 @@ def main(
 
 def _parse_cli_arguments() -> CliOptions:
     parser = argparse.ArgumentParser(
-        description="Create TP medians and maximums across durations. CLI options override wrapper defaults."
+        description="Create TP statistics and duration maxima from a median preset. CLI options override wrapper defaults."
     )
     add_common_cli_arguments(parser=parser)
     parser.add_argument("--median-rank", type=params.MIDDLE, choices=list(params.MIDDLE), help=params.MIDDLE_HELP)
+    params.add_selection_arguments(parser)
     parser.add_argument("--workers", type=int, help="Parallel native raster processes.")
     parser.add_argument(
         "--dry-run",
@@ -179,6 +206,9 @@ def _parse_cli_arguments() -> CliOptions:
     return CliOptions(
         common=parse_common_cli_arguments(args=args),
         median_rank=args.median_rank,
+        statistic=args.statistic,
+        representative=args.representative,
+        critical_ranking=args.critical_ranking,
         workers=args.workers,
         dry_run=args.dry_run,
         strict=args.strict,
@@ -193,6 +223,9 @@ if __name__ == "__main__":
     result: int = main(
         working_directory=cli_options.common.working_directory,
         median_rank=cli_options.median_rank,
+        statistic=cli_options.statistic,
+        representative=cli_options.representative,
+        critical_ranking=cli_options.critical_ranking,
         workers=cli_options.workers,
         dry_run=cli_options.dry_run,
         strict=cli_options.strict,
