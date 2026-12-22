@@ -81,6 +81,7 @@ mcp = [
 ]
 
 [project.scripts]
+ryan-tools = "ryan_library.cli.catalogue:main"
 ryan-mcp = "ryan_library.mcp.server:main"
 ryan-scripts = "ryan_library.mcp.installed_scripts:main"
 tuflow-runner = "model_management.run_tuflow_simulations:cli"

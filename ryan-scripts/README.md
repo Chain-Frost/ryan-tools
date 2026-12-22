@@ -346,10 +346,19 @@ until individually reviewed. Only catalogued workflows are exposed through MCP.
 After installing `ryan-tools`, use the copyable wrapper helper from any directory:
 
 ```powershell
+ryan-tools list --domain tuflow
+ryan-tools search culvert maximums
+ryan-tools describe tuflow_culvert_maximums --json
 ryan-scripts list
 ryan-scripts copy file-management-python/archive_compress_folder.py . --dry-run
 ryan-scripts copy file-management-python/archive_compress_folder.py .
 ```
+
+The read-only `ryan-tools` catalogue uses the same workflows and visibility profile as MCP.
+Search matches every supplied word. Use the ID in the first column with `describe` to
+inspect prerequisites, commands and output effects. All three actions support `--json`.
+An available entry point can still require external software. Use `ryan-scripts list`
+for exact copy paths, including selected scripts outside the workflow catalogue.
 
 The destination must already exist. An existing file is protected unless `--overwrite` is explicitly provided.
 Replacement uses an atomic destination-directory staging file so a symlink swapped into the
