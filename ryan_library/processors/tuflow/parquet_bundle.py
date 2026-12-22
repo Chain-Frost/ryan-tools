@@ -23,9 +23,10 @@ from collections.abc import Collection, Generator, Iterable
 from contextlib import ExitStack, contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, BinaryIO, Protocol, cast
 
 import pandas as pd
+import pyarrow.parquet as pq
 from pandas import DataFrame
 
 from ...functions.file_publication import publish_new_path
@@ -200,6 +201,12 @@ def _source_entry(processor: BaseProcessor, index: int) -> dict[str, Any]:
         raise ValueError(message)
     source_entities, frame_entities = _entity_evidence(processor)
     rejections: dict[str, int] = processor.rejection_reasons.copy()
+    # Arrow pandas metadata describes both nullable string backends as "string".
+    storage = None
+    if processor.data_type == "PO" and "Location" in processor.df:
+        dtype = processor.df["Location"].dtype
+        if str(dtype) == "string":
+            storage = getattr(dtype, "storage", None)
     return {
         "member": f"processors/{index:06d}.parquet",
         "source": dict(captured),  # Never substitute a newer export-time fingerprint.
@@ -217,6 +224,7 @@ def _source_entry(processor: BaseProcessor, index: int) -> dict[str, Any]:
         "frame_entities": frame_entities,
         "native_inventories": _native_inventories(processor),
         "frame": frame_contract(processor.df),
+        "po_location_storage": storage,
         "health": {
             "input_health": str(getattr(processor, "input_health", "OK")),
             "rejected_samples": int(getattr(processor, "rejected_samples", 0)),
@@ -508,6 +516,40 @@ def _verify_member(directory: Path, entry: dict[str, Any]) -> Path:
     return member
 
 
+class _PandasTable(Protocol):
+    """The conversion used here, independent of Arrow's optional categories typing."""
+
+    def to_pandas(self, *, use_threads: bool) -> DataFrame: ...
+
+
+def _decode_frame(snapshot: BinaryIO, *, entry: dict[str, Any]) -> DataFrame:
+    """Limit Arrow worker allocations for long PO frames without changing global thread settings."""
+    if entry.get("data_type") != "PO":
+        return pd.read_parquet(snapshot, engine="pyarrow")
+    with pq.ParquetFile(snapshot) as reader:
+        table = reader.read(use_threads=False, use_pandas_metadata=True)
+    frame = cast("_PandasTable", table).to_pandas(use_threads=False)
+    metadata = table.schema.metadata
+    if metadata and b"PANDAS_ATTRS" in metadata:
+        frame.attrs = json.loads(metadata[b"PANDAS_ATTRS"])
+    # Python StringArray can materialise a separate string per row. Reuse
+    # the distinct station labels while retaining the original nullable dtype.
+    if "Location" in frame:
+        locations = frame["Location"]
+        storage = entry.get("po_location_storage")
+        if storage is not None:
+            if storage not in ("python", "pyarrow") or str(locations.dtype) != "string":
+                msg = "Invalid nullable PO location storage"
+                raise ValueError(msg)
+            if getattr(locations.dtype, "storage", None) != storage:
+                frame["Location"] = locations.astype(pd.StringDtype(storage=storage))
+                locations = frame["Location"]
+        if getattr(locations.dtype, "storage", None) == "python":
+            codes, labels = locations.array.factorize(use_na_sentinel=False)
+            frame["Location"] = labels.take(codes)
+    return frame
+
+
 def _read_verified_frame(directory: Path, entry: dict[str, Any]) -> DataFrame:
     """Hash an owned disk snapshot and give Arrow that same open file instance.
 
@@ -532,7 +574,7 @@ def _read_verified_frame(directory: Path, entry: dict[str, Any]) -> DataFrame:
             message = f"Parquet directory member checksum mismatch: {entry['member']}"
             raise ValueError(message)
         snapshot.seek(0)
-        return pd.read_parquet(snapshot, engine="pyarrow")
+        return _decode_frame(cast("BinaryIO", snapshot), entry=entry)
 
 
 def _string_list(value: object, label: str) -> list[str]:

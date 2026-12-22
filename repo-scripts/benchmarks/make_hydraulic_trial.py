@@ -52,6 +52,13 @@ path = "sections/2d_po_DEMO_L.gpkg"
 layer = "2d_po_DEMO_L"
 role = "proposed"
 
+[[layers]]
+path = "site.gpkg"
+layer = "manual"
+role = "existing"
+id_field = "Code"
+native_po = false
+
 [criteria]
 max_step_m = 5
 min_depth_m = 0.01
@@ -129,6 +136,7 @@ def _surfaces(folder: Path) -> None:
     fiona = import_module("fiona")
     for name, geom in (
         ("sites", box(500020, 7000010, 500070, 7000080)),
+        ("manual", LineString([(500070, 7000035), (500020, 7000035)])),
         ("road", LineString([(500015, 7000045), (500075, 7000045)])),
     ):
         schema = {"geometry": geom.geom_type, "properties": {"Code": "str:20"}}

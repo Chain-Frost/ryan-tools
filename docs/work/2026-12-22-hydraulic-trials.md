@@ -102,6 +102,41 @@ locations per file. Three direct passes had a median of 2.72 s. Populating the c
 and three repeat passes had a median of 1.28 s. All station reports matched. This small local trial
 favours reuse across multiple analyses. Disk, CPU load and network storage can change that trade-off.
 
+### PO collection memory study (#523)
+
+Run `python -m repo-scripts.benchmarks.benchmark_tuflow_cache_reuse --restore-study` from the
+repository root with psutil installed. Each case starts a new Python process. The two warm reads
+share the same verified files and use opposite run orders in consecutive repeats. The previous
+decoder uses pandas on each verified temporary file. The revised PO decoder reads and converts
+one table without Arrow worker threads, then reuses repeated Python-backed location labels within
+that table. Thread settings for other consumers and checksum verification are unchanged.
+
+Local Linux CPython 3.12 with pandas 2.2.3 and PyArrow 27, 32 stations and 1,441 timestamps per file.
+Each cell reports load seconds / peak sampled process RSS in MiB. Timings here exclude digest
+calculation. The sampler covers digesting as well as loading. These measurements are independent
+of the earlier end-to-end timings above.
+
+| Files | Repeat | Direct | First fill | Previous warm | Revised warm |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | 1 | 2.114 / 171.1 | 4.342 / 224.1 | 1.297 / 274.4 | 2.869 / 190.4 |
+| 3 | 2 | 2.593 / 172.6 | 3.548 / 223.1 | 1.149 / 265.4 | 1.062 / 201.9 |
+| 12 | 1 | 14.037 / 242.6 | 16.094 / 307.6 | 2.248 / 427.5 | 2.566 / 276.9 |
+| 12 | 2 | 7.565 / 242.2 | 15.310 / 291.8 | 1.814 / 430.9 | 1.969 / 280.4 |
+
+Within each repeat the data, index, column names and dtypes, health and rejection count digests agreed.
+The 12-file frames occupied 90.3 MiB by shallow pandas accounting. Both warm reads retained 50.7 MiB
+in the Arrow pool. These measures overlap and exclude some Python object costs. In one original
+138,336-row table, 32 distinct location labels occupied 138,336 separate Python string objects.
+The revised reader shares repeated labels and keeps the column editable. Nulls, pandas attributes
+and nullable string storage have targeted regression checks.
+
+In both 12-file repeats warm peak RSS fell by about 35% at a cost of 0.16–0.32 s per warm load.
+Direct loading still used less peak memory. Prefer direct loading for one-off work or tight memory
+budgets. For repeated analyses, reuse loaded observations before considering a disk cache. This
+experiment does not establish a universal size cutoff, a hard memory bound or SMB performance.
+Changes to processor code invalidate native snapshot identities. Repopulate in auto mode before
+using readonly with a newer build.
+
 ### Grid review and QGIS
 
 Each new directory contains a multiband GeoTIFF with source paths, limits, units, minutes and band
@@ -225,7 +260,7 @@ to catchment response.
 ### Place and audit a section
 
 Run these commands with the generated project and PyTuflow mesh support. The first writes the candidate
-used by the second. The second previews the audit. The third publishes the evidence to a new folder.
+used alongside a manual line in the second. The second previews the audit. The third publishes the evidence to a new folder.
 
 ```powershell
 python "$tools/po_and_timeseries/place_2d_po.py" --config demo/placement.toml --write --no-pause
@@ -234,7 +269,9 @@ python "$tools/po_and_timeseries/place_2d_po.py" --audit --config demo/audit.tom
 ```
 
 The west-to-east line is 50 m long. The northward unit discharge of 2 m²/s gives a signed flux of
-+100 m³/s at each of 0, 1 and 2 model hours. The audit uses coincident sampled vectors and depths.
++100 m³/s at each of 0, 1 and 2 model hours. The synthetic manual line runs east to west on a parallel
+section. It gives −100 m³/s at the same times and triggers review. The audit preserves both vertex
+orders and uses coincident sampled vectors and depths.
 Use a matched native PO run to check the solver's actual cell-side selection and discharge.
 
 ### Resolution experiment
@@ -286,6 +323,33 @@ provides the no-crest control. The focused tests add a two-sided ridge, incomple
 boundary and paths across missing wet coverage. The raster screening is experimental. Project
 acceptance requires comparison with a modeller's known cases, terrain and network evidence, and the
 target QGIS environment under [#509](https://github.com/Chain-Frost/ryan-tools/issues/509).
+
+### Verify rendered evidence with QGIS
+
+After producing both `demo/audit_bundle` and `demo/spatial`, use a Python interpreter configured for
+QGIS with its GDAL and OGR providers. For a headless host set `QT_QPA_PLATFORM=offscreen`.
+Run from the repository root against the current generator outputs.
+
+```powershell
+python repo-scripts/benchmarks/check_hydraulic_qgis.py demo
+```
+
+This reads the evidence in QGIS, loads the audit style, checks mapped area, CRS, line order and
+six signed flux observations, and renders the evidence raster, findings and PO lines in memory.
+The rendered line image must include both the blue screened line and orange review line.
+The check does not edit the project or require a TUFLOW licence. Project-specific findings
+and native discharge still require independent comparison under #509 and IMP #99.
+
+### Verify concurrent PO cache writers
+
+Run `python -m pytest -q tests/functions/tuflow/test_po_measurement_cache.py` from the checkout.
+The process test starts two fresh Python workers with a shared temporary cache and verifies the
+single published entry from a third process. The separate thread test synchronises the two CSV
+reads before publication. To repeat on approved scratch storage, set the process-local temporary
+directory variables before starting pytest. Check the actual pytest temporary root in its header.
+Use independent runs on NTFS, a mapped share and UNC. Never set pytest's destructive
+`--basetemp` option to an existing project folder. Keep #510 open until share behaviour, locked
+entries, read traffic and latency are recorded on representative inputs.
 
 ## Review boundary
 

@@ -167,3 +167,36 @@ def test_invalid_source_does_not_create_a_cache(source: Path, tmp_path: Path) ->
     with pytest.raises(ValueError, match="No PO locations"):
         cache.read_cached_po_measurement(source, "Missing", cache_dir=folder)
     assert not folder.exists()
+
+
+def _independent_load(source: Path, folder: Path) -> tuple[int, str, str | None]:
+    import time
+
+    ready = folder.parent / f"ready-{os.getpid()}"
+    ready.touch(exist_ok=False)
+    deadline = time.monotonic() + 30
+    while len(list(folder.parent.glob("ready-*"))) < 2:
+        if time.monotonic() >= deadline:
+            msg = "Second independent cache writer did not start"
+            raise TimeoutError(msg)
+        time.sleep(0.05)
+    result = cache.read_cached_po_measurement(source, "Flow", cache_dir=folder)
+    return os.getpid(), result.status, result.key
+
+
+def test_independent_processes_publish_one_measurement(source: Path, tmp_path: Path) -> None:
+    """Use the Windows spawn model on both platforms and verify from a third process."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    folder = tmp_path / "shared"
+    with ProcessPoolExecutor(max_workers=2, mp_context=multiprocessing.get_context("spawn")) as workers:
+        futures = [workers.submit(_independent_load, source, folder) for _ in range(2)]
+        outcomes = [future.result(timeout=90) for future in futures]
+    assert len({pid for pid, _, _ in outcomes}) == 2
+    assert sorted(status for _, status, _ in outcomes) == ["hit", "populated"]
+    verified = cache.read_cached_po_measurement(source, "Flow", cache_dir=folder, cache_mode="readonly")
+    assert {key for _, _, key in outcomes} == {verified.key}
+    assert verified.records["Z, first"][0] == -2.5
+    assert list(folder.iterdir()) == [folder / f"{verified.key}.parquet"]
+    assert source.read_text(encoding="utf-8") == PO

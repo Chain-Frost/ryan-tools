@@ -8,16 +8,20 @@ import hashlib
 import json
 import subprocess
 import sys
+from contextlib import nullcontext
 from dataclasses import asdict
 from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
-from typing import cast
+from typing import BinaryIO, cast
+from unittest.mock import patch
 
 import pandas as pd
+import pyarrow as pa
 
 from ryan_library.functions.tuflow.flood_wave import load_po_wave_measurement, review_loaded_po_wave
+from ryan_library.processors.tuflow import parquet_bundle
 from ryan_library.tuflow import CacheMode, load_results
 
 RUNS = 12
@@ -26,17 +30,36 @@ FINAL_MINUTE = 1440
 _MODULE = "repo-scripts.benchmarks.benchmark_tuflow_cache_reuse"
 
 
+def _previous_reader(snapshot: BinaryIO, **_options: object) -> pd.DataFrame:
+    """Pre-523 pandas conversion of the same checksum-verified private file."""
+    return pd.read_parquet(snapshot, engine="pyarrow")
+
+
 def _run_case(root: Path, phase: str) -> dict[str, object]:
     workload = import_module("repo-scripts.benchmarks.benchmark_po_workload")
     data = root / "sources"
     cache = root / "cache"
     digest = hashlib.sha256()
-    with workload.ProcessMemorySampler() as rss:
+    before = phase == "native-previous"
+    decoder = patch.object(parquet_bundle, "_decode_frame", _previous_reader) if before else nullcontext()
+    stats: dict[str, object] = {}
+    with decoder, workload.ProcessMemorySampler() as rss:
         start = perf_counter()
         if phase.startswith("native-"):
-            mode = cast("CacheMode", phase.removeprefix("native-").removesuffix("-changed"))
+            mode = cast("CacheMode", "readonly" if before else phase.removeprefix("native-").removesuffix("-changed"))
             collection = load_results([data], ["PO"], cache_mode=mode, cache_directory=cache)
+            pool = pa.default_memory_pool()
+            stats = {
+                "arrow_live_bytes": pool.bytes_allocated(),
+                "arrow_peak_bytes": pool.max_memory(),
+                "frame_shallow_bytes": sum(
+                    int(item.df.memory_usage(deep=False).sum()) for item in collection.processors
+                ),
+                "load_seconds": round(perf_counter() - start, 3),
+            }
             for processor in collection.processors:
+                digest.update(str([(k, repr(v)) for k, v in processor.df.dtypes.items()]).encode())
+                digest.update(str((processor.input_health, processor.rejected_samples)).encode())
                 digest.update(pd.util.hash_pandas_object(processor.df, index=True).to_numpy().tobytes())
         else:
             mode = {"wave-fill": "auto", "wave-hit": "readonly", "wave-select-hit": "readonly"}.get(phase, "off")
@@ -60,6 +83,7 @@ def _run_case(root: Path, phase: str) -> dict[str, object]:
                     digest.update(json.dumps([asdict(station) for station in report.stations]).encode())
         elapsed = perf_counter() - start
     return {
+        **stats,
         "seconds": round(elapsed, 3),
         "peak_rss_bytes": rss.sample.peak_parent_rss_bytes,
         "digest": digest.hexdigest(),
@@ -134,8 +158,33 @@ def main() -> None:
         )
 
 
+def restore_study() -> None:
+    """Alternate warm decoder order, each in a new process. Compare identical files inside each repeat."""
+    workload = import_module("repo-scripts.benchmarks.benchmark_po_workload")
+    for count in (3, RUNS):
+        for repeat in range(2):
+            with TemporaryDirectory() as work:
+                root = Path(work)
+                data = root / "sources"
+                data.mkdir()
+                for index in range(count):
+                    workload.write_po_csv(
+                        data / f"Run_01p_01440m_TP{index + 1:02d}_PO.csv", index, STATIONS, FINAL_MINUTE
+                    )
+                warm = ["native-previous", "native-readonly"]
+                if repeat:
+                    warm.reverse()
+                results = {phase: _measure(root, phase) for phase in ["native-off", "native-auto", *warm]}
+                if len({r["digest"] for r in results.values()}) != 1:
+                    msg = "Native values or schema differ between cache modes"
+                    raise ValueError(msg)
+                print(json.dumps({"files": count, "repeat": repeat + 1, "results": results}), flush=True)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) == 3:
+    if sys.argv[1:] == ["--restore-study"]:
+        restore_study()
+    elif len(sys.argv) == 3:
         print(json.dumps(_run_case(Path(sys.argv[2]), sys.argv[1])))
     else:
         main()
