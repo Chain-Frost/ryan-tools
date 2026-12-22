@@ -122,17 +122,24 @@ def main() -> None:
     process = psutil.Process()
     for failure in ("dead", "stalled", "dead", "stalled"):
         exercise(failure, path, relay)
-        gc.collect()
         deadline = time.monotonic() + 2
         while any(
             t.name in {"QueueFeederThread", "ryan-log-sender", "ryan-log-console-relay"} for t in threading.enumerate()
         ):
             if time.monotonic() >= deadline:
-                msg = "Logging thread survived shutdown"
+                msg = f"Logging thread survived shutdown: {threading.enumerate()}"
                 raise AssertionError(msg)
             time.sleep(0.01)
         assert not mp.active_children()
-        counts.append(process.num_handles() if sys.platform == "win32" else process.num_fds())
+        # Sample only after feeder and child termination. Windows can retire
+        # OS thread handles shortly after Python removes the thread object.
+        gc.collect()
+        samples: list[int] = []
+        for _ in range(4):
+            time.sleep(0.05)
+            samples.append(process.num_handles() if sys.platform == "win32" else process.num_fds())
+        print(f"{failure} resource counts: {samples}", flush=True)
+        counts.append(min(samples))
     # Compare like-for-like stalled cycles after spawn has warmed up.
     assert counts[-1] <= counts[1] + 1, counts
 

@@ -178,12 +178,14 @@ def _shutdown_harness(mode: str, path: Path, relay: str) -> subprocess.Completed
     root = Path(__file__).resolve().parents[2]
     env = os.environ.copy()
     env["PYTHONPATH"] = str(root)
-    return subprocess.run(
+    result = subprocess.run(
         [sys.executable, str(root / "tests/support/logging_shutdown_harness.py"), mode, str(path), relay],
         cwd=root,
         env=env,
         capture_output=True,
         text=True,
         timeout=60 if mode == "repeat" else 20,
-        check=True,
+        check=False,
     )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result
