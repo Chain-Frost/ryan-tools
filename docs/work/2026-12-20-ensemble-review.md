@@ -424,3 +424,40 @@ python -m pytest -q tests/functions/test_assessment_workflow.py tests/functions/
    back to their model and report references. Inspect Excel and Word readability.
 4. Record redacted results, unresolved differences and scope in the PR. Keep private
    inputs outside GitHub. No live model run is needed if authoritative results exist.
+
+## Coincident depth and speed checks (IMP10-G)
+
+Use original depth in metres and speed magnitude in metres per second. Each
+single-band raster must have matching projected grid geometry, a common
+`event` and `instant` in the dataset tags, and a `units` tag of `m` or `m/s`
+respectively. Use an ISO instant with a UTC offset. Verify provenance before
+use. A pair of separately calculated maxima cannot establish coincidence.
+Keep display masking out of this check.
+
+The limit below is synthetic. Supply a reviewed rule identifier, edition,
+clause and limit for each project. Coordinates are zero-based row and column.
+
+```python
+from pathlib import Path
+from ryan_library.functions.delivery_spatial import assess_depth_speed
+from ryan_library.functions.engineering_review import criteria_table
+from ryan_library.functions.project_criteria import Criterion
+
+rule = Criterion(
+    rule_id="Example v2", asset="Crossing", metric="depth times speed",
+    unit="m2/s", operator="<=", limit=0.25, clause="Synthetic exercise",
+    cases=("North", "South"),
+)
+review = assess_depth_speed(
+    Path("depth.tif"), Path("speed.tif"), rule,
+    event="E", instant="2026-07-02T09:05:00+08:00",
+    cells={"North": (0, 1), "South": (0, 2)},
+)
+tables = {"Depth and speed": criteria_table([review])}
+```
+
+A depth of 0.5 m at 0.5 m/s meets this example limit exactly. A depth of
+0.025 m at 20 m/s exceeds it even if a display filter hides the shallow cell.
+NoData and masked cells remain unverified. Review the source paths, values
+and case status in the existing engineering workbook. This is a point check
+against one declared rule and cannot establish a complete hazard classification.
