@@ -19,7 +19,6 @@ not a claim of exact ASC_to_ASC NoData parity.
 from __future__ import annotations
 
 import csv
-import time
 from collections.abc import Callable, Iterable
 from contextlib import ExitStack, closing
 from functools import partial
@@ -34,6 +33,8 @@ from rasterio.enums import MaskFlags
 from rasterio.windows import Window
 
 from ryan_library.functions.gdal.raster_processing import geotiff_creation_options
+
+from .raster_publication import cleanup_temporary_raster, publish_rasters
 
 NodataPolicy: TypeAlias = Literal["require_all", "zero", "exclude"]
 MeanValueMethod: TypeAlias = Literal["closest_source", "arithmetic", "asc_to_asc"]
@@ -192,62 +193,6 @@ def _open_inputs(stack: ExitStack, input_files: list[str]) -> tuple[list[Path], 
     return paths, datasets
 
 
-def _replace_output(temporary_path: Path, output_path: Path) -> None:
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    # On Windows, background indexers or antivirus may briefly lock a recently closed file.
-    for attempt in range(5):
-        try:
-            temporary_path.replace(output_path)
-            return
-        except PermissionError:
-            if attempt < 4:
-                time.sleep(0.5)
-            else:
-                raise
-
-
-_RASTER_SIDECAR_SUFFIXES = (".msk", ".msk.aux.xml", ".aux.xml", ".ovr")
-
-
-def _check_raster_output_paths(output_path: Path) -> None:
-    if output_path.is_dir() and not output_path.is_symlink():
-        msg = f"Raster output path is a directory: {output_path}"
-        raise IsADirectoryError(msg)
-    for suffix in _RASTER_SIDECAR_SUFFIXES:
-        sidecar = output_path.with_name(output_path.name + suffix)
-        if sidecar.is_dir() and not sidecar.is_symlink():
-            msg = f"Raster sidecar path is a directory: {sidecar}"
-            raise IsADirectoryError(msg)
-
-
-def _replace_raster_output(temporary_path: Path, output_path: Path) -> None:
-    _check_raster_output_paths(output_path)
-    backups: list[Path] = []
-    with ExitStack() as rollback:
-        for suffix in _RASTER_SIDECAR_SUFFIXES:
-            temporary_sidecar = temporary_path.with_name(temporary_path.name + suffix)
-            output_sidecar = output_path.with_name(output_path.name + suffix)
-            if output_sidecar.exists() or output_sidecar.is_symlink():
-                # A previous mask, PAM override or overview describes the superseded pixels.
-                backup = temporary_sidecar.with_name(temporary_sidecar.name + ".old")
-                _replace_output(output_sidecar, backup)
-                rollback.callback(_replace_output, backup, output_sidecar)
-                backups.append(backup)
-            if temporary_sidecar.exists():
-                _replace_output(temporary_sidecar, output_sidecar)
-                rollback.callback(_replace_output, output_sidecar, temporary_sidecar)
-        _replace_output(temporary_path, output_path)
-        rollback.pop_all()
-    for backup in backups:
-        backup.unlink()
-
-
-def _cleanup_temporary_raster(path: Path) -> None:
-    path.unlink(missing_ok=True)
-    for suffix in _RASTER_SIDECAR_SUFFIXES:
-        path.with_name(path.name + suffix).unlink(missing_ok=True)
-
-
 def _source_output_paths(
     output_path: Path,
     source_output_file: str | None,
@@ -269,6 +214,9 @@ def _source_output_paths(
     ):
         msg = "Source raster path must differ from the value raster path"
         raise ValueError(msg)
+    if legend_path.resolve() in {source_path.resolve(), output_path.resolve()}:
+        msg = "Source legend path must differ from both raster paths"
+        raise ValueError(msg)
     return source_path, legend_path
 
 
@@ -281,8 +229,22 @@ def source_output_paths(
     return _source_output_paths(Path(output_file).absolute(), source_output_file, source_legend_file)
 
 
-def _write_source_legend(legend_path: Path, input_paths: list[Path], source_counts: npt.NDArray[np.int64]) -> None:
-    """Atomically write source IDs, original paths, and selected cell counts."""
+def _publish_outputs(
+    rasters: list[tuple[Path, Path]],
+    profile: dict[str, object],
+    legend: tuple[Path, list[Path], npt.NDArray[np.int64]] | None = None,
+) -> None:
+    """Stage the CSV before publishing any of its associated grids."""
+    ascii_grid = str(profile.get("driver", "")).casefold() == "aaigrid"
+    if ascii_grid and profile.get("crs") is not None:
+        for stage, _ in rasters:
+            if not stage.with_suffix(".prj").is_file():
+                msg = f"Projected ASCII grid is missing its staged projection: {stage}"
+                raise FileNotFoundError(msg)
+    if legend is None:
+        publish_rasters(rasters, ascii_grid=ascii_grid)
+        return
+    legend_path, input_paths, source_counts = legend
     if source_counts.shape != (len(input_paths) + 1,):
         msg = "Source counts must contain one bin per input plus NoData source ID 0"
         raise ValueError(msg)
@@ -296,7 +258,7 @@ def _write_source_legend(legend_path: Path, input_paths: list[Path], source_coun
                 (source_id, str(path), int(source_counts[source_id]))
                 for source_id, path in enumerate(input_paths, start=1)
             )
-        _replace_output(temporary_path, legend_path)
+        publish_rasters(rasters, ascii_grid=ascii_grid, legend=(temporary_path, legend_path))
     finally:
         temporary_path.unlink(missing_ok=True)
 
@@ -375,10 +337,9 @@ def flatten_nested_source_provenance(
                 destination.write(flattened_ids, 1, window=window)
                 source_counts += np.bincount(flattened_ids.ravel(), minlength=source_counts.size)
 
-        _replace_raster_output(temporary_source_path, source_path)
-        _write_source_legend(legend_path, original_paths, source_counts)
+        _publish_outputs([(temporary_source_path, source_path)], profile, (legend_path, original_paths, source_counts))
     finally:
-        _cleanup_temporary_raster(temporary_source_path)
+        cleanup_temporary_raster(temporary_source_path)
 
 
 def _chunk_windows(
@@ -493,9 +454,9 @@ def compute_max(input_files: list[str], output_file: str, extra_args: list[str] 
                 output_nodata = _write_value_window(
                     destination, dtype, window, maximum, any_valid, output_nodata, windows
                 )
-        _replace_raster_output(temporary_path, output_path)
+        _publish_outputs([(temporary_path, output_path)], profile)
     finally:
-        _cleanup_temporary_raster(temporary_path)
+        cleanup_temporary_raster(temporary_path)
 
 
 def compute_diff(
@@ -571,14 +532,13 @@ def compute_diff(
                         wet_dry_destination, wet_dry_dtype, window, wet_dry, transition_valid, wet_dry_nodata, windows
                     )
 
+        rasters = [(temporary_output, output_path)]
         if not change and not nowetdry and not combine_wd:
-            _check_raster_output_paths(wet_dry_path)
-        _replace_raster_output(temporary_output, output_path)
-        if not change and not nowetdry and not combine_wd:
-            _replace_raster_output(temporary_wet_dry, wet_dry_path)
+            rasters.append((temporary_wet_dry, wet_dry_path))
+        _publish_outputs(rasters, profile)
     finally:
-        _cleanup_temporary_raster(temporary_output)
-        _cleanup_temporary_raster(temporary_wet_dry)
+        cleanup_temporary_raster(temporary_output)
+        cleanup_temporary_raster(temporary_wet_dry)
 
 
 def _write_statistic_tags(
@@ -796,12 +756,10 @@ def compute_stat(
                     source_ids = np.asarray(np.where(output_valid, source_indexes + 1, 0), dtype=np.int32)
                     source_destination.write(source_ids, 1, window=window)
                     source_counts += np.bincount(source_ids.ravel(), minlength=source_counts.size)
+        rasters = [(temporary_path, output_path)]
         if write_source:
-            _check_raster_output_paths(source_path)
-        _replace_raster_output(temporary_path, output_path)
-        if write_source:
-            _replace_raster_output(temporary_source_path, source_path)
-            _write_source_legend(legend_path, input_paths, source_counts)
+            rasters.append((temporary_source_path, source_path))
+        _publish_outputs(rasters, profile, (legend_path, input_paths, source_counts) if write_source else None)
     finally:
-        _cleanup_temporary_raster(temporary_path)
-        _cleanup_temporary_raster(temporary_source_path)
+        cleanup_temporary_raster(temporary_path)
+        cleanup_temporary_raster(temporary_source_path)
