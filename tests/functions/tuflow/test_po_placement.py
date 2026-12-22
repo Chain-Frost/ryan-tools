@@ -168,6 +168,66 @@ def test_missing_crossing_coverage_separated_paths_end_caps_and_narrow_review() 
     assert "under_resolved_crossing" in narrow.warnings
 
 
+def test_crossing_direction_checks_outside_station_neighbourhood() -> None:
+    def mixed(x: float, _y: float) -> VectorSample:
+        if x < -10:
+            return 0, -3, 1
+        if x > 10:
+            return 1, 0, 1
+        return 0, 1, 1
+
+    result = place_section(
+        box(-20, -24, 20, 24), Point(0, 0), polygon_only=False, criteria=CRITERIA, sample=mixed, support_id=_cell
+    )
+    assert result.support.coherence == pytest.approx(1)
+    assert result.line is not None
+    assert result.outcome == "review_required"
+    assert result.warnings == (
+        "reversing_flow_across_crossing",
+        "oblique_flow_across_crossing",
+        "opposing_flow_cancellation_across_crossing",
+    )
+    assert result.crossing_positions == result.crossing_directional == 40
+    assert result.crossing_reverse == result.crossing_oblique == 10
+    # Twenty unit downstream projections oppose ten projections of -3.
+    assert result.crossing_net_normal_fraction == pytest.approx(-0.2)
+
+
+def test_crossing_flags_sparse_missing_weak_and_near_bank_dry_support() -> None:
+    def incomplete(x: float, _y: float) -> VectorSample | None:
+        if 13 < x < 14:
+            return None
+        if x > 19:
+            return 0, 1, 0
+        if x < -19:
+            return 0, 0, 1
+        return 0, 1, 1
+
+    result = place_section(
+        box(-20, -24, 20, 24),
+        Point(0, 0),
+        polygon_only=False,
+        criteria=replace(CRITERIA, spacing_m=4),
+        sample=incomplete,
+        support_id=lambda x, y: int(x // 2) + 100 * int(y // 2),
+    )
+    assert result.support.coverage == 1
+    assert result.outcome == "review_required"
+    assert result.warnings == (
+        "incomplete_crossing_hydraulic_coverage",
+        "dry_near_crossing_bank",
+        "weak_directional_support_across_crossing",
+    )
+    assert (result.crossing_positions, result.crossing_valid, result.crossing_wet, result.crossing_directional) == (
+        40,
+        39,
+        38,
+        37,
+    )
+    assert result.crossing_cells == result.crossing_wet_cells == 20
+    assert result.crossing_net_normal_fraction == pytest.approx(1)
+
+
 def test_nearby_and_overlapping_sites_and_off_site_station() -> None:
     site = box(-10, -10, 10, 10)
     adjacent = place_section(

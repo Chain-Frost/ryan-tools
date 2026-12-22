@@ -7,6 +7,7 @@ from math import isfinite
 from pathlib import Path
 
 from ..hydrology.closure_intervals import ClosureInterval, calculate_closure_intervals, validate_time_axis
+from .po_measurement_cache import read_cached_po_measurement
 from .po_timeseries_checks import read_po_measurement
 
 
@@ -17,6 +18,41 @@ class RateFlag:
     start_h: float
     end_h: float
     rate_per_h: float
+
+
+@dataclass(frozen=True, slots=True)
+class Oscillation:
+    """One uninterrupted burst of rapid, alternating sample-to-sample slopes."""
+
+    start_h: float
+    end_h: float
+    reversals: int
+    largest_abs_rate_per_h: float
+
+
+def _validate_reversals(minimum: int | None) -> None:
+    if minimum is not None and (type(minimum) is not int or minimum < 2):
+        msg = "Require at least two consecutive rate reversals for oscillation screening"
+        raise ValueError(msg)
+
+
+def _oscillations(flags: Sequence[RateFlag], minimum: int | None) -> tuple[Oscillation, ...]:
+    if minimum is None:
+        return ()
+    _validate_reversals(minimum)
+    bursts: list[Oscillation] = []
+    start = 0
+    # A slow step was omitted from flags. Its time gap must break the run.
+    for index, step in enumerate(flags):
+        if index + 1 < len(flags):
+            following = flags[index + 1]
+            if step.end_h == following.start_h and (step.rate_per_h > 0) != (following.rate_per_h > 0):
+                continue
+        if index - start >= minimum:
+            largest = max(abs(item.rate_per_h) for item in flags[start : index + 1])
+            bursts.append(Oscillation(flags[start].start_h, step.end_h, index - start, largest))
+        start = index + 1
+    return tuple(bursts)
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,10 +70,17 @@ class Wave:
     max_recession_per_h: float
     rate_flags: tuple[RateFlag, ...]
     warnings: tuple[str, ...]
+    oscillations: tuple[Oscillation, ...] = ()
 
 
 def analyse_wave(
-    hours: Sequence[float], values: Sequence[float], *, threshold: float, max_gap_h: float, rate_limit: float
+    hours: Sequence[float],
+    values: Sequence[float],
+    *,
+    threshold: float,
+    max_gap_h: float,
+    rate_limit: float,
+    min_reversals: int | None = None,
 ) -> Wave:
     """Find strict exceedances and timestamp abrupt changes in a signed series.
 
@@ -48,6 +91,9 @@ def analyse_wave(
     threshold, max_gap_h, rate_limit
         Threshold in source units, maximum sample spacing in hours and absolute rate
         limit in source units per hour. Equality at the limit is allowed.
+    min_reversals
+        Optional minimum number of consecutive changes of slope sign, at least two.
+        Every step in the burst must strictly exceed the absolute rate limit.
 
     Returns
     -------
@@ -79,12 +125,14 @@ def analyse_wave(
     peak = max(values)
     peaks = [time for time, value in zip(hours, values, strict=True) if value == peak]
     flags = tuple(step for step in slopes if abs(step.rate_per_h) > rate_limit)
+    bursts = _oscillations(flags, min_reversals)
     warnings = {
         "censored": timing.censored,
         "multiple_exceedances": timing.closure_count > 1,
         "peak_at_boundary": peak in (values[0], values[-1]),
         "tied_peak": len(peaks) > 1,
         "rapid_change": bool(flags),
+        "oscillation": bool(bursts),
     }
     return Wave(
         timing.first_closure_hours,
@@ -98,6 +146,7 @@ def analyse_wave(
         max(0.0, -min(step.rate_per_h for step in slopes)),
         flags,
         tuple(key for key, active in warnings.items() if active),
+        bursts,
     )
 
 
@@ -120,18 +169,75 @@ def _unique_peak(wave: Wave | None) -> float | None:
     return wave.first_peak_h
 
 
+@dataclass(frozen=True, slots=True)
+class WaveReview:
+    """Station results and the optional cache receipt, excluding raw series."""
+
+    stations: list[Station]
+    cache: dict[str, str | None] | None
+
+
 def review_po_waves(
-    source: Path, *, measurement: str, threshold: float, max_gap_h: float, rate_limit: float, reference: str | None
+    source: Path,
+    *,
+    measurement: str,
+    threshold: float,
+    max_gap_h: float,
+    rate_limit: float,
+    reference: str | None,
+    min_reversals: int | None = None,
+    cache_dir: Path | None = None,
 ) -> list[Station]:
+    """Return station results only. Use review_po_wave_report to also inspect cache provenance."""
+    return review_po_wave_report(
+        source,
+        measurement=measurement,
+        threshold=threshold,
+        max_gap_h=max_gap_h,
+        rate_limit=rate_limit,
+        reference=reference,
+        min_reversals=min_reversals,
+        cache_dir=cache_dir,
+    ).stations
+
+
+def review_po_wave_report(
+    source: Path,
+    *,
+    measurement: str,
+    threshold: float,
+    max_gap_h: float,
+    rate_limit: float,
+    reference: str | None,
+    min_reversals: int | None = None,
+    cache_dir: Path | None = None,
+) -> WaveReview:
     """Compare all selected stations in one PO file. Signed lags are station minus reference.
 
     Omit the reference to suppress lags. No wave matching across multiple exceedances
     is inferred. An invalid station remains visible and cannot contribute a lag.
+    Supply cache_dir to persist parsed source data. All thresholds, flags and lags
+    are evaluated anew on every call, including cache hits.
     """
     if not measurement.strip() or not isfinite(threshold) or not isfinite(rate_limit) or rate_limit <= 0:
         msg = "Supply a measurement, finite threshold and positive finite rate limit"
         raise ValueError(msg)
-    hours, records = read_po_measurement(source, measurement)
+    _validate_reversals(min_reversals)
+    if not isfinite(max_gap_h) or max_gap_h <= 0:
+        msg = "Supply a finite positive maximum gap in hours"
+        raise ValueError(msg)
+    receipt: dict[str, str | None] | None = None
+    if cache_dir is None:
+        hours, records = read_po_measurement(source, measurement)
+    else:
+        cached = read_cached_po_measurement(source, measurement, cache_dir=cache_dir)
+        hours, records = cached.hours, cached.records
+        receipt = {
+            "status": cached.status,
+            "key": cached.key,
+            "source_sha256": cached.source_sha256,
+            "reason": cached.reason,
+        }
     validate_time_axis(hours, max_gap_hours=max_gap_h)
     if reference is not None and reference not in records:
         msg = f"Missing reference station {reference!r}"
@@ -140,11 +246,18 @@ def review_po_waves(
     errors: dict[str, str] = {}
     for name, values in records.items():
         try:
-            waves[name] = analyse_wave(hours, values, threshold=threshold, max_gap_h=max_gap_h, rate_limit=rate_limit)
+            waves[name] = analyse_wave(
+                hours,
+                values,
+                threshold=threshold,
+                max_gap_h=max_gap_h,
+                rate_limit=rate_limit,
+                min_reversals=min_reversals,
+            )
         except ValueError as exc:
             errors[name] = str(exc)
     origin = waves.get(reference) if reference is not None else None
-    return [
+    stations = [
         Station(
             name,
             wave,
@@ -155,3 +268,4 @@ def review_po_waves(
         for name in records
         for wave in [waves.get(name)]
     ]
+    return WaveReview(stations, receipt)

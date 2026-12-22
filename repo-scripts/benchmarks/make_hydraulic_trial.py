@@ -73,7 +73,15 @@ def _surfaces(folder: Path) -> None:
     second = first.copy()
     second[:, 5:] += 0.25
     second[1, 1] = 15
-    for name, data in (("ground", terrain), ("revised", revised), ("h30", first), ("h60", second)):
+    checker = first.copy()
+    checker[3, 3] = checker[4, 4] = 15
+    for name, data in (
+        ("checker", checker),
+        ("ground", terrain),
+        ("revised", revised),
+        ("h30", first),
+        ("h60", second),
+    ):
         with rasterio.open(
             folder / f"{name}.tif",
             "w",
@@ -105,6 +113,9 @@ def make_project(destination: Path) -> None:
         _mesh(folder)
         _surfaces(folder)
         (folder / "placement.toml").write_text(_CONFIG, encoding="utf-8")
+        (folder / "alternating_PO.csv").write_text(
+            "pulse,Location,Flow\nrun,Time,A\n,0,0\n,1,4\n,2,0\n,3,4\n", encoding="ascii"
+        )
         (folder / "pulse_PO.csv").write_text(
             "pulse,Location,Flow,Flow\nrun,Time,A,B\n,0,0,0\n,1,4,0\n,2,0,4\n,3,0,0\n", encoding="ascii"
         )
