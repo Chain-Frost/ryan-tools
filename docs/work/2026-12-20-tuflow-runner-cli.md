@@ -2,12 +2,12 @@
 
 | Field | Value |
 | --- | --- |
-| Status | CLI merged, internal runner separation under review |
+| Status | CLI and internal separation merged |
 | Owner | ChatGPT |
 | Created and updated | 2026-12-20 |
-| Next review | 2026-12-27 |
+| Next review | 2027-01-05 |
 | Delivery | [PR #428](https://github.com/Chain-Frost/ryan-tools/pull/428) from `feat/tuflow-runner-cli` against `main` |
-| Next action | Preserve the 92-line editable entry point and validate the separated internals against the existing runner suite. |
+| Next action | Keep licensed GPU placement and resume evidence with #482. |
 
 ## Scope and decisions
 
@@ -106,3 +106,5 @@ Tests call the extracted command, signature and alert helpers directly and
 inject export failures into the module that performs the write.
 The runner, workflow, CLI, advisory, launch formatting and CSV continuation
 suites cover this change. Licensed Windows placement and resume remain separate.
+
+PR #511 merged at `49a539e1` after hosted checks and 311 local passes with 11 skips.
