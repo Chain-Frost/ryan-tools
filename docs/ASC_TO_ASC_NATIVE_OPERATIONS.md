@@ -194,3 +194,22 @@ python -m pytest tests/functions/tuflow/test_asc_to_asc_executable_parity.py -m 
 
 The tests skip when `ASC_TO_ASC_EXE` is unset and the default executable is missing.
 An explicit override is always respected and fails clearly when it points to a missing file.
+
+## Publishing related raster outputs
+
+Use a separate output stem for each dataset. Projected ASCII grids include a
+same-stem `.prj`. Repeating a run can reuse a byte-identical projection for an
+existing grid. A conflicting projection stops publication, including when an
+unreferenced grid would inherit it. Choose a new stem in this case. GeoTIFF
+outputs leave same-stem projections alone.
+
+Each operation closes and stages its rasters and optional CSV legend before
+moving any outputs. The writer backs up prior files alongside the destinations,
+including masks, PAM metadata and overviews. A failed move triggers reverse-order
+rollback. If restoration fails, retain the hidden `.<filename>.<id>.old` files
+and inspect the reported paths before restoring them. Backup deletion errors
+after publication leave the new generation in place.
+
+Use one writer and wait for it to finish before opening any member of the set.
+The individual renames do not give atomic visibility across files or guarantee
+recovery after a process crash, power loss or disconnected network share.
