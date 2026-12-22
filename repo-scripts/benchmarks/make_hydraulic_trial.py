@@ -40,6 +40,26 @@ geometry_tolerance_m = 0.001
 """
 
 
+_AUDIT = """xmdf = "north.xmdf"
+mesh = "north.2dm"
+result_crs = "EPSG:28350"
+confirm_result_si = true
+times_hours = [0, 1, 2]
+output_directory = "audit_bundle"
+
+[[layers]]
+path = "sections/2d_po_DEMO_L.gpkg"
+layer = "2d_po_DEMO_L"
+role = "proposed"
+
+[criteria]
+max_step_m = 5
+min_depth_m = 0.01
+min_coverage = 1
+significant_flow_m3s = 0.1
+"""
+
+
 def _mesh(folder: Path) -> None:
     rows = ["MESH2D 500000 7000000 0 9 9 10 10", 'MESHNAME "Synthetic north"']
     for j in range(9):
@@ -75,7 +95,17 @@ def _surfaces(folder: Path) -> None:
     second[1, 1] = 15
     checker = first.copy()
     checker[3, 3] = checker[4, 4] = 15
+    second_checker = checker.copy()
+    second_checker[6, 1] = second_checker[7, 2] = 15
+    depth = np.zeros_like(terrain)
+    depth[1:8, 1] = 1
+    depth[3:5, 4:6] = 0.4
+    seeds = np.zeros_like(terrain)
+    seeds[1, 1] = 1
     for name, data in (
+        ("seeds", seeds),
+        ("depth", depth),
+        ("second_checker", second_checker),
         ("checker", checker),
         ("ground", terrain),
         ("revised", revised),
@@ -93,7 +123,7 @@ def _surfaces(folder: Path) -> None:
             transform=from_origin(500000, 7000090, 10, 10),
             dtype="float64",
         ) as output:
-            output.set_band_unit(1, "m")
+            output.set_band_unit(1, "1" if name == "seeds" else "m")
             output.update_tags(vertical_datum="LOCAL")
             output.write(data, 1)
     fiona = import_module("fiona")
@@ -112,9 +142,13 @@ def make_project(destination: Path) -> None:
         folder.mkdir()
         _mesh(folder)
         _surfaces(folder)
+        (folder / "audit.toml").write_text(_AUDIT, encoding="utf-8")
         (folder / "placement.toml").write_text(_CONFIG, encoding="utf-8")
         (folder / "alternating_PO.csv").write_text(
             "pulse,Location,Flow\nrun,Time,A\n,0,0\n,1,4\n,2,0\n,3,4\n", encoding="ascii"
+        )
+        (folder / "later_PO.csv").write_text(
+            "pulse,Location,Flow,Flow\nrun,Time,A,B\n,0,0,0\n,1,0,0\n,2,4,4\n,3,0,0\n", encoding="ascii"
         )
         (folder / "pulse_PO.csv").write_text(
             "pulse,Location,Flow,Flow\nrun,Time,A,B\n,0,0,0\n,1,4,0\n,2,0,4\n,3,0,0\n", encoding="ascii"

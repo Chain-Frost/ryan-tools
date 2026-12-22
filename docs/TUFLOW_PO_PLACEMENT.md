@@ -11,7 +11,7 @@ $wheel = (Get-Content repo-scripts/pytuflow-requirement.txt -Raw).Trim()
 py -3.14 -m pip install "${wheel}[mesh]"
 ```
 
-Select the XMDF and its associated 2DM from the same run. Confirm the mesh and GIS coordinates against the model CRS and an independent model reference before setting `confirm_result_si = true`. The 2DM cannot establish its own authoritative CRS. The adapter expects projected grid east/north components, depth in metres, velocity in metres per second or unit flow in square metres per second, and native timestamps expressed in relative hours. An unavailable exact time fails and reports the nearest recorded time. Use that value only if it is representative of the intended flow conditions. The source must have coincident scalar depth and signed temporal components. The reader prefers unit flow when available, then velocity. NetCDF, scalar speed, maximums and multi-time windows are outside this trial.
+Select the XMDF and its associated 2DM from the same run. Confirm the mesh and GIS coordinates against the model CRS and an independent model reference before setting `confirm_result_si = true`. The 2DM cannot establish its own authoritative CRS. The adapter expects projected grid east/north components, depth in metres, velocity in metres per second or unit flow in square metres per second, and native timestamps expressed in relative hours. An unavailable exact time fails and reports the nearest recorded time. Use that value only if it is representative of the intended flow conditions. The source must have coincident scalar depth and signed temporal components. The reader prefers unit flow when available, then velocity. The placement CLI uses a single snapshot. The experimental Python audit below evaluates explicitly selected native times from the same source.
 
 Input GeoPackages must contain explicitly named layers with known CRS metadata. The workflow can transform valid channel and station coordinates into the declared project CRS. The result CRS must match that projected metre-based CRS.
 
@@ -120,3 +120,156 @@ py -3.14 -m pytest tests/functions/tuflow/test_po_placement.py tests/functions/t
 ```
 
 Synthetic cases check the software behaviour. Representative coarse-run comparison, native solver ingestion and follow-up discharge qualification require an authorised model and native test environment.
+
+
+## Experimental audit of existing and proposed PO lines
+
+Use the wrapper's `--audit` mode or the Python API to compare manually drawn sections with proposed ones. Provide a named layer and a persistent ID
+field for each group. Native layers are filtered to exact `Q_` features. For generic trial lines, supply
+`native_po=False` and name the ID field. The audit keeps the vertex order of each line, including at bends.
+It reprojects the source geometry into the supplied projected metre CRS. Put every line across its intended
+reporting width before comparing the results.
+
+Save the following as `po_audit.toml` and adapt the paths, exact native times, CRS and criteria. Relative paths are
+interpreted from the TOML file's directory. Supply any number of named `[[layers]]` entries with the appropriate role.
+
+```toml
+xmdf = "results/coarse.xmdf"
+mesh = "results/coarse.2dm"
+result_crs = "EPSG:28350"
+confirm_result_si = true
+times_hours = [0.0, 1.5, 2.0, 2.5, 4.0]
+output_directory = "po_audit_01"
+
+[[layers]]
+path = "gis/current_po.gpkg"
+layer = "2d_po_current_L"
+role = "existing"
+
+[[layers]]
+path = "po_trial_01/2d_po_PARA_L.gpkg"
+layer = "2d_po_PARA_L"
+role = "proposed"
+# id_field = "Label"
+# native_po = true
+
+[criteria]
+max_step_m = 2.5
+min_depth_m = 0.10
+min_coverage = 1.0
+significant_flow_m3s = 0.5
+bypass_extension_m = 10.0
+```
+
+```powershell
+py -3.14 ryan-scripts/TUFLOW-python/po_and_timeseries/place_2d_po.py --audit --config "D:\hydraulics\po_audit.toml" --no-pause
+py -3.14 ryan-scripts/TUFLOW-python/po_and_timeseries/place_2d_po.py --audit --config "D:\hydraulics\po_audit.toml" --write --no-pause
+```
+
+The first command previews. The second writes a new output directory. The audit returns 1 on a failed run or if a
+section is unresolved. A published bundle retains unresolved rows and their reasons. Review-required sections can
+still be resolved geometrically and are included in the output.
+
+To call the same audit from Python, supply the layers, exact times and criteria directly.
+
+```python
+from pathlib import Path
+
+from pyproj import CRS
+
+from ryan_library.functions.tuflow.po_audit import AuditCriteria
+from ryan_library.orchestrators.tuflow.po_audit import run_po_audit
+from ryan_library.orchestrators.tuflow.po_placement_config import LayerSource, PoAuditLayer
+
+criteria = AuditCriteria(
+    max_step_m=2.5,
+    min_depth_m=0.10,
+    min_coverage=1.0,
+    significant_flow_m3s=0.5,
+    bypass_extension_m=10.0,
+)
+report = run_po_audit(
+    Path("results/coarse.xmdf"),
+    Path("results/coarse.2dm"),
+    result_crs=CRS.from_epsg(28350),
+    confirm_result_si=True,
+    times_hours=(0.0, 1.5, 2.0, 2.5, 4.0),  # Replace with the run's exact timestamps.
+    layers=(
+        PoAuditLayer(LayerSource(Path("gis/current_po.gpkg"), "2d_po_current_L"), "existing"),
+        PoAuditLayer(LayerSource(Path("po_trial_01/2d_po_PARA_L.gpkg"), "2d_po_PARA_L"), "proposed"),
+    ),
+    criteria=criteria,
+    output_directory=Path("po_audit_01"),  # Omit for in-memory results.
+)
+```
+
+Choose times that bracket the expected active period, including possible flow reversals. Each specified time must
+occur exactly in both the source vector and depth datasets. The API processes a snapshot at a time. It retains the
+small per-line/timestep summaries and repeats source validation for each snapshot, so begin with a limited, deliberate
+time selection on a large model.
+
+For each straight segment of a line, the calculation uses midpoint quadrature with intervals of equal length no longer
+than `max_step_m`. The left-hand normal follows the digitised order on each segment. It multiplies the normal
+component of unit flow by the interval length. When the source contains velocity components, it also multiplies by the
+local coincident depth. Probes with valid depth at or below `min_depth_m` contribute zero. Missing coincident data
+reduce length-weighted coverage. Reported flux totals for a partially covered line describe its observed length.
+The default example requires full coverage to select a representative time or assess temporal sign. Select a smaller
+step when narrow paths are plausible and test sensitivity to the probe spacing.
+
+The earliest adequately covered snapshot with the greatest sum of absolute normal flux is representative. This can
+select a snapshot with strong opposing flow even when its net flow is small. Totals in both directions, net flux,
+normal fraction, wet runs, coverage and distinct supporting mesh faces are retained. A significant negative net result
+is relative to the digitised order. A temporal reversal requires observations of both significant signs. The reported
+pair of native times brackets consecutive significant observations and may span dry, weak or missing observations.
+The audit only detects changes visible in the chosen snapshots.
+
+Wet runs split at dry or missing probes. A separated-wet-path warning requires observed wet probes on both sides of
+a known dry gap. If `bypass_extension_m` is positive, the audit extends the first and last segments outward by that
+distance and reports their measurements separately. Significant normal flow on an extension flags a possible bypass.
+An extension can leave the mesh or miss water around an island, bend or junction. Review coverage, adjacent wet areas
+and the full floodplain in QGIS. The calculation screens sampled coarse-model flow. Native PO discharge and hydraulic
+connectivity require separate comparison against the solver and the model layout.
+
+The output directory must be new and its parent must exist. Load `sections` from `po_audit.gpkg` in QGIS and apply
+`po_audit.qml` using the layer's style menu. The style uses the audit status. Use the role and warnings fields to
+identify each line's origin and the issues to inspect. The CSV has a row per section and observation with separate
+measures for the supplied line and extensions. For unresolved geometry it records the reason with an empty timestamp.
+The manifest records the source files, layers, native times relative to model start, CRS, source vector, SI units and criteria.
+The API checks the input files' sizes and modification times across the audit and during output publication.
+
+### Centreline stations and section sensitivity
+
+Use an ordered, projected centreline to generate explicit station points. Width still comes from a supplied site
+polygon when using `place_section`. Assign persistent IDs when writing a station layer for the placement CLI. Keep
+the centreline and origin fixed for any ID convention based on chainage.
+
+```python
+from shapely.geometry import LineString
+
+from ryan_library.functions.tuflow.po_section_trials import centreline_stations, nearby_transects
+
+centreline = LineString([(300000, 6170000), (300000, 6170200)])
+stations = centreline_stations(centreline, [50.0, 100.0, 150.0])
+
+reference = LineString([(299980, 6170100), (300020, 6170100)])
+variants = nearby_transects(
+    reference, offsets_m=[-5.0, 5.0], rotations_deg=[-10.0, 10.0]
+)
+```
+
+Positive offsets follow the left normal of the original end-to-end chord. Angles are counterclockwise. Variants include
+the base, the pure adjustments and their combinations. The line length is preserved, so check whether a trial still
+spans the intended banks, reporting limits and wet width. To evaluate them, call `prepare_section` for each line, then
+`sample_section` for each prepared variant at the same native times. Use `summarize_section` for each variant and pass
+the resulting `(variant, summary)` pairs to `compare_transects`. It ranks by overall audit status, coverage, fraction
+of vector activity normal to the line, distance and angle from the base, then gross normal flux. It measures the
+changes in net and gross flow at the base line's representative time so each difference uses the same source
+conditions. Review the audit for each variant, especially changes in wet paths and off-end flux.
+
+```powershell
+py -3.14 -m pytest tests/functions/tuflow/test_po_audit.py tests/functions/tuflow/test_po_vector_reader.py -q
+```
+
+The tests check uniform velocity/depth, bent sections, flow reversal, coincident coverage, separated wet paths, bypass,
+and side-by-side input lines read through synthetic XMDF and reopened in a GeoPackage. Site-specific tolerances,
+representative runs, QGIS desktop rendering and native discharge comparison remain engineering qualification steps.

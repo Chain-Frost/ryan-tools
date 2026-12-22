@@ -150,11 +150,17 @@ def _open_source(source: LayerSource, required_fields: tuple[str, ...]) -> Gener
         yield layer
 
 
-def _read_geometries(
-    source: LayerSource, fields: tuple[str, ...], target_crs: CRS
+def read_po_geometries(
+    source: LayerSource,
+    fields: tuple[str, ...],
+    target_crs: CRS,
+    *,
+    feature_type: str | None = None,
 ) -> dict[tuple[str, ...], BaseGeometry | None]:
+    """Read named PO workflow features by persistent fields, preserving vertex order during reprojection."""
+    required = (*fields, "Type") if feature_type is not None and "Type" not in fields else fields
     geometries: dict[tuple[str, ...], BaseGeometry | None] = {}
-    with _open_source(source, fields) as layer:
+    with _open_source(source, required) as layer:
         if not layer.crs_wkt:
             msg = f"Unknown layer CRS in {source.path} >> {source.layer}"
             raise ValueError(msg)
@@ -165,7 +171,12 @@ def _read_geometries(
         reproject = None
         if not crs.equals(target_crs, ignore_axis_order=True):
             reproject = Transformer.from_crs(crs, target_crs, always_xy=True, allow_ballpark=False)
-        for index, row in enumerate(layer, start=1):
+        selected_rows = (
+            (index, row)
+            for index, row in enumerate(layer, start=1)
+            if feature_type is None or row.properties["Type"] == feature_type
+        )
+        for index, row in selected_rows:
             context = f"{source.path} >> {source.layer}, input row {index}"
             key = tuple(_identity(row.properties[field], field, context) for field in fields)
             if key in geometries:
@@ -292,7 +303,7 @@ def _allocate_labels(
 
 
 def _analyse(config: PoPlacementConfig, reader: PoDirectionReader) -> dict[StationKey, Placement]:
-    raw_channels = _read_geometries(config.channels, (config.channel_id_field,), config.project_crs)
+    raw_channels = read_po_geometries(config.channels, (config.channel_id_field,), config.project_crs)
     channels = {key[0]: geometry for key, geometry in raw_channels.items()}
     valid = [(key, geom) for key, geom in channels.items() if geom is not None and geom.is_valid and not geom.is_empty]
     tree = STRtree([geom for _, geom in valid])
@@ -302,7 +313,7 @@ def _analyse(config: PoPlacementConfig, reader: PoDirectionReader) -> dict[Stati
         if config.stations is None or not config.station_id_field or not config.station_channel_field:
             msg = "Points mode requires a station layer, station ID field and station channel ID field"
             raise ValueError(msg)
-        source_stations = _read_geometries(
+        source_stations = read_po_geometries(
             config.stations, (config.station_channel_field, config.station_id_field), config.project_crs
         )
         stations = {(key[0], key[1]): station for key, station in source_stations.items()}

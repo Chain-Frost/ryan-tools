@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import csv
+import runpy
 from importlib import import_module
 from math import hypot
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
 import fiona
@@ -12,13 +15,15 @@ import pytest
 from pyproj import CRS
 from shapely.geometry import LineString, Point, box, mapping, shape
 
+from ryan_library.functions.tuflow.po_audit import AuditCriteria
 from ryan_library.functions.tuflow.po_vector_reader import PoVectorReaderError, open_po_vector_reader
+from ryan_library.orchestrators.tuflow.po_audit import run_po_audit
 from ryan_library.orchestrators.tuflow.po_placement import run_po_placement
-from ryan_library.orchestrators.tuflow.po_placement_config import read_po_config
+from ryan_library.orchestrators.tuflow.po_placement_config import LayerSource, PoAuditLayer, read_po_config
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
     from contextlib import AbstractContextManager
-    from pathlib import Path
 
     from numpy.typing import NDArray
 
@@ -325,3 +330,107 @@ geometry_tolerance_m = 0.0001
         assert stations["P2"].properties["reason"] == "station_outside_or_on_site_boundary"
     assert fiona.listlayers(report.qa) == ["stations", "directions"]
     assert [path.read_bytes() for path in inputs] == original
+
+
+def test_native_xmdf_audit_preserves_manual_and_proposed_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    xmdf, mesh = _write_inputs(tmp_path)
+    inputs = tmp_path / "audit_inputs.gpkg"
+    geometry = LineString([(300000, 6170007), (300004, 6170007)])
+    for layer_name, oriented in (("manual", geometry), ("proposed", geometry.reverse())):
+        with fiona.open(
+            inputs,
+            mode="w",
+            driver="GPKG",
+            layer=layer_name,
+            crs_wkt=_CRS.to_wkt(),
+            schema={"geometry": "LineString", "properties": {"Label": "str", "Type": "str"}},
+        ) as output:
+            for kind in ("Q_", "V_"):
+                output.write({"geometry": mapping(oriented), "properties": {"Label": "=SITE_001", "Type": kind}})
+    original = (xmdf.read_bytes(), mesh.read_bytes(), inputs.read_bytes())
+    destination = tmp_path / "audit"
+    report = run_po_audit(
+        xmdf,
+        mesh,
+        result_crs=_CRS,
+        confirm_result_si=True,
+        times_hours=(601.0 / 3600, 0, 200.0 / 3600),
+        layers=(
+            PoAuditLayer(LayerSource(inputs, "manual"), "existing"),
+            PoAuditLayer(LayerSource(inputs, "proposed"), "proposed"),
+        ),
+        criteria=AuditCriteria(1, 0.1, 1.0, 0.5),
+        output_directory=destination,
+    )
+    assert report.vector_source == "unit flow"
+    assert report.vector_units == "m^2/s"
+    manual, proposed = report.sections
+    assert manual.summary is not None
+    assert proposed.summary is not None
+    assert [snap.section.net_m3s for snap in manual.summary.snapshots] == pytest.approx([16, -24, 24])
+    assert [snap.section.net_m3s for snap in proposed.summary.snapshots] == pytest.approx([-16, 24, -24])
+    assert manual.summary.representative is not None
+    assert manual.summary.representative.time_hours == pytest.approx(200.0 / 3600)
+    assert manual.summary.representative.section.wet_faces == 1
+    assert len(manual.summary.sign_change_observations) == 2
+    with fiona.open(destination / "po_audit.gpkg", layer="sections") as result:
+        features = list(result)
+        assert [feature.properties["role"] for feature in features] == ["existing", "proposed"]
+        assert all(feature.properties["status"] == "review_required" for feature in features)
+        reopened = features[1].geometry
+        assert reopened is not None
+        assert shape(reopened).equals_exact(geometry.reverse(), tolerance=1e-9)
+    with (destination / "po_audit_snapshots.csv").open(encoding="utf-8", newline="") as stream:
+        observations = list(csv.DictReader(stream))
+        assert len(observations) == 6
+        assert {row["line_id"] for row in observations} == {"'=SITE_001"}
+    style = (destination / "po_audit.qml").read_text(encoding="utf-8")
+    assert 'attr="status"' in style
+    assert 'value="review_required"' in style
+    assert (destination / "manifest.json").is_file()
+    assert (xmdf.read_bytes(), mesh.read_bytes(), inputs.read_bytes()) == original
+
+    config = tmp_path / "audit.toml"
+    contents = """\
+xmdf = "synthetic.xmdf"
+mesh = "synthetic.2dm"
+confirm_result_si = true
+result_crs = "EPSG:28350"
+times_hours = [0.0, 0.16694444444444445]
+output_directory = "cli_audit"
+
+[[layers]]
+path = "audit_inputs.gpkg"
+layer = "manual"
+role = "existing"
+
+[[layers]]
+path = "audit_inputs.gpkg"
+layer = "proposed"
+role = "proposed"
+
+[criteria]
+max_step_m = 1
+min_depth_m = 0.1
+min_coverage = 1
+significant_flow_m3s = 0.5
+"""
+    config.write_text(contents, encoding="utf-8")
+    cli_path = Path(__file__).absolute().parents[3] / "ryan-scripts/TUFLOW-python/po_and_timeseries/place_2d_po.py"
+    cli = cast("Callable[[Sequence[str]], int]", runpy.run_path(str(cli_path))["cli"])
+    arguments = ("--audit", "--config", str(config), "--no-pause")
+    assert cli((*arguments, "--no-write")) == 0
+    assert "Preview complete" in capsys.readouterr().out
+    cli_output = tmp_path / "cli_audit"
+    assert not cli_output.exists()
+    assert cli((*arguments, "--write")) == 0
+    assert (cli_output / "po_audit.gpkg").is_file()
+    published = (cli_output / "manifest.json").read_bytes()
+    assert cli((*arguments, "--write")) == 1
+    assert (cli_output / "manifest.json").read_bytes() == published
+
+    config.write_text(contents.replace("confirm_result_si = true", "confirm_result_si = false"), encoding="utf-8")
+    assert cli(arguments) == 1
+    assert "confirm_result_si = true is required" in capsys.readouterr().err

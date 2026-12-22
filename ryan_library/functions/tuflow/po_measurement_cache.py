@@ -16,6 +16,7 @@ import pyarrow.parquet as pq
 
 from ..file_publication import staged_new_output
 from ..file_verification import has_linked_component
+from ._cache_policy import CACHE_KEY, CacheMode, cache_key, validate_cache_mode
 from .po_timeseries_checks import read_po_measurement
 
 # Bump when storage, PO parsing or hydraulic sample normalization semantics change.
@@ -32,7 +33,7 @@ class CachedMeasurement:
 
     hours: list[float]
     records: dict[str, list[float]]
-    status: Literal["hit", "populated", "bypassed"]
+    status: Literal["hit", "populated", "refreshed", "bypassed"]
     key: str | None
     source_sha256: str | None
     reason: str | None = None
@@ -153,20 +154,34 @@ def _publish_entry(entry: Path, table: pa.Table, check_source: Callable[[], None
 
 
 def _populate_entry(
-    path: Path, measurement: str, fingerprint: tuple[str, _Stamp], entry: Path, identity: bytes
+    path: Path,
+    measurement: str,
+    fingerprint: tuple[str, _Stamp],
+    entry: Path,
+    identity: bytes,
+    *,
+    refresh: bool = False,
 ) -> CachedMeasurement:
     hours, records = read_po_measurement(path, measurement)
     source_sha256, stamp = fingerprint
-    status: Literal["hit", "populated", "bypassed"] = "populated"
+    status: Literal["hit", "populated", "refreshed", "bypassed"] = "populated"
     reason = None
     try:
         if _fingerprint(path) != fingerprint:
             raise _SourceChangedError
+        _check_cache_dir(entry.parent)
+        if refresh and os.path.lexists(entry):
+            raise FileExistsError(entry)
         _publish_entry(entry, _make_table(identity, hours, records), lambda: _check_source(path, stamp))
     except FileExistsError:
         try:
-            hours, records = _read_entry(entry, identity)
-            status = "hit"
+            saved_hours, saved_records = _read_entry(entry, identity)
+            if refresh:
+                # The verified destination is immutable and describes this exact input.
+                status = "refreshed"
+            else:
+                hours, records = saved_hours, saved_records
+                status = "hit"
         except _CACHE_ERRORS:
             status, reason = "bypassed", "invalid_cache_entry"
     except _SourceChangedError:
@@ -182,38 +197,76 @@ def _populate_entry(
     return CachedMeasurement(hours, records, status, entry.stem, source_sha256, reason)
 
 
-def read_cached_po_measurement(path: Path, measurement: str, *, cache_dir: Path) -> CachedMeasurement:
+def inspect_po_cache_identity(entry: Path) -> tuple[str, str] | None:
+    """Check metadata ownership by matching the declared identity to the filename."""
+    if entry.suffix != ".parquet" or not CACHE_KEY.fullmatch(entry.stem) or has_linked_component(entry):
+        return None
+    try:
+        if not stat.S_ISREG(entry.lstat().st_mode):
+            return None
+        with pq.ParquetFile(entry, arrow_extensions_enabled=False) as parquet:
+            metadata = parquet.schema_arrow.metadata or {}
+        if set(metadata) != {_IDENTITY, _CHECKSUM}:
+            return None
+        identity = metadata[_IDENTITY]
+        if not CACHE_KEY.fullmatch(metadata[_CHECKSUM].decode("ascii")) or cache_key(identity) != entry.stem:
+            return None
+        fields: object = json.loads(identity)
+        if not isinstance(fields, list):
+            return None
+        values = cast("list[object]", fields)
+        if len(values) != 3:
+            return None
+        version, source, measurement = values
+        if type(version) is not int or version < 1 or not isinstance(source, str) or not CACHE_KEY.fullmatch(source):
+            return None
+        if not isinstance(measurement, str) or not measurement or measurement.strip().casefold() != measurement:
+            return None
+        return source, measurement
+    except _CACHE_ERRORS:
+        return None
+
+
+def read_cached_po_measurement(
+    path: Path, measurement: str, *, cache_dir: Path, cache_mode: CacheMode = "auto"
+) -> CachedMeasurement:
     """Use a verified cache entry where available and parse CSV otherwise.
 
     The source is always fingerprinted by content. A missing entry can be published
     atomically. Existing paths, including corrupt entries, are left intact.
+    Read-only mode requires a verified hit. Refresh always parses current source data.
     """
+    validate_cache_mode(cache_mode)
+    if cache_mode == "off":
+        return CachedMeasurement(*read_po_measurement(path, measurement), "bypassed", None, None, "cache_disabled")
     try:
         source_sha256, stamp = _fingerprint(path)
-    except _SourceChangedError:
-        return CachedMeasurement(*read_po_measurement(path, measurement), "bypassed", None, None, "source_changed")
-    except OSError:
-        return CachedMeasurement(*read_po_measurement(path, measurement), "bypassed", None, None, "source_unavailable")
+    except OSError as exc:
+        if cache_mode == "readonly":
+            msg = f"Cannot verify the PO source for read-only cache use: {path}"
+            raise ValueError(msg) from exc
+        reason = "source_changed" if isinstance(exc, _SourceChangedError) else "source_unavailable"
+        return CachedMeasurement(*read_po_measurement(path, measurement), "bypassed", None, None, reason)
 
     identity = json.dumps([_CACHE_VERSION, source_sha256, measurement.strip().casefold()]).encode("ascii")
-    key = hashlib.sha256(identity).hexdigest()
-    cache_dir = cache_dir.absolute()
+    key = cache_key(identity)
+    cache_dir = cache_dir.expanduser().absolute()
     entry = cache_dir / f"{key}.parquet"
 
+    if cache_mode == "refresh":
+        return _populate_entry(path, measurement, (source_sha256, stamp), entry, identity, refresh=True)
     try:
         _check_cache_dir(cache_dir)
         hours, records = _read_entry(entry, identity)
         _check_source(path, stamp)
         return CachedMeasurement(hours, records, "hit", key, source_sha256)
-    except _SourceChangedError:
-        return CachedMeasurement(*read_po_measurement(path, measurement), "bypassed", None, None, "source_changed")
-    except FileNotFoundError:
-        return _populate_entry(path, measurement, (source_sha256, stamp), entry, identity)
-    except _LinkedCacheDirectoryError:
-        return CachedMeasurement(
-            *read_po_measurement(path, measurement), "bypassed", key, source_sha256, "linked_cache_directory"
-        )
-    except _CACHE_ERRORS:
-        return CachedMeasurement(
-            *read_po_measurement(path, measurement), "bypassed", key, source_sha256, "invalid_cache_entry"
-        )
+    except _CACHE_ERRORS as exc:
+        if cache_mode == "readonly":
+            msg = f"Cannot verify the read-only PO cache entry: {entry}"
+            raise ValueError(msg) from exc
+        if isinstance(exc, _SourceChangedError):
+            return CachedMeasurement(*read_po_measurement(path, measurement), "bypassed", None, None, "source_changed")
+        if isinstance(exc, FileNotFoundError):
+            return _populate_entry(path, measurement, (source_sha256, stamp), entry, identity)
+        reason = "linked_cache_directory" if isinstance(exc, _LinkedCacheDirectoryError) else "invalid_cache_entry"
+        return CachedMeasurement(*read_po_measurement(path, measurement), "bypassed", key, source_sha256, reason)
