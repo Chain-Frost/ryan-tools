@@ -12,6 +12,7 @@ import pytest
 
 from ryan_library.orchestrators.gdal.gdal_flood_extent import (
     format_cutoff_value,
+    generate_flood_extents,
     main_processing,
     process_file,
 )
@@ -238,3 +239,7 @@ def test_unknown_outputs_are_protected(tmp_path: Path) -> None:
     with pytest.raises(FileExistsError, match="overwrite"):
         process_file(source)
     assert previous.read_bytes() == b"prior mask"
+
+
+def test_copied_wrapper_entry_point_is_preserved() -> None:
+    assert main_processing is generate_flood_extents

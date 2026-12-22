@@ -28,7 +28,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-WRAPPER_VERSION = "2026-11-07.2"
+WRAPPER_VERSION = "2026-12-22.1"
 
 # Editable defaults for normal double-click or IDE execution.
 WORKING_DIR: Path = Path(__file__).absolute().parent
@@ -54,7 +54,9 @@ from ryan_library.functions.wrapper_utils import (
     pause_console,
     print_wrapper_banner,
 )
-from ryan_library.orchestrators.gdal.gdal_flood_extent import main_processing
+from ryan_library.orchestrators.gdal.gdal_flood_extent import generate_flood_extents
+
+main_processing = generate_flood_extents
 
 
 def main(
@@ -86,7 +88,7 @@ def main(
         return 1
 
     try:
-        outputs: list[Path] = main_processing(
+        outputs: list[Path] = generate_flood_extents(
             paths_to_process=list(effective_paths),
             console_log_level=console_log_level or CONSOLE_LOG_LEVEL,
             cutoff_values=tuple(cutoff_values or CUTOFF_VALUES),
@@ -105,7 +107,7 @@ def main(
         )
         print(f"Processing complete: {len(outputs)} flood-extent output file(s).")
     except Exception as exc:
-        # main_processing owns and closes its Loguru context, so report at the wrapper boundary with print.
+        # generate_flood_extents owns and closes its Loguru context, so report at the wrapper boundary with print.
         print(f"Flood-extent processing failed: {exc}")
         return 1
 
