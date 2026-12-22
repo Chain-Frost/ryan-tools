@@ -10,7 +10,7 @@ Example:
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-12-22.1"
+WRAPPER_VERSION = "2026-12-22.2"
 
 import argparse
 import csv
@@ -47,6 +47,7 @@ from ryan_library.functions.culvert.tuflow_engines import (
     solve_tuflow_culvert_inverse,
     tuflow_input_evidence,
 )
+from ryan_library.functions.wrapper_utils import ensure_csv_output_available as _ensure_output_available
 from ryan_library.functions.wrapper_utils import print_wrapper_banner
 
 DIAMETER_FIELDS = ("Width_or_D", "Width_or_Diameter", "Width_or_Dia")
@@ -176,25 +177,6 @@ def _select_active_rows(rows: list[dict[str, Any]], crossing: str | None) -> lis
         msg = "No active Type C circular culverts were found in the selected TUFLOW layer."
         raise ValueError(msg)
     return culverts
-
-
-def _ensure_output_available(
-    path: Path,
-    *,
-    overwrite: bool,
-    input_paths: tuple[Path | None, ...] = (),
-) -> None:
-    # Follow links deliberately: an output alias must never replace a physical input file.
-    output_identity = path.resolve()
-    for source in input_paths:
-        if source is None:
-            continue
-        if output_identity == source.resolve() or (path.exists() and source.exists() and path.samefile(source)):
-            msg = f"Output must not replace an input file: {source}. Choose a separate --output-csv path."
-            raise ValueError(msg)
-    if path.exists() and not overwrite:
-        msg = f"Output already exists: {path}. Pass --overwrite to replace it."
-        raise FileExistsError(msg)
 
 
 def _definition(
