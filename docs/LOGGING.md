@@ -220,8 +220,11 @@ continue draining; task processing itself has no added timeout.
 An explicit worker level is reserved for workflows such as a live dashboard that intentionally suppress worker
 messages. Nested multiprocessing logging contexts are rejected because Loguru configuration is process-global.
 Shutdown is idempotent and drains the normal queue path before closing the listener. If the listener fails or
-exceeds the shutdown timeout, a stderr diagnostic warns of possibly lost queued records. The failed queue feeder
-is not joined, so the process can continue or exit even when the queue cannot drain.
+exceeds the shutdown timeout, a stderr diagnostic warns of possibly lost queued records. Parent records cross a dedicated
+one-way pipe before joining the worker stream in the listener. Only the listener owns its read end. When
+it exits, a blocked parent send can finish with a broken pipe, even if a terminated worker still holds
+the worker queue lock. Shutdown waits only up to the listener timeout for the parent sender. Worker
+records keep the native multiprocessing queue. No log data is spooled to temporary storage.
 
 The former standard-library `logging_helpers` compatibility implementation and
 `misc_functions.setup_logging()` forwarding API have been removed. Use the Loguru helpers documented above.

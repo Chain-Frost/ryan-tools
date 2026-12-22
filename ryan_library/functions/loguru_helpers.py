@@ -9,15 +9,16 @@ from __future__ import annotations
 
 import atexit
 import logging
+import os
 import pickle
 import sys
 import threading
 import traceback
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
-from multiprocessing import Event, Process, Queue, RawValue
+from multiprocessing import Event, Pipe, Process, Queue, RawValue
 from pathlib import Path
-from queue import Empty
+from queue import Empty, SimpleQueue
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, ClassVar, TypedDict, cast
 
@@ -40,6 +41,10 @@ _LISTENER_HEARTBEAT = b"\x00"
 
 
 if TYPE_CHECKING:
+    if sys.platform == "win32":
+        from multiprocessing.connection import PipeConnection as Connection
+    else:
+        from multiprocessing.connection import Connection
     from multiprocessing.pool import Pool as WorkerPool
     from multiprocessing.queues import Queue as MPQueue
 
@@ -55,6 +60,38 @@ class SerializedLogRecord(TypedDict):
     exception: str | None
 
 
+class _ParentSender:
+    """Keep the owner off the worker queue's shared write lock.
+
+    Only the listener owns the pipe's read end. Reaping it therefore wakes
+    even a blocked send, including when a killed worker held the queue lock.
+    """
+
+    def __init__(self, writer: Connection) -> None:
+        self.pid = os.getpid()
+        self.pending: SimpleQueue[bytes | None] = SimpleQueue()
+        self.thread = threading.Thread(target=self._send, args=(writer,), name="ryan-log-sender", daemon=True)
+        self.thread.start()
+
+    def _send(self, writer: Connection) -> None:
+        with writer:
+            while True:
+                item = self.pending.get()
+                try:
+                    writer.send(item)
+                except OSError:
+                    # The owner reports a failed listener at shutdown.
+                    return
+                if item is None:
+                    return
+
+    def stop(self) -> None:
+        self.pending.put(None)
+        self.thread.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
+        if self.thread.is_alive():
+            sys.stderr.write("Logging sender did not stop after listener shutdown.\n")
+
+
 class LogQueue:
     """Picklable queue plus the minimum level required by downstream sinks."""
 
@@ -65,10 +102,19 @@ class LogQueue:
         # Listener is the only writer. Lock-free progress avoids introducing
         # another lock that a failed listener could permanently hold.
         self._listener_progress = RawValue("L", 0)
+        self.parent_sender: _ParentSender | None = None
+
+    def __getstate__(self) -> dict[str, Any]:
+        # Spawned workers must never inherit the parent's local thread.
+        return {**vars(self), "parent_sender": None}
 
     def put(self, item: bytes | None) -> None:
         """Put a serialized record or shutdown sentinel on the queue."""
-        self._queue.put(item)
+        sender = self.parent_sender
+        if sender is not None and sender.pid == os.getpid():
+            sender.pending.put(item)
+        else:
+            self._queue.put(item)
 
     def get(self) -> bytes | None:
         """Return the next serialized record or shutdown sentinel."""
@@ -112,6 +158,9 @@ class LogQueue:
 
     def close(self) -> None:
         """Close the producer side of the queue."""
+        if self.parent_sender is not None and self.parent_sender.pid == os.getpid():
+            self.parent_sender.stop()
+            self.parent_sender = None
         self._queue.close()
 
     def join_thread(self) -> None:
@@ -382,6 +431,26 @@ def _relay_parent_console(output_queue: MPQueue[str | bytes | None], queue: LogQ
             queue.notify_console_flushed()
 
 
+def _receive_parent_records(reader: Connection, queue: LogQueue) -> None:
+    """Merge parent messages into the worker stream, including the final sentinel."""
+    with reader:
+        while True:
+            try:
+                item = cast("bytes | None", reader.recv())
+            except (EOFError, OSError):
+                sys.stderr.write("Logging sender disconnected before shutdown.\n")
+                queue.put(None)
+                return
+            queue.put(item)
+            if item is None:
+                return
+
+
+def _start_receiver(reader: Connection | None, queue: LogQueue) -> None:
+    if reader is not None:
+        threading.Thread(target=_receive_parent_records, args=(reader, queue), daemon=True).start()
+
+
 def listener_process(
     queue: LogQueue,
     log_file: str | None = None,
@@ -391,6 +460,7 @@ def listener_process(
     console_include_source: bool = True,
     console_output_queue: MPQueue[str | bytes | None] | None = None,
     console_is_terminal: bool = False,
+    parent_reader: Connection | None = None,
 ) -> None:
     """Receive worker records and render file/console sinks independently."""
     reset_logging()
@@ -406,6 +476,8 @@ def listener_process(
             else None
         ),
     )
+
+    _start_receiver(parent_reader, queue)
 
     while True:
         try:
@@ -563,16 +635,26 @@ class LoguruMultiprocessingLogger:
                     name="ryan-log-console-relay",
                     daemon=True,
                 )
+            reader, writer = Pipe(duplex=False)
             self.listener = Process(
                 target=listener_process,
                 args=(self.queue, self.log_file, self.console_log_level, self.file_log_level),
                 kwargs={
+                    "parent_reader": reader,
                     "console_include_source": self.console_include_source,
                     "console_output_queue": self._console_output_queue,
                     "console_is_terminal": bool(getattr(sys.stdout, "isatty", lambda: False)()),
                 },
             )
-            self.listener.start()
+            try:
+                self.listener.start()
+                self.queue.parent_sender = _ParentSender(writer)
+            except BaseException:
+                writer.close()
+                raise
+            finally:
+                # Close before any pool starts so no worker inherits a reader.
+                reader.close()
             if self._console_thread is not None:
                 # Start the relay after spawning the listener: never fork a
                 # process while a console writer thread is already running.

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import gc
 import multiprocessing as mp
 import os
 import signal
 import sys
+import threading
 import time
 from typing import Any
 
+import psutil
 from loguru import logger
 
 from ryan_library.functions import loguru_helpers
@@ -53,9 +56,7 @@ def wait_for_listener(queue: loguru_helpers.LogQueue) -> None:
         time.sleep(0.01)
 
 
-def main() -> None:
-    mp.set_start_method("spawn")
-    mode, path, relay = sys.argv[1:]
+def exercise(mode: str, path: str, relay: str) -> None:
     original_listener = loguru_helpers.listener_process
     original_timeout = loguru_helpers.LISTENER_SHUTDOWN_TIMEOUT_SECONDS
     if mode in {"normal", "slow"}:
@@ -108,6 +109,32 @@ def main() -> None:
         assert not loguru_helpers.LoguruMultiprocessingLogger.has_active_context()
         with loguru_helpers.setup_logger(console_in_parent=relay == "relay"):
             logger.info("SHUTDOWN_RECOVERED")
+
+
+def main() -> None:
+    mp.set_start_method("spawn")
+    mode, path, relay = sys.argv[1:]
+    if mode != "repeat":
+        exercise(mode, path, relay)
+        return
+
+    counts: list[int] = []
+    process = psutil.Process()
+    for failure in ("dead", "stalled", "dead", "stalled"):
+        exercise(failure, path, relay)
+        gc.collect()
+        deadline = time.monotonic() + 2
+        while any(
+            t.name in {"QueueFeederThread", "ryan-log-sender", "ryan-log-console-relay"} for t in threading.enumerate()
+        ):
+            if time.monotonic() >= deadline:
+                msg = "Logging thread survived shutdown"
+                raise AssertionError(msg)
+            time.sleep(0.01)
+        assert not mp.active_children()
+        counts.append(process.num_handles() if sys.platform == "win32" else process.num_fds())
+    # Compare like-for-like stalled cycles after spawn has warmed up.
+    assert counts[-1] <= counts[1] + 1, counts
 
 
 if __name__ == "__main__":
