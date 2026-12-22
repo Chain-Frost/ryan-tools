@@ -79,6 +79,11 @@ def _semantics_digest() -> str:
     return digest.hexdigest()
 
 
+def processing_identity() -> str:
+    """Identify the snapshot format, data-type registry and installed processing code."""
+    return f"{_FORMAT_VERSION}:{_registry_digest()}:{_semantics_digest()}"
+
+
 def _portable_frame(frame: DataFrame) -> DataFrame:
     """Make NumPy scalar column-axis labels compatible with Arrow pandas metadata."""
     portable = frame.copy(deep=False)

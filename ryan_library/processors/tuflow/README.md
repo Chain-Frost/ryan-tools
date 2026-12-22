@@ -645,3 +645,40 @@ parallel reports and their output names/options are unchanged. Both bounded
 APIs are directly callable from Python; request a smaller location selection
 if a single source CSV is too large. The compact observations, summary and
 manifest still grow with the number of retained events.
+
+### Load once for multiple reports
+
+Use the public Python entry point to retain one native `ProcessorCollection`.
+Choose a trusted local cache outside the input tree for repeated analysis.
+
+```python
+from pathlib import Path
+from ryan_library.tuflow import load_results
+
+results = load_results(
+    [Path("results")], ["Cmx", "Nmx", "Chan", "EOF"],
+    cache_mode="auto", cache_directory=Path("analysis-cache"),
+)
+results.align_eof_channel_ids()
+maximums = results.combine_1d_maximums()
+raw = results.combine_raw()
+```
+
+The serial loader discovers inputs each time. It raises on failed parsing or corrupt
+snapshots. A valid empty discovery returns an empty collection. Location selection
+happens after loading, so changing the selection reuses complete source tables.
+
+| Mode | Behaviour |
+| --- | --- |
+| `off` (default) | Parse originals and leave the cache untouched. |
+| `auto` | Verify and reuse existing entries. Parse and save missing entries. |
+| `refresh` | Reprocess current files and publish new versions. |
+| `readonly` | Require verified snapshots for every current source. Never write. |
+
+The `tuflow-v1` folder stores one native bundle per input identity. Keys include
+the working directory, parser and registry versions, source path, size and nanosecond
+modification time, plus GeoPackage WAL metadata. Changes that preserve source
+metadata require `refresh`. Source files must remain available. Old snapshots are
+retained. Cache reads check member integrity and processing compatibility. Use
+the normal parallel workflows for large first-time imports. Measure end-to-end
+time on representative storage before enabling reuse in a production workflow.
