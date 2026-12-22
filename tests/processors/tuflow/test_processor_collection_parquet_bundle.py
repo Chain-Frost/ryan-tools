@@ -63,12 +63,16 @@ def _manifest(directory: Path) -> dict[str, Any]:
     return json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
 
 
+@pytest.mark.parametrize("stream", [False, True], ids=["collection", "stream"])
 def test_parquet_directory_restores_real_heterogeneous_processors_and_dtypes(
-    collection: ProcessorCollection, tmp_path: Path
+    collection: ProcessorCollection, tmp_path: Path, stream: bool
 ) -> None:
     path = tmp_path / "collection.parquetdir"
     original_axes = [processor.df.columns.copy(deep=True) for processor in collection.processors]
-    collection.to_parquet(path)
+    if stream:
+        assert parquet_bundle.write_processor_stream(iter(collection.processors), path) == len(collection.processors)
+    else:
+        collection.to_parquet(path)
     for original_axis, processor in zip(original_axes, collection.processors, strict=True):
         pd.testing.assert_index_equal(processor.df.columns, original_axis)
     assert path.is_dir()

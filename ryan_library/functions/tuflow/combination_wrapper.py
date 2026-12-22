@@ -1,13 +1,11 @@
 """Shared settings and process-boundary helpers for copied TUFLOW combination scripts."""
 
-import json
 import os
 import sys
-from argparse import ArgumentParser, BooleanOptionalAction, Namespace
+from argparse import ArgumentParser, Namespace
 from collections.abc import Callable, Collection
 from contextlib import nullcontext, redirect_stdout
 from dataclasses import dataclass, replace
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from time import monotonic
 from typing import Literal, NotRequired, Protocol, TypedDict, Unpack
@@ -22,6 +20,7 @@ from ..wrapper_utils import (
     pause_console,
     print_wrapper_banner,
 )
+from .report_cli import add_preview_arguments, print_summary
 from .tuflow_common import CombinationRun, collect_files
 from .wrapper_helpers import normalize_data_types, validate_discovery_settings
 
@@ -130,18 +129,7 @@ class CombinationWrapper:
             parser.add_argument("--output-directory", type=Path, help="Export folder, relative to working directory.")
         parser.add_argument("--log-file", type=Path, help="Optional detailed log file relative to working directory.")
         parser.add_argument("--file-log-level", help="File sink severity, e.g. DEBUG.")
-        parser.add_argument(
-            "--dry-run",
-            action=BooleanOptionalAction,
-            default=None,
-            help="Discover matching inputs without opening result tables, exporting, or creating a log file.",
-        )
-        parser.add_argument(
-            "--json",
-            action=BooleanOptionalAction,
-            default=None,
-            help="Write a single JSON summary to stdout and suppress banners, dashboards and pauses.",
-        )
+        add_preview_arguments(parser)
         return parser.parse_args()
 
     def cli(self, main: Callable[..., int], *, json_summary: bool, pause: bool) -> int:
@@ -242,7 +230,16 @@ class CombinationWrapper:
             error = str(exc)
             exit_code = 1
         if settings.json_summary:
-            self._print_summary(settings.dry_run, exit_code, error, details, effective, elapsed=monotonic() - started)
+            print_summary(
+                self.source,
+                self.version,
+                settings.dry_run,
+                exit_code,
+                error,
+                details,
+                effective,
+                elapsed=monotonic() - started,
+            )
         elif error is not None:
             print(f"{self.title}: {error}", file=sys.stderr)
         return exit_code
@@ -290,48 +287,6 @@ class CombinationWrapper:
             finally:
                 if Path.cwd() != original_directory:
                     os.chdir(original_directory)
-
-    def _print_summary(
-        self,
-        dry_run: bool,
-        exit_code: int,
-        error: str | None,
-        details: CombinationRun,
-        effective: dict[str, object],
-        *,
-        elapsed: float,
-    ) -> None:
-        try:
-            library_version = version("ryan-tools")
-        except PackageNotFoundError:
-            library_version = None
-        status = {130: "interrupted", 1: "failed"}.get(exit_code)
-        if status is None:
-            status = "preview" if dry_run else "exported" if details.outputs else "skipped"
-        print(
-            json.dumps(
-                {
-                    "workflow": self.source,
-                    "wrapper_version": self.version,
-                    "library_version": library_version,
-                    "dry_run": dry_run,
-                    "exit_code": exit_code,
-                    "status": status,
-                    "elapsed_seconds": round(elapsed, 3),
-                    "config": effective,
-                    "discovered": details.discovered if details.discovered is not None else details.progress.scheduled,
-                    "completed": details.progress.completed,
-                    "failed": details.progress.failed,
-                    "succeeded": details.progress.succeeded,
-                    "skipped": details.progress.skipped,
-                    "failed_inputs": [
-                        {"path": str(path), "reason": reason} for path, reason in details.progress.failed_inputs[:20]
-                    ],
-                    "outputs": [str(path) for path in details.outputs],
-                    "error": error,
-                }
-            )
-        )
 
 
 def _resolve_settings(

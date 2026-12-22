@@ -1078,6 +1078,21 @@ without claiming a completed report. Existing output collisions remain protected
 by the shared exporter. Headless use adds `--no-pause`; do not confuse console
 pausing with live-render enablement.
 
+The PO peak-timing and timeseries-stability checks support `--dry-run` to
+count matching files without reading result tables or creating reports.
+Stability preview honours `--result-types`. Measurement and location filters
+apply during analysis, after the files are opened.
+
+```powershell
+python .\check_timeseries_stability.py --working-directory "C:\Model\results" --result-types PO Q --dry-run --json
+```
+
+`--json` also works for a normal analysis. It sends one summary to stdout with
+the wrapper and library versions, input roots, discovered and completed file
+counts, failure count, published report paths, and exit status. Console
+diagnostics go to stderr. The editable `DRY_RUN` and `JSON_SUMMARY` settings
+default to false and can be overridden with `--no-dry-run` and `--no-json`.
+
 ## PO/POMM failed-input reporting and cache safety
 
 PO and POMM combinations refuse export when any discovered input fails or its
