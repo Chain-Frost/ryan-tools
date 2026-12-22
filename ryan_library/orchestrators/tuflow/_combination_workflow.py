@@ -57,7 +57,6 @@ class CombinationExporter(Protocol):
         results: ProcessorCollection,
         export_mode: Literal["excel", "parquet", "both"] = "excel",
         dashboard: LiveWorkflowDashboard | None = None,
-        run_details: CombinationRun | None = None,
     ) -> bool | None: ...
 
 
@@ -157,14 +156,7 @@ def execute_combination_workflow(
                 dashboard.set_phase("Aggregating")
                 # Keep the established public exporter entry point, including
                 # calls made by clients without a dashboard.
-                if run_details is not None:
-                    exported = export_results(
-                        results=results_set,
-                        export_mode=export_mode,
-                        dashboard=dashboard if use_live_dashboard else None,
-                        run_details=run_details,
-                    )
-                elif use_live_dashboard:
+                if use_live_dashboard:
                     exported = export_results(results=results_set, export_mode=export_mode, dashboard=dashboard)
                 else:
                     exported = export_results(results=results_set, export_mode=export_mode)

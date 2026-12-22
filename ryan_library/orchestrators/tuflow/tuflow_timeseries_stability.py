@@ -32,7 +32,8 @@ from ryan_library.functions.tuflow.po_timeseries_checks import (
     normalize_result_types,
 )
 
-from ._timeseries_outcomes import QA_DASHBOARD_COLUMNS, file_detail, file_outcome
+from ._timeseries_outcomes import QA_DASHBOARD_COLUMNS, file_detail
+from ._timeseries_outcomes import file_outcome as _file_outcome
 
 DEFAULT_RESULT_TYPES: tuple[str, ...] = ("PO",)
 ACCEPTED_RESULT_TYPES: tuple[str, ...] = ("PO", "Q")
@@ -202,7 +203,7 @@ def check_timeseries_stability(
                             add_missing_po_locations(
                                 rows, path=path, required=required_po_locations, case_sensitive=location_case_sensitive
                             )
-                        status = file_outcome(rows)
+                        status = _file_outcome(rows)
                         status_counts[status] += 1
                         detail = file_detail(rows=rows, file_path=path, status=status)
                         dashboard.mark_finished(index=index, status=status, detail=detail)

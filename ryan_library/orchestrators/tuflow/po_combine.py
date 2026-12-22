@@ -83,7 +83,9 @@ def combine_po_results(
         default_data_types=DEFAULT_DATA_TYPES,
         accepted_data_types=ACCEPTED_DATA_TYPES,
         context_name="PO combination",
-        export_results=export_results if output_dir is None else partial(export_results, output_dir=output_dir),
+        export_results=export_results
+        if output_dir is None and run_details is None
+        else partial(export_results, output_dir=output_dir, run_details=run_details),
         console_log_level=console_log_level,
         locations_to_include=locations_to_include,
         export_mode=export_mode,

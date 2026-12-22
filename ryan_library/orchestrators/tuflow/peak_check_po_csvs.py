@@ -35,7 +35,8 @@ from ryan_library.functions.tuflow.po_timeseries_checks import (
 )
 
 from ._timeseries_outcomes import QA_DASHBOARD_COLUMNS as _QA_DASHBOARD_COLUMNS
-from ._timeseries_outcomes import file_detail, file_outcome
+from ._timeseries_outcomes import file_detail
+from ._timeseries_outcomes import file_outcome as _file_outcome
 
 
 class _PeakWorkerError(RuntimeError):
@@ -141,7 +142,7 @@ def _process_files(
                 required=required_po_locations,
                 case_sensitive=config.location_case_sensitive,
             )
-            status = file_outcome(rows)
+            status = _file_outcome(rows)
             status_counts[status] += 1
             detail = file_detail(rows=rows, file_path=files[index - 1], status=status)
             if status == "FAIL":

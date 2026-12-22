@@ -144,7 +144,7 @@ duration. Population counts record which observations contributed. The raw peak
 table can be included once with the wrapper's existing raw-output setting.
 
 For a loaded DataFrame, call `compare_culvert_peaks` from
-`ryan_library.orchestrators.tuflow.tuflow_culverts_mean` or
+`ryan_library.functions.tuflow.culvert_peaks` or
 `compare_pomm_peaks` from `ryan_library.functions.tuflow.pomm_utils`.
 Both take the loaded DataFrame and a mapping of names to `ensemble_settings.Policy`
 objects. Each result exposes `policy`, `durations` and `critical` without writing
