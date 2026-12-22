@@ -119,10 +119,42 @@ requires a representative. Record both values and the rule used.
 | Mean with a run at or above it | `mean` | `at_or_above` | `statistic` |
 | Mean only, without a run | `mean` | `none` | `statistic` |
 
+### Compare named selections in one peak report
+
+Use [the culvert peak wrapper](culvert_results/create_mean_culvert_peak_report.py) or [the POMM peak wrapper](po_and_timeseries/create_pomm_mean_peak_report.py)
+to compare multiple choices from the same discovered files. For example:
+
+```sh
+python create_pomm_mean_peak_report.py --selection mean_above mean at_or_above representative --selection midpoint median none statistic --selection lower median_lower lower_middle statistic --selection upper median_upper upper_middle statistic --no-pause
+```
+
+Repeat `--selection NAME STATISTIC REPRESENTATIVE RANKING` to add a row to the
+comparison. For a copied wrapper, put the same four fields in each tuple of
+`PEAK_SELECTIONS`, such as `("midpoint", "median", "none", "statistic")`.
+Use unique names. CLI selections replace the editable list. A single-selection
+CLI option selects the original report mode and cannot be combined with
+`--selection` on the same command. An empty editable list uses the original preset.
+
+The wrapper loads data once and creates one timestamped comparison workbook.
+Read `selections` for the definitions, `aep-duration` for the calculation of each
+bin and `critical-duration` for the winner within each selection. Use
+`selection_name` to link rows. The adopted peak and event identify an actual run
+when one is requested. The ranking column records the value that governs the
+duration. Population counts record which observations contributed. The raw peak
+table can be included once with the wrapper's existing raw-output setting.
+
+For a loaded DataFrame, call `compare_culvert_peaks` from
+`ryan_library.functions.tuflow.culvert_peaks` or
+`compare_pomm_peaks` from `ryan_library.functions.tuflow.pomm_utils`.
+Both take the loaded DataFrame and a mapping of names to `ensemble_settings.Policy`
+objects. Each result exposes `policy`, `durations` and `critical` without writing
+any files. Use the same combined maximums or POMM schema as the respective
+single-policy API.
+
 ### Export four statistics in one Python run
 
-The nine wrappers accept one selection per invocation. To compare methods,
-reuse the same validated input groups in Python. This example writes one CSV
+For a comparison independent of the culvert and POMM report schemas, reuse the
+same validated input groups in Python. This example writes one CSV
 with four statistics × four durations. Each row includes the actual TP if
 selected, both scores and a flag for each way of choosing the duration.
 The flags retain ties. No hydraulic model is run.
@@ -1162,6 +1194,33 @@ repository-root `PYTHONPATH` workaround is not supported. For a headless run:
 py -3.14 .\culvert_results\combine_culvert_maximums.py --working-directory "Q:\Model\results" --no-live-dashboard --no-pause
 py -3.14 .\po_and_timeseries\combine_pomm_results.py --working-directory "Q:\Model\results" --export-mode both --no-pause
 ```
+
+### Preview and machine-readable combination results
+
+The culvert maximums, culvert timeseries, PO and POMM combination scripts
+support editable `DRY_RUN` and `JSON_SUMMARY` settings, both disabled by
+default. `--dry-run` checks the configured directories and counts files
+using the same suffix selection as a real run. Location filters are applied
+when reading result tables during a real run. Preview opens no result
+tables and creates no report directories, reports or log files. Relative
+input roots, culvert export destinations and logs use the configured working
+directory as their base. The PO and POMM scripts export to that directory.
+Path spelling through links and mapped drives is preserved.
+
+```powershell
+python .\combine_po_results.py --working-directory C:\Model --paths-to-process results --dry-run --json
+python .\combine_po_results.py --working-directory C:\Model --paths-to-process results --export-mode both --json
+```
+
+`--json` writes one summary to stdout and disables dashboards, banners and
+pauses. Console diagnostics go to stderr, with a default level of WARNING
+unless configured explicitly. The summary includes the workflow and version,
+effective configuration, elapsed time, discovered and completed file counts,
+failure counts, up to 20 failed-input diagnostics, and the paths actually
+published. Preview and valid empty runs exit 0. Failed discovery, processing
+or publication exits 1 and includes an error in the summary. A configured
+file log remains independent during a real run. `--no-dry-run` and `--no-json`
+override edited defaults.
 
 ## Append to an existing master TUFLOW log workbook
 

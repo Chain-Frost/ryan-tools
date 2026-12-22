@@ -182,3 +182,40 @@ def add_selection_arguments(parser: ArgumentParser) -> None:
     parser.add_argument("--statistic", type=STAT, choices=list(STAT), help=STAT_HELP)
     parser.add_argument("--representative", type=REP, choices=list(REP), help=REP_HELP)
     parser.add_argument("--critical-ranking", type=RANK, choices=list(RANK), help=RANK_HELP)
+
+
+def add_comparison_argument(parser: ArgumentParser) -> None:
+    """Register named selections that use the same input population."""
+    parser.add_argument(
+        "--selection",
+        nargs=4,
+        action="append",
+        metavar=("NAME", "STATISTIC", "REPRESENTATIVE", "RANKING"),
+        help=f"Compare named choices on the same data. Repeat to add selections. {STAT_HELP} {REP_HELP} {RANK_HELP}",
+    )
+
+
+def comparison_policies(
+    configured: Sequence[Sequence[str]],
+    override: Sequence[Sequence[str]] | None,
+    *,
+    single_override: bool,
+) -> dict[str, Policy]:
+    """Resolve editable or repeatable CLI selections before discovering inputs."""
+    if single_override:
+        if override:
+            msg = "Use --selection or the single-selection options in a command."
+            raise ValueError(msg)
+        return {}
+    result: dict[str, Policy] = {}
+    for spec in configured if override is None else override:
+        if len(spec) != 4:
+            msg = "Each selection requires NAME STATISTIC REPRESENTATIVE RANKING."
+            raise ValueError(msg)
+        name, statistic, representative, ranking = spec
+        name = name.strip()
+        if not name or name.casefold() in {item.casefold() for item in result}:
+            msg = f"Expected a distinct, non-empty selection name. Received {name!r}."
+            raise ValueError(msg)
+        result[name] = Policy(STAT(statistic), REP(representative), RANK(ranking))
+    return result

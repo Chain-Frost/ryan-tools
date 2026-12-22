@@ -37,6 +37,7 @@ from ..pandas.median_calc import (
     nearest_mean_position,
     summarise_duration_statistics,
 )
+from .peak_comparison import PeakSelectionResult, validate_selections, write_peak_comparison
 
 if TYPE_CHECKING:
     from ryan_library.functions.live_dashboard import LiveWorkflowDashboard
@@ -1133,6 +1134,62 @@ def selection_rows(aggregated_df: DataFrame, selection: params.Policy) -> DataFr
     return DataFrame(rows)
 
 
+def select_pomm_peaks(
+    aggregated_df: DataFrame,
+    selection: params.Policy,
+    *,
+    standard_durations: Sequence[int] = STANDARD_DURATIONS_MINUTES,
+    expected_tp_count: int = 10,
+) -> PeakSelectionResult:
+    """Return calculated and representative peaks by duration, with independent critical ranking."""
+    durations = selection_rows(aggregated_df, selection) if not aggregated_df.empty else DataFrame()
+    critical = (
+        find_aep_mean_max(
+            durations, standard_durations=standard_durations, expected_tp_count=expected_tp_count, use_selection=True
+        )
+        if not durations.empty
+        else DataFrame()
+    )
+    return PeakSelectionResult(selection, durations, critical)
+
+
+def compare_pomm_peaks(
+    aggregated_df: DataFrame,
+    selections: Mapping[str, params.Policy],
+    *,
+    standard_durations: Sequence[int] = STANDARD_DURATIONS_MINUTES,
+    expected_tp_count: int = 10,
+) -> dict[str, PeakSelectionResult]:
+    """Run named selections against one loaded POMM table in the supplied order."""
+    validate_selections(selections)
+    return {
+        name: select_pomm_peaks(
+            aggregated_df, selection, standard_durations=standard_durations, expected_tp_count=expected_tp_count
+        )
+        for name, selection in selections.items()
+    }
+
+
+def _save_comparison(
+    aggregated_df: DataFrame,
+    script_directory: Path,
+    timestamp: str,
+    include_pomm: bool,
+    selections: Mapping[str, params.Policy],
+    standard_durations: Sequence[int],
+    expected_tp_count: int,
+) -> None:
+    results = compare_pomm_peaks(
+        aggregated_df, selections, standard_durations=standard_durations, expected_tp_count=expected_tp_count
+    )
+    write_peak_comparison(
+        script_directory / f"{timestamp}_pomm_comparison_peaks.xlsx",
+        results,
+        population="Finite AbsMax values including zeroes. Exclusions are counted separately.",
+        raw=aggregated_df if include_pomm else None,
+    )
+
+
 def _save_selection(
     aggregated_df: DataFrame,
     script_directory: Path,
@@ -1143,13 +1200,12 @@ def _save_selection(
     expected_tp_count: int = 10,
 ) -> None:
     """Reuse the peak report's coverage, grouping and workbook machinery."""
-    durations = selection_rows(aggregated_df, selection)
-    critical = find_aep_mean_max(
-        durations, standard_durations=standard_durations, expected_tp_count=expected_tp_count, use_selection=True
+    result = select_pomm_peaks(
+        aggregated_df, selection, standard_durations=standard_durations, expected_tp_count=expected_tp_count
     )
     save_to_excel(
-        durations,
-        critical,
+        result.durations,
+        result.critical,
         aggregated_df,
         script_directory / f"{timestamp}_selection_peaks.xlsx",
         include_pomm,
@@ -1202,12 +1258,21 @@ def save_peak_report_mean(
     include_pomm: bool = True,
     *,
     selection: params.Policy | None = None,
+    selections: Mapping[str, params.Policy] | None = None,
     standard_durations: Sequence[int] = STANDARD_DURATIONS_MINUTES,
     expected_tp_count: int = 10,
     mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
     critical_ranking: params.CriticalRanking = params.RANK.REPRESENTATIVE,
 ) -> None:
     """Save mean-based peak data tables to an Excel file."""
+    if selections is not None:
+        if selection is not None:
+            msg = "Supply selection or selections."
+            raise ValueError(msg)
+        _save_comparison(
+            aggregated_df, script_directory, timestamp, include_pomm, selections, standard_durations, expected_tp_count
+        )
+        return
     if selection is not None:
         _save_selection(
             aggregated_df, script_directory, timestamp, include_pomm, selection, standard_durations, expected_tp_count

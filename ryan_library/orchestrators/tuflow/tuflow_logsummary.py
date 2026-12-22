@@ -261,7 +261,7 @@ def _discover_logs_for_dashboard(*, root_dir: Path, dashboard: LiveWorkflowDashb
         raise
 
 
-def main_processing(
+def create_log_summary_report(
     console_log_level: str | None = None,
     *,
     use_live_dashboard: bool = True,
@@ -513,5 +513,8 @@ def _format_bytes(size_bytes: int) -> str:  # pyright: ignore[reportUnusedFuncti
     return f"{size_bytes} B"
 
 
+# Preserve imports in existing project scripts.
+main_processing = create_log_summary_report
+
 if __name__ == "__main__":
-    main_processing(console_log_level="DEBUG")
+    create_log_summary_report(console_log_level="DEBUG")

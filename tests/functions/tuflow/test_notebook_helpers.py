@@ -190,8 +190,8 @@ def test_run_culvert_timeseries(mock_load: MagicMock) -> None:
 
 
 @patch("ryan_library.functions.tuflow.notebook_helpers.load_tuflow_data")
-@patch("ryan_library.orchestrators.tuflow.tuflow_culverts_mean.find_culvert_aep_mean_max")
-@patch("ryan_library.orchestrators.tuflow.tuflow_culverts_mean.find_culvert_aep_dur_mean")
+@patch("ryan_library.functions.tuflow.culvert_peaks.find_culvert_aep_mean_max")
+@patch("ryan_library.functions.tuflow.culvert_peaks.find_culvert_aep_dur_mean")
 def test_run_culvert_mean_peaks(mock_find_mean: MagicMock, mock_find_max: MagicMock, mock_load: MagicMock) -> None:
     mock_collection = MagicMock()
     mock_collection.processors = [MagicMock()]

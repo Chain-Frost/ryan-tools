@@ -22,19 +22,21 @@ from pandas import DataFrame
 
 from ryan_library.functions.dashboard_workflow import await_future_with_dashboard_refresh
 from ryan_library.functions.excel_export import ExcelExporter
-from ryan_library.functions.live_dashboard import LiveWorkflowDashboard, WorkflowColumn, WorkflowStatus
+from ryan_library.functions.live_dashboard import LiveWorkflowDashboard, WorkflowStatus
 from ryan_library.functions.loguru_helpers import LogQueue, setup_logger, worker_initializer
 from ryan_library.functions.tuflow.po_timeseries_checks import (
-    MALFORMED_INPUT_STATUSES,
     PeakCheckConfig,
     PeakCheckResult,
     add_missing_po_locations,
     analyze_peak_csv,
     collect_po_csv_files,
-    describe_invalid_input,
     flatten_peak_results,
     order_dataframe_columns,
 )
+
+from ._timeseries_outcomes import QA_DASHBOARD_COLUMNS as _QA_DASHBOARD_COLUMNS
+from ._timeseries_outcomes import file_detail
+from ._timeseries_outcomes import file_outcome as _file_outcome
 
 
 class _PeakWorkerError(RuntimeError):
@@ -61,30 +63,6 @@ def _analyze_peak_worker(path_str: str, config: PeakCheckConfig) -> list[dict[st
         raise _PeakWorkerError(path_str, f"{type(exc).__name__}: {exc}") from exc
 
 
-_NO_DATA_STATUSES: frozenset[str] = frozenset({"NO_DATA"})
-
-
-_QA_DASHBOARD_COLUMNS: tuple[WorkflowColumn, ...] = (
-    WorkflowColumn(header="#", source="index", justify="right", no_wrap=True),
-    WorkflowColumn(header="State", source="status", no_wrap=True),
-    WorkflowColumn(header="Duration", source="duration", no_wrap=True),
-    WorkflowColumn(header="CSV file", source="label", no_wrap=True, overflow="ellipsis"),
-    WorkflowColumn(header="Detail", source="detail", no_wrap=True, overflow="ellipsis"),
-)
-
-
-def _file_detail(*, rows: list[dict[str, object]], file_path: Path, status: WorkflowStatus) -> str:
-    """Format file-level dashboard detail and log the full path on failure."""
-    if status == "FAIL":
-        reason = describe_invalid_input(rows)
-        if any(row.get("status") == "MISSING_LOCATION" for row in rows):
-            logger.error("Incomplete PO coverage {}: {}", file_path, reason)
-        else:
-            logger.error("Malformed CSV input {}: {}", file_path, reason)
-        return f"Invalid: {reason}"
-    return f"{len(rows)} diagnostic/result row(s)"
-
-
 def _append_failure_record(
     *,
     record_path: Path | None,
@@ -105,20 +83,6 @@ def _append_failure_record(
     with record_path.open(mode, encoding="utf-8", newline="\n") as stream:
         stream.write(json.dumps(record, ensure_ascii=False) + "\n")
     return record_path
-
-
-def _file_outcome(rows: list[dict[str, object]]) -> WorkflowStatus:
-    """Separate parser failures from successful QA findings and valid empty inputs."""
-    if not rows:
-        return "SKIP"
-    if any(row.get("input_health") == "INVALID" for row in rows):
-        return "FAIL"
-    statuses = {str(row.get("status", "")) for row in rows}
-    if statuses & MALFORMED_INPUT_STATUSES:
-        return "FAIL"
-    if statuses <= _NO_DATA_STATUSES:
-        return "SKIP"
-    return "OK"
 
 
 def _process_files(
@@ -180,7 +144,7 @@ def _process_files(
             )
             status = _file_outcome(rows)
             status_counts[status] += 1
-            detail = _file_detail(rows=rows, file_path=files[index - 1], status=status)
+            detail = file_detail(rows=rows, file_path=files[index - 1], status=status)
             if status == "FAIL":
                 record_failure(files[index - 1], detail, index)
             dashboard.mark_finished(index=index, status=status, detail=detail)
@@ -202,7 +166,7 @@ def _log_workflow_failure(failure_record: Path | None) -> None:
         logger.exception("PO peak-check workflow failed. Full failure record: {}", failure_record)
 
 
-def main_processing(
+def check_po_timeseries_peaks(
     *,
     paths_to_process: Sequence[Path],
     csv_glob: str = "**/*_PO.csv",
@@ -395,3 +359,7 @@ def main_processing(
                 _log_workflow_failure(failure_record)
                 dashboard.finish(outcome="FAILED", detail=detail)
                 raise
+
+
+# Preserve imports in existing project scripts.
+main_processing = check_po_timeseries_peaks

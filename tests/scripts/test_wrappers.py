@@ -75,8 +75,8 @@ def culvert_timeseries_script() -> ModuleType:
 
 
 def test_pomm_combine_wrapper(pomm_combine_script: ModuleType, tmp_path: Path):
-    """Test combine_pomm_results.py calls main_processing correctly."""
-    with patch.object(pomm_combine_script, "main_processing") as mock_main_processing:
+    """Test combine_pomm_results.py calls combine_pomm_results correctly."""
+    with patch.object(pomm_combine_script, "combine_pomm_results") as mock_main_processing:
         # Call main with specific arguments
         pomm_combine_script.main(
             console_log_level="DEBUG", locations_to_include=("LocA",), export_mode="parquet", working_directory=tmp_path
@@ -91,8 +91,8 @@ def test_pomm_combine_wrapper(pomm_combine_script: ModuleType, tmp_path: Path):
 
 
 def test_culvert_maximums_wrapper(culvert_maximums_script: ModuleType, tmp_path: Path):
-    """Test combine_culvert_maximums.py calls main_processing correctly."""
-    with patch.object(culvert_maximums_script, "main_processing") as mock_main_processing:
+    """Test combine_culvert_maximums.py calls combine_culvert_maximums correctly."""
+    with patch.object(culvert_maximums_script, "combine_culvert_maximums") as mock_main_processing:
         culvert_maximums_script.main(console_log_level="INFO", working_directory=tmp_path)
 
         mock_main_processing.assert_called_once()
@@ -105,8 +105,8 @@ def test_culvert_maximums_wrapper(culvert_maximums_script: ModuleType, tmp_path:
 
 
 def test_log_summary_wrapper(log_summary_script: ModuleType, tmp_path: Path):
-    """Test create_log_summary_report.py calls main_processing correctly."""
-    with patch.object(log_summary_script, "main_processing") as mock_main_processing:
+    """Test create_log_summary_report.py calls create_log_summary_report correctly."""
+    with patch.object(log_summary_script, "create_log_summary_report") as mock_main_processing:
         log_summary_script.main(console_log_level="DEBUG", working_directory=tmp_path)
 
         mock_main_processing.assert_called_once()
@@ -129,8 +129,8 @@ def test_closure_durations_wrapper(closure_durations_script: ModuleType, tmp_pat
 
 
 def test_culvert_timeseries_wrapper(culvert_timeseries_script: ModuleType, tmp_path: Path):
-    """Test combine_culvert_timeseries.py calls main_processing correctly."""
-    with patch.object(culvert_timeseries_script, "main_processing") as mock_main_processing:
+    """Test combine_culvert_timeseries.py calls combine_culvert_timeseries correctly."""
+    with patch.object(culvert_timeseries_script, "combine_culvert_timeseries") as mock_main_processing:
         culvert_timeseries_script.main(console_log_level="DEBUG", working_directory=tmp_path)
 
         mock_main_processing.assert_called_once()

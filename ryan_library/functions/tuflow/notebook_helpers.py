@@ -411,7 +411,7 @@ def run_culvert_mean_peaks(
     Returns:
         A tuple of ``(aep_dur_mean_df, aep_mean_max_df)``.
     """
-    from ryan_library.orchestrators.tuflow.tuflow_culverts_mean import (
+    from .culvert_peaks import (
         find_culvert_aep_dur_mean,
         find_culvert_aep_mean_max,
         select_culvert_peaks,

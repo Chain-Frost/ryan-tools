@@ -19,20 +19,21 @@ from pandas import DataFrame
 
 from ryan_library.functions.dashboard_workflow import await_future_with_dashboard_refresh
 from ryan_library.functions.excel_export import ExcelExporter
-from ryan_library.functions.live_dashboard import LiveWorkflowDashboard, WorkflowColumn, WorkflowStatus
+from ryan_library.functions.live_dashboard import LiveWorkflowDashboard, WorkflowStatus
 from ryan_library.functions.loguru_helpers import setup_logger, worker_initializer
 from ryan_library.functions.tuflow.po_timeseries_checks import (
-    MALFORMED_INPUT_STATUSES,
     StabilityCheckConfig,
     StabilityCheckResult,
     add_missing_po_locations,
     analyze_stability_csv,
     analyze_stability_q_csv,
     collect_timeseries_files,
-    describe_invalid_input,
     flatten_stability_results,
     normalize_result_types,
 )
+
+from ._timeseries_outcomes import QA_DASHBOARD_COLUMNS, file_detail
+from ._timeseries_outcomes import file_outcome as _file_outcome
 
 DEFAULT_RESULT_TYPES: tuple[str, ...] = ("PO",)
 ACCEPTED_RESULT_TYPES: tuple[str, ...] = ("PO", "Q")
@@ -56,45 +57,7 @@ def _analyze_stability_worker(path_str: str, result_type: str, config: Stability
         raise
 
 
-_NO_DATA_STATUSES: frozenset[str] = frozenset({"NO_DATA"})
-
-
-_QA_DASHBOARD_COLUMNS: tuple[WorkflowColumn, ...] = (
-    WorkflowColumn(header="#", source="index", justify="right", no_wrap=True),
-    WorkflowColumn(header="State", source="status", no_wrap=True),
-    WorkflowColumn(header="Duration", source="duration", no_wrap=True),
-    WorkflowColumn(header="CSV file", source="label", no_wrap=True, overflow="ellipsis"),
-    WorkflowColumn(header="Detail", source="detail", no_wrap=True, overflow="ellipsis"),
-)
-
-
-def _file_detail(*, rows: list[dict[str, object]], file_path: Path, status: WorkflowStatus) -> str:
-    """Format file-level dashboard detail and log the full path on failure."""
-    if status == "FAIL":
-        reason = describe_invalid_input(rows)
-        if any(row.get("status") == "MISSING_LOCATION" for row in rows):
-            logger.error("Incomplete PO coverage {}: {}", file_path, reason)
-        else:
-            logger.error("Malformed CSV input {}: {}", file_path, reason)
-        return f"Invalid: {reason}"
-    return f"{len(rows)} diagnostic/result row(s)"
-
-
-def _file_outcome(rows: list[dict[str, object]]) -> WorkflowStatus:
-    """Separate parser failures from successful QA findings and valid empty inputs."""
-    if not rows:
-        return "SKIP"
-    if any(row.get("input_health") == "INVALID" for row in rows):
-        return "FAIL"
-    statuses = {str(row.get("status", "")) for row in rows}
-    if statuses & MALFORMED_INPUT_STATUSES:
-        return "FAIL"
-    if statuses <= _NO_DATA_STATUSES:
-        return "SKIP"
-    return "OK"
-
-
-def main_processing(
+def check_timeseries_stability(
     *,
     paths_to_process: Sequence[Path],
     csv_glob: str = "**/*_PO.csv",
@@ -162,7 +125,7 @@ def main_processing(
         enabled=use_live_dashboard,
         refresh_per_second=live_refresh_per_second,
         max_rows=live_max_rows,
-        columns=_QA_DASHBOARD_COLUMNS,
+        columns=QA_DASHBOARD_COLUMNS,
         clear_before_exit=True,
     )
     with setup_logger(
@@ -242,7 +205,7 @@ def main_processing(
                             )
                         status = _file_outcome(rows)
                         status_counts[status] += 1
-                        detail = _file_detail(rows=rows, file_path=path, status=status)
+                        detail = file_detail(rows=rows, file_path=path, status=status)
                         dashboard.mark_finished(index=index, status=status, detail=detail)
                         if rows:
                             all_rows.extend(rows)
@@ -324,3 +287,7 @@ def main_processing(
                 logger.exception("Timeseries stability workflow failed.")
                 dashboard.finish(outcome="FAILED", detail="processing or export failed")
                 raise
+
+
+# Preserve imports in existing project scripts.
+main_processing = check_timeseries_stability

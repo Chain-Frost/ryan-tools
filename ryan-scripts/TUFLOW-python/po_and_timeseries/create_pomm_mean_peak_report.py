@@ -18,13 +18,23 @@ The script name describes the default. To override it, try
 ``--statistic median --representative nearest_lower --critical-ranking statistic``.
 Custom selections use a selection workbook with separate calculated and
 adopted peaks. Use ``--representative none`` to leave adopted fields blank.
+
+Repeat ``--selection NAME STATISTIC REPRESENTATIVE RANKING`` for one workbook
+comparing multiple named selections on the same inputs. For example, use
+``--selection midpoint median none statistic --selection upper median_upper upper_middle representative``.
+The workbook lists each policy, all duration results and each selection's critical durations.
 """
 
 from pathlib import Path
 
 from ryan_library.functions import ensemble_settings as params
 
-WRAPPER_VERSION = "2026-12-22.1"
+WRAPPER_VERSION = "2026-12-22.2"
+
+# Optional comparison. Each row contains a name, statistic, representative rule and ranking.
+# Example: ("midpoint", "median", "none", "statistic").
+# Leave empty for a single report. CLI --selection entries replace this list.
+PEAK_SELECTIONS: list[tuple[str, str, str, str]] = []
 
 # None inherits the preset below. Use --help for all choices.
 # Example: params.STAT.MEDIAN (midpoint), params.REP.AT_OR_ABOVE and params.RANK.STATISTIC.
@@ -91,6 +101,7 @@ PATHS_TO_PROCESS: list[Path] = []
 # WORKING_DIR: Path = Path(r"E:\path\to\custom\directory")
 
 import argparse  # noqa: I001, RUF100
+from collections.abc import Sequence
 
 from loguru import logger
 
@@ -115,6 +126,7 @@ def main(
     use_live_dashboard: bool | None = None,
     live_refresh_per_second: float | None = None,
     live_max_rows: int | None = None,
+    selections: Sequence[Sequence[str]] | None = None,
     statistic: params.Statistic | None = None,
     representative: params.Representative | None = None,
     mean_representative: params.MeanRepresentative | None = None,
@@ -140,6 +152,13 @@ def main(
         wrapper_version=WRAPPER_VERSION,
     )
     try:
+        comparison = params.comparison_policies(
+            PEAK_SELECTIONS,
+            selections,
+            single_override=any(
+                value is not None for value in (statistic, representative, mean_representative, critical_ranking)
+            ),
+        )
         effective_representative = params.MEAN(
             MEAN_REPRESENTATIVE if mean_representative is None else mean_representative
         )
@@ -153,7 +172,7 @@ def main(
         if mean_representative is not None and representative is None:
             chosen_rep = None
         selection = None
-        if chosen_stat is not None or chosen_rep is not None:
+        if not comparison and (chosen_stat is not None or chosen_rep is not None):
             selection = params.policy(
                 chosen_stat,
                 chosen_rep,
@@ -194,6 +213,7 @@ def main(
             standard_durations=STANDARD_DURATIONS_MINUTES,
             expected_tp_count=EXPECTED_TP_COUNT,
             selection=selection,
+            selections=comparison or None,
             mean_representative=effective_representative,
             critical_ranking=ranking,
         )
@@ -221,6 +241,7 @@ def _parse_cli_arguments() -> tuple[CommonWrapperOptions, argparse.Namespace]:
     add_common_cli_arguments(parser=parser)
     parser.add_argument("--mean-representative", type=params.MEAN, choices=list(params.MEAN), help=params.MEAN_HELP)
     params.add_selection_arguments(parser)
+    params.add_comparison_argument(parser)
     args: argparse.Namespace = parser.parse_args()
     return parse_common_cli_arguments(args=args), args
 
@@ -235,6 +256,7 @@ if __name__ == "__main__":
         use_live_dashboard=common_options.use_live_dashboard,
         live_refresh_per_second=common_options.live_refresh_per_second,
         live_max_rows=common_options.live_max_rows,
+        selections=cli.selection,
         statistic=cli.statistic,
         representative=cli.representative,
         mean_representative=cli.mean_representative,

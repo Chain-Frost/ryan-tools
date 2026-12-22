@@ -160,31 +160,33 @@
       "id": "tuflow_pomm_combine",
       "title": "Combine TUFLOW POMM results",
       "domain": "tuflow",
-      "purpose": "Combine TUFLOW POMM result files into report outputs. Existing report destinations are refused.",
+      "purpose": "Combine TUFLOW POMM result files into report outputs. Existing report destinations are refused. Preview with --dry-run and use --json for a machine-readable outcome.",
       "script": "ryan-scripts/TUFLOW-python/po_and_timeseries/combine_pomm_results.py",
       "profile": "create",
       "mutation": "creates_outputs",
       "headless_arguments": [
-        "--no-pause"
+        "--no-pause",
+        "--json"
       ]
     },
     {
       "id": "tuflow_po_combine",
       "title": "Combine TUFLOW PO results",
       "domain": "tuflow",
-      "purpose": "Combine TUFLOW PO result files into report outputs. Existing report destinations are refused.",
+      "purpose": "Combine TUFLOW PO result files into report outputs. Existing report destinations are refused. Preview with --dry-run and use --json for a machine-readable outcome.",
       "script": "ryan-scripts/TUFLOW-python/po_and_timeseries/combine_po_results.py",
       "profile": "create",
       "mutation": "creates_outputs",
       "headless_arguments": [
-        "--no-pause"
+        "--no-pause",
+        "--json"
       ]
     },
     {
       "id": "tuflow_pomm_mean_peaks",
       "title": "TUFLOW POMM mean peak report",
       "domain": "tuflow",
-      "purpose": "Create mean POMM peak reports by AEP and duration. Use --mean-representative to choose a run (default nearest_lower) and --critical-ranking to rank durations (default representative). Existing report destinations are refused. Override the preset with --statistic, --representative and --critical-ranking.",
+      "purpose": "Create mean POMM peak reports by AEP and duration. Use --mean-representative to choose a run (default nearest_lower) and --critical-ranking to rank durations (default representative). Existing report destinations are refused. Override the preset with --statistic, --representative and --critical-ranking. Repeat --selection NAME STATISTIC REPRESENTATIVE RANKING to compare settings in one workbook.",
       "script": "ryan-scripts/TUFLOW-python/po_and_timeseries/create_pomm_mean_peak_report.py",
       "profile": "create",
       "mutation": "creates_outputs",
@@ -220,7 +222,7 @@
       "id": "tuflow_culvert_mean_peaks",
       "title": "TUFLOW culvert mean peak report",
       "domain": "tuflow",
-      "purpose": "Create mean culvert peak reports by AEP and duration. Use --mean-representative to choose a run (default nearest_lower) and --critical-ranking to rank durations (default statistic). Existing report destinations are refused. Override the preset with --statistic, --representative and --critical-ranking.",
+      "purpose": "Create mean culvert peak reports by AEP and duration. Use --mean-representative to choose a run (default nearest_lower) and --critical-ranking to rank durations (default statistic). Existing report destinations are refused. Override the preset with --statistic, --representative and --critical-ranking. Repeat --selection NAME STATISTIC REPRESENTATIVE RANKING to compare settings in one workbook.",
       "script": "ryan-scripts/TUFLOW-python/culvert_results/create_mean_culvert_peak_report.py",
       "profile": "create",
       "mutation": "creates_outputs",
@@ -244,24 +246,26 @@
       "id": "tuflow_culvert_maximums",
       "title": "TUFLOW culvert maximums",
       "domain": "tuflow",
-      "purpose": "Merge TUFLOW culvert maximum results into report outputs. Existing report destinations are refused.",
+      "purpose": "Merge TUFLOW culvert maximum results into report outputs. Existing report destinations are refused. Preview with --dry-run and use --json for a machine-readable outcome.",
       "script": "ryan-scripts/TUFLOW-python/culvert_results/combine_culvert_maximums.py",
       "profile": "create",
       "mutation": "creates_outputs",
       "headless_arguments": [
-        "--no-pause"
+        "--no-pause",
+        "--json"
       ]
     },
     {
       "id": "tuflow_culvert_timeseries",
       "title": "TUFLOW culvert time series",
       "domain": "tuflow",
-      "purpose": "Combine TUFLOW culvert time-series results. Existing report destinations are refused.",
+      "purpose": "Combine TUFLOW culvert time-series results. Existing report destinations are refused. Preview with --dry-run and use --json for a machine-readable outcome.",
       "script": "ryan-scripts/TUFLOW-python/culvert_results/combine_culvert_timeseries.py",
       "profile": "create",
       "mutation": "creates_outputs",
       "headless_arguments": [
-        "--no-pause"
+        "--no-pause",
+        "--json"
       ]
     },
     {
