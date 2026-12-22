@@ -77,3 +77,8 @@ def hash_file(
             if on_chunk is not None:
                 on_chunk(len(chunk))
     return digest.digest()
+
+
+def sha256_file(path: Path) -> str:
+    """Stream a file and return its lowercase SHA-256 fingerprint."""
+    return hash_file(path).hex()

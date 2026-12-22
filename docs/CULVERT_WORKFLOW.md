@@ -218,10 +218,12 @@ reference register with result/field links, run metadata and a data dictionary. 
 `solve`, `analyse` and `compare` write `scenario_manifest.json`; design, rating and uncertainty write
 `design_manifest.json`, `rating_manifest.json` and `uncertainty_manifest.json`, respectively. Each manifest
 contains the effective parsed project (including materialised events), its canonical JSON SHA-256,
-the execution selections, package/interpreter versions and exact output digests. The original project and optional
-event CSV are read once, recording their paths, SHA-256 and byte counts for the exact bytes parsed.
+the execution selections, package/interpreter versions and streamed SHA-256 fingerprints of the completed outputs.
+The original project and optional event CSV are read once, recording their paths, SHA-256 and byte counts for the
+exact bytes parsed.
 The effective project digest is distinct from the original file digests. The audit workbook validates its source
 JSON against the scenario manifest when present and includes the original input receipts.
+The effective project and design export use the same criteria fields and units, including null limits.
 Run Metadata shows supplied project source and notes. Inputs includes crossing and event notes,
 discharge, target and override information. Adopted Parameters lists effective Manning roughness,
 selection basis and supplied references. Notes are optional and do not affect hydraulic calculations.

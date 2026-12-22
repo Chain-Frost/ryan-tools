@@ -13,6 +13,10 @@ from math import expm1, isclose, isfinite
 from pathlib import Path
 from typing import cast
 
+from ...csv_safety import safe_cell as safe_cell  # noqa: PLC0414 - preserve the existing import
+from ...csv_safety import write_safe_csv
+from ...file_publication import staged_new_output
+from ...file_verification import sha256_file
 from ..regional_schema import COMPARISON_FIELDS, FLOW_FIELDS
 
 METHODS: tuple[str, ...] = ("FLAVELL_PILBARA_2000", "FLAVELL_PILBARA_2006")
@@ -280,12 +284,6 @@ def index_source(  # noqa: C901 - retain the benchmarked validation and calculat
     return catchments, indexed, held
 
 
-def safe_cell(value: object) -> object:
-    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
-        return "'" + value
-    return value
-
-
 def run_comparison(source: Path, output: Path) -> dict[str, int]:
     """Read one completed run and create a traceable, separate comparison; no overwrite."""
     if output.resolve().is_relative_to(source.resolve()):
@@ -315,33 +313,31 @@ def run_comparison(source: Path, output: Path) -> dict[str, int]:
                 input_sha256=manifest["input_sha256"],
             )
         rows.extend(group)
-    # The manifest is written last; a failed write cannot look like a completed run.
-    output.mkdir(parents=True, exist_ok=False)
-    csv_path = output / "pilbara_rffp_comparison.csv"
-    with csv_path.open("x", encoding="utf-8-sig", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=OUTPUT_FIELDS)
-        writer.writeheader()
-        writer.writerows({k: safe_cell(v) for k, v in row.items()} for row in rows)
-    counts = dict(Counter(str(row["comparison_status"]) for row in rows))
-    metadata = {
-        "comparison_version": "0.1.0-review",
-        "comparison": COMPARISON,
-        "source_workflow_version": manifest["workflow_version"],
-        "source_manifest_sha256": manifest_hash,
-        "source_output_hashes": manifest["outputs"],
-        "source_input_sha256": manifest["input_sha256"],
-        "source_allow_extrapolation": manifest["allow_extrapolation"],
-        "source_reference": SOURCE,
-        "workbook_reference": WORKBOOK,
-        "engineering_status": QA,
-        "units": "m3/s",
-        "source_row_number_basis": "CSV data records, one-based, header excluded",
-        "source_trace_key": ["catchment_id", "method"],
-        "rows": len(rows),
-        "status_counts": counts,
-        "outputs": {csv_path.name: digest(csv_path.read_bytes())},
-    }
-    with (output / "comparison_manifest.json").open("x", encoding="utf-8") as stream:
-        json.dump(metadata, stream, indent=2, allow_nan=False)
-        stream.write("\n")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with staged_new_output(output) as staged:
+        staged.mkdir()
+        csv_path = staged / "pilbara_rffp_comparison.csv"
+        write_safe_csv(csv_path, OUTPUT_FIELDS, rows)
+        counts = dict(Counter(str(row["comparison_status"]) for row in rows))
+        metadata = {
+            "comparison_version": "0.1.0-review",
+            "comparison": COMPARISON,
+            "source_workflow_version": manifest["workflow_version"],
+            "source_manifest_sha256": manifest_hash,
+            "source_output_hashes": manifest["outputs"],
+            "source_input_sha256": manifest["input_sha256"],
+            "source_allow_extrapolation": manifest["allow_extrapolation"],
+            "source_reference": SOURCE,
+            "workbook_reference": WORKBOOK,
+            "engineering_status": QA,
+            "units": "m3/s",
+            "source_row_number_basis": "CSV data records, one-based, header excluded",
+            "source_trace_key": ["catchment_id", "method"],
+            "rows": len(rows),
+            "status_counts": counts,
+            "outputs": {csv_path.name: sha256_file(csv_path)},
+        }
+        with (staged / "comparison_manifest.json").open("x", encoding="utf-8") as stream:
+            json.dump(metadata, stream, indent=2, allow_nan=False)
+            stream.write("\n")
     return counts

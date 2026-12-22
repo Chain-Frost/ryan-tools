@@ -11,6 +11,10 @@ from itertools import pairwise
 from math import isfinite
 from pathlib import Path
 
+from ...functions.csv_safety import safe_cell as _safe_cell
+from ...functions.csv_safety import write_safe_csv
+from ...functions.file_publication import staged_new_output
+from ...functions.file_verification import sha256_file as digest
 from ...functions.hydrology.regional_flow.methods import (
     ARIS,
     INPUT_FIELDS,
@@ -169,32 +173,18 @@ def parse_rffe_reviews(path: Path, request_ids: Mapping[str, str]) -> dict[tuple
 
 
 def safe_cell(value: object) -> object:
-    """Protect analyst-opened CSV against formula injection; numeric types stay numeric."""
-    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
-        try:
-            numeric = float(value)
-        except ValueError:
-            return "'" + value
-        return value if isfinite(numeric) else "'" + value
-    return value
+    """Use the signed numeric text policy for catchment coordinate cells."""
+    return _safe_cell(value, allow_signed_numeric_text=True)
 
 
 def write_rows(path: Path, fields: Iterable[str], rows: Iterable[Mapping[str, object]]) -> None:
-    with path.open("x", encoding="utf-8-sig", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(fields))
-        writer.writeheader()
-        for row in rows:
-            writer.writerow({k: safe_cell(v) for k, v in row.items()})
+    write_safe_csv(path, fields, rows, allow_signed_numeric_text=True)
 
 
 def write_json(path: Path, data: object) -> None:
     with path.open("x", encoding="utf-8") as stream:
         json.dump(data, stream, indent=2, allow_nan=False)
         stream.write("\n")
-
-
-def digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def run_workflow(  # noqa: C901 - retain the benchmarked workflow order
@@ -283,55 +273,56 @@ def run_workflow(  # noqa: C901 - retain the benchmarked workflow order
                     "request_id": request_ids.get(c.identifier, ""),
                 }
             )
-    output.mkdir(parents=True, exist_ok=False)
-    # Precompute all results before assembling the new directory; manifest last is the completion marker.
-    write_rows(output / "catchments.csv", INPUT_FIELDS, (c.values for c in catchments))
-    write_rows(output / "flow_comparison.csv", OUTPUT_FIELDS, rows)
-    write_rows(output / "input_catchments.csv", RFFE_FIELDS, requests)
-    write_rows(
-        output / "rffe_request_manifest.csv",
-        ("catchment_id", "request_id", "status", "reason"),
-        (
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with staged_new_output(output) as staged:
+        staged.mkdir()
+        write_rows(staged / "catchments.csv", INPUT_FIELDS, (c.values for c in catchments))
+        write_rows(staged / "flow_comparison.csv", OUTPUT_FIELDS, rows)
+        write_rows(staged / "input_catchments.csv", RFFE_FIELDS, requests)
+        write_rows(
+            staged / "rffe_request_manifest.csv",
+            ("catchment_id", "request_id", "status", "reason"),
+            (
+                {
+                    "catchment_id": c.identifier,
+                    "request_id": request_ids.get(c.identifier, ""),
+                    "status": "READY_FOR_REVIEW" if c.identifier in request_ids else "UNAVAILABLE",
+                    "reason": request_failures.get(c.identifier, ""),
+                }
+                for c in catchments
+            ),
+        )
+        write_rows(
+            staged / "rffe_review_template.csv",
+            RFFE_REVIEW_FIELDS,
+            (
+                {"catchment_id": c.identifier, "request_id": request_ids[c.identifier], "aep_percent": aep}
+                for c in catchments
+                if c.identifier in request_ids
+                for aep in NOMINAL_AEPS
+            ),
+        )
+        write_json(staged / "calculation_records.json", traces)
+        counts: dict[str, int] = {}
+        for row in rows:
+            status = str(row["status"])
+            counts[status] = counts.get(status, 0) + 1
+        write_json(
+            staged / "run_manifest.json",
             {
-                "catchment_id": c.identifier,
-                "request_id": request_ids.get(c.identifier, ""),
-                "status": "READY_FOR_REVIEW" if c.identifier in request_ids else "UNAVAILABLE",
-                "reason": request_failures.get(c.identifier, ""),
-            }
-            for c in catchments
-        ),
-    )
-    write_rows(
-        output / "rffe_review_template.csv",
-        RFFE_REVIEW_FIELDS,
-        (
-            {"catchment_id": c.identifier, "request_id": request_ids[c.identifier], "aep_percent": aep}
-            for c in catchments
-            if c.identifier in request_ids
-            for aep in NOMINAL_AEPS
-        ),
-    )
-    write_json(output / "calculation_records.json", traces)
-    counts: dict[str, int] = {}
-    for row in rows:
-        status = str(row["status"])
-        counts[status] = counts.get(status, 0) + 1
-    write_json(
-        output / "run_manifest.json",
-        {
-            "workflow_version": VERSION,
-            "utc": datetime.now(UTC).isoformat(),
-            "engineering_status": "experimental; no design acceptance",
-            "input_file": inputs.name,
-            "input_sha256": input_hash,
-            "rffe_import_sha256": digest(rffe_results) if rffe_results else None,
-            "allow_extrapolation": allow_extrapolation,
-            "catchments": len(catchments),
-            "rows": len(rows),
-            "status_counts": counts,
-            "outputs": {p.name: digest(p) for p in sorted(output.iterdir())},
-            "source_reference": SOURCE,
-            "probability_note": "nominal comparison labels are not exact common AEPs",
-        },
-    )
+                "workflow_version": VERSION,
+                "utc": datetime.now(UTC).isoformat(),
+                "engineering_status": "experimental; no design acceptance",
+                "input_file": inputs.name,
+                "input_sha256": input_hash,
+                "rffe_import_sha256": digest(rffe_results) if rffe_results else None,
+                "allow_extrapolation": allow_extrapolation,
+                "catchments": len(catchments),
+                "rows": len(rows),
+                "status_counts": counts,
+                "outputs": {p.name: digest(p) for p in sorted(staged.iterdir())},
+                "source_reference": SOURCE,
+                "probability_note": "nominal comparison labels are not exact common AEPs",
+            },
+        )
     return counts

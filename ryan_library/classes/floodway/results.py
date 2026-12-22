@@ -1,8 +1,8 @@
 """Typed result models for floodway hydraulic-demand and envelope assessment."""
 
 from dataclasses import dataclass
-from math import isfinite
 
+from ...functions.numeric_validation import finite_float, nonnegative_float
 from .models import (
     FloodwayApplicabilityStatus,
     FloodwayAssessmentLayer,
@@ -13,26 +13,10 @@ from .models import (
 from .protection import Hec23OvertoppingRiprapResult, MrwaRockSlopeProtectionResult
 
 
-def _finite(value: float, name: str) -> float:
-    result = float(value)
-    if not isfinite(result):
-        msg = f"{name} must be finite."
-        raise ValueError(msg)
-    return result
-
-
-def _nonnegative(value: float, name: str) -> float:
-    result = _finite(value, name)
-    if result < 0.0:
-        msg = f"{name} must be non-negative."
-        raise ValueError(msg)
-    return result
-
-
 def _aep(value: float | None) -> float | None:
     if value is None:
         return None
-    result = _nonnegative(value, "aep_percent")
+    result = nonnegative_float(value, "aep_percent")
     if result > 100.0:
         msg = "aep_percent must not exceed 100."
         raise ValueError(msg)
@@ -67,7 +51,7 @@ class MrwaSurfaceVelocityResult:
             "adopted_velocity",
         ):
             value = getattr(self, name)
-            object.__setattr__(self, name, _nonnegative(value, name))
+            object.__setattr__(self, name, nonnegative_float(value, name))
         if self.roughness <= 0.0:
             msg = "roughness must be strictly positive."
             raise ValueError(msg)
@@ -75,12 +59,12 @@ class MrwaSurfaceVelocityResult:
             object.__setattr__(
                 self,
                 "maximum_attainable_velocity",
-                _nonnegative(self.maximum_attainable_velocity, "maximum_attainable_velocity"),
+                nonnegative_float(self.maximum_attainable_velocity, "maximum_attainable_velocity"),
             )
         if self.coefficient_k is not None:
-            object.__setattr__(self, "coefficient_k", _nonnegative(self.coefficient_k, "coefficient_k"))
+            object.__setattr__(self, "coefficient_k", nonnegative_float(self.coefficient_k, "coefficient_k"))
         if self.total_head is not None:
-            object.__setattr__(self, "total_head", _nonnegative(self.total_head, "total_head"))
+            object.__setattr__(self, "total_head", nonnegative_float(self.total_head, "total_head"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,13 +79,13 @@ class MrwaSubmergedPavementVelocityResult:
     source_id: str = "MRWA-FLOODWAY-DESIGN-GUIDE-2006-SUBMERGED-Q-OVER-D"
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "unit_discharge", _nonnegative(self.unit_discharge, "unit_discharge"))
-        depth = _nonnegative(self.downstream_depth, "downstream_depth")
+        object.__setattr__(self, "unit_discharge", nonnegative_float(self.unit_discharge, "unit_discharge"))
+        depth = nonnegative_float(self.downstream_depth, "downstream_depth")
         if depth <= 0.0:
             msg = "downstream_depth must be strictly positive."
             raise ValueError(msg)
         object.__setattr__(self, "downstream_depth", depth)
-        object.__setattr__(self, "velocity", _nonnegative(self.velocity, "velocity"))
+        object.__setattr__(self, "velocity", nonnegative_float(self.velocity, "velocity"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,15 +107,17 @@ class FloodwayZoneDemand:
 
     def __post_init__(self) -> None:
         for name in ("unit_discharge", "velocity", "dynamic_pressure_pa", "momentum_flux_per_width_npm"):
-            object.__setattr__(self, name, _nonnegative(getattr(self, name), name))
+            object.__setattr__(self, name, nonnegative_float(getattr(self, name), name))
         if self.specific_energy_m is not None:
-            object.__setattr__(self, "specific_energy_m", _nonnegative(self.specific_energy_m, "specific_energy_m"))
+            object.__setattr__(
+                self, "specific_energy_m", nonnegative_float(self.specific_energy_m, "specific_energy_m")
+            )
         if self.velocity_head_m is not None:
-            object.__setattr__(self, "velocity_head_m", _nonnegative(self.velocity_head_m, "velocity_head_m"))
+            object.__setattr__(self, "velocity_head_m", nonnegative_float(self.velocity_head_m, "velocity_head_m"))
         if self.depth_m is not None:
-            object.__setattr__(self, "depth_m", _nonnegative(self.depth_m, "depth_m"))
+            object.__setattr__(self, "depth_m", nonnegative_float(self.depth_m, "depth_m"))
         if self.froude_number is not None:
-            object.__setattr__(self, "froude_number", _nonnegative(self.froude_number, "froude_number"))
+            object.__setattr__(self, "froude_number", nonnegative_float(self.froude_number, "froude_number"))
         object.__setattr__(self, "source_id", self.source_id.strip())
 
 
@@ -162,22 +148,24 @@ class GoverningFloodwayDemand:
             raise ValueError(msg)
         object.__setattr__(self, "scenario_name", name)
         object.__setattr__(self, "aep_percent", _aep(self.aep_percent))
-        object.__setattr__(self, "integration_station", _finite(self.integration_station, "integration_station"))
+        object.__setattr__(self, "integration_station", finite_float(self.integration_station, "integration_station"))
         if self.total_discharge is not None:
-            object.__setattr__(self, "total_discharge", _nonnegative(self.total_discharge, "total_discharge"))
+            object.__setattr__(self, "total_discharge", nonnegative_float(self.total_discharge, "total_discharge"))
         if self.roadway_discharge is not None:
-            object.__setattr__(self, "roadway_discharge", _nonnegative(self.roadway_discharge, "roadway_discharge"))
+            object.__setattr__(
+                self, "roadway_discharge", nonnegative_float(self.roadway_discharge, "roadway_discharge")
+            )
         if self.headwater_elevation is not None:
             object.__setattr__(
                 self,
                 "headwater_elevation",
-                _finite(self.headwater_elevation, "headwater_elevation"),
+                finite_float(self.headwater_elevation, "headwater_elevation"),
             )
         if self.tailwater_elevation is not None:
             object.__setattr__(
                 self,
                 "tailwater_elevation",
-                _finite(self.tailwater_elevation, "tailwater_elevation"),
+                finite_float(self.tailwater_elevation, "tailwater_elevation"),
             )
         if self.assessment_applicability is None:
             object.__setattr__(self, "assessment_applicability", self.demand.applicability)
@@ -214,7 +202,7 @@ class FloodwayZoneAssessment:
             raise ValueError(msg)
         object.__setattr__(self, "scenario_name", name)
         object.__setattr__(self, "aep_percent", _aep(self.aep_percent))
-        object.__setattr__(self, "integration_station", _finite(self.integration_station, "integration_station"))
+        object.__setattr__(self, "integration_station", finite_float(self.integration_station, "integration_station"))
         object.__setattr__(self, "message", self.message.strip())
 
 

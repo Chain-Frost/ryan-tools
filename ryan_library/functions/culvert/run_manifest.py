@@ -12,6 +12,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import cast
 
 from ...classes.culvert.project import CulvertProject
+from ..file_verification import sha256_file
 from ..versioning import get_tools_version
 from .config import project_record
 
@@ -105,11 +106,7 @@ def verified_run_manifest(
         raise ValueError(msg)
     for name in expected:
         target = source.with_name(name)
-        if (
-            target.is_symlink()
-            or not target.is_file()
-            or hashlib.sha256(target.read_bytes()).hexdigest() != outputs[name]
-        ):
+        if target.is_symlink() or not target.is_file() or sha256_file(target) != outputs[name]:
             msg = f"Missing or changed {workflow} output: {name}"
             raise ValueError(msg)
     return manifest, hashlib.sha256(raw).hexdigest()
@@ -150,7 +147,7 @@ def write_run_manifest(
 ) -> Path:
     """Bind original inputs, effective project, execution selections and outputs."""
     config = project_record(project)
-    outputs = {name: hashlib.sha256((output_directory / name).read_bytes()).hexdigest() for name in output_names}
+    outputs = {name: sha256_file(output_directory / name) for name in output_names}
     manifest: dict[str, object] = {
         "manifest_version": 1,
         "status": "outputs_written",
