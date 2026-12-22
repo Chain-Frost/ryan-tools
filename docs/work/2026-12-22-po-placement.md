@@ -2,12 +2,12 @@
 
 | Field | Value |
 | --- | --- |
-| Status | In review, synthetic software qualification only |
+| Status | Experimental, synthetic software qualification only |
 | Owner | Unassigned |
 | Created and updated | 2026-12-22 |
 | Next review | 2026-12-29 |
-| Delivery | Trial branch `trial/imp99-coarse-po-20261222` from `0f25b78c` for [IMP #99](https://github.com/phantom-branch/improvement-opportunities/issues/99) and [initialiser #312](https://github.com/Chain-Frost/ryan-tools/issues/312) |
-| Next action | Review hosted checks and reconcile with any independent local WP1 evidence before promotion. Obtain permission and project inputs for WP4 separately. |
+| Delivery | PR #508 and follow-up signed section screening for [IMP #99](https://github.com/phantom-branch/improvement-opportunities/issues/99) and [initialiser #312](https://github.com/Chain-Frost/ryan-tools/issues/312) |
+| Next action | Reconcile with any independent local WP1 evidence before promotion. Obtain permission and project inputs for WP4 separately. |
 
 ## Reader and workflow evidence
 

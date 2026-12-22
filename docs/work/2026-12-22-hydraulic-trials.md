@@ -2,12 +2,12 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Experimental software, synthetic and tutorial evidence, ready for review |
+| Status | Experimental software, synthetic and tutorial evidence |
 | Owner | Unassigned |
 | Created and updated | 2026-12-22 |
 | Next review | 2026-12-29 |
-| Git delivery | Branch `trial/hydraulic-review-20261222` from `0f25b78c`, for PR review |
-| Next step | Check hosted Windows results. Compare selected thresholds, datums and flagged locations against an authorised project before operational adoption. |
+| Git delivery | PR #507 via #508, followed by experimental PO caching and anomaly screening |
+| Next step | Validate project results under [#509](https://github.com/Chain-Frost/ryan-tools/issues/509) and native cache behaviour under [#510](https://github.com/Chain-Frost/ryan-tools/issues/510). |
 
 ## Reproduce the worked project
 
@@ -20,6 +20,9 @@ These are format controls on a shared site, not outputs from one continuous solv
 python -m repo-scripts.benchmarks.make_hydraulic_trial demo
 $tools = "ryan-scripts/TUFLOW-python"
 python "$tools/po_and_timeseries/review_flood_waves.py" --po demo/pulse_PO.csv --output demo/waves.json --threshold 2 --max-gap-h 1 --rate-limit 3 --reference A --no-pause
+python "$tools/po_and_timeseries/review_flood_waves.py" --po demo/alternating_PO.csv --output demo/reversals.json --threshold 2 --max-gap-h 1 --rate-limit 3 --min-reversals 2 --cache-dir demo/cache --no-pause
+python "$tools/raster_processing/review_hydraulic_grids.py" --inputs demo/checker.tif --mode checkerboard --limit 1 --unit m --output-folder demo/checks
+python "$tools/raster_processing/review_hydraulic_grids.py" --inputs demo/h60.tif --mode gradient --limit 0.1 --unit m --output-folder demo/gradients
 python "$tools/raster_processing/review_hydraulic_grids.py" --inputs demo/h30.tif demo/h60.tif --minutes 30 60 --mode duration --limit 0.1 --unit m --output-folder demo/durations
 python "$tools/raster_processing/review_hydraulic_grids.py" --inputs demo/h60.tif --mode extrema --limit 0.5 --unit m --output-folder demo/extremes
 python "$tools/raster_processing/review_hydraulic_grids.py" --inputs demo/h30.tif demo/h60.tif --mode difference --limit 0.2 --unit m --output-folder demo/changes
@@ -46,6 +49,31 @@ interpreting lags as travel times. Exit 2 indicates rejected stations, 1 a faile
 review, including any rate flags. On the Module 09 tutorial 01p 2hr run, Flow above 1 starts at about
 0.684008 h. The peak is 93.4108 at 1.116667 h and the final crossing is unobserved.
 
+With `--min-reversals 2`, three consecutive slopes of +4, −4, +4 each exceed the rate limit of 3
+in magnitude. This gives one episode with two reversals. An isolated peak has only one reversal.
+A flat or slower step ends the sequence. Check output frequency, structure operations and boundary
+conditions before interpreting repeated reversals. Omit the setting or use `--no-oscillations` to disable it.
+
+### Optional PO measurement cache
+
+Repeat the alternating example with a **new** JSON output path. The cache receipt should change from
+`populated` to `hit`. The cache stores the parsed timestamps and selected measurement in Parquet.
+It recomputes every threshold, reference comparison and anomaly on each review. Changing source bytes,
+measurement or cache version selects another entry. Each hit still reads the CSV to verify its digest.
+Use a trusted private directory on local disk. Use `--no-cache` to override configured caching.
+A `bypassed` receipt explains fallback to CSV. Corrupt entries stay in place for inspection.
+There is no automatic eviction. Remove obsolete entries only when no process is using them.
+
+A local replay of 43 tutorial PO files compared direct, first-use and repeat reviews at threshold zero
+and rate limit 1 with the largest observed time step allowed per series group. All 125 measurement
+groups matched, including 167 valid series (142,547 samples) and four rejected bridge levels with
+missing data. These settings test parity only.
+
+The 24-file WP11 benchmark on Linux CPython 3.12 measured a complete review of all 12 discharge
+locations per file. Three direct passes had a median of 2.72 s. Populating the cache took 7.39 s
+and three repeat passes had a median of 1.28 s. All station reports matched. This small local trial
+favours reuse across multiple analyses. Disk, CPU load and network storage can change that trade-off.
+
 ### Grid review and QGIS
 
 Each new directory contains a multiband GeoTIFF with source paths, limits, units, minutes and band
@@ -60,6 +88,14 @@ No interpolation or automatic reprojection occurs. Zero complete cells fails the
 | duration | Winning minutes, first minus second, count within inclusive limit of first, valid input count | The two prepared duration surfaces tie at 44 cells. The shorter duration wins ties. The other 37 cells select 60 minutes. |
 | difference | Second minus first, absolute difference strictly above limit, valid input count | 36 changes of 0.25 m and one of 2 m exceed 0.2 m. |
 | extrema | Signed distance outside the four cardinal neighbours' range, absolute contrast strictly above limit | 49 interior cells have full support. Only the 2 m spike exceeds 0.5 m. |
+| checkerboard | Diagonal separation, strict flag | The two elevated diagonal cells in checker.tif give one 2 m separation above 1 m. |
+| gradient | Maximum absolute gradient, strict flag, signed column and row gradients | Four edges around the 2 m spike exceed 0.1 m/m. The 0.25 m step over 10 m does not. |
+
+Both new modes also write `flags.gpkg` for inspection over the source raster. Checkerboard polygons cover
+complete 2 × 2 blocks, keyed to the upper-left cell. Both values on one diagonal must exceed both
+on the other by more than the limit. Gradient lines join adjacent cell centres along increasing column
+or row indices. Each valid edge is tested once with its own projected length in metres. A single cell
+can contribute two flagged edges. Review structures and abrupt terrain before attributing a flag to instability.
 
 Feed duration mode one already calculated statistic or representative surface per duration from a single
 cohort in increasing order. The existing raster ensemble workflow owns TP selection and source provenance.
@@ -83,7 +119,7 @@ calculation APIs. The wrappers are repository trials, excluded from MCP and the 
 | EXP-01 to 04, 06, 09, 10 | The worked project covers generation, profiles, sampled low points, duration margins, paired changes and local anomaly checks. No alignment is inferred from terrain. |
 | EXP-05 | Scenario setup remains with the model owner. The runner already executes configured events. No TCF edits, sampling layer or additional runner. |
 | EXP-07 | Reused existing circular and rectangular candidate generators and the design orchestrator. Existing tests verify feasible ranking, failures and all-scenario criteria. Further design work needs actual candidate constraints. |
-| EXP-08 | Local Linux CPython 3.12.16, pandas 2.2.3, PyArrow 27.0.0, DuckDB 2.0.1. WP11 generated 24 files (7,332,202 bytes), 12 locations and 721 times each. The Q-only Zstandard Parquet table used 521,702 bytes. Build 0.881 s. Five-query medians for one location's peaks were 1.392 s with full CSV validation, 0.010 s with projected Parquet and 0.008 s with DuckDB reading that Parquet. All 24 peaks matched. The CSV contains three quantities. This measures a reuse workflow, not a pure format comparison. Keep DuckDB optional. Test cache invalidation, shared paths and larger projects before persistence. |
+| EXP-08 | Local Linux CPython 3.12.16, pandas 2.2.3, PyArrow 27.0.0, DuckDB 2.0.1. WP11 generated 24 files (7,332,202 bytes), 12 locations and 721 times each. The Q-only Zstandard Parquet table used 521,702 bytes. Build 0.881 s. Five-query medians for one location's peaks were 1.392 s with full CSV validation, 0.010 s with projected Parquet and 0.008 s with DuckDB reading that Parquet. All 24 peaks matched. The CSV contains three quantities. This measures a reuse workflow, not a pure format comparison. Keep DuckDB optional. The separate full-review benchmark includes cache validation and analysis. |
 | EXP-11 and 21 | Four sampled crest levels and two events support a first modelled inundation class. SciPy shortest paths gave a 7-unit detour and one hour of isolation. Real work needs a connected road graph and reviewed closure rules. |
 | EXP-12 and 18 | Two 1 km² cells with a 30-minute shift preserve 13 mm excess each. PyRORB conservative interval flux plus end storage reconciles 26,000 m³. Deliberate last-interval removal exposes the missing volume. No native hydraulic run or general storm transposition is implied. |
 | EXP-13 | Coarse search plus local refinement examined 378 of 800 duration groups, each with ten TPs. All 20 smooth maxima were found but only 6 of 20 with narrow secondary peaks. Retain complete ensembles. |

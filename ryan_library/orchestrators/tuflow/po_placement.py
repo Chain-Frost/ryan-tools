@@ -4,7 +4,7 @@ import csv
 import json
 import re
 from collections import Counter
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import asdict, dataclass, replace
 from functools import partial
@@ -29,7 +29,10 @@ from .po_placement_config import LayerSource, PoPlacementConfig
 StationKey = tuple[str, str]
 Properties = dict[str, str | float | int | None]
 _REGISTER_FIELDS = ("channel_id", "station_id", "label")
-_NATIVE_FIELDS = {"Type": "str:20", "Label": "str:30", "Comment": "str:250"}
+_COMMENT_WIDTH = 250
+_NATIVE_FIELDS = {"Type": "str:20", "Label": "str:30", "Comment": f"str:{_COMMENT_WIDTH}"}
+_COMMENT_SEPARATOR = " / "
+_REVIEW_COMMENT_PREFIX = "REVIEW REQUIRED | "
 _QA_FIELDS = {
     "channel_id": "str",
     "station_id": "str",
@@ -50,6 +53,10 @@ _QA_FIELDS = {
     "crossing_wet": "int",
     "crossing_cells": "int",
     "crossing_wet_cells": "int",
+    "crossing_directional": "int",
+    "crossing_reverse": "int",
+    "crossing_oblique": "int",
+    "crossing_net_normal_fraction": "float",
     "coverage": "float",
     "coherence": "float",
     "min_depth_m": "float",
@@ -195,20 +202,9 @@ def _label(value: object, context: str) -> str:
     return label
 
 
-def _label_inputs(config: PoPlacementConfig) -> tuple[dict[StationKey, str], set[str]]:
-    existing: dict[str, str] = {}
-    for source in config.existing_po:
-        with _open_source(source, ("Label",)) as layer:
-            for index, feature in enumerate(layer, start=1):
-                context = f"{source.path} >> {source.layer}, input row {index}"
-                label = _label(feature.properties["Label"], context)
-                key = label.casefold()
-                if key in existing:
-                    msg = f"Conflicting existing PO labels {existing[key]!r} and {label!r} in {context}"
-                    raise ValueError(msg)
-                existing[key] = label
+def _prior_labels(config: PoPlacementConfig) -> tuple[dict[StationKey, str], dict[str, StationKey]]:
     register: dict[StationKey, str] = {}
-    mapped: dict[str, str] = {}
+    mapped: dict[str, StationKey] = {}
     if config.prior_register is not None:
         with config.prior_register.open(newline="", encoding="utf-8-sig") as stream:
             reader = csv.DictReader(stream)
@@ -226,20 +222,48 @@ def _label_inputs(config: PoPlacementConfig) -> tuple[dict[StationKey, str], set
                 )
                 label = _label(row["label"], context)
                 key = label.casefold()
-                if station in register or key in mapped or (key in existing and existing[key] != label):
+                if station in register or key in mapped:
                     msg = f"Conflicting historical PO station or label {station}: {label!r} in {context}"
                     raise ValueError(msg)
                 register[station] = label
-                mapped[key] = label
-    return register, set(existing.values()) | set(mapped.values())
+                mapped[key] = station
+    return register, mapped
 
 
-def _allocate_labels(
-    placements: dict[StationKey, Placement], prefix: str, register: dict[StationKey, str], reserved: set[str]
-) -> tuple[SiteResult, ...]:
+def _label_inputs(config: PoPlacementConfig) -> tuple[dict[StationKey, str], set[int]]:
+    register, mapped = _prior_labels(config)
+    existing: dict[str, str] = {}
+    for source in config.existing_po:
+        with _open_source(source, ("Label",)) as layer:
+            for index, feature in enumerate(layer, start=1):
+                context = f"{source.path} >> {source.layer}, input row {index}"
+                label = _label(feature.properties["Label"], context)
+                key = label.casefold()
+                if key in existing:
+                    msg = f"Conflicting existing PO labels {existing[key]!r} and {label!r} in {context}"
+                    raise ValueError(msg)
+                station = mapped.get(key)
+                if station is not None:
+                    comment = feature.properties.get("Comment")
+                    if (
+                        label != register[station]
+                        or feature.properties.get("Type") != "Q_"
+                        or feature.geometry is None
+                        or shape(feature.geometry).geom_type != "LineString"
+                        or not isinstance(comment, str)
+                        or len(comment) >= _COMMENT_WIDTH
+                        or tuple(comment.removeprefix(_REVIEW_COMMENT_PREFIX).split(_COMMENT_SEPARATOR)) != station
+                    ):
+                        msg = f"Conflicting historical PO label {label!r} for station {station}: {context}"
+                        raise ValueError(msg)
+                existing[key] = label
+    return register, _reserve_project_ids(set(existing.values()) | set(register.values()))
+
+
+def _reserve_project_ids(labels: Iterable[str]) -> set[int]:
     pattern = re.compile(r"[A-Z0-9]{4}_([0-9]+)", re.IGNORECASE | re.ASCII)
     reserved_ids: dict[int, str] = {}
-    for label in sorted(reserved):
+    for label in sorted(labels):
         match = pattern.fullmatch(label)
         if match is not None:
             number = int(match[1])
@@ -247,6 +271,12 @@ def _allocate_labels(
                 msg = f"Conflicting or invalid project-wide numeric PO ID in {label!r}"
                 raise ValueError(msg)
             reserved_ids[number] = label
+    return set(reserved_ids)
+
+
+def _allocate_labels(
+    placements: dict[StationKey, Placement], prefix: str, register: dict[StationKey, str], reserved_ids: set[int]
+) -> tuple[SiteResult, ...]:
     results: list[SiteResult] = []
     next_number = 1
     for key, placement in sorted(placements.items()):
@@ -326,6 +356,10 @@ def _qa_properties(result: SiteResult, config: PoPlacementConfig, reader: PoDire
         "crossing_wet": geometry.crossing_wet,
         "crossing_cells": geometry.crossing_cells,
         "crossing_wet_cells": geometry.crossing_wet_cells,
+        "crossing_directional": geometry.crossing_directional,
+        "crossing_reverse": geometry.crossing_reverse,
+        "crossing_oblique": geometry.crossing_oblique,
+        "crossing_net_normal_fraction": geometry.crossing_net_normal_fraction,
         "coverage": support.coverage,
         "coherence": support.coherence,
         "min_depth_m": config.criteria.min_depth_m,
@@ -357,13 +391,13 @@ def _write_candidate(path: Path, config: PoPlacementConfig, results: tuple[SiteR
             if line is None:
                 msg = f"Missing candidate line for {label}"
                 raise ValueError(msg)
-            comment = f"{result.key[0]} / {result.key[1]}"
+            comment = _COMMENT_SEPARATOR.join(result.key)
             if result.geometry.outcome == "review_required":
-                comment = f"REVIEW REQUIRED | {comment}"
+                comment = f"{_REVIEW_COMMENT_PREFIX}{comment}"
             layer.write(
                 {
                     "geometry": mapping(line),
-                    "properties": {"Type": "Q_", "Label": label, "Comment": comment[:250]},
+                    "properties": {"Type": "Q_", "Label": label, "Comment": comment[:_COMMENT_WIDTH]},
                 }
             )
     with fiona.open(path, mode="r", layer=config.output_layer) as layer:
@@ -539,7 +573,7 @@ def run_po_placement(
         input_paths.append(config.prior_register)
     input_paths = list(dict.fromkeys(input_paths))
     snapshot = [_provenance(path) for path in input_paths]
-    register, reserved = _label_inputs(config)
+    register, reserved_ids = _label_inputs(config)
     with _open_reader(config) as reader:
         if (
             not config.confirm_result_si
@@ -549,7 +583,7 @@ def run_po_placement(
             msg = "The selected snapshot must match the confirmed project CRS, SI units and exact timestamp"
             raise ValueError(msg)
         placements = _analyse(config, reader)
-        results = _allocate_labels(placements, config.prefix, register, reserved)
+        results = _allocate_labels(placements, config.prefix, register, reserved_ids)
         if [_provenance(path) for path in input_paths] != snapshot:
             msg = "An input changed during analysis. Retry with stable copies of the completed run and GIS."
             raise ValueError(msg)

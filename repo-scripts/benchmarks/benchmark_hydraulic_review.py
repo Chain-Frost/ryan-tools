@@ -17,6 +17,7 @@ from typing import Any
 import pandas as pd
 
 from ryan_library.functions.ensemble_statistics import summarise_ensemble
+from ryan_library.functions.tuflow.flood_wave import WaveReview, review_po_wave_report
 from ryan_library.functions.tuflow.po_timeseries_checks import read_po_measurement
 
 ROOT = Path(__file__).absolute().parents[2] / "tests/test_data"
@@ -85,6 +86,43 @@ def _read_sources(paths: list[Path]) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True)
 
 
+def _wave_pass(paths: list[Path], directory: Path | None) -> tuple[float, list[WaveReview]]:
+    start = perf_counter()
+    reports = [
+        review_po_wave_report(
+            path,
+            measurement="Q",
+            threshold=1,
+            reference="L001",
+            max_gap_h=0.017,
+            rate_limit=10,
+            min_reversals=2,
+            cache_dir=directory,
+        )
+        for path in paths
+    ]
+    return perf_counter() - start, reports
+
+
+def _wave_trial(paths: list[Path], directory: Path) -> dict[str, float]:
+    """Time complete flood-wave reviews, including source checks on every cache hit."""
+    uncached, baseline = _wave_pass(paths, None)
+    timings: dict[str, list[float]] = {"direct": [uncached], "populated": [], "hit": []}
+    for phase in ("populated", "hit", "direct", "hit", "direct", "hit"):
+        elapsed, reports = _wave_pass(paths, None if phase == "direct" else directory)
+        for original, report in zip(baseline, reports, strict=True):
+            status = "direct" if report.cache is None else report.cache["status"]
+            if (
+                status != phase
+                or original.stations != report.stations
+                or any(station.error for station in report.stations)
+            ):
+                msg = f"Unexpected wave review for {phase}, actual cache status {status}"
+                raise ValueError(msg)
+        timings[phase].append(elapsed)
+    return {f"wave_{key}_s": median(values) for key, values in timings.items()}
+
+
 def cache_trial(root: Path) -> dict[str, float]:
     """Use WP11 generator, selected discharge peaks and an independent shared query."""
     writer = import_module("repo-scripts.benchmarks.benchmark_po_workload").write_po_csv
@@ -128,6 +166,7 @@ def cache_trial(root: Path) -> dict[str, float]:
                 msg = f"Peak mismatch in {name}"
                 raise ValueError(msg)
         results[name + "_median_s"] = median(times)
+    results.update(_wave_trial(paths, root / "measurements"))
     return results
 
 

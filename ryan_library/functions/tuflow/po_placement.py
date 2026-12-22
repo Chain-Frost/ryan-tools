@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
-from math import atan2, ceil, cos, degrees, floor, fsum, hypot, isfinite, pi, sin
+from math import atan2, ceil, copysign, cos, degrees, floor, fsum, hypot, isfinite, pi, sin
 from typing import Literal, cast
 
 from shapely.geometry import GeometryCollection, LineString, MultiLineString, MultiPolygon, Point, Polygon
@@ -100,6 +100,10 @@ class Placement:
     crossing_wet: int = 0
     crossing_cells: int = 0
     crossing_wet_cells: int = 0
+    crossing_directional: int = 0
+    crossing_reverse: int = 0
+    crossing_oblique: int = 0
+    crossing_net_normal_fraction: float | None = None
 
 
 def _valid_point(station: BaseGeometry | None) -> bool:
@@ -253,52 +257,95 @@ def check_line_orientation(line: LineString, east: float, north: float) -> tuple
 
 def _screen_crossing(
     line: LineString,
-    anchor: Point,
     criteria: SamplingCriteria,
     sample: VectorSampler,
     support_id: SupportLocator,
     result: Placement,
 ) -> Placement:
-    count = max(3, ceil(line.length / criteria.spacing_m))
-    bank_probes = (0.5 / count, (count - 0.5) / count)
-    fractions = {(index + 0.5) / count for index in range(count)}
-    fractions.add(line.project(anchor, normalized=True))
-    probe_status: dict[float, bool | None] = {}
+    length = line.length
+    count = max(3, ceil(length / (criteria.cell_size_m / 2)))
+    start, end = line.coords[0], line.coords[-1]
+    normal_east, normal_north = (start[1] - end[1]) / length, (end[0] - start[0]) / length
+    wet_flags: list[bool | None] = []
     cells: set[int] = set()
     wet_cells: set[int] = set()
-    for fraction in sorted(fractions):
-        point = line.interpolate(fraction, normalized=True)
+    normal_components: list[float] = []
+    reverse = oblique = 0
+    for index in range(count):
+        point = line.interpolate((index + 0.5) / count, normalized=True)
         cell = support_id(point.x, point.y)
         value = _usable_sample(sample(point.x, point.y)) if cell is not None else None
-        wet = value[2] > criteria.min_depth_m if value is not None else None
-        probe_status[fraction] = wet
-        if cell is not None and value is not None:
-            cells.add(cell)
-            if wet:
-                wet_cells.add(cell)
-    wet_flags = list(probe_status.values())
-    valid = len(wet_flags) - wet_flags.count(None)
-    wet = wet_flags.count(True)
+        if cell is None or value is None:
+            wet_flags.append(None)
+            continue
+        east, north, depth = value
+        cells.add(cell)
+        wet = depth > criteria.min_depth_m
+        wet_flags.append(wet)
+        if not wet:
+            continue
+        wet_cells.add(cell)
+        magnitude = hypot(east, north)
+        if not isfinite(magnitude) or magnitude <= criteria.min_vector_magnitude:
+            continue
+        alignment = normal_east * (east / magnitude) + normal_north * (north / magnitude)
+        # Suppress roundoff for exact tangent and parallel alignments.
+        if abs(alignment) <= 1e-12:
+            alignment = 0.0
+        elif abs(alignment) >= 1.0 - 1e-12:
+            alignment = copysign(1.0, alignment)
+        reverse += int(alignment < 0)
+        oblique += int(0 <= alignment < criteria.min_coherence)
+        normal_components.append(magnitude * alignment)
+
+    scale = max(map(abs, normal_components), default=0.0)
+    net_normal_fraction = None
+    if scale:
+        scaled_components = [component / scale for component in normal_components]
+        net_normal_fraction = fsum(scaled_components) / fsum(map(abs, scaled_components))
+    crossing = replace(
+        result,
+        crossing_positions=count,
+        crossing_valid=count - wet_flags.count(None),
+        crossing_wet=wet_flags.count(True),
+        crossing_cells=len(cells),
+        crossing_wet_cells=len(wet_cells),
+        crossing_directional=len(normal_components),
+        crossing_reverse=reverse,
+        crossing_oblique=oblique,
+        crossing_net_normal_fraction=net_normal_fraction,
+    )
+    warnings = _crossing_warnings(wet_flags, criteria, crossing)
+    return replace(crossing, outcome="review_required" if warnings else "accepted", warnings=warnings)
+
+
+def _crossing_warnings(wet_flags: list[bool | None], criteria: SamplingCriteria, result: Placement) -> tuple[str, ...]:
     warnings = result.warnings
-    if valid / len(wet_flags) < criteria.min_coverage or any(probe_status[probe] is None for probe in bank_probes):
+    if result.crossing_valid < result.crossing_positions:
         warnings += ("incomplete_crossing_hydraulic_coverage",)
-    if len(wet_cells) < criteria.min_crossing_cells:
+    if wet_flags[0] is False or wet_flags[-1] is False:
+        warnings += ("dry_near_crossing_bank",)
+    if result.crossing_wet_cells < criteria.min_crossing_cells:
         warnings += ("under_resolved_wet_crossing_cells",)
-    if wet > 1:
+    if result.crossing_wet > 1:
         first = wet_flags.index(True)
         last = len(wet_flags) - 1 - wet_flags[::-1].index(True)
         if False in wet_flags[first + 1 : last]:
             warnings += ("separated_wet_paths_review_bypass",)
-    return replace(
-        result,
-        outcome="review_required" if warnings else "accepted",
-        warnings=warnings,
-        crossing_positions=len(fractions),
-        crossing_valid=valid,
-        crossing_wet=wet,
-        crossing_cells=len(cells),
-        crossing_wet_cells=len(wet_cells),
-    )
+    if result.crossing_directional < result.crossing_wet:
+        warnings += ("weak_directional_support_across_crossing",)
+    if result.crossing_reverse:
+        warnings += ("reversing_flow_across_crossing",)
+    if result.crossing_oblique:
+        warnings += ("oblique_flow_across_crossing",)
+    net_normal_fraction = result.crossing_net_normal_fraction
+    if (
+        net_normal_fraction is not None
+        and abs(net_normal_fraction) < criteria.min_coherence
+        and result.crossing_reverse
+    ):
+        warnings += ("opposing_flow_cancellation_across_crossing",)
+    return warnings
 
 
 def _geometry_warnings(
@@ -387,4 +434,4 @@ def place_section(
         perpendicular_dot=perpendicular,
         orientation_dot=orientation,
     )
-    return _screen_crossing(line, anchor, criteria, sample, support_id, resolved)
+    return _screen_crossing(line, criteria, sample, support_id, resolved)

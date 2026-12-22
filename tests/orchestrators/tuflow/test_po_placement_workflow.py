@@ -190,6 +190,9 @@ def test_multilayer_reprojection_readback_and_repeat(trial: PoPlacementConfig) -
         station_a, station_b = list(stations)
         assert station_a.properties["station_id"] == "A"
         assert station_a.properties["outcome"] == "accepted"
+        assert station_a.properties["crossing_directional"] == station_a.properties["crossing_positions"]
+        assert station_a.properties["crossing_reverse"] == station_a.properties["crossing_oblique"] == 0
+        assert station_a.properties["crossing_net_normal_fraction"] == pytest.approx(1)
         assert station_b.properties["reason"] == "station_outside_or_on_site_boundary"
         assert station_b.geometry is not None
     with fiona.open(qa, layer="directions") as directions:
@@ -199,7 +202,11 @@ def test_multilayer_reprojection_readback_and_repeat(trial: PoPlacementConfig) -
         run_po_placement(trial, write=True)
     repeated = run_po_placement(
         replace(
-            trial, prior_register=register, prefix="COPY", output_directory=trial.output_directory.with_name("repeat")
+            trial,
+            prior_register=register,
+            existing_po=(*trial.existing_po, LayerSource(candidate, trial.output_layer)),
+            prefix="COPY",
+            output_directory=trial.output_directory.with_name("repeat"),
         ),
         write=True,
     )
@@ -211,11 +218,54 @@ def test_above_999_and_retired_ids(trial: PoPlacementConfig) -> None:
     with prior.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
         writer.writerow(("channel_id", "station_id", "label"))
-        writer.writerows(("retired", number, f"PARA_{number:03d}") for number in range(1, 1000))
+        writer.writerows(("retired", number, f"PARA_{number:03d}") for number in range(2, 1000))
     report = run_po_placement(replace(trial, prior_register=prior), write=True)
     _, _, register, _ = _require_outputs(report)
     assert report.results[0].label == "PARA_1000"
-    assert "retired,1,PARA_001" in register.read_text(encoding="utf-8")
+    assert "retired,2,PARA_002" in register.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        ("PARA_001", "Conflicting historical PO label"),
+        ("para_001", "Conflicting historical PO label"),
+        ("COPY_1", "Conflicting or invalid project-wide numeric PO ID"),
+    ],
+)
+def test_existing_label_collisions_abort_before_analysis(
+    trial: PoPlacementConfig, monkeypatch: pytest.MonkeyPatch, label: str, expected: str
+) -> None:
+    prior = trial.configuration.with_name("prior.csv")
+    prior.write_text(f"channel_id,station_id,label\nreach,A,{label}\n", encoding="utf-8")
+
+    def broken_reader(_config: PoPlacementConfig) -> None:
+        pytest.fail("Invalid reservations should be detected before the hydraulic reader is opened")
+
+    monkeypatch.setattr(po_placement, "_open_reader", broken_reader)
+    with pytest.raises(ValueError, match=expected):
+        run_po_placement(replace(trial, prior_register=prior), write=True)
+    assert not trial.output_directory.exists()
+
+
+def test_existing_candidate_for_another_station_cannot_claim_a_prior_label(trial: PoPlacementConfig) -> None:
+    prior = trial.configuration.with_name("prior.csv")
+    prior.write_text("channel_id,station_id,label\nreach,A,PARA_002\n", encoding="utf-8")
+    _layer(
+        trial.channels.path,
+        "other_candidates",
+        "LineString",
+        {"Type": "str:20", "Label": "str:30", "Comment": "str:250"},
+        [(LineString([(0, 1), (2, 1)]), {"Type": "Q_", "Label": "PARA_002", "Comment": "reach / B"})],
+    )
+    conflicting = replace(
+        trial,
+        existing_po=(*trial.existing_po, LayerSource(trial.channels.path, "other_candidates")),
+        prior_register=prior,
+    )
+    with pytest.raises(ValueError, match="Conflicting historical PO label"):
+        run_po_placement(conflicting, write=True)
+    assert not trial.output_directory.exists()
 
 
 def test_duplicate_ids_and_case_insensitive_existing_collisions(trial: PoPlacementConfig) -> None:
