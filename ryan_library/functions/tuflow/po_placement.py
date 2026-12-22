@@ -1,0 +1,390 @@
+"""Place TUFLOW flow PO sections from signed vectors and reporting extents."""
+
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from dataclasses import dataclass, replace
+from math import atan2, ceil, cos, degrees, floor, fsum, hypot, isfinite, pi, sin
+from typing import Literal, cast
+
+from shapely.geometry import GeometryCollection, LineString, MultiLineString, MultiPolygon, Point, Polygon
+from shapely.geometry.base import BaseGeometry
+
+VectorSample = tuple[float, float, float]
+VectorSampler = Callable[[float, float], VectorSample | None]
+SupportLocator = Callable[[float, float], int | None]
+Outcome = Literal["accepted", "review_required", "rejected"]
+
+
+def _require_magnitude(name: str, value: float, *, allow_zero: bool = False) -> None:
+    if not isfinite(value) or value < 0 or (not allow_zero and value == 0):
+        bound = "nonnegative" if allow_zero else "positive"
+        message = f"{name} must be finite and {bound}"
+        raise ValueError(message)
+
+
+@dataclass(frozen=True, slots=True)
+class SamplingCriteria:
+    """Explicit site criteria, in metres except dimensionless ratios and counts."""
+
+    radius_m: float
+    spacing_m: float
+    cell_size_m: float
+    min_depth_m: float
+    min_vector_magnitude: float
+    min_coverage: float
+    min_coherence: float
+    min_samples: int
+    min_crossing_cells: float
+    geometry_tolerance_m: float
+
+    def __post_init__(self) -> None:
+        for name in ("radius_m", "spacing_m", "cell_size_m", "min_crossing_cells", "geometry_tolerance_m"):
+            value = cast("float", getattr(self, name))
+            _require_magnitude(name, value)
+        for name in ("min_depth_m", "min_vector_magnitude"):
+            value = cast("float", getattr(self, name))
+            _require_magnitude(name, value, allow_zero=True)
+        for name in ("min_coverage", "min_coherence"):
+            value = cast("float", getattr(self, name))
+            if not isfinite(value) or not 0 < value <= 1:
+                msg = f"{name} must lie in (0, 1]"
+                raise ValueError(msg)
+        if type(self.min_samples) is not int or self.min_samples < 2:
+            msg = "min_samples must be an integer of at least two"
+            raise ValueError(msg)
+        if self.spacing_m < self.cell_size_m:
+            msg = "spacing_m must be at least the declared local coarse cell size"
+            raise ValueError(msg)
+        if self.radius_m < self.spacing_m:
+            msg = "radius_m must be at least spacing_m"
+            raise ValueError(msg)
+        if self.geometry_tolerance_m >= self.cell_size_m:
+            msg = "geometry_tolerance_m must be smaller than cell_size_m"
+            raise ValueError(msg)
+
+
+@dataclass(frozen=True, slots=True)
+class VectorSupport:
+    """Sample counts and equal-area signed resultant for one station."""
+
+    requested: int = 0
+    valid: int = 0
+    wet: int = 0
+    contributing: int = 0
+    east: float | None = None
+    north: float | None = None
+    mean_magnitude: float | None = None
+    coherence: float | None = None
+
+    @property
+    def coverage(self) -> float | None:
+        """Return the fraction of in-polygon lattice positions with usable hydraulic data."""
+        return self.valid / self.requested if self.requested else None
+
+
+@dataclass(frozen=True, slots=True)
+class Placement:
+    """Analysis of one reporting station, regardless of its suitability."""
+
+    anchor: Point | None
+    outcome: Outcome
+    reason: str = ""
+    warnings: tuple[str, ...] = ()
+    support: VectorSupport = VectorSupport()
+    bearing_deg: float | None = None
+    line: LineString | None = None
+    direction_arrow: LineString | None = None
+    perpendicular_dot: float | None = None
+    orientation_dot: float | None = None
+    crossing_positions: int = 0
+    crossing_valid: int = 0
+    crossing_wet: int = 0
+    crossing_cells: int = 0
+    crossing_wet_cells: int = 0
+
+
+def _valid_point(station: BaseGeometry | None) -> bool:
+    return isinstance(station, Point) and not station.is_empty and isfinite(station.x) and isfinite(station.y)
+
+
+def _anchor_and_site(
+    extent: BaseGeometry | None, station: BaseGeometry | None, *, polygon_only: bool
+) -> tuple[Point | None, Polygon | None, str]:
+    anchor = cast("Point", station) if _valid_point(station) else None
+    if not polygon_only and anchor is None:
+        return None, None, "invalid_station_point"
+    if not isinstance(extent, Polygon | MultiPolygon) or extent.is_empty or not extent.is_valid:
+        return anchor, None, "invalid_site_polygon"
+    if polygon_only:
+        if isinstance(extent, MultiPolygon):
+            return None, None, "multipart_site_requires_explicit_station"
+        centroid = extent.centroid
+        anchor = centroid if extent.contains(centroid) else extent.representative_point()
+        return anchor, extent, ""
+    if anchor is not None:
+        for part in extent.geoms if isinstance(extent, MultiPolygon) else (extent,):
+            if part.contains(anchor):
+                return anchor, part, ""
+    return anchor, None, "station_outside_or_on_site_boundary"
+
+
+def _sample_positions(site: Polygon, anchor: Point, criteria: SamplingCriteria) -> Iterator[tuple[float, float]]:
+    yield anchor.x, anchor.y
+    left, bottom, right, top = site.bounds
+    spacing = criteria.spacing_m
+    radius = criteria.radius_m
+    x_start = ceil(max(-radius, left - anchor.x) / spacing)
+    x_stop = floor(min(radius, right - anchor.x) / spacing)
+    y_start = ceil(max(-radius, bottom - anchor.y) / spacing)
+    y_stop = floor(min(radius, top - anchor.y) / spacing)
+    for row in range(y_start, y_stop + 1):
+        for col in range(x_start, x_stop + 1):
+            if (row or col) and hypot(col * spacing, row * spacing) <= radius:
+                x = anchor.x + col * spacing
+                y = anchor.y + row * spacing
+                if site.contains(Point(x, y)):
+                    yield x, y
+
+
+def _sample_support(
+    site: Polygon, anchor: Point, criteria: SamplingCriteria, sample: VectorSampler, support_id: SupportLocator
+) -> tuple[VectorSupport, str]:
+    requested = valid = wet = 0
+    anchor_reason = ""
+    vectors: dict[int, tuple[float, float, float]] = {}
+    for x, y in _sample_positions(site, anchor, criteria):
+        requested += 1
+        cell = support_id(x, y)
+        value = _usable_sample(sample(x, y)) if cell is not None else None
+        if cell is None or value is None:
+            if requested == 1:
+                anchor_reason = "station_missing_hydraulic_data"
+            continue
+        valid += 1
+        east, north, depth = value
+        if depth <= criteria.min_depth_m:
+            if requested == 1:
+                anchor_reason = "station_dry_or_below_wet_depth"
+            continue
+        wet += 1
+        magnitude = hypot(east, north)
+        if isfinite(magnitude) and magnitude > criteria.min_vector_magnitude:
+            vectors.setdefault(cell, (east, north, magnitude))
+        elif requested == 1:
+            anchor_reason = "station_vector_below_minimum"
+    count = len(vectors)
+    support = VectorSupport(requested, valid, wet, count)
+    if not vectors:
+        return support, anchor_reason or "no_vectors_above_minimum"
+    east = fsum(vector[0] / count for vector in vectors.values())
+    north = fsum(vector[1] / count for vector in vectors.values())
+    mean_magnitude = fsum(vector[2] / count for vector in vectors.values())
+    coherence = min(1.0, hypot(east, north) / mean_magnitude) if mean_magnitude > 0 else None
+    return replace(support, east=east, north=north, mean_magnitude=mean_magnitude, coherence=coherence), anchor_reason
+
+
+def _usable_sample(value: VectorSample | None) -> VectorSample | None:
+    if value is not None and all(isfinite(component) for component in value) and value[2] >= 0:
+        return value
+    return None
+
+
+def _support_failure(support: VectorSupport, criteria: SamplingCriteria) -> str:
+    coverage = support.coverage
+    if coverage is None or coverage < criteria.min_coverage:
+        return "insufficient_hydraulic_data_coverage"
+    if not support.wet:
+        return "no_wet_samples"
+    if support.contributing < criteria.min_samples:
+        return "insufficient_distinct_vector_samples" if support.contributing else "no_vectors_above_minimum"
+    if support.coherence is None or support.coherence < criteria.min_coherence:
+        return "low_directional_coherence_or_reversing_flow"
+    return ""
+
+
+def _line_parts(geometry: BaseGeometry) -> Iterator[LineString]:
+    if isinstance(geometry, LineString):
+        if not geometry.is_empty and geometry.length > 0:
+            yield geometry
+    elif isinstance(geometry, GeometryCollection | MultiLineString):
+        for part in cast("GeometryCollection[BaseGeometry] | MultiLineString", geometry).geoms:
+            yield from _line_parts(part)
+
+
+def _unit_transect(
+    site: Polygon, anchor: Point, *, east: float, north: float, tolerance: float
+) -> tuple[LineString | None, LineString, str, tuple[str, ...]]:
+    # The largest corner distance bounds the entire polygon, including concave sites.
+    minx, miny, maxx, maxy = site.bounds
+    reach = hypot(max(abs(minx - anchor.x), abs(maxx - anchor.x)), max(abs(miny - anchor.y), abs(maxy - anchor.y)))
+    reach += tolerance
+    tx, ty = north, -east
+    axis = LineString([(anchor.x - reach * tx, anchor.y - reach * ty), (anchor.x + reach * tx, anchor.y + reach * ty)])
+    sections = list(_line_parts(site.intersection(axis)))
+    crossing = [line for line in sections if line.distance(anchor) <= tolerance]
+    if len(crossing) != 1:
+        return None, axis, "no_unique_connected_crossing", ()
+    start, end = crossing[0].coords[0], crossing[0].coords[-1]
+    if any(site.exterior.distance(Point(endpoint)) > tolerance for endpoint in (start, end)):
+        return None, axis, "crossing_endpoint_hole_or_interior", ()
+    delta_x, delta_y = end[0] - start[0], end[1] - start[1]
+    if -delta_y * east + delta_x * north < 0:
+        start, end = end, start
+    section = LineString([start, end])
+    if not site.covers(section) and section.difference(site.buffer(tolerance)).length > 0:
+        return None, axis, "crossing_outside_site", ()
+    if not all(hypot(endpoint[0] - anchor.x, endpoint[1] - anchor.y) > tolerance for endpoint in (start, end)):
+        return None, axis, "station_too_close_to_reporting_boundary", ()
+    warnings = ("disconnected_transect_parts_review_bypass",) if len(sections) > 1 else ()
+    return section, axis, "", warnings
+
+
+def check_line_orientation(line: LineString, east: float, north: float) -> tuple[float, float]:
+    """Return unit-tangent/downstream and left-normal/downstream dot products."""
+    start, end = line.coords[0], line.coords[-1]
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    length, magnitude = hypot(dx, dy), hypot(east, north)
+    if not isfinite(length) or not isfinite(magnitude) or length == 0 or magnitude == 0:
+        msg = "A finite nonzero line and downstream vector are required"
+        raise ValueError(msg)
+    return (dx / length) * (east / magnitude) + (dy / length) * (north / magnitude), (-dy / length) * (
+        east / magnitude
+    ) + (dx / length) * (north / magnitude)
+
+
+def _screen_crossing(
+    line: LineString,
+    anchor: Point,
+    criteria: SamplingCriteria,
+    sample: VectorSampler,
+    support_id: SupportLocator,
+    result: Placement,
+) -> Placement:
+    count = max(3, ceil(line.length / criteria.spacing_m))
+    bank_probes = (0.5 / count, (count - 0.5) / count)
+    fractions = {(index + 0.5) / count for index in range(count)}
+    fractions.add(line.project(anchor, normalized=True))
+    probe_status: dict[float, bool | None] = {}
+    cells: set[int] = set()
+    wet_cells: set[int] = set()
+    for fraction in sorted(fractions):
+        point = line.interpolate(fraction, normalized=True)
+        cell = support_id(point.x, point.y)
+        value = _usable_sample(sample(point.x, point.y)) if cell is not None else None
+        wet = value[2] > criteria.min_depth_m if value is not None else None
+        probe_status[fraction] = wet
+        if cell is not None and value is not None:
+            cells.add(cell)
+            if wet:
+                wet_cells.add(cell)
+    wet_flags = list(probe_status.values())
+    valid = len(wet_flags) - wet_flags.count(None)
+    wet = wet_flags.count(True)
+    warnings = result.warnings
+    if valid / len(wet_flags) < criteria.min_coverage or any(probe_status[probe] is None for probe in bank_probes):
+        warnings += ("incomplete_crossing_hydraulic_coverage",)
+    if len(wet_cells) < criteria.min_crossing_cells:
+        warnings += ("under_resolved_wet_crossing_cells",)
+    if wet > 1:
+        first = wet_flags.index(True)
+        last = len(wet_flags) - 1 - wet_flags[::-1].index(True)
+        if False in wet_flags[first + 1 : last]:
+            warnings += ("separated_wet_paths_review_bypass",)
+    return replace(
+        result,
+        outcome="review_required" if warnings else "accepted",
+        warnings=warnings,
+        crossing_positions=len(fractions),
+        crossing_valid=valid,
+        crossing_wet=wet,
+        crossing_cells=len(cells),
+        crossing_wet_cells=len(wet_cells),
+    )
+
+
+def _geometry_warnings(
+    line: LineString,
+    axis: LineString,
+    site: Polygon,
+    downstream: tuple[float, float],
+    anchor: Point,
+    criteria: SamplingCriteria,
+    neighbors: Sequence[BaseGeometry],
+    *,
+    multipart: bool,
+) -> tuple[str, ...]:
+    warnings: tuple[str, ...] = ()
+    if line.length / criteria.cell_size_m < criteria.min_crossing_cells:
+        warnings += ("under_resolved_crossing",)
+    projections = [
+        (coord[0] - anchor.x) * downstream[0] + (coord[1] - anchor.y) * downstream[1] for coord in site.exterior.coords
+    ]
+    if line.length > max(projections) - min(projections) + criteria.geometry_tolerance_m:
+        warnings += ("crossing_wider_than_site_downstream_extent_review_end_caps",)
+    if multipart:
+        warnings += ("multipart_extent_review_bypass",)
+    if any(other.intersects(axis) or other.distance(anchor) <= criteria.radius_m for other in neighbors):
+        warnings += ("nearby_channel_junction_or_bypass_review",)
+    return warnings
+
+
+def place_section(
+    extent: BaseGeometry | None,
+    station: BaseGeometry | None,
+    *,
+    polygon_only: bool,
+    criteria: SamplingCriteria,
+    sample: VectorSampler,
+    support_id: SupportLocator,
+    nearby_extents: Iterable[BaseGeometry] = (),
+) -> Placement:
+    """Return one direction-aligned crossing or an explicit unresolved result."""
+    anchor, site, reason = _anchor_and_site(extent, station, polygon_only=polygon_only)
+    if site is None or anchor is None:
+        return Placement(anchor, "rejected", reason)
+    neighbors = [
+        other
+        for other in nearby_extents
+        if isinstance(other, Polygon | MultiPolygon) and not other.is_empty and other.is_valid
+    ]
+    if any(other.covers(anchor) or site.intersection(other).area > 0 for other in neighbors):
+        return Placement(anchor, "rejected", "overlapping_reporting_extents")
+    support, reason = _sample_support(site, anchor, criteria, sample, support_id)
+    reason = reason or _support_failure(support, criteria)
+    result = Placement(anchor, "rejected", reason, support=support)
+    if reason:
+        return result
+    east, north = support.east, support.north
+    if east is None or north is None:
+        return replace(result, reason="no_vectors_above_minimum")
+    magnitude = hypot(east, north)
+    downstream = east / magnitude, north / magnitude
+    bearing = degrees(atan2(*downstream)) % 360.0
+    # A headed geometry is directly reviewable even without a QGIS arrow style.
+    arrow_length = criteria.spacing_m
+    angle = atan2(downstream[1], downstream[0])
+    tip = anchor.x + arrow_length * downstream[0], anchor.y + arrow_length * downstream[1]
+    wings = [
+        (tip[0] - arrow_length * 0.35 * cos(angle + offset), tip[1] - arrow_length * 0.35 * sin(angle + offset))
+        for offset in (-pi / 6, pi / 6)
+    ]
+    arrow = LineString([(anchor.x, anchor.y), tip, wings[0], tip, wings[1]])
+    result = replace(result, bearing_deg=bearing, direction_arrow=arrow)
+    line, axis, reason, warnings = _unit_transect(
+        site, anchor, east=downstream[0], north=downstream[1], tolerance=criteria.geometry_tolerance_m
+    )
+    if line is None:
+        return replace(result, reason=reason)
+    perpendicular, orientation = check_line_orientation(line, east, north)
+    if abs(perpendicular) * line.length > criteria.geometry_tolerance_m or orientation <= 0:
+        return replace(result, reason="section_angle_or_orientation_invalid")
+    warnings += _geometry_warnings(
+        line, axis, site, downstream, anchor, criteria, neighbors, multipart=isinstance(extent, MultiPolygon)
+    )
+    resolved = replace(
+        result,
+        warnings=warnings,
+        line=line,
+        perpendicular_dot=perpendicular,
+        orientation_dot=orientation,
+    )
+    return _screen_crossing(line, anchor, criteria, sample, support_id, resolved)
