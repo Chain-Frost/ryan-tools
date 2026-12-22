@@ -1,11 +1,11 @@
-"""Read-only local delivery checks for scheduled QGIS layers and reviewed flood products."""
+"""Local delivery checks for scheduled QGIS layers and reviewed flood products."""
 
 from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime
 from importlib import import_module
-from math import isfinite
+from math import isfinite, nan
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +13,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pandas import DataFrame
 
+from .file_publication import staged_new_output
 from .project_criteria import Assessment, Criterion, Observation, assess_project
 from .qgis_project import QgisLayerSource, local_source_path, project_layer_sources
 
@@ -363,7 +364,7 @@ _TERRAIN = ("cut", "unchanged", "fill", "base_only", "revised_only", "neither")
 _DEPTH = ("unknown", "dry", "wet")
 
 
-def _metre_grid(reference: Any, grid: Any) -> None:
+def _metre_grid(reference: Any, grid: Any, *, allow_untagged_units: bool = False) -> None:
     _aligned(reference, grid)
     t = grid.transform
     if (
@@ -374,7 +375,7 @@ def _metre_grid(reference: Any, grid: Any) -> None:
         or t.e >= 0
         or not all(isfinite(x) for x in (*t, t.determinant))
         or t.determinant == 0
-        or grid.units != ("m",)
+        or (grid.units != ("m",) and not (allow_untagged_units and grid.units == (None,)))
         or grid.scales != (1.0,)
         or grid.offsets != (0.0,)
         or np.dtype(grid.dtypes[0]).kind not in "iuf"
@@ -425,7 +426,7 @@ def _transition(base: str, revised: str) -> str:
 
 
 def _change_counts(
-    grids: list[Any], *, has_terrain: bool, cutoff: float | None
+    grids: list[Any], *, has_terrain: bool, cutoff: float | None, difference_grid: Any = None
 ) -> tuple[NDArray[np.int64], NDArray[np.float64]]:
     # Axes are terrain change, old depth state and new depth state. Use the
     # first position on an omitted axis and leave its output label blank.
@@ -439,6 +440,8 @@ def _change_counts(
             delta = None
             if has_terrain:
                 change, delta = _terrain_classes(grids[0], grids[1], window)
+                if difference_grid is not None:
+                    difference_grid.write(delta, 1, window=window)
             if cutoff is not None:
                 old = _depth_classes(grids[-2], window, cutoff)
                 new = _depth_classes(grids[-1], window, cutoff)
@@ -453,11 +456,22 @@ def _change_counts(
     return counts, totals
 
 
+def _terrain_datum(grids: list[Any], declared: str | None) -> str:
+    tags = [(grid.tags().get("vertical_datum") or "").strip() for grid in grids[:2]]
+    datum = tags[0] if declared is None else declared.strip()
+    if not datum or any(tag != datum for tag in tags if tag or declared is None):
+        msg = "Missing or inconsistent vertical datum"
+        raise ValueError(msg)
+    return datum
+
+
 def raster_change_table(
     *,
     terrain: tuple[Path, Path] | None = None,
     depth: tuple[Path, Path] | None = None,
     cutoff_m: float | None = None,
+    terrain_difference: Path | None = None,
+    terrain_vertical_datum: str | None = None,
 ) -> DataFrame:
     """Summarise raw single-band revisions, each supplied as (base, revised).
 
@@ -467,15 +481,27 @@ def raster_change_table(
     terrain. Depth at or above the explicit cutoff is wet. No filtering,
     resampling or attribution of cause is performed.
 
-    Use north-up projected metre grids with band unit 'm'. Both terrain
-    rasters must carry the same nonblank vertical_datum dataset tag. Confirm
-    the survey reference, event and model revisions independently.
+    Use north-up projected metre grids with band unit 'm' and the same
+    nonblank vertical_datum dataset tag on both terrain inputs. An explicit
+    terrain_vertical_datum confirms the datum and metre units of untagged
+    terrain inputs. Existing metadata must agree with the declaration.
+    Confirm the survey reference, event and model revisions independently.
+
+    Supply terrain_difference to publish a new signed, float64 GeoTIFF.
+    A cell has a difference only where both sources have valid elevation.
+    The output directory must exist and the destination must be new.
     """
     if any(pair is not None and len(pair) != 2 for pair in (terrain, depth)):
         msg = "Each raster pair requires exactly two paths"
         raise ValueError(msg)
     if terrain is None and depth is None:
         msg = "Supply a terrain or depth pair"
+        raise ValueError(msg)
+    if terrain is None and (terrain_difference is not None or terrain_vertical_datum is not None):
+        msg = "A terrain pair is required for a terrain difference or a declared terrain datum"
+        raise ValueError(msg)
+    if terrain_vertical_datum is not None and not terrain_vertical_datum.strip():
+        msg = "The declared terrain vertical datum must be nonblank"
         raise ValueError(msg)
     if (depth is None) != (cutoff_m is None) or (
         cutoff_m is not None and (isinstance(cutoff_m, bool) or not isfinite(cutoff_m) or cutoff_m < 0)
@@ -487,13 +513,14 @@ def raster_change_table(
         paths = (terrain or ()) + (depth or ())
         grids = [stack.enter_context(rio.open(path)) for path in paths]
         first = grids[0]
-        for grid in grids:
-            _metre_grid(first, grid)
+        for index, grid in enumerate(grids):
+            _metre_grid(
+                first,
+                grid,
+                allow_untagged_units=terrain is not None and index < 2 and terrain_vertical_datum is not None,
+            )
         area = abs(first.transform.determinant)
-        datum = first.tags().get("vertical_datum") if terrain else None
-        if terrain and (not datum or not datum.strip() or datum != grids[1].tags().get("vertical_datum")):
-            msg = "Missing or inconsistent vertical datum"
-            raise ValueError(msg)
+        datum = _terrain_datum(grids, terrain_vertical_datum) if terrain else None
         metadata = {
             "base_terrain": str(terrain[0]) if terrain else None,
             "revised_terrain": str(terrain[1]) if terrain else None,
@@ -504,7 +531,32 @@ def raster_change_table(
             "cutoff_m": cutoff_m,
             "cell_area_m2": area,
         }
-        counts, totals = _change_counts(grids, has_terrain=terrain is not None, cutoff=cutoff_m)
+        difference_grid = None
+        if terrain_difference is not None:
+            stage = stack.enter_context(staged_new_output(terrain_difference))
+            difference_grid = stack.enter_context(
+                rio.open(
+                    stage,
+                    "w",
+                    driver="GTiff",
+                    width=first.width,
+                    height=first.height,
+                    count=1,
+                    dtype="float64",
+                    nodata=nan,
+                    transform=first.transform,
+                    crs=first.crs,
+                    compress="deflate",
+                    predictor=3,
+                    BIGTIFF="IF_SAFER",
+                )
+            )
+            difference_grid.set_band_unit(1, "m")
+            difference_grid.set_band_description(1, "Revised minus base elevation")
+            difference_grid.update_tags(vertical_datum=datum, difference="revised_minus_base")
+        counts, totals = _change_counts(
+            grids, has_terrain=terrain is not None, cutoff=cutoff_m, difference_grid=difference_grid
+        )
         with np.errstate(over="raise"):
             totals *= area
     rows: list[dict[str, object]] = []

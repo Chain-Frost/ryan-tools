@@ -117,6 +117,20 @@ def read_duration_style_classes(legend_csv: Path, *, seed: int = 21304) -> list[
     ]
 
 
+def build_duration_qml(minutes: list[int], *, seed: int = 21304) -> str:
+    """Style band one of a classified grid whose values are actual duration minutes."""
+    if not minutes or minutes != sorted(set(minutes)) or any(type(m) is not int or m <= 0 for m in minutes):
+        msg = "Supply strictly increasing positive whole duration minutes"
+        raise ValueError(msg)
+    colours = _random_style_colours(len(minutes), seed)
+    return build_source_qml(
+        [
+            DurationStyleClass(value, value, f"{value} min", colour)
+            for value, colour in zip(minutes, colours, strict=True)
+        ]
+    )
+
+
 def build_source_qml(classes: list[DurationStyleClass]) -> str:
     """Build a QGIS discrete raster style with one legend item per duration."""
     root = ET.Element(
