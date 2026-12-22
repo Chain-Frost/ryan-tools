@@ -11,17 +11,13 @@ import requests
 from loguru import logger
 from pandas import DataFrame
 
+from ...functions.file_verification import sha256_file
 from ...functions.hydrology.rffe import REQUEST_FAILED, RFFE_URL, Catchment
 from ...functions.versioning import get_tools_version
 
 
 def save_df(df: DataFrame, path: Path) -> None:
     df.to_csv(path, index=False, mode="x")
-
-
-def _file_hash(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def _preflight(inp: Path, out: Path, include_evidence: bool) -> tuple[list[Catchment], bytes | None, Path]:
@@ -95,7 +91,7 @@ def run_batch(inp: Path, out: Path, *, include_evidence: bool = False) -> int:
                         "finished_utc": datetime.now(UTC).isoformat(),
                         "error": err,
                         "raw_file": raw.name if err != REQUEST_FAILED else None,
-                        "raw_sha256": _file_hash(raw) if err != REQUEST_FAILED else None,
+                        "raw_sha256": sha256_file(raw) if err != REQUEST_FAILED else None,
                         "result_rows": len(df_r),
                         "detail_rows": len(df_a),
                     }
@@ -112,7 +108,7 @@ def run_batch(inp: Path, out: Path, *, include_evidence: bool = False) -> int:
     _save_tables(out, all_res, all_all, fails)
     if data is not None:
         outputs = {
-            name: _file_hash(out / name)
+            name: sha256_file(out / name)
             for name, written in (
                 ("rffe_results.csv", all_res),
                 ("all_catchment_results.csv", all_all),

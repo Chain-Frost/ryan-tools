@@ -765,7 +765,8 @@ def _alternative_record(alternative: Alternative) -> dict[str, object]:
     return item
 
 
-def _criteria_record(criteria: DesignCriteria) -> dict[str, object]:
+def design_criteria_record(criteria: DesignCriteria) -> dict[str, object]:
+    """Serialize the exact hydraulic constraints using canonical field names and units."""
     return {
         "maximum_headwater_elevation_m": criteria.maximum_headwater_elevation,
         "maximum_headwater_depth_m": criteria.maximum_headwater_depth,
@@ -791,7 +792,7 @@ def project_record(project: CulvertProject) -> dict[str, object]:
     if project.uncertainty_studies:
         result["uncertainty_studies"] = [uncertainty_study_record(study) for study in project.uncertainty_studies]
     if project.design_criteria is not None:
-        result["design_criteria"] = _criteria_record(project.design_criteria)
+        result["design_criteria"] = design_criteria_record(project.design_criteria)
     if project.source is not None:
         result["source"] = project.source
     if project.notes:

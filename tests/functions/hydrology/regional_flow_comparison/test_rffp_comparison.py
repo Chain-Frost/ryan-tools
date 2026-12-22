@@ -299,3 +299,19 @@ def test_declared_snapshot_hold_blocks_stale_calculated_rows(source: Path, tmp_p
         assert row["flow_2000_m3s"] == row["flow_2006_m3s"] == ""
         assert "ENGINEERING_HOLD" in row["reason"]
         assert row["status_2000"] == row["status_2006"] == "CALCULATED_REVIEW"
+
+
+def test_failed_manifest_write_leaves_no_partial_comparison(
+    source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "nested" / "comparison"
+
+    def failed_write(*_args: object, **_kwargs: object) -> None:
+        msg = "manifest write failed"
+        raise OSError(msg)
+
+    monkeypatch.setattr(json, "dump", failed_write)
+    with pytest.raises(OSError, match="manifest write failed"):
+        run_comparison(source, output)
+    assert not output.exists()
+    assert list(output.parent.iterdir()) == []

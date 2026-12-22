@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
-from math import isfinite
+
+from ...functions.numeric_validation import finite_float, nonnegative_float, positive_float
 
 
 class FloodwayZone(StrEnum):
@@ -44,30 +45,6 @@ class RoadwaySegmentState(StrEnum):
     SUPPORTED_SUBMERGED = "supported_submerged"
 
 
-def _finite(value: float, name: str) -> float:
-    result = float(value)
-    if not isfinite(result):
-        msg = f"{name} must be finite."
-        raise ValueError(msg)
-    return result
-
-
-def _nonnegative(value: float, name: str) -> float:
-    result = _finite(value, name)
-    if result < 0.0:
-        msg = f"{name} must be non-negative."
-        raise ValueError(msg)
-    return result
-
-
-def _positive(value: float, name: str) -> float:
-    result = _finite(value, name)
-    if result <= 0.0:
-        msg = f"{name} must be strictly positive."
-        raise ValueError(msg)
-    return result
-
-
 @dataclass(frozen=True, slots=True)
 class Hec23RiprapDesignInput:
     """Selected HEC-23 DG5 riprap properties for downstream-batter assessment."""
@@ -79,23 +56,23 @@ class Hec23RiprapDesignInput:
     angle_of_repose_degrees: float = 42.0
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "selected_d50_m", _positive(self.selected_d50_m, "selected_d50_m"))
+        object.__setattr__(self, "selected_d50_m", positive_float(self.selected_d50_m, "selected_d50_m"))
         object.__setattr__(
             self,
             "uniformity_coefficient",
-            _positive(self.uniformity_coefficient, "uniformity_coefficient"),
+            positive_float(self.uniformity_coefficient, "uniformity_coefficient"),
         )
-        porosity = _positive(self.porosity, "porosity")
+        porosity = positive_float(self.porosity, "porosity")
         if porosity >= 1.0:
             msg = "porosity must be less than 1.0."
             raise ValueError(msg)
         object.__setattr__(self, "porosity", porosity)
-        specific_gravity = _positive(self.specific_gravity, "specific_gravity")
+        specific_gravity = positive_float(self.specific_gravity, "specific_gravity")
         if specific_gravity <= 1.0:
             msg = "specific_gravity must be greater than 1.0."
             raise ValueError(msg)
         object.__setattr__(self, "specific_gravity", specific_gravity)
-        angle = _positive(self.angle_of_repose_degrees, "angle_of_repose_degrees")
+        angle = positive_float(self.angle_of_repose_degrees, "angle_of_repose_degrees")
         if angle >= 90.0:
             msg = "angle_of_repose_degrees must be less than 90."
             raise ValueError(msg)
@@ -115,11 +92,11 @@ class FloodwayFormationZone:
 
     def __post_init__(self) -> None:
         if self.slope is not None:
-            object.__setattr__(self, "slope", _nonnegative(self.slope, "slope"))
+            object.__setattr__(self, "slope", nonnegative_float(self.slope, "slope"))
         if self.roughness is not None:
-            object.__setattr__(self, "roughness", _positive(self.roughness, "roughness"))
+            object.__setattr__(self, "roughness", positive_float(self.roughness, "roughness"))
         if self.elevation is not None:
-            object.__setattr__(self, "elevation", _finite(self.elevation, "elevation"))
+            object.__setattr__(self, "elevation", finite_float(self.elevation, "elevation"))
         if self.hec23_riprap is not None and self.zone is not FloodwayZone.DOWNSTREAM_BATTER:
             msg = "HEC-23 overtopping-riprap input is currently supported only for the downstream-batter zone."
             raise ValueError(msg)
@@ -158,7 +135,7 @@ class FloodwayFormation:
             object.__setattr__(
                 self,
                 "crest_flow_length",
-                _positive(self.crest_flow_length, "crest_flow_length"),
+                positive_float(self.crest_flow_length, "crest_flow_length"),
             )
         object.__setattr__(self, "two_d_verification_reason", self.two_d_verification_reason.strip())
 
@@ -190,27 +167,31 @@ class RoadwaySegmentHydraulicState:
         if self.source_interval_index < 0:
             msg = "source_interval_index must be non-negative."
             raise ValueError(msg)
-        start = _finite(self.interval_start_station, "interval_start_station")
-        end = _finite(self.interval_end_station, "interval_end_station")
+        start = finite_float(self.interval_start_station, "interval_start_station")
+        end = finite_float(self.interval_end_station, "interval_end_station")
         if end <= start:
             msg = "interval_end_station must be greater than interval_start_station."
             raise ValueError(msg)
         object.__setattr__(self, "interval_start_station", start)
         object.__setattr__(self, "interval_end_station", end)
-        object.__setattr__(self, "integration_station", _finite(self.integration_station, "integration_station"))
+        object.__setattr__(self, "integration_station", finite_float(self.integration_station, "integration_station"))
         object.__setattr__(
-            self, "physical_interval_length", _positive(self.physical_interval_length, "physical_interval_length")
+            self, "physical_interval_length", positive_float(self.physical_interval_length, "physical_interval_length")
         )
-        object.__setattr__(self, "effective_length", _positive(self.effective_length, "effective_length"))
-        object.__setattr__(self, "crest_elevation", _finite(self.crest_elevation, "crest_elevation"))
-        object.__setattr__(self, "upstream_head", _nonnegative(self.upstream_head, "upstream_head"))
-        object.__setattr__(self, "downstream_head", _nonnegative(self.downstream_head, "downstream_head"))
-        object.__setattr__(self, "discharge", _nonnegative(self.discharge, "discharge"))
-        object.__setattr__(self, "unit_discharge", _nonnegative(self.unit_discharge, "unit_discharge"))
+        object.__setattr__(self, "effective_length", positive_float(self.effective_length, "effective_length"))
+        object.__setattr__(self, "crest_elevation", finite_float(self.crest_elevation, "crest_elevation"))
+        object.__setattr__(self, "upstream_head", nonnegative_float(self.upstream_head, "upstream_head"))
+        object.__setattr__(self, "downstream_head", nonnegative_float(self.downstream_head, "downstream_head"))
+        object.__setattr__(self, "discharge", nonnegative_float(self.discharge, "discharge"))
+        object.__setattr__(self, "unit_discharge", nonnegative_float(self.unit_discharge, "unit_discharge"))
         if self.submergence_ratio is not None:
-            object.__setattr__(self, "submergence_ratio", _nonnegative(self.submergence_ratio, "submergence_ratio"))
+            object.__setattr__(
+                self, "submergence_ratio", nonnegative_float(self.submergence_ratio, "submergence_ratio")
+            )
         if self.submergence_factor is not None:
-            object.__setattr__(self, "submergence_factor", _nonnegative(self.submergence_factor, "submergence_factor"))
+            object.__setattr__(
+                self, "submergence_factor", nonnegative_float(self.submergence_factor, "submergence_factor")
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,18 +214,18 @@ class FloodwayScenarioHydraulics:
             msg = "scenario_name must be nonempty text."
             raise ValueError(msg)
         if self.aep_percent is not None:
-            aep = _positive(self.aep_percent, "aep_percent")
+            aep = positive_float(self.aep_percent, "aep_percent")
             if aep > 100.0:
                 msg = "aep_percent must not exceed 100."
                 raise ValueError(msg)
             object.__setattr__(self, "aep_percent", aep)
         object.__setattr__(self, "scenario_name", name)
-        object.__setattr__(self, "headwater_elevation", _finite(self.headwater_elevation, "headwater_elevation"))
-        object.__setattr__(self, "tailwater_elevation", _finite(self.tailwater_elevation, "tailwater_elevation"))
-        object.__setattr__(self, "roadway_discharge", _nonnegative(self.roadway_discharge, "roadway_discharge"))
+        object.__setattr__(self, "headwater_elevation", finite_float(self.headwater_elevation, "headwater_elevation"))
+        object.__setattr__(self, "tailwater_elevation", finite_float(self.tailwater_elevation, "tailwater_elevation"))
+        object.__setattr__(self, "roadway_discharge", nonnegative_float(self.roadway_discharge, "roadway_discharge"))
         object.__setattr__(self, "segments", tuple(self.segments))
         if self.total_discharge is not None:
-            object.__setattr__(self, "total_discharge", _nonnegative(self.total_discharge, "total_discharge"))
+            object.__setattr__(self, "total_discharge", nonnegative_float(self.total_discharge, "total_discharge"))
         source = None if self.source is None else self.source.strip()
         object.__setattr__(self, "source", source or None)
         object.__setattr__(self, "notes", self.notes.strip())
