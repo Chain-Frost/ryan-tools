@@ -94,6 +94,29 @@ batch. To diagnose a hold, use population_table on the unsummarised aggregate.
 No current-runner schema or inference from file timestamps is required. The caller
 must establish that the history is complete and applies to this revision.
 
+### Screen adjacent design peaks by percent AEP
+
+Use the [IMP10-D control](https://github.com/phantom-branch/improvement-opportunities/pull/98)
+with one scheduled peak per event. The caller must establish a common scenario,
+duration, variant, units and peak-selection rule. Use one location and one
+quantity per plan. Do not pass EY, ARI or the individual members of a TP ensemble.
+
+```python
+from ryan_library.functions.tuflow.population_review import event_order_table
+
+tables["Event order"] = event_order_table(
+    plan, raw, aep_percent={"A": 20, "B": 5, "C": 1},
+    scenario="Existing", duration_min=60, unit="m3/s",
+)
+```
+
+Use a matching three-run plan and raw rows here. The existing launch and receipt
+checks run before comparisons. A missing middle run stops the screen. Flow values
+10, 20 and 18 give an increase of 10 followed by a reversal of 2 (signed change
+−2). Investigate the pair using the population sheet and source evidence. An exact
+tie is reported separately. This diagnostic sets no tolerance and leaves peaks
+unchanged. The existing review workbook accepts both sheets together.
+
 ### Combine evidence in one workbook
 
 Build a dictionary of the tables below, then call `write_review_workbook(new_path, tables)`
