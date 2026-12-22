@@ -1,10 +1,12 @@
 """Synthetic checks against independently paired table rows."""
 
+import json
 from pathlib import Path
 
 import pytest
 from docx import Document
 
+from ryan_library.cli.report_reconciliation import main
 from ryan_library.functions import report_reconciliation as review
 
 SAMPLES = Path(__file__).parents[1] / "fixtures" / "report-reconciliation"
@@ -91,3 +93,25 @@ def test_context_mismatch_and_boundary(tmp_path: Path) -> None:
     )
     rows = review.reconcile(MODEL, other)
     assert rows[2].differences == ("kind", "location", "scenario", "quantity", "aep_pct")
+
+
+def test_installed_review_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    output = tmp_path / "review.docx"
+    agreement = tmp_path / "report.csv"
+    agreement.write_text(MODEL.read_text(encoding="utf-8").replace("peaks.csv row", "Table A row"), encoding="utf-8")
+    assert main([str(MODEL), str(agreement)]) == 0
+    assert all(not row["differences"] for row in json.loads(capsys.readouterr().out))
+    args = [str(MODEL), str(REPORT), "--word", str(output)]
+    assert main(args) == 1
+    rows = json.loads(capsys.readouterr().out)
+    assert [row["item"] for row in rows if row["differences"]] == ["P2", "P3", "Q2"]
+    assert len(Document(str(output)).tables) == 2
+    before = output.read_bytes()
+    for invalid in (args, [str(tmp_path / "absent.csv"), str(REPORT)]):
+        with pytest.raises(SystemExit) as error:
+            main(invalid)
+        assert error.value.code == 2
+        captured = capsys.readouterr()
+        assert not captured.out
+        assert "error:" in captured.err
+        assert output.read_bytes() == before
