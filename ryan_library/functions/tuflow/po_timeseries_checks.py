@@ -364,7 +364,34 @@ def _parse_po_csv(
     return PoCsvData(df=df, time_hours=time_hours, end_row_idx=end_row_idx, end_hours=end_hours), None, False
 
 
-def _parse_q_csv(path: Path) -> tuple[QCsvData | None, str | None, bool]:
+def _q_location(column: str) -> str:
+    label = column.strip()
+    if label.startswith("Q "):
+        label = label[2:].strip()
+    if "[" in label and "]" in label:
+        label = label.split("[", maxsplit=1)[0].strip()
+    return label
+
+
+def _q_positions(path: Path, config: StabilityCheckConfig) -> list[int] | None:
+    """Project Q stability columns only where the source clock is unambiguous."""
+    include = _normalize_filter(config.location_include, config.location_case_sensitive)
+    exclude = _normalize_filter(config.location_exclude, config.location_case_sensitive)
+    if not include and not exclude:
+        return None
+    header = pd.read_csv(path, nrows=0, skipinitialspace=True, encoding="utf-8", engine="c")
+    labels = [str(label) for label in header.columns]
+    clocks = [i for i, label in enumerate(labels) if label.strip() in {"Time", "Time (h)", "Time(h)"}]
+    if clocks not in ([0], [1]):
+        return None
+    return [
+        i
+        for i, label in enumerate(labels)
+        if i <= clocks[0] or _location_allowed(_q_location(label), include, exclude, config.location_case_sensitive)
+    ]
+
+
+def _parse_q_csv(path: Path, config: StabilityCheckConfig | None = None) -> tuple[QCsvData | None, str | None, bool]:
     try:
         if path.stat().st_size == 0:
             return None, "EMPTY_FILE", True
@@ -376,6 +403,7 @@ def _parse_q_csv(path: Path) -> tuple[QCsvData | None, str | None, bool]:
             return None, "MALFORMED_ROW", True
         df: DataFrame = pd.read_csv(
             filepath_or_buffer=path,
+            usecols=_q_positions(path, config) if config is not None else None,
             header=0,
             low_memory=False,
             dtype=str,
@@ -412,18 +440,7 @@ def _parse_q_csv(path: Path) -> tuple[QCsvData | None, str | None, bool]:
     if "Time" not in df.columns:
         return None, "TIME_PARSE_FAIL", True
 
-    cleaned_columns: list[str] = []
-    for column in df.columns:
-        column_text: str = str(column).strip()
-        if column_text == "Time":
-            cleaned_columns.append("Time")
-            continue
-        if column_text.startswith("Q "):
-            column_text = column_text[2:].strip()
-        if "[" in column_text and "]" in column_text:
-            column_text = column_text.split("[", maxsplit=1)[0].strip()
-        cleaned_columns.append(column_text)
-    df.columns = cleaned_columns
+    df.columns = [_q_location(str(column)) for column in df.columns]
 
     time_hours: Series = pd.to_numeric(df["Time"], errors="coerce")
     if time_hours.dropna().empty:
@@ -865,7 +882,7 @@ def analyze_stability_q_csv(path: Path, config: StabilityCheckConfig) -> list[St
     run_meta: dict[str, str] = parse_run_meta_from_filename(path)
     run_code: str = run_meta.get("trim_run_code", path.stem)
 
-    parsed, parse_status, emit_row = _parse_q_csv(path=path)
+    parsed, parse_status, emit_row = _parse_q_csv(path=path, config=config)
     if parsed is None:
         if parse_status is not None and emit_row:
             results.append(
