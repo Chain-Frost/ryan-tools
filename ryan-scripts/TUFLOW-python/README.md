@@ -1375,6 +1375,12 @@ library-backed utility that checks each user folder below `%ProgramData%\TUFLOW\
 simulation starts, including overlapping runs, instead of relying on the latest event for each user. The default
 lookback is 24 hours, and the maximum searchable history is seven days (`--recent-hours 168`).
 
+For Python callers, `ryan_library.functions.tuflow.activity_logs` reads individual licence logs, TLF files and
+TSF progress. Use `build_activity_report` from `ryan_library.orchestrators.tuflow.tuflow_user_activity` for
+cross-user matching and optional CodeMeter lookup. Pass that snapshot to
+`ryan_library.functions.tuflow.activity_report.render_activity_report` to format it again without reading the
+files or querying CodeMeter. Existing imports through the orchestrator continue to work.
+
 ```powershell
 py -3.14 .\ryan-scripts\TUFLOW-python\log_processing\check_tuflow_user_activity.py
 py -3.14 .\ryan-scripts\TUFLOW-python\log_processing\check_tuflow_user_activity.py --recent-hours 48
