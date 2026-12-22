@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import gc
 import multiprocessing as mp
 import os
 import signal
 import sys
+import threading
 import time
 from typing import Any
+from unittest.mock import patch
 
+import psutil
 from loguru import logger
 
 from ryan_library.functions import loguru_helpers
@@ -53,9 +57,7 @@ def wait_for_listener(queue: loguru_helpers.LogQueue) -> None:
         time.sleep(0.01)
 
 
-def main() -> None:
-    mp.set_start_method("spawn")
-    mode, path, relay = sys.argv[1:]
+def exercise(mode: str, path: str, relay: str) -> None:
     original_listener = loguru_helpers.listener_process
     original_timeout = loguru_helpers.LISTENER_SHUTDOWN_TIMEOUT_SECONDS
     if mode in {"normal", "slow"}:
@@ -108,6 +110,72 @@ def main() -> None:
         assert not loguru_helpers.LoguruMultiprocessingLogger.has_active_context()
         with loguru_helpers.setup_logger(console_in_parent=relay == "relay"):
             logger.info("SHUTDOWN_RECOVERED")
+
+
+def no_acknowledgement(*_args: Any, **_kwargs: Any) -> None:
+    time.sleep(60)
+
+
+def exit_before_acknowledgement(*_args: Any, **_kwargs: Any) -> None:
+    return
+
+
+def exercise_startup_failure(relay: str) -> None:
+    for target, expected in ((no_acknowledgement, TimeoutError), (exit_before_acknowledgement, RuntimeError)):
+        with (
+            patch.object(loguru_helpers, "_run_listener", target),
+            patch.object(
+                loguru_helpers, "LISTENER_STARTUP_TIMEOUT_SECONDS", 1.0 if target is no_acknowledgement else 10.0
+            ),
+        ):
+            try:
+                with loguru_helpers.setup_logger(console_in_parent=relay == "relay"):
+                    msg = "Startup was unexpectedly accepted"
+                    raise AssertionError(msg)
+            except expected as error:
+                if "during startup" not in str(error):
+                    raise
+        assert not mp.active_children()
+        assert not loguru_helpers.LoguruMultiprocessingLogger.has_active_context()
+        assert not any(t.name.startswith("ryan-log-") for t in threading.enumerate())
+        with loguru_helpers.setup_logger(console_in_parent=relay == "relay"):
+            logger.info("STARTUP_RECOVERED")
+
+
+def main() -> None:
+    mp.set_start_method("spawn")
+    mode, path, relay = sys.argv[1:]
+    if mode == "startup":
+        exercise_startup_failure(relay)
+        return
+    if mode != "repeat":
+        exercise(mode, path, relay)
+        return
+
+    counts: list[int] = []
+    process = psutil.Process()
+    for failure in ("dead", "stalled", "dead", "stalled"):
+        exercise(failure, path, relay)
+        deadline = time.monotonic() + 2
+        while any(
+            t.name in {"QueueFeederThread", "ryan-log-sender", "ryan-log-console-relay"} for t in threading.enumerate()
+        ):
+            if time.monotonic() >= deadline:
+                msg = f"Logging thread survived shutdown: {threading.enumerate()}"
+                raise AssertionError(msg)
+            time.sleep(0.01)
+        assert not mp.active_children()
+        # Sample only after feeder and child termination. Windows can retire
+        # OS thread handles shortly after Python removes the thread object.
+        gc.collect()
+        samples: list[int] = []
+        for _ in range(4):
+            time.sleep(0.05)
+            samples.append(process.num_handles() if sys.platform == "win32" else process.num_fds())
+        print(f"{failure} resource counts: {samples}", flush=True)
+        counts.append(min(samples))
+    # Compare like-for-like stalled cycles after spawn has warmed up.
+    assert counts[-1] <= counts[1] + 1, counts
 
 
 if __name__ == "__main__":
