@@ -26,17 +26,20 @@ from ryan_library.functions import ensemble_settings as params
 
 WRAPPER_VERSION = "2026-12-22.1"
 
-# Sort finite peaks from smallest to largest. UPPER_MIDDLE selects the sixth of ten peaks.
-# LOWER_MIDDLE selects the fifth. Both choose the single middle peak for odd counts.
-# Equivalent text includes "upper_middle". The report retains the selected run.
-# Independent options override the report preset. None inherits it, while "none" selects no run.
+# None inherits the preset below. Use --help for all choices.
 # Example: params.STAT.MEDIAN (midpoint), params.REP.AT_OR_ABOVE and params.RANK.STATISTIC.
-# Use --help for every choice. The highest statistic or selected peak wins across durations.
+#
+# Calculate one peak across the TPs for each duration (e.g. "median" averages the middle pair).
 STATISTIC: params.Statistic | None = None
+# Choose an actual run for its peak and associated results. "none" leaves event fields blank.
 REPRESENTATIVE: params.Representative | None = None
+# Pick the duration with the largest calculated peak ("statistic") or adopted peak ("representative").
 CRITICAL_RANKING: params.CriticalRanking | None = None
 
 # Legacy preset
+# Sort finite peaks from smallest to largest. UPPER_MIDDLE selects the sixth of ten peaks.
+# LOWER_MIDDLE selects the fifth. Both choose the single middle peak for odd counts.
+# Equivalent text includes "upper_middle". The report retains the selected run.
 MEDIAN_RANK: params.MedianRank = params.MIDDLE.UPPER_MIDDLE
 
 CONSOLE_LOG_LEVEL = "INFO"  # or "DEBUG"

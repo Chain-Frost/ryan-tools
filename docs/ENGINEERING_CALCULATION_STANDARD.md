@@ -113,6 +113,11 @@ among equal values. `lower_middle` and `upper_middle` take the actual sorted ran
 of weighting. Stable input order resolves equal values at a rank. Preorder by TP or source as required.
 `none` leaves the index and selected value absent.
 
+The [worked example and comparison export](../ryan-scripts/TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic)
+show a 60-minute critical duration by median and a 90-minute critical duration by adopted peak.
+Use the same validated cohorts and units when comparing rules. Store both scores, the source TP
+where available and the basis used for ranking. Never invent a hydrograph for an interpolated peak.
+
 ### Existing workflow conventions
 
 The [common settings](../ryan-scripts/TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic)

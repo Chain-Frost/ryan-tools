@@ -55,8 +55,11 @@ SCENARIOS: list[str] = ["EXG", "DEV"]
 RESULT_TYPES: list[str] = ["d_HR_Max", "h_HR_Max", "V_Max"]
 MEDIAN_RANK: params.MedianRank = params.MIDDLE.UPPER_MIDDLE  # Sixth of ten ascending cell values.
 # None inherits the preset. Use params.REP.NONE to disable representative selection.
+# Calculate a value at each cell across the contributing TPs for one duration.
 STATISTIC: params.Statistic | None = None
+# Identify the contributing source cell. "none" suppresses representative values and IDs.
 REPRESENTATIVE: params.Representative | None = None
+# Write the maximum calculated or representative value across durations at each cell.
 CRITICAL_RANKING: params.CriticalRanking | None = None
 WORKERS: int | None = None
 DRY_RUN = False

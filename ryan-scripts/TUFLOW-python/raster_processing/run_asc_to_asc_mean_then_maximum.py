@@ -57,8 +57,11 @@ RESULT_TYPES: list[str] = ["d_HR_Max", "h_HR_Max", "V_Max"]
 # ASC_TO_ASC writes the mean and attributes it to the lowest value at or above it.
 MEAN_VALUE_METHOD: params.RasterMean = params.RASTER.ASC_TO_ASC
 # None inherits the preset. Use params.REP.NONE to disable representative selection.
+# Calculate a value at each cell across the contributing TPs for one duration.
 STATISTIC: params.Statistic | None = None
+# Identify the contributing source cell. "none" suppresses representative values and IDs.
 REPRESENTATIVE: params.Representative | None = None
+# Write the maximum calculated or representative value across durations at each cell.
 CRITICAL_RANKING: params.CriticalRanking | None = None
 WORKERS: int | None = None
 DRY_RUN = False

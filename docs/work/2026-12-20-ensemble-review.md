@@ -17,7 +17,8 @@ ranking choices. The [selection guide](../../ryan-scripts/TUFLOW-python/README.m
 and `tests/functions/tuflow/test_peak_selection_matrix.py` share a ten-member example with PyRORB.
 Test the calculated value and the real event separately, including an absent event and a reversal
 of the winning duration. Keep native RORB verification and calibration outside this change.
-Check the PR for installed-wheel evidence. Reconcile all three choices with #356 before integrating it.
+The guide includes a four-duration worked example and an exclusive-create CSV comparison of four statistics.
+Check [#491](https://github.com/Chain-Frost/ryan-tools/pull/491) for installed-wheel evidence. Reconcile all three choices with #356 before integrating it.
 
 ## Ensemble statistics — 2026-12-21
 

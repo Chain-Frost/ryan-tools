@@ -31,21 +31,22 @@ WORKING_DIR: Path = Path(__file__).absolute().parent
 PATHS_TO_PROCESS: list[Path] = []
 EXPORT_RAW_MAXIMUMS = False
 
+# None inherits the preset below. Use --help for all choices.
+# Example: params.STAT.MEDIAN (midpoint), params.REP.AT_OR_ABOVE and params.RANK.STATISTIC.
+#
+# Calculate one peak across the TPs for each duration (e.g. "median" averages the middle pair).
+STATISTIC: params.Statistic | None = None
+# Choose an actual run for its peak and associated results. "none" leaves event fields blank.
+REPRESENTATIVE: params.Representative | None = None
+# Pick the duration with the largest calculated peak ("statistic") or adopted peak ("representative").
+CRITICAL_RANKING: params.CriticalRanking = params.RANK.STATISTIC
+
+# Legacy preset
 # Choose the temporal pattern whose discharge supplies the adopted Q, V and levels.
 # NEAREST_LOWER and NEAREST_UPPER choose the nearest discharge and resolve equal
 # distances toward the lower or higher value. AT_OR_BELOW and AT_OR_ABOVE choose
 # the closest discharge on that side of the mean. You can also write "at_or_above".
-# Independent options override the report preset. None inherits it, while "none" selects no run.
-# Example: params.STAT.MEDIAN (midpoint), params.REP.AT_OR_ABOVE and params.RANK.STATISTIC.
-# Use --help for every choice. The highest statistic or selected peak wins across durations.
-STATISTIC: params.Statistic | None = None
-REPRESENTATIVE: params.Representative | None = None
-
-# Legacy preset
 MEAN_REPRESENTATIVE: params.MeanRepresentative = params.MEAN.NEAREST_LOWER
-# STATISTIC ranks duration groups by mean_Q. REPRESENTATIVE ranks by adopted_Q.
-# The workbook retains both values. Changing the ranking can change the selected duration.
-CRITICAL_RANKING: params.CriticalRanking = params.RANK.STATISTIC
 USE_LIVE_DASHBOARD = True
 LIVE_REFRESH_PER_SECOND = 2.0
 LIVE_MAX_ROWS = 10

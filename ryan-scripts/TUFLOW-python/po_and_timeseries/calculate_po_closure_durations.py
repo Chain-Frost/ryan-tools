@@ -36,8 +36,11 @@ CLOSURE_METHOD: Literal["sampled", "linear", "previous"] = "sampled"
 # Sampled mode only. None uses upper_middle. Set params.MIDDLE.LOWER_MIDDLE or "lower_middle" for the lower rank.
 MEDIAN_RANK: params.MedianRank | None = None
 # None inherits the current sampled or annualisation settings. Use "none" to omit the representative.
+# Calculate closure hours across the TPs for each storm duration.
 STATISTIC: params.Statistic | None = None
+# Choose the actual TP whose closure hours to report alongside it, or "none" for no TP.
 REPRESENTATIVE: params.Representative | None = None
+# Pick the duration with the largest calculated or representative closure hours.
 CRITICAL_RANKING: params.CriticalRanking | None = None
 HYDRAULIC_FIELD: Literal["discharge", "depth", "velocity"] = "discharge"
 MAX_GAP_HOURS: float | None = None

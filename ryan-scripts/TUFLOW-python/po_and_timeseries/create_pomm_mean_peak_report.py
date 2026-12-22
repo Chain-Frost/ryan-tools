@@ -26,20 +26,21 @@ from ryan_library.functions import ensemble_settings as params
 
 WRAPPER_VERSION = "2026-12-22.1"
 
+# None inherits the preset below. Use --help for all choices.
+# Example: params.STAT.MEDIAN (midpoint), params.REP.AT_OR_ABOVE and params.RANK.STATISTIC.
+#
+# Calculate one peak across the TPs for each duration (e.g. "median" averages the middle pair).
+STATISTIC: params.Statistic | None = None
+# Choose an actual run for its peak and associated results. "none" leaves event fields blank.
+REPRESENTATIVE: params.Representative | None = None
+# Pick the duration with the largest calculated peak ("statistic") or adopted peak ("representative").
+CRITICAL_RANKING: params.CriticalRanking | None = None  # Defaults to representative with an event.
+
+# Legacy preset
 # Choose a real TP relative to the inclusive arithmetic mean. For [0, 8], the mean is 4.
 # NEAREST_LOWER selects 0 and NEAREST_UPPER selects 8. AT_OR_BELOW and AT_OR_ABOVE
 # always choose a value on the specified side. Equivalent text includes "nearest_lower".
-# Independent options override the report preset. None inherits it, while "none" selects no run.
-# Example: params.STAT.MEDIAN (midpoint), params.REP.AT_OR_ABOVE and params.RANK.STATISTIC.
-# Use --help for every choice. The highest statistic or selected peak wins across durations.
-STATISTIC: params.Statistic | None = None
-REPRESENTATIVE: params.Representative | None = None
-
-# Legacy preset
 MEAN_REPRESENTATIVE: params.MeanRepresentative = params.MEAN.NEAREST_LOWER
-# REPRESENTATIVE ranks durations by the selected TP peak (the existing default).
-# STATISTIC ranks durations by the calculated inclusive mean. Equivalent text is "statistic".
-CRITICAL_RANKING: params.CriticalRanking | None = None  # Defaults to representative with an event.
 
 EXPECTED_TP_COUNT: int = 10
 # Check missing durations only within each group's sampled range.

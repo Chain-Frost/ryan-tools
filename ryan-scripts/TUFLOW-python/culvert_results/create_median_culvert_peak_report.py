@@ -31,17 +31,20 @@ WORKING_DIR: Path = Path(__file__).absolute().parent
 PATHS_TO_PROCESS: list[Path] = []
 EXPORT_RAW_MAXIMUMS = False
 
-# UPPER_MIDDLE or LOWER_MIDDLE selects a contributing result in each column.
-# For ten finite discharges, choose the sixth or fifth in ascending order.
-# The adopted event follows that rank in Q. You can also write "lower_middle".
-# Independent options override the report preset. None inherits it, while "none" selects no run.
+# None inherits the preset below. Use --help for all choices.
 # Example: params.STAT.MEDIAN (midpoint), params.REP.AT_OR_ABOVE and params.RANK.STATISTIC.
-# Use --help for every choice. The highest statistic or selected peak wins across durations.
+#
+# Calculate one peak across the TPs for each duration (e.g. "median" averages the middle pair).
 STATISTIC: params.Statistic | None = None
+# Choose an actual run for its peak and associated results. "none" leaves event fields blank.
 REPRESENTATIVE: params.Representative | None = None
+# Pick the duration with the largest calculated peak ("statistic") or adopted peak ("representative").
 CRITICAL_RANKING: params.CriticalRanking | None = None
 
 # Legacy preset
+# UPPER_MIDDLE or LOWER_MIDDLE selects a contributing result in each column.
+# For ten finite discharges, choose the sixth or fifth in ascending order.
+# The adopted event follows that rank in Q. You can also write "lower_middle".
 MEDIAN_RANK: params.MedianRank = params.MIDDLE.UPPER_MIDDLE
 USE_LIVE_DASHBOARD = True
 LIVE_REFRESH_PER_SECOND = 2.0

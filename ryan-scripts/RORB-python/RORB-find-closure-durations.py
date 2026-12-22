@@ -39,8 +39,11 @@ POOL_SIZE: int | None = None
 # For ten usable patterns, lower_middle takes the fifth closure result in ascending order.
 MEDIAN_RANK: params.MedianRank = params.MIDDLE.UPPER_MIDDLE  # Also accepts "upper_middle" or "lower_middle".
 # None inherits the legacy middle rank or the default statistic ranking.
+# Calculate closure hours across the TPs for each storm duration.
 STATISTIC: params.Statistic | None = None
+# Choose the actual TP whose closure hours to report alongside it, or "none" for no TP.
 REPRESENTATIVE: params.Representative | None = None
+# Pick the duration with the largest calculated or representative closure hours.
 CRITICAL_RANKING: params.CriticalRanking | None = None
 
 import argparse  # noqa: I001, RUF100

@@ -16,6 +16,8 @@ be distinguished. The closure span includes gaps between exceedances.
 ## Peak summaries and hydrographs
 
 Both scripts accept the [three independent settings](../TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic).
+The [worked peak example and one-run CSV comparison](../TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic)
+show why the duration with the largest median can differ from the one with the largest adopted event.
 For example, run `python rorb-peaks_v2.py --statistic mean --representative upper_middle --critical-ranking statistic`.
 The standalone script uses local `STAT`, `REP` and `RANK` enums or the same text as the library.
 Explicit settings in the peak CSV report finite and excluded counts, separate calculated and adopted values,

@@ -60,8 +60,11 @@ class RANK(StrEnum):
 # None keeps the legacy preset. Set e.g. STAT.MEAN or "mean", REP.AT_OR_ABOVE or
 # "at_or_above", RANK.STATISTIC or "statistic". Use "none" for no selected run.
 # Explicit options add calculated, observed, TPat and critical-duration fields per site.
+# Calculate one peak across the TPs for each duration (e.g. "median" averages the middle pair).
 STATISTIC: STAT | str | None = None
+# Choose an actual run for its peak and associated results. "none" leaves event fields blank.
 REPRESENTATIVE: REP | str | None = None
+# Pick the duration with the largest calculated peak ("statistic") or adopted peak ("representative").
 CRITICAL_RANKING: RANK | str | None = None
 
 # Choose a real run so the peak and TPat stay together. For ten ascending peaks
