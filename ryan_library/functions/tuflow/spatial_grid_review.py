@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from math import isfinite
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 import fiona
 import numpy as np
@@ -23,10 +23,21 @@ from .grid_review import FlagWriter, Grid, read_grid_band, validate_review_sourc
 if TYPE_CHECKING:
     from rasterio.io import DatasetReader
 
-_CROSS = ndimage.generate_binary_structure(2, 1)
 _ANOMALY_MODES = {"extrema", "difference", "checkerboard", "gradient"}
 IntGrid = NDArray[np.int32]
 Mask = NDArray[np.bool_]
+
+
+class _ImageOperations(Protocol):
+    """SciPy calls used here, restricted to 2D masks and an explicit label buffer."""
+
+    def label(self, image: Mask, /, *, structure: Mask, output: IntGrid) -> int: ...
+
+    def binary_dilation(self, image: Mask, /, *, structure: Mask) -> Mask: ...
+
+
+_IMAGE = cast("_ImageOperations", ndimage)
+_CROSS: Mask = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], dtype=bool)
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +114,7 @@ def _threshold(value: float, name: str) -> None:
 
 def _label(mask: Mask) -> IntGrid:
     labels = np.empty(mask.shape, dtype=np.int32)
-    ndimage.label(mask, structure=_CROSS, output=labels)
+    _IMAGE.label(mask, structure=_CROSS, output=labels)
     return labels
 
 
@@ -358,7 +369,7 @@ def _terrain(spec: TerrainReview, baseline: DatasetReader, wet_class: Grid | Non
     groups = int(labels.max()) + 1
     evidence: list[Mapping[str, object]] = [{}] * groups
     if wet_class is not None:
-        near_disconnected = ndimage.binary_dilation(wet_class == 2, structure=_CROSS)
+        near_disconnected = _IMAGE.binary_dilation(wet_class == 2, structure=_CROSS)
         counts = _counts(labels, near_disconnected, groups)
         evidence = [{"on_or_next_to_disconnected_wet_cells": int(count)} for count in counts]
     return _SpatialPass(
