@@ -140,6 +140,8 @@ def test_run_python_raster_job_does_not_require_executable(mock_compute: MagicMo
         nodata_policy="require_all",
         mean_value_method="closest_source",
         write_source=False,
+        selection=None,
+        representative_output_file=None,
     )
 
 

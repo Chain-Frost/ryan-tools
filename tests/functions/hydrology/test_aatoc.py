@@ -3,6 +3,7 @@
 from dataclasses import replace
 from math import expm1
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -173,6 +174,44 @@ def test_equal_duration_statistics_select_shortest_storm() -> None:
     assert selection.critical_storm_hours == 1
     assert selection.point.closure_hours == 0
     assert selection.representative_tp == "TP03"
+
+
+@pytest.mark.parametrize(
+    ("ranking", "hours", "central", "observed", "score"),
+    [("statistic", 2.0, 11.0, 11.0, 11.0), ("representative", 1.0, 10.0, 15.0, 15.0)],
+)
+def test_annualisation_integrates_the_calculated_value_at_the_governing_duration(
+    ranking: Literal["statistic", "representative"], hours: float, central: float, observed: float, score: float
+) -> None:
+    closures = (0, 5, 15, 20, 11, 11, 11, 11)
+    events = [replace(event, closure_hours=value) for event, value in zip(_ensemble(), closures, strict=True)]
+    selection = select_critical_durations(
+        events[::-1],
+        expected_frequencies=[0.1],
+        expected_storm_hours=[2, 1],
+        expected_tps=["TP04", "TP03", "TP02", "TP01"],
+        statistic="median",
+        representative="upper_middle",
+        critical_ranking=ranking,
+    )[0]
+    assert selection.critical_storm_hours == hours
+    assert selection.point.closure_hours == central
+    assert selection.representative_hours == observed
+    assert selection.ranking_hours == score
+    assert selection.representative_tp == "TP03"
+    assert f"ranking={ranking}" in selection.point.provenance
+
+
+def test_annualisation_refuses_representative_ranking_without_an_adopted_event() -> None:
+    with pytest.raises(ValueError, match="representative=none"):
+        select_critical_durations(
+            _ensemble(),
+            expected_frequencies=[0.1],
+            expected_storm_hours=[1, 2],
+            expected_tps=["TP01", "TP02", "TP03", "TP04"],
+            representative="none",
+            critical_ranking="representative",
+        )
 
 
 def test_missing_tp_rejected() -> None:

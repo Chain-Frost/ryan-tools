@@ -113,24 +113,31 @@ among equal values. `lower_middle` and `upper_middle` take the actual sorted ran
 of weighting. Stable input order resolves equal values at a rank. Preorder by TP or source as required.
 `none` leaves the index and selected value absent.
 
+The [worked example and comparison export](../ryan-scripts/TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic)
+show a 60-minute critical duration by median and a 90-minute critical duration by adopted peak.
+Use the same validated cohorts and units when comparing rules. Store both scores, the source TP
+where available and the basis used for ranking. Never invent a hydrograph for an interpolated peak.
+
 ### Existing workflow conventions
 
-The table describes defaults and supported alternatives. The [TUFLOW settings guide](../ryan-scripts/TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic)
-shows how the choice of representative can reverse a duration ranking. Both mean peak reports
-expose the four directional and nearest rules and both ranking bases. Median wrappers, including
-[RORB reports](../ryan-scripts/RORB-python/README.md#peak-summaries-and-hydrographs), also support
-the lower middle. Keep the chosen rules alongside the outputs when comparing runs.
+The [common settings](../ryan-scripts/TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic)
+apply to POMM and culvert peaks, [RORB peaks and closures](../ryan-scripts/RORB-python/README.md#peak-summaries-and-hydrographs),
+PO closures including annualisation, and raster ensembles. The four statistics and seven event
+rules allow 52 valid configurations across both ranking bases. A representative ranking with
+no event is undefined. Record all three settings, contributing population and tie treatment.
+The same statistic can have different adopted events. Preserve the calculated and adopted
+quantities separately. The table gives legacy presets and diagnostic conventions.
 
 | Workflow | Critical-duration or output rule |
 | --- | --- |
 | POMM mean | Rank the observed peak nearest the inclusive mean, lower value on equal distance. Also report the nonzero mean. |
 | Culvert mean | Rank the calculated mean Q. Adopt the nearest Q event for associated values, lower value on equal distance. |
-| POMM and culvert medians, closure and RORB peak reports | Upper middle of the contributing responses. The legacy closure closest fields repeat the selected median event. |
+| POMM and culvert medians, closure and RORB peak reports | Upper middle of the contributing responses. The closest fields report the adopted event, which may differ under explicit settings. |
 | Storm sensitivity | Rank conventional medians, show the upper-middle run separately and retain tied durations. |
-| AATOC | Require complete membership. Choose `mean` or `median` without an adopted TP, or `median_lower` or `median_upper` with the ranked TP. `upper_median` remains supported. |
+| AATOC | Require complete membership. Legacy presets use `mean` or `median` without an adopted TP, or `median_lower` or `median_upper` with the ranked TP. `upper_median` remains supported. |
 | Python rasters | Keep vectorised operations. Median uses upper middle. Closest-source mean ties favour the higher value. Arithmetic and ASC_to_ASC modes write the mean and use different source rules. |
 
-[PyRORB deterministic selection](https://github.com/Chain-Frost/pyrorb/blob/58014c71fe483dce8f8e2b4318b2a171abcbbd7c/docs/ARR_DETERMINISTIC_RESULTS.md#explicit-engineering-design-selection-241274)
+The original [PyRORB deterministic selection](https://github.com/Chain-Frost/pyrorb/blob/58014c71fe483dce8f8e2b4318b2a171abcbbd7c/docs/ARR_DETERMINISTIC_RESULTS.md#explicit-engineering-design-selection-241274)
 ranks complete ten-member duration bins by the conventional median, then considers a lower- or
 upper-middle event. It retains tied candidates. This is an engineering policy, with no claim of
 universal RORBwin equivalence.

@@ -11,6 +11,7 @@ import pytest
 import rasterio
 from rasterio.transform import from_origin
 
+from ryan_library.functions import ensemble_settings as params
 from ryan_library.functions.tuflow.asc_to_asc_raster_operations import MeanValueMethod, source_output_paths
 from ryan_library.functions.tuflow.asc_to_asc_runner import run_python_raster_job
 from ryan_library.orchestrators.tuflow.asc2asc_stat_then_max_by_search import (
@@ -19,6 +20,7 @@ from ryan_library.orchestrators.tuflow.asc2asc_stat_then_max_by_search import (
     discover_max_jobs,
     discover_rasters,
     discover_stat_jobs,
+    run_stat_then_max_workflow,
 )
 
 
@@ -209,3 +211,98 @@ def test_mean_job_default_uses_asc_to_asc_selection(tmp_path: Path) -> None:
     with legend_path.open(newline="", encoding="utf-8") as stream:
         legend = {int(row["source_id"]): Path(row["source_file"]) for row in csv.DictReader(stream)}
     assert legend[3].name == "Model_EXG_01.0p_00060m_TP03_V_Max.tif"
+
+
+@pytest.mark.parametrize(
+    ("ranking", "representative", "write_source", "expected_value", "expected_duration"),
+    [
+        ("statistic", "upper_middle", True, 7.0, "00120m"),
+        ("representative", "upper_middle", True, 8.0, "00060m"),
+        ("representative", "upper_middle", False, 8.0, "00060m"),
+        ("statistic", "none", True, 7.0, "00120m"),
+    ],
+)
+def test_explicit_raster_workflow_ranks_and_flattens_selected_duration(
+    tmp_path: Path,
+    ranking: params.CriticalRanking,
+    representative: params.Representative,
+    write_source: bool,
+    expected_value: float,
+    expected_duration: str,
+) -> None:
+    grid_directory = tmp_path / "grids"
+    for duration, values in (("00060m", (0.0, 4.0, 8.0, 10.0)), ("00120m", (6.0, 7.0, 7.0, 9.0))):
+        for tp, value in enumerate(values, 1):
+            _write_cell(grid_directory / f"Model_EXG_01.0p_{duration}_TP{tp:02d}_V_Max.tif", value)
+    output_root = tmp_path / "outputs"
+
+    assert (
+        run_stat_then_max_workflow(
+            search_root=tmp_path,
+            output_root=output_root,
+            input_glob="*.tif",
+            expected_tps=frozenset(range(1, 5)),
+            scenarios=("EXG",),
+            result_types=("V_Max",),
+            statistic=params.STAT.MEDIAN,
+            representative=representative,
+            critical_ranking=ranking,
+            write_source=write_source,
+            strict=True,
+            workers=1,
+            use_live_dashboard=False,
+        )
+        == 0
+    )
+
+    policy_root = output_root / f"median__{representative}__rank_{ranking}"
+    first_stage = list(policy_root.glob("arithmetic_medians/**/*_00060m_TPMedianArithmetic_V_Max.tif"))
+    assert len(first_stage) == 1
+    with rasterio.open(first_stage[0]) as dataset:
+        assert dataset.read(1)[0, 0] == 6.0
+        assert dataset.tags(ns="ryan_tools")["raster_value"] == "statistic"
+    companion = first_stage[0].with_stem(first_stage[0].stem + "_representative")
+    if representative == "none":
+        assert not companion.exists()
+    else:
+        with rasterio.open(companion) as dataset:
+            assert dataset.read(1)[0, 0] == 8.0
+            assert dataset.tags(ns="ryan_tools")["raster_value"] == "representative"
+    maximum = list(policy_root.glob("max_of_arithmetic_medians/**/*-DurMax_V_Max.tif"))
+    assert len(maximum) == 1
+    with rasterio.open(maximum[0]) as dataset:
+        assert dataset.read(1)[0, 0] == expected_value
+        assert dataset.tags(ns="ryan_tools")["raster_value"] == f"critical_{ranking}"
+    source, legend = source_output_paths(str(maximum[0]))
+    if write_source and representative != "none":
+        with rasterio.open(source) as dataset:
+            source_id = int(dataset.read(1)[0, 0])
+        with legend.open(newline="", encoding="utf-8") as stream:
+            rows = {int(row["source_id"]): row for row in csv.DictReader(stream)}
+        assert rows[source_id]["source_file"] == str(
+            grid_directory / f"Model_EXG_01.0p_{expected_duration}_TP03_V_Max.tif"
+        )
+        assert rows[source_id]["cell_count"] == "1"
+    else:
+        assert not source.exists()
+        assert not legend.exists()
+
+
+def test_raster_workflow_rejects_representative_ranking_without_a_representative(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert (
+        run_stat_then_max_workflow(
+            search_root=tmp_path,
+            output_root=tmp_path / "outputs",
+            input_glob="*.tif",
+            expected_tps=frozenset({1}),
+            scenarios=("EXG",),
+            result_types=("V_Max",),
+            representative="none",
+            critical_ranking="representative",
+            dry_run=True,
+        )
+        == 1
+    )
+    assert "Cannot rank by representative with representative=none" in capsys.readouterr().out

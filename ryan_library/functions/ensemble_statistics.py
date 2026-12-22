@@ -192,7 +192,13 @@ def summarise_ensemble(
     # A rounded mean can be one ulp outside the sample range, e.g. three
     # identical 0.1 values. Every supported measure lies within these bounds.
     value = min(ordered[-1], max(ordered[0], value))
-    position = representative_position(ordered, value, representative)
+    # The conventional median is exactly halfway between its neighbours.
+    # Subtracting a rounded midpoint can spuriously break a tie (e.g. 0.1 and 0.2).
+    if statistic == "median" and representative in ("nearest_lower", "nearest_upper"):
+        neighbour = median_low(ordered) if representative == "nearest_lower" else median_high(ordered)
+        position = ordered.index(neighbour)
+    else:
+        position = representative_position(ordered, value, representative)
     return EnsembleSummary(
         statistic,
         value,
