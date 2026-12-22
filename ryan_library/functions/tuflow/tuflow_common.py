@@ -24,6 +24,8 @@ from ryan_library.functions.tuflow.wrapper_helpers import validate_discovery_set
 from ryan_library.processors.tuflow.base_processor import BaseProcessor
 from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
 
+from ...processors.tuflow.other_processors import POProcessor
+
 MaybeEncodingError: type[Exception] = cast(
     "type[Exception]",
     multiprocessing_pool.MaybeEncodingError,  # pyright: ignore[reportUnknownMemberType, reportAttributeAccessIssue]
@@ -286,7 +288,10 @@ def process_file(
             entity_filter=entity_filter,
             include_path_columns=include_path_columns,
         )
-        proc.process()
+        if entity_filter and isinstance(proc, POProcessor):
+            proc.process(retain_raw=False)
+        else:
+            proc.process()
         if getattr(proc, "filtered_empty", False):
             logger.debug("{}: Valid input excluded by location filter.", proc.log_path)
         elif not proc.validate_data():

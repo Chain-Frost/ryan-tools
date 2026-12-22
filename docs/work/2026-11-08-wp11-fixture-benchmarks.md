@@ -5,10 +5,29 @@
 | Status | #228 closed. #229 active after #433 and #441 |
 | Owner | WP11 implementation / maintainer |
 | Created | 2026-11-08 |
-| Updated | 2026-12-20 |
+| Updated | 2026-12-22 |
 | Next review | 2026-12-27 |
 | Baseline | #251 feature branch fix/tlf-hyphenated-variables-239 at dc6d74455e092d3611b975f0fc3975a977578ecc |
 | Tracking | [WP11 in #240](https://github.com/Chain-Frost/ryan-tools/issues/240), [fixtures #228](https://github.com/Chain-Frost/ryan-tools/issues/228), [scalability #229](https://github.com/Chain-Frost/ryan-tools/issues/229) |
+
+## 2026-12-22 — RT7-A and C, selected PO and Q CSV reads
+
+On branch `rt7-memory`, `process_file` with selected PO locations checks record widths and
+streams input batches. The full selected series and the current batch still consume memory.
+Whole-source rejection counts, dry levels, output order, source locations and row offsets
+remain part of the contract. Q stability checks now read only requested channels alongside
+the descriptor and clock for standard headers. Direct processor diagnostics remain available.
+This implements reader work assigned upstream by the
+[Improvement Opportunities register](https://github.com/phantom-branch/improvement-opportunities/blob/main/docs/improvement-register/active-work-links.md)
+under IMP-065 and IMP9-A/B. No additional engineering review tools are needed there.
+
+Linux CPython 3.12.16 and pandas 2.2.3, 15,000 rows by 80 flow channels, selecting one channel,
+produced exactly equal frames. Peak traced allocations during processing fell from 78,442,405
+to 32,933,593 bytes. These are in-process allocation measurements, not RSS or network timings.
+129 focused checks passed, including four combined HU/HD fixture checks. Ruff, strict Pyright,
+logging policy and a verification wheel passed. Review hosted CI before merging.
+Keep #229 open for unfiltered expansion, very long individual series and workstation SMB/RSS
+checks below. The existing native reader gates in #236 and #237 remain unchanged.
 
 ## 2026-12-20 — Current PO processing and remaining checks
 
