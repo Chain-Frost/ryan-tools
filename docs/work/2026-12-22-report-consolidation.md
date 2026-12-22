@@ -47,3 +47,27 @@ its separate evidence. A no-bump verification wheel was installed outside the
 checkout for workflow discovery, copying the PO wrapper and a JSON preview.
 Use the linked PR checks for Windows results. No cache performance claim or
 licensed execution is inferred from the software checks.
+
+## Follow-up under #518
+
+The POMM input API re-exports the calculations in `pomm_statistics` and the
+workbook writers in `pomm_report`. Both Parquet writers share staging cleanup
+and fresh publication. The internal frame module owns pandas metadata and
+category restoration. The manifest format remains version 2. Processor changes
+invalidate existing cache keys, so plan for an initial refill.
+
+The PO peak-timing and timeseries stability checks now share preview options and
+JSON summaries with the four combination scripts. Preview counts files only.
+Normal analysis checks required locations and reports any partial workbook
+alongside the failure status. These flags extend existing commands without
+adding a separate MCP operation.
+
+A Linux Python 3.12 replay used copies of six PO and six POMM CSVs from the
+Module 09 tutorial at test-data revision `b7fca698`. Loading took 2.99 s off,
+2.96 s on fill, 1.58 s on warm auto and 1.31 s read-only. Advancing one PO
+timestamp by two seconds took 1.44 s on auto and increased stored bytes from
+280,567 to 306,631. All twelve native frames and both combined tables (3,258 PO
+rows and 18 POMM rows) matched exactly, including a final uncached replay.
+These single-process timings are illustrative. Retain opt-in caching pending
+production memory, retention and SMB tests under #229. Coordinate raster work
+with #356 and rainfall work with #500. Continue engineering evidence in #406.
