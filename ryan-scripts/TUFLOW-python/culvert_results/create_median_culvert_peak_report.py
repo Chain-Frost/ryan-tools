@@ -9,13 +9,18 @@ the critical duration.
 Edit the setting below or use the CLI.
 
 python create_median_culvert_peak_report.py --median-rank lower_middle --no-pause
+
+The script name describes the default. To override it, try
+``--statistic median --representative nearest_lower --critical-ranking statistic``.
+Custom selections use a selection workbook with separate calculated and
+adopted peaks. Use ``--representative none`` to leave adopted fields blank.
 """
 
 from pathlib import Path
 
 from ryan_library.functions import ensemble_settings as params
 
-WRAPPER_VERSION = "2026-12-21.1"
+WRAPPER_VERSION = "2026-12-22.1"
 
 # None chooses SUCCESS with a dashboard, INFO without; an explicit level overrides it.
 CONSOLE_LOG_LEVEL: str | None = None
@@ -29,6 +34,14 @@ EXPORT_RAW_MAXIMUMS = False
 # UPPER_MIDDLE or LOWER_MIDDLE selects a contributing result in each column.
 # For ten finite discharges, choose the sixth or fifth in ascending order.
 # The adopted event follows that rank in Q. You can also write "lower_middle".
+# Independent options override the report preset. None inherits it, while "none" selects no run.
+# Example: params.STAT.MEDIAN (midpoint), params.REP.AT_OR_ABOVE and params.RANK.STATISTIC.
+# Use --help for every choice. The highest statistic or selected peak wins across durations.
+STATISTIC: params.Statistic | None = None
+REPRESENTATIVE: params.Representative | None = None
+CRITICAL_RANKING: params.CriticalRanking | None = None
+
+# Legacy preset
 MEDIAN_RANK: params.MedianRank = params.MIDDLE.UPPER_MIDDLE
 USE_LIVE_DASHBOARD = True
 LIVE_REFRESH_PER_SECOND = 2.0
@@ -65,6 +78,9 @@ def main(
     log_file: Path | None = None,
     file_log_level: str | None = None,
     export_raw: bool | None = None,
+    statistic: params.Statistic | None = None,
+    representative: params.Representative | None = None,
+    critical_ranking: params.CriticalRanking | None = None,
     median_rank: params.MedianRank | None = None,
 ) -> int:
     """Run the installed library workflow with effective editable and CLI options."""
@@ -75,6 +91,20 @@ def main(
     )
     try:
         effective_rank = params.MIDDLE(MEDIAN_RANK if median_rank is None else median_rank)
+        chosen_stat = STATISTIC if statistic is None else statistic
+        chosen_rep = REPRESENTATIVE if representative is None else representative
+        if median_rank is not None:
+            chosen_stat, chosen_rep = statistic, representative
+        chosen_ranking = CRITICAL_RANKING if critical_ranking is None else critical_ranking
+        selection = None
+        if chosen_stat is not None or chosen_rep is not None or chosen_ranking is not None:
+            selection = params.policy(
+                chosen_stat,
+                chosen_rep,
+                chosen_ranking,
+                default_statistic="median_lower" if effective_rank == params.MIDDLE.LOWER_MIDDLE else "median_upper",
+                default_representative=effective_rank,
+            )
         script_directory = (
             Path(working_directory if working_directory is not None else WORKING_DIR).expanduser().absolute()
         )
@@ -120,6 +150,7 @@ def main(
             live_max_rows=effective_rows,
             log_file=str(effective_log_file) if effective_log_file is not None else None,
             file_log_level=effective_file_level,
+            selection=selection,
             median_rank=effective_rank,
         )
     except KeyboardInterrupt:
@@ -146,6 +177,7 @@ def _parse_cli_arguments() -> argparse.Namespace:
     )
     parser.add_argument("--log-file", type=Path, help="Optional detailed log file.")
     parser.add_argument("--file-log-level", help="File sink severity, e.g. DEBUG.")
+    params.add_selection_arguments(parser)
     parser.add_argument("--median-rank", type=params.MIDDLE, choices=list(params.MIDDLE), help=params.MIDDLE_HELP)
     return parser.parse_args()
 
@@ -165,6 +197,9 @@ if __name__ == "__main__":
         log_file=options.log_file,
         file_log_level=options.file_log_level,
         export_raw=args.export_raw,
+        statistic=args.statistic,
+        representative=args.representative,
+        critical_ranking=args.critical_ranking,
         median_rank=args.median_rank,
     )
     print_wrapper_banner(

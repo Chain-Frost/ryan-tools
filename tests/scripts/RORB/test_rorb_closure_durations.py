@@ -69,25 +69,11 @@ def test_process_hydrographs_success(mock_batch_data: pd.DataFrame, mock_hydro_r
 
 
 def test_summarise_results(mock_hydro_results: pd.DataFrame):
-    # Mock median_stats_func
-    with patch("ryan_library.orchestrators.rorb.closure_durations.median_stats_func") as mock_stats:
-        mock_stats.return_value = (
-            {
-                "median": 5.0,
-                "median_duration": "24h",
-                "median_TP": 1,
-                "low": 4.0,
-                "high": 6.0,
-                "mean_including_zeroes": 5.0,
-            },
-            None,
-        )
+    summary = closure_durations._summarise_results(mock_hydro_results)
 
-        summary = closure_durations._summarise_results(mock_hydro_results)
-
-        assert not summary.empty
-        assert "Central_Value" in summary.columns
-        assert summary.iloc[0]["Central_Value"] == 5.0
+    assert not summary.empty
+    assert summary.iloc[0]["Central_Value"] == 5.0
+    assert summary.iloc[0]["Critical_Tp"] == 1
 
 
 def test_run_closure_durations_success(mock_batch_data: pd.DataFrame, mock_hydro_results: pd.DataFrame):

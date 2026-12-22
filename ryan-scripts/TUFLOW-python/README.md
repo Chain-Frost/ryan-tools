@@ -15,19 +15,54 @@ the TUFLOW QGIS plugin. It does not style these layers by default.
 
 ## Choosing a storm or raster statistic
 
-Edit the settings near the top of the copied script, as in the TUFLOW runner.
-Type `params.MIDDLE.` in an editor for completion, or use the equivalent text.
-A command-line argument overrides the setting for that run. Use `--help` for the
-options supported by each script.
+The POMM and culvert peak scripts, sampled PO and RORB closures, interval
+annualisation, RORB peaks and both temporal-pattern raster scripts accept the
+same three independent settings. The script name chooses a preset. Use all three
+settings to make a comparison independent of that preset.
+
+| Editable setting | CLI | Choices |
+| --- | --- | --- |
+| `STATISTIC` | `--statistic` | `mean`, `median`, `median_lower`, `median_upper` |
+| `REPRESENTATIVE` | `--representative` | `none`, `nearest_lower`, `nearest_upper`, `at_or_below`, `at_or_above`, `lower_middle`, `upper_middle` |
+| `CRITICAL_RANKING` | `--critical-ranking` | `statistic`, `representative` |
+
+Edit the top of the copied script with enums or the equivalent quoted strings.
+A CLI argument overrides the corresponding setting. Python `None` inherits
+the preset. The string `"none"` explicitly disables event selection. In that
+case use statistic ranking. Explicit representative ranking requires a run.
 
 ```python
-MEDIAN_RANK: params.MedianRank = params.MIDDLE.LOWER_MIDDLE  # or "lower_middle"
+STATISTIC = params.STAT.MEDIAN             # "median"
+REPRESENTATIVE = params.REP.NEAREST_LOWER  # "nearest_lower"
+CRITICAL_RANKING = params.RANK.STATISTIC   # "statistic"
 ```
 
 ```powershell
-python create_pomm_median_peak_report.py --median-rank lower_middle --no-pause
-python create_mean_culvert_peak_report.py --mean-representative at_or_above --critical-ranking statistic --no-pause
+python create_pomm_mean_peak_report.py --statistic median --representative nearest_lower --critical-ranking statistic --no-pause
+python create_median_culvert_peak_report.py --statistic mean --representative at_or_above --critical-ranking representative --no-pause
 ```
+
+For ten ascending peaks of 0, 1, 2, 3, 4, 8, 9, 10, 11 and 32 at 60 minutes,
+the mean is 8, the conventional median is 6 and the lower and upper medians
+are 4 and 8. The first command selects the TP with peak 4 because 4 and 8
+are equally close to 6. If all ten 120-minute peaks are 5, ranking by the
+statistic selects 60 minutes (6 beats 5). Ranking the same events by their
+representative peaks selects 120 minutes (5 beats 4).
+
+Custom peak workbooks use selection sheets with separate statistic, adopted
+event and ranking values. The culvert's adopted velocity and levels come from
+the same run as the adopted discharge. Sampled closure summaries distinguish
+`Central_Value` from the observed `Closest_Value`. Interval annualisation uses
+the calculated closure at the winning duration, even if a representative
+determined the winner. The complete cohort and interval policy remain required.
+
+For custom rasters each duration has a statistic grid and, when requested,
+a representative value grid. The final maximum is the winning ranking value.
+A source ID describes the representative, which can differ from the statistic.
+The three choices appear in the output folder name. Choosing `none` suppresses
+representative rasters and their sources.
+
+### Existing presets and aliases
 
 **Median reports.** POMM, culvert, sampled PO closure and raster median scripts
 default to `upper_middle`, the sixth of ten ascending responses. `lower_middle`

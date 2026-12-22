@@ -15,7 +15,15 @@ be distinguished. The closure span includes gaps between exceedances.
 
 ## Peak summaries and hydrographs
 
-Both peak and sampled closure summaries choose an actual event to keep the
+Both scripts accept the [three independent settings](../TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic).
+For example, run `python rorb-peaks_v2.py --statistic mean --representative upper_middle --critical-ranking statistic`.
+The standalone script uses local `STAT`, `REP` and `RANK` enums or the same text as the library.
+Explicit settings in the peak CSV report finite and excluded counts, separate calculated and adopted values,
+and all tied critical durations per file, site and printed frequency. The original peak CSV layout applies
+when using only the legacy preset. For sampled closures the highest ranking value governs. The calculated
+closure hours and selected TP hours are separate fields. Choosing `none` leaves TP fields blank.
+
+By default both peak and sampled closure summaries choose an actual event to keep the
 response and temporal pattern together. Use `--median-rank lower_middle` to
 override the upper-middle default for one run. Odd groups have one middle event.
 In [RORB-find-closure-durations.py](RORB-find-closure-durations.py) set

@@ -460,6 +460,7 @@ def save_to_excel(
     aep_dur_sheet_name: str = "aep-dur-max",
     aep_sheet_name: str = "aep-max",
     *,
+    selection: params.Policy | None = None,
     statistic: Literal["mean", "median"] | None = None,
     median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
     mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
@@ -481,6 +482,16 @@ def save_to_excel(
         mean_representative=mean_representative,
         critical_ranking=critical_ranking,
     )
+
+    if selection is not None:
+        metadata_rows = {
+            **metadata_rows,
+            "Selection": selection.describe(),
+            "Population": "Finite AbsMax values including zeroes. Exclusions are counted separately.",
+            "Duration statistic": f"{selection.statistic} of AbsMax.",
+            "Representative event": f"{selection.representative} applied to AbsMax. Source fields stay blank for none.",
+            "Critical duration ranking": f"Highest {selection.critical_ranking} value. First duration row wins ties.",
+        }
 
     sheet_frames: dict[str, DataFrame] = {
         aep_dur_sheet_name: aep_dur_max,
@@ -974,10 +985,11 @@ def find_aep_mean_max(
     *,
     standard_durations: Sequence[int] = STANDARD_DURATIONS_MINUTES,
     expected_tp_count: int = 10,
+    use_selection: bool = False,
     critical_ranking: params.CriticalRanking = params.RANK.REPRESENTATIVE,
 ) -> DataFrame:
     """Rank durations by the adopted event value or the calculated inclusive mean."""
-    ranking_column = _mean_ranking_column(critical_ranking)
+    ranking_column = "ranking_value" if use_selection else _mean_ranking_column(critical_ranking)
     group_cols: list[str] = ["aep_text", "Location", "Type", "trim_runcode"]
     try:
         df: DataFrame = aep_dur_mean.copy()
@@ -1087,6 +1099,67 @@ def _mean_only_columns(df: DataFrame) -> DataFrame:
     return _remove_columns_containing(df=df, substrings=("median",))
 
 
+def selection_rows(aggregated_df: DataFrame, selection: params.Policy) -> DataFrame:
+    """Keep the calculated peak and its optional actual event distinct for each duration."""
+    keys = ["aep_text", "duration_text", "Location", "Type", "trim_runcode"]
+    rows: list[dict[str, Any]] = []
+    for _, group in aggregated_df.groupby(keys, observed=True):
+        ordered = finite_sorted_rows(group, "AbsMax")
+        row = {key: group[key].iloc[0] for key in keys}
+        row.update(
+            count_TP=len(ordered),
+            count_unusable_TP=len(group) - len(ordered),
+            tp_population_status="UNUSABLE" if ordered.empty else ("OK" if len(group) == len(ordered) else "PARTIAL"),
+            statistic_value=None,
+            representative_value=None,
+            ranking_value=None,
+            representative_TP=None,
+            internalName=None,
+            file=None,
+        )
+        if not ordered.empty:
+            result = selection.summarise(ordered["AbsMax"].tolist())
+            row.update(
+                statistic_value=result.value,
+                representative_value=result.selected_value,
+                ranking_value=result.ranking_value(selection.critical_ranking.value),
+            )
+            if result.index is not None:
+                event = ordered.iloc[result.index]
+                row.update(
+                    representative_TP=event["tp_text"], internalName=event.get("internalName"), file=event.get("file")
+                )
+        rows.append(row)
+    return DataFrame(rows)
+
+
+def _save_selection(
+    aggregated_df: DataFrame,
+    script_directory: Path,
+    timestamp: str,
+    include_pomm: bool,
+    selection: params.Policy,
+    standard_durations: Sequence[int] = STANDARD_DURATIONS_MINUTES,
+    expected_tp_count: int = 10,
+) -> None:
+    """Reuse the peak report's coverage, grouping and workbook machinery."""
+    durations = selection_rows(aggregated_df, selection)
+    critical = find_aep_mean_max(
+        durations, standard_durations=standard_durations, expected_tp_count=expected_tp_count, use_selection=True
+    )
+    save_to_excel(
+        durations,
+        critical,
+        aggregated_df,
+        script_directory / f"{timestamp}_selection_peaks.xlsx",
+        include_pomm,
+        timestamp,
+        "aep-dur-selection",
+        "aep-selection-max",
+        selection=selection,
+    )
+
+
 def save_peak_report_median(
     aggregated_df: DataFrame,
     script_directory: Path,
@@ -1094,9 +1167,13 @@ def save_peak_report_median(
     suffix: str = "_med_peaks.xlsx",
     include_pomm: bool = True,
     *,
+    selection: params.Policy | None = None,
     median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
 ) -> None:
     """Save median-based peak data tables to an Excel file."""
+    if selection is not None:
+        _save_selection(aggregated_df, script_directory, timestamp, include_pomm, selection)
+        return
     aep_dur_med: DataFrame = find_aep_dur_median(aggregated_df=aggregated_df, median_rank=median_rank)
     aep_med_max: DataFrame = find_aep_median_max(aep_dur_median=aep_dur_med)
     output_filename: str = f"{timestamp}{suffix}"
@@ -1124,12 +1201,18 @@ def save_peak_report_mean(
     suffix: str = "_mean_peaks.xlsx",
     include_pomm: bool = True,
     *,
+    selection: params.Policy | None = None,
     standard_durations: Sequence[int] = STANDARD_DURATIONS_MINUTES,
     expected_tp_count: int = 10,
     mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
     critical_ranking: params.CriticalRanking = params.RANK.REPRESENTATIVE,
 ) -> None:
     """Save mean-based peak data tables to an Excel file."""
+    if selection is not None:
+        _save_selection(
+            aggregated_df, script_directory, timestamp, include_pomm, selection, standard_durations, expected_tp_count
+        )
+        return
     aep_dur_mean: DataFrame = find_aep_dur_mean(aggregated_df=aggregated_df, mean_representative=mean_representative)
     aep_mean_max: DataFrame = find_aep_mean_max(
         aep_dur_mean=aep_dur_mean,

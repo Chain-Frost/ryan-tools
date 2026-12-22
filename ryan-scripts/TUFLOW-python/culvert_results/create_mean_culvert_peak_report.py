@@ -9,13 +9,18 @@ Edit the settings below or use the CLI. For example, select the lowest
 discharge at or above the mean and rank durations using that adopted discharge.
 
 python create_mean_culvert_peak_report.py --mean-representative at_or_above --critical-ranking representative --no-pause
+
+The script name describes the default. To override it, try
+``--statistic median --representative nearest_lower --critical-ranking statistic``.
+Custom selections use a selection workbook with separate calculated and
+adopted peaks. Use ``--representative none`` to leave adopted fields blank.
 """
 
 from pathlib import Path
 
 from ryan_library.functions import ensemble_settings as params
 
-WRAPPER_VERSION = "2026-12-21.1"
+WRAPPER_VERSION = "2026-12-22.1"
 
 # None chooses SUCCESS with a dashboard, INFO without; an explicit level overrides it.
 CONSOLE_LOG_LEVEL: str | None = None
@@ -30,6 +35,13 @@ EXPORT_RAW_MAXIMUMS = False
 # NEAREST_LOWER and NEAREST_UPPER choose the nearest discharge and resolve equal
 # distances toward the lower or higher value. AT_OR_BELOW and AT_OR_ABOVE choose
 # the closest discharge on that side of the mean. You can also write "at_or_above".
+# Independent options override the report preset. None inherits it, while "none" selects no run.
+# Example: params.STAT.MEDIAN (midpoint), params.REP.AT_OR_ABOVE and params.RANK.STATISTIC.
+# Use --help for every choice. The highest statistic or selected peak wins across durations.
+STATISTIC: params.Statistic | None = None
+REPRESENTATIVE: params.Representative | None = None
+
+# Legacy preset
 MEAN_REPRESENTATIVE: params.MeanRepresentative = params.MEAN.NEAREST_LOWER
 # STATISTIC ranks duration groups by mean_Q. REPRESENTATIVE ranks by adopted_Q.
 # The workbook retains both values. Changing the ranking can change the selected duration.
@@ -69,6 +81,8 @@ def main(
     log_file: Path | None = None,
     file_log_level: str | None = None,
     export_raw: bool | None = None,
+    statistic: params.Statistic | None = None,
+    representative: params.Representative | None = None,
     mean_representative: params.MeanRepresentative | None = None,
     critical_ranking: params.CriticalRanking | None = None,
 ) -> int:
@@ -83,6 +97,20 @@ def main(
             MEAN_REPRESENTATIVE if mean_representative is None else mean_representative
         )
         effective_ranking = params.RANK(CRITICAL_RANKING if critical_ranking is None else critical_ranking)
+        chosen_stat = STATISTIC if statistic is None else statistic
+        chosen_rep = REPRESENTATIVE if representative is None else representative
+        if mean_representative is not None and representative is None:
+            chosen_rep = None
+        selection = None
+        if chosen_stat is not None or chosen_rep is not None:
+            selection = params.policy(
+                chosen_stat,
+                chosen_rep,
+                CRITICAL_RANKING if critical_ranking is None else critical_ranking,
+                default_statistic="mean",
+                default_representative=effective_representative,
+                default_ranking=params.RANK.STATISTIC,
+            )
         script_directory = (
             Path(working_directory if working_directory is not None else WORKING_DIR).expanduser().absolute()
         )
@@ -128,6 +156,7 @@ def main(
             live_max_rows=effective_rows,
             log_file=str(effective_log_file) if effective_log_file is not None else None,
             file_log_level=effective_file_level,
+            selection=selection,
             mean_representative=effective_representative,
             critical_ranking=effective_ranking,
         )
@@ -156,12 +185,7 @@ def _parse_cli_arguments() -> argparse.Namespace:
     parser.add_argument("--log-file", type=Path, help="Optional detailed log file.")
     parser.add_argument("--file-log-level", help="File sink severity, e.g. DEBUG.")
     parser.add_argument("--mean-representative", type=params.MEAN, choices=list(params.MEAN), help=params.MEAN_HELP)
-    parser.add_argument(
-        "--critical-ranking",
-        type=params.RANK,
-        choices=list(params.RANK),
-        help=params.RANK_HELP + " For this report, statistic uses mean_Q and representative uses adopted_Q.",
-    )
+    params.add_selection_arguments(parser)
     return parser.parse_args()
 
 
@@ -180,6 +204,8 @@ if __name__ == "__main__":
         log_file=options.log_file,
         file_log_level=options.file_log_level,
         export_raw=args.export_raw,
+        statistic=args.statistic,
+        representative=args.representative,
         mean_representative=args.mean_representative,
         critical_ranking=args.critical_ranking,
     )
