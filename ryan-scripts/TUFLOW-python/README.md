@@ -15,19 +15,191 @@ the TUFLOW QGIS plugin. It does not style these layers by default.
 
 ## Choosing a storm or raster statistic
 
-Edit the settings near the top of the copied script, as in the TUFLOW runner.
-Type `params.MIDDLE.` in an editor for completion, or use the equivalent text.
-A command-line argument overrides the setting for that run. Use `--help` for the
-options supported by each script.
+The POMM and culvert peak scripts, sampled PO and RORB closures, interval
+annualisation, RORB peaks and both temporal-pattern raster scripts accept the
+same three independent settings. The script name chooses a preset. Use all three
+settings to make a comparison independent of that preset.
+
+| Editable setting | CLI | Choices |
+| --- | --- | --- |
+| `STATISTIC` | `--statistic` | `mean`, `median`, `median_lower`, `median_upper` |
+| `REPRESENTATIVE` | `--representative` | `none`, `nearest_lower`, `nearest_upper`, `at_or_below`, `at_or_above`, `lower_middle`, `upper_middle` |
+| `CRITICAL_RANKING` | `--critical-ranking` | `statistic`, `representative` |
+
+Edit the top of the copied script with enums or the equivalent quoted strings.
+A CLI argument overrides the corresponding setting. Python `None` inherits
+the preset. The string `"none"` explicitly disables event selection. In that
+case use statistic ranking. Explicit representative ranking requires a run.
 
 ```python
-MEDIAN_RANK: params.MedianRank = params.MIDDLE.LOWER_MIDDLE  # or "lower_middle"
+STATISTIC = params.STAT.MEDIAN  # "median"
+REPRESENTATIVE = params.REP.NEAREST_LOWER  # "nearest_lower"
+CRITICAL_RANKING = params.RANK.STATISTIC  # "statistic"
 ```
 
 ```powershell
-python create_pomm_median_peak_report.py --median-rank lower_middle --no-pause
-python create_mean_culvert_peak_report.py --mean-representative at_or_above --critical-ranking statistic --no-pause
+python create_pomm_mean_peak_report.py --statistic median --representative nearest_lower --critical-ranking statistic --no-pause
+python create_median_culvert_peak_report.py --statistic mean --representative at_or_above --critical-ranking representative --no-pause
 ```
+
+### Worked example — from ten peaks to one critical duration
+
+Use one location, one frequency and comparable model runs. Each temporal pattern
+(TP) supplies one peak discharge. The columns below are sorted by discharge,
+so TP03 is the lowest response even though its pattern number is three.
+
+| Ascending rank | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| TP | 03 | 07 | 01 | 09 | 04 | 08 | 02 | 10 | 05 | 06 |
+| 60-minute peak (m³/s) | 0 | 1 | 2 | 3 | **4** | **8** | 9 | 10 | 11 | 32 |
+
+**1. What is the calculated response for this duration?** Choose `statistic`.
+The zero contributes to the mean. The high peak of 32 pulls the mean above
+the conventional median.
+
+| Statistic | Calculation | Peak (m³/s) |
+| --- | --- | ---: |
+| `mean` | Sum of 80 divided by 10 | 8 |
+| `median` | Average of the fifth and sixth peaks, (4 + 8) / 2 | 6 |
+| `median_lower` | Fifth peak | 4 |
+| `median_upper` | Sixth peak | 8 |
+
+**2. Which actual run should supply the associated results?** Choose
+`representative`. No run produced the median of 6 m³/s. The choices below
+use that target. Selecting a run leaves the calculated median at 6.
+
+| Representative | How the run is chosen | Observed peak (m³/s) | TP |
+| --- | --- | ---: | --- |
+| `none` | Report only the calculated response | — | — |
+| `nearest_lower` | Closest, breaking equal distances down | 4 | TP04 |
+| `nearest_upper` | Closest, breaking equal distances up | 8 | TP08 |
+| `at_or_below` | Highest peak no greater than the target | 4 | TP04 |
+| `at_or_above` | Lowest peak no less than the target | 8 | TP08 |
+| `lower_middle` | Fifth in ascending order, regardless of target | 4 | TP04 |
+| `upper_middle` | Sixth in ascending order, regardless of target | 8 | TP08 |
+
+For a **different mean of 6.5 m³/s**, with the same neighbouring peaks of
+4 and 8, both nearest rules choose 8. It is 1.5 away, while 4 is 2.5 away.
+`at_or_below` still chooses 4 and `at_or_above` chooses 8. Use a directional
+rule if the selected response must stay on one side of the target.
+
+For example, selecting TP08 by discharge identifies the hydrograph to inspect.
+When reporting adopted culvert velocity and upstream and downstream levels,
+take them from TP08 too. Independently calculated field statistics can come
+from different runs. A response above the target discharge does not guarantee
+a higher velocity or water level.
+
+**3. Which storm duration governs?** Choose `critical_ranking`. Repeat
+the calculation for each duration using `median` and `nearest_lower`.
+The other three duration summaries below are illustrative.
+
+| Duration (min) | Calculated median (m³/s) | Adopted peak (m³/s) |
+| ---: | ---: | ---: |
+| 30 | 4.5 | 4.2 |
+| 60 | **6.0** | 4.0 |
+| 90 | 5.8 | **5.7** |
+| 120 | 5.0 | 4.8 |
+
+- `statistic` selects **60 minutes** because 6.0 is the highest median.
+  Its adopted run produced 4.0 m³/s.
+- `representative` selects **90 minutes** because 5.7 is the highest
+  adopted peak. Its calculated median is 5.8 m³/s.
+
+Use statistic ranking when the calculated response should determine the
+critical duration independently of the spacing between observed peaks. Use
+representative ranking when the actual selected event should govern. It
+requires a representative. Record both values and the rule used.
+
+### Example combinations
+
+| Purpose | Statistic | Representative | Critical ranking |
+| --- | --- | --- | --- |
+| Conventional median and upper tie break | `median` | `nearest_upper` | `statistic` |
+| Traditional sixth of ten | `median_upper` | `upper_middle` | `statistic` |
+| Mean with a run at or above it | `mean` | `at_or_above` | `statistic` |
+| Mean only, without a run | `mean` | `none` | `statistic` |
+
+### Export four statistics in one Python run
+
+The nine wrappers accept one selection per invocation. To compare methods,
+reuse the same validated input groups in Python. This example writes one CSV
+with four statistics × four durations. Each row includes the actual TP if
+selected, both scores and a flag for each way of choosing the duration.
+The flags retain ties. No hydraulic model is run.
+
+These synthetic rows reproduce the four-duration table above. The keys are
+minutes. Each list is in **TP01 through TP10 order**, so the index returned
+by the calculation maps back to the original TP. For real results keep the
+source IDs alongside the values and check group identity and completeness
+before calculating. Use a new output filename for each comparison.
+
+```python
+import csv
+from pathlib import Path
+
+from ryan_library.functions import ensemble_settings as params
+
+peaks = {
+    30: [2, 8, 0, 4.2, 11, 32, 1, 4.8, 3, 10],
+    60: [2, 9, 0, 4, 11, 32, 1, 8, 3, 10],
+    90: [2, 8, 0, 5.7, 11, 32, 1, 5.9, 3, 10],
+    120: [2, 8, 0, 4.8, 11, 32, 1, 5.2, 3, 10],
+}
+with Path("peak-comparison.csv").open("x", newline="", encoding="utf-8") as output:
+    writer = csv.writer(output)
+    writer.writerow(
+        [
+            "statistic",
+            "duration_min",
+            "calculated_m3s",
+            "representative",
+            "tp",
+            "adopted_m3s",
+            "critical_by_statistic",
+            "critical_by_representative",
+        ]
+    )
+    for stat in params.STAT:
+        policy = params.Policy(stat, params.REP.NEAREST_LOWER, params.RANK.STATISTIC)
+        bins = {minutes: policy.summarise(values) for minutes, values in peaks.items()}
+        max_stat = max(row.value for row in bins.values())
+        max_event = max(row.ranking_value("representative") for row in bins.values())
+        for minutes, row in bins.items():
+            writer.writerow(
+                [
+                    stat.value,
+                    minutes,
+                    row.value,
+                    policy.representative.value,
+                    f"TP{row.index + 1:02d}",
+                    row.selected_value,
+                    row.value == max_stat,
+                    row.selected_value == max_event,
+                ]
+            )
+```
+
+The example always selects a run. For a statistics-only comparison use
+`params.REP.NONE`, omit the TP and adopted columns, and calculate only the
+statistic flag. For large rasters use the existing windowed raster workflow
+with separate output folders per configuration.
+
+### Reading the outputs
+
+Custom peak workbooks use selection sheets with separate statistic, adopted
+event and ranking values. The culvert's adopted velocity and levels come from
+the same run as the adopted discharge. Sampled closure summaries distinguish
+`Central_Value` from the observed `Closest_Value`. Interval annualisation uses
+the calculated closure at the winning duration, even if a representative
+determined the winner. The complete cohort and interval policy remain required.
+
+For custom rasters each duration has a statistic grid and, when requested,
+a representative value grid. The final maximum is the winning ranking value.
+A source ID describes the representative, which can differ from the statistic.
+The three choices appear in the output folder name. Choosing `none` suppresses
+representative rasters and their sources.
+
+### Existing presets and aliases
 
 **Median reports.** POMM, culvert, sampled PO closure and raster median scripts
 default to `upper_middle`, the sixth of ten ascending responses. `lower_middle`

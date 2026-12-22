@@ -1,7 +1,9 @@
 """Match planned peak rows to explicit launch evidence before summary statistics."""
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
+from itertools import pairwise
 from math import isfinite
 from numbers import Real
 from pathlib import Path
@@ -214,3 +216,63 @@ def require_population(plan: PopulationPlan, peaks: DataFrame) -> None:
         row = held.iloc[0]
         msg = f"Population hold ({len(held)} rows): {row['result_run']} - {row['reason']}"
         raise ValueError(msg)
+
+
+def event_order_table(
+    plan: PopulationPlan,
+    peaks: DataFrame,
+    *,
+    aep_percent: Mapping[str, float],
+    scenario: str,
+    duration_min: int,
+    unit: str,
+) -> DataFrame:
+    """Screen adjacent AbsMax values in one independently scheduled design cohort.
+
+    Supply one run per percent AEP for a single scenario, duration, location,
+    quantity, variant and selection rule. Run names are opaque. Do not mix EY,
+    ARI or individual temporal patterns with adopted design events. A reversal
+    warrants investigation and never changes the original peak.
+    """
+    if not scenario.strip() or not unit.strip() or type(duration_min) is not int or duration_min <= 0:
+        msg = "Supply scenario, unit and positive integer duration in minutes"
+        raise ValueError(msg)
+    keys = {key.run: key for key in plan.required}
+    if (
+        len(keys) < 2
+        or len(keys) != len(plan.required)
+        or len({(key.location, key.quantity) for key in plan.required}) != 1
+        or keys.keys() != aep_percent.keys()
+    ):
+        msg = "Expected one location and quantity with at least two runs and exactly one AEP per planned run"
+        raise ValueError(msg)
+    if any(type(p) not in (int, float) or not 0 < p <= 100 for p in aep_percent.values()):
+        msg = "Expected numeric AEP percentages in (0, 100]"
+        raise ValueError(msg)
+    if len(set(aep_percent.values())) != len(keys):
+        msg = "Duplicate AEP within design cohort"
+        raise ValueError(msg)
+    require_population(plan, peaks)
+    values = dict(zip(peaks["internalName"].tolist(), peaks["AbsMax"].tolist(), strict=True))
+    rows: list[dict[str, object]] = []
+    for frequent, rare in pairwise(sorted(keys, key=aep_percent.__getitem__, reverse=True)):
+        first, second = values[frequent], values[rare]
+        rows.append(
+            {
+                "plan_ref": plan.reference,
+                "result_scenario": scenario,
+                "duration_min": duration_min,
+                "result_location": keys[frequent].location,
+                "result_quantity": keys[frequent].quantity,
+                "result_unit": unit,
+                "frequent_run": frequent,
+                "rare_run": rare,
+                "frequent_aep_pct": aep_percent[frequent],
+                "rare_aep_pct": aep_percent[rare],
+                "frequent_peak": first,
+                "rare_peak": second,
+                "peak_change": second - first,
+                "event_order": "Reversal" if second < first else "Tie" if second == first else "Increase",
+            }
+        )
+    return DataFrame(rows, dtype=object)

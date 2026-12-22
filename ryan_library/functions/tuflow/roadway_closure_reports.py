@@ -6,8 +6,9 @@ from math import isfinite
 
 from pandas import DataFrame
 
+from .. import ensemble_settings as params
 from ..hydrology.aatoc import FrequencyBasis, FrequencyContribution, annualise_closure
-from ..hydrology.aatoc_selection import DesignEvent, TPStatistic, select_critical_durations
+from ..hydrology.aatoc_selection import DesignEvent, TPStatistic, annualisation_policy, select_critical_durations
 from ..hydrology.closure_intervals import ClosureInterval, IntervalMethod
 from ..hydrology.closure_reporting import (
     annualisation_summary_record,
@@ -35,6 +36,21 @@ class POAnnualisationOptions:
     rare_tail_hours: float | None
     frequent_zero_cutoff: float | None
     method_provenance: str
+    statistic: params.Statistic | None = None
+    representative: params.Representative | None = None
+    critical_ranking: params.CriticalRanking | None = None
+
+    def __post_init__(self) -> None:
+        self.selection_policy()
+
+    def selection_policy(self) -> params.Policy:
+        """Resolve the separate selection settings and the legacy TP statistic defaults."""
+        return annualisation_policy(
+            self.tp_statistic,
+            statistic=self.statistic,
+            representative=self.representative,
+            critical_ranking=self.critical_ranking,
+        )
 
 
 @dataclass(frozen=True)
@@ -76,6 +92,9 @@ def _annualisation_tables(events: Sequence[DesignEvent], options: POAnnualisatio
         expected_storm_hours=tuple(options.storm_hours_by_label.values()),
         expected_tps=options.expected_tps,
         tp_statistic=options.tp_statistic,
+        statistic=options.statistic,
+        representative=options.representative,
+        critical_ranking=options.critical_ranking,
     )
     result = annualise_closure(
         [item.point for item in selected],
@@ -85,6 +104,7 @@ def _annualisation_tables(events: Sequence[DesignEvent], options: POAnnualisatio
         method_provenance=options.method_provenance,
     )
     scope = events[0].identity
+    policy = options.selection_policy()
     provenance = {
         "source_directory": scope.source_directory,
         "location": scope.location,
@@ -104,6 +124,11 @@ def _annualisation_tables(events: Sequence[DesignEvent], options: POAnnualisatio
                     "representative_tp": item.representative_tp,
                     "tp_statistic": item.tp_statistic,
                     "event_count": len(item.events),
+                    "statistic": policy.statistic.value,
+                    "representative": policy.representative.value,
+                    "representative_hours": item.representative_hours,
+                    "critical_ranking": policy.critical_ranking.value,
+                    "critical_ranking_hours": item.ranking_hours,
                 }
                 for item in selected
             ]

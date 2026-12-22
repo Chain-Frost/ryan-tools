@@ -260,6 +260,22 @@
       "description": "Time (hours) when the surcharge condition first began.",
       "value_type": "float"
     },
+    "statistic_value": {
+      "description": "Calculated response across finite observations in this duration. See the selection settings for the statistic.",
+      "value_type": "float"
+    },
+    "representative_value": {
+      "description": "Observed response of the selected event. Blank when no event is selected.",
+      "value_type": "float"
+    },
+    "representative_TP": {
+      "description": "Temporal pattern supplying the representative value and source fields. Blank for none.",
+      "value_type": "string"
+    },
+    "ranking_value": {
+      "description": "Value compared across durations, either the calculated statistic or the representative response.",
+      "value_type": "float"
+    },
     "MedianAbsMax": {
       "description": "AbsMax from the middle temporal-pattern result after sorting AbsMax from lowest to highest. For an odd number of results, this is the single middle value; for an even number, it is the higher of the two middle values by default or the lower when configured. The value comes from an actual result and is not the average of the two middle values.",
       "value_type": "float"
@@ -517,7 +533,7 @@
       "value_type": "string"
     },
     "Central_Value": {
-      "description": "Ranked Duration_Exceeding after sorting the contributing scenarios. An even middle pair uses the higher value by default or the configured lower value.",
+      "description": "Calculated Duration_Exceeding at the critical duration. The default uses the upper middle observation.",
       "value_type": "float"
     },
     "Critical_Duration": {
@@ -525,7 +541,7 @@
       "value_type": "string"
     },
     "Critical_Tp": {
-      "description": "Temporal pattern associated with Central_Value.",
+      "description": "Adopted temporal pattern at the critical duration. The observed value can differ from Central_Value.",
       "value_type": "string"
     },
     "Low_Value": {
@@ -541,11 +557,11 @@
       "value_type": "float"
     },
     "Closest_Tpcrit": {
-      "description": "Temporal pattern associated with Central_Value in the current implementation.",
+      "description": "Adopted temporal pattern at the critical duration. Blank if no representative was selected.",
       "value_type": "string"
     },
     "Closest_Value": {
-      "description": "Central_Value repeated for compatibility with the closure-duration summary layout.",
+      "description": "Observed closure duration for the adopted event. Blank when no representative was selected.",
       "value_type": "float"
     },
     "run_code": {
@@ -870,6 +886,9 @@
     }
   },
   "prefix_definitions": {
+    "statistic_": {
+      "description_template": "Configured duration statistic of {base_name} across finite contributing values. Base quantity: {base_description}"
+    },
     "mean_": {
       "description_template": "Arithmetic mean of {base_name} across the contributing temporal-pattern results. Base quantity: {base_description}"
     },

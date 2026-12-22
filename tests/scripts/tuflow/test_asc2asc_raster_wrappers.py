@@ -165,3 +165,40 @@ def test_median_then_max_wrapper_dry_run_supports_nested_plus_names(
     )
 
     assert result == 0
+
+
+@pytest.mark.parametrize("preset", ["mean", "median"])
+def test_raster_ensemble_wrapper_cli_overrides_explicit_defaults(
+    preset: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _load_script(f"run_asc_to_asc_{preset}_then_maximum.py")
+    run = Mock(return_value=0)
+    monkeypatch.setattr(module, "run_stat_then_max_workflow", run)
+    monkeypatch.setattr(module, "STATISTIC", "median_lower")
+    monkeypatch.setattr(module, "REPRESENTATIVE", params.REP.AT_OR_BELOW)
+    monkeypatch.setattr(module, "CRITICAL_RANKING", "statistic")
+    monkeypatch.chdir(tmp_path)
+
+    assert module.main(working_directory=tmp_path) == 0
+    assert run.call_args.kwargs["statistic"] == "median_lower"
+    assert run.call_args.kwargs["representative"] is params.REP.AT_OR_BELOW
+    assert run.call_args.kwargs["critical_ranking"] == "statistic"
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [preset, "--statistic", "MEDIAN", "--representative", "UPPER_MIDDLE", "--critical-ranking", "REPRESENTATIVE"],
+    )
+    options = module._parse_cli_arguments()
+    assert (
+        module.main(
+            working_directory=tmp_path,
+            statistic=options.statistic,
+            representative=options.representative,
+            critical_ranking=options.critical_ranking,
+        )
+        == 0
+    )
+    assert run.call_args.kwargs["statistic"] is params.STAT.MEDIAN
+    assert run.call_args.kwargs["representative"] is params.REP.UPPER_MIDDLE
+    assert run.call_args.kwargs["critical_ranking"] is params.RANK.REPRESENTATIVE

@@ -29,6 +29,7 @@ import pandas as pd
 from loguru import logger
 
 from ryan_library.classes.suffixes_and_dtypes import SuffixesConfig
+from ryan_library.functions import ensemble_settings as params
 from ryan_library.functions.loguru_helpers import configure_notebook_logging, setup_logger
 from ryan_library.functions.tuflow.po_timeseries_checks import PeakCheckResult, StabilityCheckResult
 from ryan_library.functions.tuflow.tuflow_common import (
@@ -385,6 +386,7 @@ def run_culvert_timeseries(
 def run_culvert_mean_peaks(
     paths: Sequence[str | Path],
     *,
+    selection: params.Policy | None = None,
     data_types: Collection[str] = ("Nmx", "Cmx", "Chan", "ccA", "RLL_Qmx", "EOF"),
     locations: Collection[str] | None = None,
     parallel: bool | None = None,
@@ -400,6 +402,7 @@ def run_culvert_mean_peaks(
 
     Args:
         paths: Directories to scan.
+        selection: Optional statistic, representative and critical ranking overrides.
         data_types: File types to include.
         locations: Optional location filter.
         parallel: Parallelism mode.
@@ -411,6 +414,7 @@ def run_culvert_mean_peaks(
     from ryan_library.orchestrators.tuflow.tuflow_culverts_mean import (
         find_culvert_aep_dur_mean,
         find_culvert_aep_mean_max,
+        select_culvert_peaks,
     )
 
     collection: ProcessorCollection = load_tuflow_data(
@@ -428,8 +432,10 @@ def run_culvert_mean_peaks(
         logger.info("No maximums data found for mean peak calculation.")
         return pd.DataFrame(), pd.DataFrame()
 
+    if selection is not None:
+        return select_culvert_peaks(maximums_df, selection)
     aep_dur_mean: pd.DataFrame = find_culvert_aep_dur_mean(aggregated_df=maximums_df)
-    aep_mean_max: pd.DataFrame = find_culvert_aep_mean_max(aep_dur_mean=maximums_df)
+    aep_mean_max: pd.DataFrame = find_culvert_aep_mean_max(aep_dur_mean=aep_dur_mean)
     return aep_dur_mean, aep_mean_max
 
 
@@ -508,6 +514,10 @@ def run_closure_durations(
     data_type: str = "Flow",
     locations: Collection[str] | None = None,
     log_level: str = DEFAULT_NOTEBOOK_LOG_LEVEL,
+    median_rank: params.MedianRank | None = None,
+    statistic: params.Statistic | None = None,
+    representative: params.Representative | None = None,
+    critical_ranking: params.CriticalRanking | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Compute closure (exceedance) durations from PO timeseries files.
 
@@ -520,16 +530,24 @@ def run_closure_durations(
         data_type: The measurement column to analyze (default ``"Flow"``).
         locations: Optional location filter.
         log_level: Console log level.
+        median_rank: Legacy middle rank used when selection settings are omitted.
+        statistic: Calculated measure of closure hours for each storm duration.
+        representative: Rule for selecting an actual temporal pattern.
+        critical_ranking: Whether the statistic or representative governs the duration.
 
     Returns:
         A tuple of ``(durations_df, summary_df)``.
     """
-    from ryan_library.functions.tuflow.closure_durations_functions import (
+    from ..pandas.median_calc import closure_policy
+    from .closure_durations_functions import (
         calculate_threshold_durations,
         collect_po_data,
         summarise_results,
     )
 
+    policy = closure_policy(
+        median_rank, statistic=statistic, representative=representative, critical_ranking=critical_ranking
+    )
     if thresholds is None:
         values: set[int] = set(list(range(1, 10)) + list(range(10, 100, 2)) + list(range(100, 2100, 10)))
         thresholds = [float(v) for v in sorted(values)]
@@ -563,7 +581,12 @@ def run_closure_durations(
         logger.info("No exceedances found for measurement type '{}'.", data_type)
         return pd.DataFrame(), pd.DataFrame()
 
-    summary_df: pd.DataFrame = summarise_results(df=durations_df)
+    summary_df: pd.DataFrame = summarise_results(
+        df=durations_df,
+        statistic=policy.statistic,
+        representative=policy.representative,
+        critical_ranking=policy.critical_ranking,
+    )
     return durations_df, summary_df
 
 

@@ -1,8 +1,9 @@
 # ryan_library\functions\pandas\median_calc.py
-"""Utilities for summarising grouped statistics for POMM reports."""
+"""Utilities for summarising grouped statistics for POMM and closure reports."""
 
 __lazy_modules__ = ["pandas"]
 
+from dataclasses import dataclass
 from typing import Literal, TypedDict
 
 import pandas as pd
@@ -289,35 +290,131 @@ def median_calc(
 median_stats = calculate_median_statistics
 
 
-def _review_closure_group(group: DataFrame, median_rank: params.MedianRank) -> DataFrame:
-    """Use the production ranking with a unique source-row index."""
-    stat = "Duration_Exceeding"
-    selected, _ = calculate_median_statistics(group, stat, "TP", "Duration", median_rank=median_rank)
+def closure_policy(
+    median_rank: params.MedianRank | None = None,
+    *,
+    statistic: params.Statistic | None = None,
+    representative: params.Representative | None = None,
+    critical_ranking: params.CriticalRanking | None = None,
+) -> params.Policy:
+    """Map the sampled closure legacy middle rank to independent selection settings."""
+    lower = median_rank is not None and params.MIDDLE(median_rank) == params.MIDDLE.LOWER_MIDDLE
+    return params.policy(
+        statistic,
+        representative,
+        critical_ranking,
+        default_statistic=params.STAT.MEDIAN_LOWER if lower else params.STAT.MEDIAN_UPPER,
+        default_representative=params.REP.LOWER_MIDDLE if lower else params.REP.UPPER_MIDDLE,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ClosureGroup:
+    """Critical sampled-closure result with its observed population counts."""
+
+    central_value: float
+    duration: object
+    representative_tp: object
+    representative_value: float | None
+    ranking_value: float | None
+    low: float
+    high: float
+    average: float
+    contributing: int
+    unusable: int
+    durations: int
+    unusable_durations: int
+
+
+_CLOSURE_VALUE = "Duration_Exceeding"
+
+
+def _closure_bin(
+    members: DataFrame, policy: params.Policy
+) -> tuple[DataFrame, ensemble_statistics.EnsembleSummary | None]:
+    ordered = finite_sorted_rows(members, _CLOSURE_VALUE)
+    return ordered, None if ordered.empty else policy.summarise(ordered[_CLOSURE_VALUE].tolist())
+
+
+def summarise_closure_group(group: DataFrame, *, policy: params.Policy) -> ClosureGroup:
+    """Summarise finite closure hours and the representative of the governing storm duration."""
+    best_rank = float("-inf")
+    central = average = float("nan")
+    winner: object = pd.NA
+    tp: object = pd.NA
+    tp_value: float | None = None
+    contributing = unusable = durations = unusable_durations = 0
+    for duration, members in group.groupby("Duration"):
+        ordered, summary = _closure_bin(members, policy)
+        if summary is None:
+            unusable += len(members)
+            unusable_durations += 1
+            continue
+        contributing += summary.count
+        unusable += len(members) - summary.count
+        durations += 1
+        rank = summary.ranking_value(policy.critical_ranking.value)
+        if rank > best_rank:
+            best_rank = rank
+            central = summary.value
+            average = float(ordered[_CLOSURE_VALUE].mean())
+            winner = duration
+            tp = pd.NA if summary.index is None else ordered["TP"].iloc[summary.index]
+            tp_value = summary.selected_value
+
+    # Whole-group bounds include finite observations with a missing storm duration.
+    values = pd.to_numeric(group[_CLOSURE_VALUE], errors="coerce")
+    finite = values[values.notna() & values.abs().ne(float("inf"))]
+    return ClosureGroup(
+        central,
+        winner,
+        tp,
+        tp_value,
+        best_rank if durations else None,
+        float(finite.min()) if not finite.empty else float("nan"),
+        float(finite.max()) if not finite.empty else float("nan"),
+        average,
+        contributing,
+        unusable,
+        durations,
+        unusable_durations,
+    )
+
+
+def _review_closure_group(group: DataFrame, policy: params.Policy) -> DataFrame:
+    """Use the production statistic and ranking with a unique source-row index."""
     review = DataFrame(index=group.index)
     review["selection_status"] = "missing duration"
     review["duration_representative"] = False
     review["critical_duration_tie"] = False
     review["selected_event"] = False
     review["representative_tie"] = False
-    for duration, members in group.groupby("Duration"):
+    best_rank = float("-inf")
+    governing_rows: list[pd.Index] = []
+    selected_events: list[int] = []
+    for _, members in group.groupby("Duration"):
         review.loc[members.index, "selection_status"] = "unusable statistic"
-        ordered = finite_sorted_rows(members, stat)
-        if ordered.empty:
+        ordered, summary = _closure_bin(members, policy)
+        if summary is None:
             continue
-        position = middle_position(len(ordered), median_rank)
-        chosen = ordered.index[position]
-        value = ordered[stat].iloc[position]
         review.loc[ordered.index, "selection_status"] = "included"
-        review.loc[chosen, "duration_representative"] = True
-        tied = ordered.index[ordered[stat].eq(value)]
-        if len(tied) > 1:
-            review.loc[tied, "representative_tie"] = True
-        if value == selected.get("median"):
-            review.loc[chosen, "critical_duration_tie"] = True
-            if duration == selected.get("median_duration"):
-                review.loc[chosen, "selected_event"] = True
-    if review["critical_duration_tie"].sum() < 2:
-        review["critical_duration_tie"] = False
+        chosen = None if summary.index is None else int(ordered.index[summary.index])
+        if chosen is not None and summary.selected_value is not None:
+            review.loc[chosen, "duration_representative"] = True
+            tied = ordered.index[ordered[_CLOSURE_VALUE].eq(summary.selected_value)]
+            if len(tied) > 1:
+                review.loc[tied, "representative_tie"] = True
+        rank = summary.ranking_value(policy.critical_ranking.value)
+        if rank > best_rank:
+            best_rank = rank
+            governing_rows.clear()
+            selected_events = [] if chosen is None else [chosen]
+        if rank == best_rank:
+            governing_rows.append(ordered.index if chosen is None else pd.Index([chosen]))
+    if len(governing_rows) > 1:
+        for indices in governing_rows:
+            review.loc[indices, "critical_duration_tie"] = True
+    review.loc[selected_events, "selected_event"] = True
     return review
 
 
@@ -325,7 +422,10 @@ def review_closure_events(
     observations: DataFrame,
     *,
     model: Literal["RORB", "TUFLOW"],
-    median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
+    median_rank: params.MedianRank | None = None,
+    statistic: params.Statistic | None = None,
+    representative: params.Representative | None = None,
+    critical_ranking: params.CriticalRanking | None = None,
 ) -> DataFrame:
     """Explain the existing critical closure-duration selection, preserving original event rows.
 
@@ -343,8 +443,9 @@ def review_closure_events(
     DataFrame
         Original order, index and fields plus selection_status, duration_representative,
         representative_tie, critical_duration_tie and selected_event. The representative
-        is the configured middle finite member (default upper). A tied critical value keeps the first
-        duration in group order. No finite members means no selected event.
+        defaults to the upper-middle finite member. A tied critical value keeps the first
+        duration in sorted order. When no representative is selected, critical-duration ties
+        are marked on all contributing rows of the tied durations.
 
     Raises
     ------
@@ -358,7 +459,9 @@ def review_closure_events(
     >>> review_closure_events(frame, model="TUFLOW")["selected_event"].tolist()
     [True]
     """
-    median_rank = params.MIDDLE(median_rank)
+    policy = closure_policy(
+        median_rank, statistic=statistic, representative=representative, critical_ranking=critical_ranking
+    )
     if model not in ("RORB", "TUFLOW"):
         msg = "Choose RORB or TUFLOW"
         raise ValueError(msg)
@@ -384,7 +487,7 @@ def review_closure_events(
             keys.insert(1, "trim_runcode")
         source = source.assign(tp_text=source["TP"].astype("string"))
     groups = source.groupby(keys, sort=False, dropna=model == "RORB", observed=True)
-    parts = [_review_closure_group(group, median_rank) for _, group in groups]
+    parts = [_review_closure_group(group, policy) for _, group in groups]
     flags = pd.concat(parts) if parts else DataFrame(columns=fields)
     result = observations.copy()
     result["selection_status"] = (

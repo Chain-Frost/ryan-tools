@@ -186,6 +186,7 @@ def export_median_peak_report(
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
     population: PopulationPlan | None = None,
+    selection: params.Policy | None = None,
     median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
 ) -> bool:
     """Locate and process POMM files and export **median-based** peak values.
@@ -199,7 +200,7 @@ def export_median_peak_report(
         include_pomm=include_pomm,
         locations_to_include=locations_to_include,
         include_data_types=include_data_types,
-        exporter=partial(save_peak_report_median, median_rank=params.MIDDLE(median_rank)),
+        exporter=partial(save_peak_report_median, selection=selection, median_rank=params.MIDDLE(median_rank)),
         use_live_dashboard=use_live_dashboard,
         live_refresh_per_second=live_refresh_per_second,
         live_max_rows=live_max_rows,
@@ -221,6 +222,7 @@ def export_mean_peak_report(
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
     population: PopulationPlan | None = None,
+    selection: params.Policy | None = None,
     mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
     critical_ranking: params.CriticalRanking = params.RANK.REPRESENTATIVE,
 ) -> bool:
@@ -237,6 +239,7 @@ def export_mean_peak_report(
         include_data_types=include_data_types,
         exporter=partial(
             save_peak_report_mean,
+            selection=selection,
             standard_durations=standard_durations,
             expected_tp_count=expected_tp_count,
             mean_representative=params.MEAN(mean_representative),

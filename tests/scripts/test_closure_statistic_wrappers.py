@@ -69,6 +69,37 @@ def test_cli_rank_is_passed_to_the_orchestrator(
     assert run.call_args.kwargs["median_rank"] is params.MIDDLE.LOWER_MIDDLE
 
 
+@pytest.mark.parametrize(("source", "workflow"), [(RORB_SCRIPT, rorb_closure), (PO_SCRIPT, po_closure)])
+def test_cli_independent_options_are_passed_to_the_orchestrator(
+    source: Path, workflow: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    run = Mock(return_value=True)
+    monkeypatch.setattr(workflow, "run_closure_durations", run)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            str(source),
+            "--statistic",
+            "MEDIAN",
+            "--representative",
+            "at_or_above",
+            "--critical-ranking",
+            "representative",
+            "--working-directory",
+            str(tmp_path),
+            "--no-pause",
+        ],
+    )
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_path(str(source), run_name="__main__")
+    assert exc.value.code == 0
+    assert run.call_args.kwargs["statistic"] is params.STAT.MEDIAN
+    assert run.call_args.kwargs["representative"] is params.REP.AT_OR_ABOVE
+    assert run.call_args.kwargs["critical_ranking"] is params.RANK.REPRESENTATIVE
+
+
 def test_annualisation_statistic_uses_config_default_and_explicit_overrides(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -108,6 +139,24 @@ def test_annualisation_statistic_uses_config_default_and_explicit_overrides(
     assert run.call_args.kwargs["interval_options"].annualisation.tp_statistic == "median"
     assert options.tp_statistic == "upper_median"
 
+    monkeypatch.setattr(module, "STATISTIC", params.STAT.MEDIAN_UPPER)
+    monkeypatch.setattr(module, "REPRESENTATIVE", "none")
+    assert (
+        main(
+            working_directory=tmp_path,
+            closure_method="linear",
+            thresholds=[10],
+            max_gap_hours=1,
+            statistic="mean",
+        )
+        == 0
+    )
+    policy = run.call_args.kwargs["interval_options"].annualisation.selection_policy()
+    assert policy.statistic is params.STAT.MEAN
+    assert policy.representative is params.REP.NONE
+    assert policy.critical_ranking is params.RANK.STATISTIC
+    assert options.statistic is None
+
 
 @pytest.mark.parametrize(
     "options",
@@ -116,6 +165,8 @@ def test_annualisation_statistic_uses_config_default_and_explicit_overrides(
         {"closure_method": "linear", "tp_statistic": "median"},
         {"closure_method": "sampled", "tp_statistic": "median"},
         {"closure_method": "sampled", "median_rank": "typo"},
+        {"closure_method": "linear", "representative": "none"},
+        {"closure_method": "sampled", "representative": "none", "critical_ranking": "representative"},
     ],
 )
 def test_irrelevant_or_invalid_po_settings_fail_before_processing(

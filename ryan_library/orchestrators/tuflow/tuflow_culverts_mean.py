@@ -40,7 +40,7 @@ from ...functions.pandas.median_calc import (
 
 DEFAULT_DATA_TYPES: tuple[str, ...] = ("Nmx", "Cmx", "Chan", "ccA", "RLL_Qmx", "EOF")
 ACCEPTED_DATA_TYPES: frozenset[str] = frozenset(DEFAULT_DATA_TYPES)
-StatisticName = Literal["mean", "median"]
+StatisticName = Literal["mean", "median", "statistic"]
 
 
 def run_culvert_mean_report(
@@ -56,12 +56,14 @@ def run_culvert_mean_report(
     live_max_rows: int = 10,
     log_file: str | None = None,
     file_log_level: str = "INFO",
+    selection: params.Policy | None = None,
     mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
     critical_ranking: params.CriticalRanking = params.RANK.STATISTIC,
 ) -> bool:
     """Export arithmetic means with a selected event and the governing duration."""
     return _run_culvert_statistic_report(
         statistic="mean",
+        selection=selection,
         output_suffix="mean",
         script_directory=script_directory,
         paths_to_process=paths_to_process,
@@ -92,11 +94,13 @@ def run_culvert_median_report(
     live_max_rows: int = 10,
     log_file: str | None = None,
     file_log_level: str = "INFO",
+    selection: params.Policy | None = None,
     median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
 ) -> bool:
     """Export ranked medians with the actual event selected by its discharge."""
     return _run_culvert_statistic_report(
         statistic="median",
+        selection=selection,
         output_suffix="med",
         script_directory=script_directory,
         paths_to_process=paths_to_process,
@@ -128,6 +132,7 @@ def _run_culvert_statistic_report(
     live_max_rows: int = 10,
     log_file: str | None = None,
     file_log_level: str = "INFO",
+    selection: params.Policy | None = None,
     mean_representative: params.MEAN = params.MEAN.NEAREST_LOWER,
     critical_ranking: params.RANK = params.RANK.STATISTIC,
     median_rank: params.MIDDLE = params.MIDDLE.UPPER_MIDDLE,
@@ -136,6 +141,11 @@ def _run_culvert_statistic_report(
     if script_directory is None:
         script_directory = Path.cwd()
     effective_paths_to_process: list[Path] = list((script_directory,) if paths_to_process is None else paths_to_process)
+    if selection is not None:
+        statistic = "statistic"
+        output_suffix = "selection"
+        critical_ranking = selection.critical_ranking
+        logger.info("Culvert selection {}", selection.describe())
     context: str = f"Culvert {statistic} report"
 
     data_types, invalid_types = normalize_data_types(
@@ -213,6 +223,7 @@ def _run_culvert_statistic_report(
                 aep_dur_stat: pd.DataFrame = _find_culvert_aep_dur_statistic(
                     aggregated_df=aggregated_df,
                     statistic=statistic,
+                    selection=selection,
                     mean_representative=mean_representative,
                     median_rank=median_rank,
                 )
@@ -265,6 +276,7 @@ def _run_culvert_statistic_report(
                     include_data_dictionary=True,
                     data_dictionary_metadata=_report_metadata(
                         statistic,
+                        selection=selection,
                         mean_representative=mean_representative,
                         critical_ranking=critical_ranking,
                         median_rank=median_rank,
@@ -302,11 +314,12 @@ def _report_metadata(
     mean_representative: params.MEAN,
     critical_ranking: params.RANK,
     median_rank: params.MIDDLE,
+    selection: params.Policy | None = None,
 ) -> dict[str, str]:
     """Describe the reported statistic, adopted run and governing duration."""
     median_label = "lower-middle" if median_rank == params.MIDDLE.LOWER_MIDDLE else "upper-middle"
     governing_column = _governing_discharge_column(statistic, critical_ranking)
-    return {
+    metadata = {
         "Workflow": f"Culvert {statistic} peak report",
         "Population": (
             "Only observations with finite Q contribute. Zero is valid. For each other numeric field, "
@@ -331,6 +344,17 @@ def _report_metadata(
             f"Maximum {governing_column} across durations. Equal maxima keep the first duration summary row."
         ),
     }
+
+    if selection is not None:
+        metadata.update(
+            {
+                "Workflow": "Culvert peak selection",
+                "Duration statistic": f"{selection.statistic} for each numeric result field separately (statistic_*).",
+                "Representative event": f"{selection.representative} applied to Q. All adopted fields refer to that event. None leaves them blank.",
+                "Selection": selection.describe(),
+            }
+        )
+    return metadata
 
 
 def _mean_representative_description(method: params.MEAN) -> str:
@@ -378,10 +402,17 @@ def find_culvert_aep_dur_median(
     )
 
 
+def select_culvert_peaks(aggregated_df: pd.DataFrame, selection: params.Policy) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return per-duration and critical peaks for the same independent choices."""
+    bins = _find_culvert_aep_dur_statistic(aggregated_df, "statistic", selection=selection)
+    return bins, _find_culvert_aep_statistic_max(bins, "statistic", critical_ranking=selection.critical_ranking)
+
+
 def _find_culvert_aep_dur_statistic(
     aggregated_df: pd.DataFrame,
     statistic: StatisticName,
     *,
+    selection: params.Policy | None = None,
     mean_representative: params.MEAN = params.MEAN.NEAREST_LOWER,
     median_rank: params.MIDDLE = params.MIDDLE.UPPER_MIDDLE,
 ) -> pd.DataFrame:
@@ -428,7 +459,11 @@ def _find_culvert_aep_dur_statistic(
         for key, group in grouped:
             statistic_entry: dict[str, object] = _group_key_values(group_columns=group_columns, key=key)
             for column in numeric_columns:
-                statistic_entry[column] = middle_value(group=group, value_column=column, median_rank=median_rank)
+                if selection is None:
+                    statistic_entry[column] = middle_value(group=group, value_column=column, median_rank=median_rank)
+                else:
+                    values = group[column].dropna().tolist()
+                    statistic_entry[column] = selection.summarise(values).value if values else pd.NA
             statistic_rows.append(statistic_entry)
         statistic_df = pd.DataFrame(data=statistic_rows)
     rename_map: dict[str, str] = {column: f"{statistic}_{column}" for column in numeric_columns}
@@ -475,12 +510,15 @@ def _find_culvert_aep_dur_statistic(
             closest_row: pd.Series | None = None
             if q_series is not None and bool(q_series.notna().any()):
                 ordered = finite_sorted_rows(group=group, value_column="Q")
-                position = (
-                    nearest_mean_position(ordered["Q"], mean_representative=mean_representative)
-                    if statistic == "mean"
-                    else middle_position(len(ordered), median_rank)
-                )
-                closest_row = ordered.iloc[position]
+                position: int | None
+                if selection is not None:
+                    position = selection.summarise(ordered["Q"].tolist()).index
+                elif statistic == "mean":
+                    position = nearest_mean_position(ordered["Q"], mean_representative=mean_representative)
+                else:
+                    position = middle_position(len(ordered), median_rank)
+                if position is not None:
+                    closest_row = ordered.iloc[position]
 
             if closest_row is not None:
                 for column in range_columns:
@@ -505,6 +543,11 @@ def _find_culvert_aep_dur_statistic(
         if not frame.empty:
             merged = merged.merge(right=frame, on=group_columns, how="left")
 
+    if selection is not None:
+        for field in ("statistic_Q", "adopted_Q"):
+            if field not in merged:
+                merged[field] = pd.NA
+        merged["ranking_value"] = merged[_governing_discharge_column(statistic, selection.critical_ranking)]
     merged = merged.sort_values(by=group_columns, ignore_index=True)
 
     ordered_columns: list[str] = _ordered_columns(

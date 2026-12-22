@@ -5,10 +5,20 @@
 | Status | Software validation in progress, synthetic evidence only |
 | Owner | Unassigned |
 | Created | 2026-12-20 |
-| Updated | 2026-12-21 |
+| Updated | 2026-12-22 |
 | Next review | 2026-12-27 |
 | Baseline | Ryan Tools main 57fd77d8, branch feat/ensemble-review-evidence |
 | Scope | Optional Python APIs. Existing defaults are unchanged. Planned delivery review is optional. |
+
+## Independent choices across reports — 2026-12-22
+
+Follow-up to #480 and #488. The nine scripts accept the same statistic, event and
+ranking choices. The [selection guide](../../ryan-scripts/TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic)
+and `tests/functions/tuflow/test_peak_selection_matrix.py` share a ten-member example with PyRORB.
+Test the calculated value and the real event separately, including an absent event and a reversal
+of the winning duration. Keep native RORB verification and calibration outside this change.
+The guide includes a four-duration worked example and an exclusive-create CSV comparison of four statistics.
+Check [#491](https://github.com/Chain-Frost/ryan-tools/pull/491) for installed-wheel evidence. Reconcile all three choices with #356 before integrating it.
 
 ## Ensemble statistics — 2026-12-21
 
@@ -93,6 +103,29 @@ A hold raises ValueError before the exporter runs. Processor errors still stop t
 batch. To diagnose a hold, use population_table on the unsummarised aggregate.
 No current-runner schema or inference from file timestamps is required. The caller
 must establish that the history is complete and applies to this revision.
+
+### Screen adjacent design peaks by percent AEP
+
+Use the [IMP10-D control](https://github.com/phantom-branch/improvement-opportunities/pull/98)
+with one scheduled peak per event. The caller must establish a common scenario,
+duration, variant, units and peak-selection rule. Use one location and one
+quantity per plan. Do not pass EY, ARI or the individual members of a TP ensemble.
+
+```python
+from ryan_library.functions.tuflow.population_review import event_order_table
+
+tables["Event order"] = event_order_table(
+    plan, raw, aep_percent={"A": 20, "B": 5, "C": 1},
+    scenario="Existing", duration_min=60, unit="m3/s",
+)
+```
+
+Use a matching three-run plan and raw rows here. The existing launch and receipt
+checks run before comparisons. A missing middle run stops the screen. Flow values
+10, 20 and 18 give an increase of 10 followed by a reversal of 2 (signed change
+−2). Investigate the pair using the population sheet and source evidence. An exact
+tie is reported separately. This diagnostic sets no tolerance and leaves peaks
+unchanged. The existing review workbook accepts both sheets together.
 
 ### Combine evidence in one workbook
 
