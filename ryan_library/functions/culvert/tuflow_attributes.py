@@ -92,7 +92,12 @@ def _first_text(row: dict[str, Any], fields: tuple[str, ...]) -> str | None:
     return None
 
 
-def _first_float(row: dict[str, Any], fields: tuple[str, ...]) -> float | None:
+def parse_tuflow_number(
+    row: dict[str, Any], fields: str | tuple[str, ...], default: float | None = None
+) -> float | None:
+    """Read the first populated field. A malformed value cannot fall back to an alias or default."""
+    if isinstance(fields, str):
+        fields = (fields,)
     for field_name in fields:
         raw = row.get(field_name)
         if _is_missing(raw):
@@ -106,7 +111,62 @@ def _first_float(row: dict[str, Any], fields: tuple[str, ...]) -> float | None:
             msg = f"{field_name} must contain a finite numeric value."
             raise ValueError(msg)
         return value
-    return None
+    return default
+
+
+def parse_barrel_count(row: dict[str, Any], keys: tuple[str, ...]) -> int:
+    """Read the first populated count. Only the 1d_nwk Number_of field permits zero for one barrel."""
+    for key in keys:
+        raw = row.get(key)
+        if _is_missing(raw):
+            continue
+        try:
+            value = float(cast("Any", raw))
+        except (TypeError, ValueError) as exc:
+            msg = f"{key} must contain a numeric integer barrel count."
+            raise ValueError(msg) from exc
+        if not isfinite(value):
+            msg = f"{key} must contain a finite integer barrel count."
+            raise ValueError(msg)
+        rounded = round(value)
+        if abs(value - rounded) > 1e-9:
+            requirement = "an integer" if key == "Number_of" else "a strictly positive integer"
+            msg = f"{key} must contain {requirement} barrel count."
+            raise ValueError(msg)
+        if key == "Number_of" and rounded == 0:
+            return 1
+        if rounded <= 0:
+            msg = f"{key} must contain a strictly positive integer barrel count."
+            raise ValueError(msg)
+        return int(rounded)
+    joined = ", ".join(keys)
+    msg = f"A barrel count is required in one of: {joined}."
+    raise ValueError(msg)
+
+
+def parse_blockage_percent(row: dict[str, Any], *, categorical: bool) -> float:
+    """Read a numeric pBlockage, refusing unresolved categorical defaults."""
+    raw = row.get("pBlockage")
+    if _is_missing(raw):
+        if categorical:
+            msg = (
+                "Blank categorical pBlockage is unresolved because TUFLOW may apply "
+                "Blockage Default; resolve the effective event blockage before evaluation."
+            )
+            raise ValueError(msg)
+        return 0.0
+    try:
+        value = float(cast("Any", raw))
+    except (TypeError, ValueError) as exc:
+        msg = (
+            "pBlockage must be a numeric percentage for this workflow; "
+            "category-based blockage must be resolved before evaluation."
+        )
+        raise ValueError(msg) from exc
+    if not isfinite(value) or value < 0.0 or value >= 100.0:
+        msg = "pBlockage must be at least 0 and less than 100 percent for this workflow."
+        raise ValueError(msg)
+    return value
 
 
 def material_from_mapping(row: dict[str, Any]) -> CulvertMaterialName | None:
@@ -124,10 +184,10 @@ def inlet_from_mapping(row: dict[str, Any]) -> CircularInletConfiguration | None
 def losses_from_mapping(row: dict[str, Any]) -> TuflowLossParameters:
     """Read TUFLOW numeric loss fields without inferring physical configuration."""
     return TuflowLossParameters(
-        entry_loss_coefficient=_first_float(row, ENTRY_LOSS_FIELDS),
-        exit_loss_coefficient=_first_float(row, EXIT_LOSS_FIELDS),
-        form_loss_coefficient=_first_float(row, FORM_LOSS_FIELDS),
-        width_contraction_coefficient=_first_float(row, WIDTH_CONTRACTION_FIELDS),
+        entry_loss_coefficient=parse_tuflow_number(row, ENTRY_LOSS_FIELDS),
+        exit_loss_coefficient=parse_tuflow_number(row, EXIT_LOSS_FIELDS),
+        form_loss_coefficient=parse_tuflow_number(row, FORM_LOSS_FIELDS),
+        width_contraction_coefficient=parse_tuflow_number(row, WIDTH_CONTRACTION_FIELDS),
     )
 
 

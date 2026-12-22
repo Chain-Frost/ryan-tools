@@ -159,3 +159,25 @@ def test_attribute_csv_preserves_leading_zero_identifiers(tmp_path: Path) -> Non
     attributes = tuflow_attributes.load_tuflow_culvert_attributes(source)
     assert set(attributes) == {"001", "002"}
     assert attributes["001"].material is CulvertMaterialName.CONCRETE_PIPE
+
+
+def test_number_uses_default_only_when_all_aliases_are_missing() -> None:
+    row = {"first": pd.NA, "second": " ", "third": 0.0}
+    assert tuflow_attributes.parse_tuflow_number(row, ("first", "second", "third"), 5) == 0
+    assert tuflow_attributes.parse_tuflow_number(row, ("first", "second"), 5) == 5
+    with pytest.raises(ValueError, match="first must contain a numeric"):
+        tuflow_attributes.parse_tuflow_number({"first": "bad", "second": 2}, ("first", "second"), 5)
+
+
+def test_count_zero_convention_is_specific_to_network_field() -> None:
+    assert tuflow_attributes.parse_barrel_count({"Number_of": 0}, ("Number_of",)) == 1
+    with pytest.raises(ValueError, match="strictly positive"):
+        tuflow_attributes.parse_barrel_count({"Number_of": None, "Barrels": 0}, ("Number_of", "Barrels"))
+    with pytest.raises(ValueError, match="integer barrel count"):
+        tuflow_attributes.parse_barrel_count({"Num_barrels": 1.5, "Barrels": 2}, ("Num_barrels", "Barrels"))
+
+
+def test_blank_blockage_requires_resolved_category() -> None:
+    assert tuflow_attributes.parse_blockage_percent({"pBlockage": pd.NA}, categorical=False) == 0.0
+    with pytest.raises(ValueError, match="Blank categorical"):
+        tuflow_attributes.parse_blockage_percent({"pBlockage": pd.NA}, categorical=True)
