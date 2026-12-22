@@ -735,8 +735,8 @@ def test_member_replacement_after_verification_cannot_change_loaded_values(
     destination = tmp_path / "replacement.parquetdir"
     collection.to_parquet(destination)
     member = destination / ("basic_info_lookup.parquet" if lookup else "processors/000000.parquet")
-    actual_read = pd.read_parquet
-    replacement = actual_read(member)
+    actual_read = parquet_bundle._decode_frame  # pyright: ignore[reportPrivateUsage]
+    replacement = pd.read_parquet(member)
     if lookup:
         replacement["file"] = "changed.csv"
     else:
@@ -752,7 +752,7 @@ def test_member_replacement_after_verification_cannot_change_loaded_values(
             replacement.to_parquet(member, engine="pyarrow", index=None)
         return actual_read(file, **kwargs)
 
-    monkeypatch.setattr(parquet_bundle.pd, "read_parquet", replace_before_arrow_read)
+    monkeypatch.setattr(parquet_bundle, "_decode_frame", replace_before_arrow_read)
     restored = ProcessorCollection.from_parquet(destination)
     assert calls == 3 + int(lookup)
     for original, actual in zip(collection.processors, restored.processors, strict=True):
@@ -865,3 +865,25 @@ def test_empty_invalid_saved_selection_distinguishes_excluded_usable_source(
     absent = ProcessorCollection.from_parquet(directory, locations=["Absent"])
     assert not absent.processors
     assert [item["status"] for item in absent.parquet_selection_diagnostics] == ["ABSENT"]
+
+
+def test_po_repeated_labels_preserve_nulls_attributes_and_editability(
+    collection: ProcessorCollection, tmp_path: Path
+) -> None:
+    original = collection.processors[1]
+    assert isinstance(original, POProcessor)
+    frame = pd.concat([original.df] * 100, ignore_index=True)
+    label = "long repeated channel label"
+    frame["Location"] = pd.array([label] * 199 + [pd.NA], dtype="string[python]")
+    frame.attrs = {"engineering": {"units": "SI", "stations": [label]}}
+    original.df = frame
+    folder = tmp_path / "long"
+    collection.to_parquet(folder)
+    restored = ProcessorCollection.from_parquet(folder).processors[1].df
+    pd.testing.assert_frame_equal(restored, frame)
+    assert restored.attrs == frame.attrs
+    assert len({id(v) for v in restored["Location"].iloc[:-1]}) == 1
+    restored.loc[0, "Location"] = "edited"
+    restored.loc[0, "Value"] = 99.0
+    assert restored.loc[1, "Location"] == label
+    assert restored.loc[0, "Value"] == 99.0
