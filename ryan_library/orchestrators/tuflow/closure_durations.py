@@ -21,6 +21,7 @@ from typing import Literal
 from loguru import logger
 from pandas import DataFrame
 
+from ...functions.ensemble_settings import MIDDLE
 from ...functions.excel_export import ExcelExporter, ExportContent, RawTableExport
 from ...functions.live_dashboard import LiveWorkflowDashboard
 from ...functions.loguru_helpers import setup_logger
@@ -45,6 +46,20 @@ _collect_po_data = collect_po_data
 _calculate_threshold_durations = calculate_threshold_durations
 
 
+def _validate_source_and_rank(
+    paths: Iterable[Path] | None,
+    interval_options: POIntervalOptions | None,
+    po_parquet_snapshot: Path | None,
+    median_rank: MIDDLE | None,
+) -> None:
+    if po_parquet_snapshot is not None and (paths is not None or interval_options is None):
+        msg = "A PO Parquet snapshot requires interval mode and replaces native CSV paths"
+        raise ValueError(msg)
+    if interval_options is not None and median_rank is not None:
+        msg = "median_rank applies only to sampled closure reports"
+        raise ValueError(msg)
+
+
 def run_closure_durations(
     paths: Iterable[Path] | None = None,
     thresholds: list[float] | None = None,
@@ -58,6 +73,7 @@ def run_closure_durations(
     live_max_rows: int = 10,
     interval_options: POIntervalOptions | None = None,
     po_parquet_snapshot: Path | None = None,
+    median_rank: MIDDLE | None = None,
 ) -> bool:
     """Process PO closure durations with a dashboard that lasts through export.
 
@@ -65,13 +81,12 @@ def run_closure_durations(
     publication batch. Shared per-file outcomes prevent publication of a partial
     input population; hydraulic validity is owned by the processor contract.
     Explicit interval_options selects a separate interval/annualisation report.
+    In sampled mode, median_rank defaults to the actual upper-middle event.
     A Parquet snapshot replaces CSV discovery in interval mode. Trust only
     snapshots from the PO collection writer and retain the original native files
     for the existing source-freshness verification.
     """
-    if po_parquet_snapshot is not None and (paths is not None or interval_options is None):
-        msg = "A PO Parquet snapshot requires interval mode and replaces native CSV paths"
-        raise ValueError(msg)
+    _validate_source_and_rank(paths, interval_options, po_parquet_snapshot, median_rank)
     if paths is None:
         paths = [Path.cwd()]
     if thresholds is None:
@@ -124,7 +139,15 @@ def run_closure_durations(
                         collection, normalized_locations, data_type, interval_options, export_mode, dashboard
                     )
                     return True
-                _run_sampled_report(collection, normalized_locations, thresholds, data_type, export_mode, dashboard)
+                _run_sampled_report(
+                    collection,
+                    normalized_locations,
+                    thresholds,
+                    data_type,
+                    export_mode,
+                    dashboard,
+                    median_rank=median_rank if median_rank is not None else MIDDLE.UPPER_MIDDLE,
+                )
                 return True
             except KeyboardInterrupt:
                 dashboard.finish(outcome="INTERRUPTED", detail="processing interrupted")
@@ -158,6 +181,8 @@ def _run_sampled_report(
     data_type: str,
     export_mode: Literal["excel", "parquet", "both"],
     dashboard: LiveWorkflowDashboard,
+    *,
+    median_rank: MIDDLE = MIDDLE.UPPER_MIDDLE,
 ) -> None:
     """Preserve the legacy sampled calculation, summary, and output names."""
     if normalized_locations:
@@ -185,7 +210,7 @@ def _run_sampled_report(
         return
 
     timestamp: str = datetime.now().strftime("%Y%m%d-%H%M")
-    summary_df: DataFrame = summarise_results(df=result_df)
+    summary_df: DataFrame = summarise_results(df=result_df, median_rank=median_rank)
     summary_df["AEP_sort_key"] = summary_df["AEP"].str.extract(r"([0-9]*\.?[0-9]+)")[0].astype(dtype=float)
     summary_df = summary_df.sort_values(by=["Path", "Location", "ThresholdFlow", "AEP_sort_key"], ignore_index=True)
     summary_df = summary_df.drop(columns="AEP_sort_key")
@@ -195,6 +220,7 @@ def _run_sampled_report(
         summary_df=summary_df,
         timestamp=timestamp,
         export_mode=export_mode,
+        median_rank=median_rank,
     )
     logger.info("Closure duration export complete.")
     dashboard.finish(outcome="SUCCESS", detail=f"{len(result_df)} duration row(s) exported")
@@ -206,6 +232,7 @@ def _export_closure_duration_artifacts(
     summary_df: DataFrame,
     timestamp: str,
     export_mode: Literal["excel", "parquet", "both"],
+    median_rank: MIDDLE = MIDDLE.UPPER_MIDDLE,
 ) -> None:
     """Export legacy raw tables and selected reports in one protected batch."""
     frames: list[DataFrame] = []
@@ -232,15 +259,16 @@ def _export_closure_duration_artifacts(
         else ()
     )
     metadata = {"Workflow": "Closure durations"}
+    rank_label = median_rank.value.replace("_", "-")
     if not summary_df.empty:
         metadata.update(
             {
                 "Central_Value": (
-                    "Actual upper-middle temporal-pattern closure duration. "
+                    f"Actual {rank_label} temporal-pattern closure duration. "
                     "Zeroes count and non-finite results are excluded. Equal values use temporal-pattern label order."
                 ),
                 "Critical_Duration": (
-                    "Storm duration with the largest upper-middle value. Equal results keep the first duration "
+                    f"Storm duration with the largest {rank_label} value. Equal results keep the first duration "
                     "in sorted duration-label order."
                 ),
                 "Average_Value": "Arithmetic mean of finite results at the selected storm duration, including zeroes.",
@@ -258,9 +286,10 @@ def _export_closure_duration_artifacts(
     )
     if not summary_df.empty and export_mode in ("parquet", "both"):
         logger.info(
-            "Closure summary uses the largest upper-middle value across storm durations. "
+            "Closure summary uses the largest {} value across storm durations. "
             "Average_Value is the arithmetic mean at the selected duration, including zeroes. "
-            "Closest_Tpcrit and Closest_Value repeat Critical_Tp and Central_Value."
+            "Closest_Tpcrit and Closest_Value repeat Critical_Tp and Central_Value.",
+            rank_label,
         )
 
 

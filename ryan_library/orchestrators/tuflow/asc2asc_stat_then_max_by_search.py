@@ -1,8 +1,8 @@
 # ryan_library/orchestrators/tuflow/asc2asc_stat_then_max_by_search.py
 """Create a temporal-pattern statistic, then its maximum across durations.
 
-The first stage calculates a configurable mean or ASC_to_ASC-compatible upper
-median for each duration. Mean workflows default to the ASC_to_ASC rule: write
+The first stage calculates a configurable mean or median for each duration. Median
+workflows support the ASC_to_ASC-compatible upper rank and the lower rank. Mean workflows default to the ASC_to_ASC rule: write
 the arithmetic mean and select the lowest original value at or above it for
 source provenance. With source output enabled, the final source legend is
 flattened to identify the original temporal-pattern rasters directly.
@@ -36,7 +36,7 @@ from .asc_to_asc_batch import (
     run_raster_operation_stage,
 )
 
-FirstStageStatistic: TypeAlias = Literal["mean", "median"]
+FirstStageStatistic: TypeAlias = Literal["mean", "median", "median_lower"]
 
 
 @dataclass(slots=True, frozen=True)
@@ -101,6 +101,8 @@ def _statistic_settings(statistic: FirstStageStatistic) -> tuple[str, str, str, 
         return "-statMean", "TPMean", "means", "max_of_means"
     if statistic == "median":
         return "-statMedian", "TPMedian", "medians", "max_of_medians"
+    if statistic == "median_lower":
+        return "median_lower", "TPMedianLower", "lower_medians", "max_of_lower_medians"
     msg = f"Unsupported first-stage statistic: {statistic}"
     raise ValueError(msg)
 
@@ -232,6 +234,7 @@ def discover_stat_jobs(
         ].append(raster)
 
     operation, _, statistic_directory, _ = _statistic_settings(first_stage_statistic)
+    statistic_label = first_stage_statistic.replace("median_lower", "lower median")
     jobs: list[FirstStageJobDetails] = []
     incomplete_groups: list[str] = []
     for group in groups.values():
@@ -281,7 +284,7 @@ def discover_stat_jobs(
             FirstStageJobDetails(
                 job=RasterOperationJob(
                     label=(
-                        f"{first_stage_statistic} {representative.scenario} {representative.aep} "
+                        f"{statistic_label} {representative.scenario} {representative.aep} "
                         f"{representative.duration} {representative.result_type}"
                     ),
                     operation=operation,
@@ -345,17 +348,21 @@ def discover_max_jobs(
             raise ValueError(msg)
         statistic = representative.first_stage_statistic
         _, _, _, maximum_directory = _statistic_settings(statistic)
+        statistic_label = statistic.replace("median_lower", "lower median")
         durations: list[str] = [details.duration for details in group]
         if len(durations) != len(set(durations)):
             msg = (
-                f"Duplicate {statistic} durations for {representative.scenario} {representative.aep} "
+                f"Duplicate {statistic_label} durations for {representative.scenario} {representative.aep} "
                 f"{representative.result_type}: {durations}"
             )
             raise ValueError(msg)
         jobs.append(
             (
                 RasterOperationJob(
-                    label=f"maximum {statistic} {representative.scenario} {representative.aep} {representative.result_type}",
+                    label=(
+                        f"maximum {statistic_label} {representative.scenario} {representative.aep} "
+                        f"{representative.result_type}"
+                    ),
                     operation="-statMax",
                     input_files=tuple(details.job.output_file for details in group),
                     output_file=(
@@ -505,22 +512,26 @@ def run_stat_then_max_workflow(
             print(f"ERROR: existing QGIS style will not be replaced: {source_raster.with_suffix('.qml')}")
             return 1
 
+    statistic_label = first_stage_statistic.replace("median_lower", "lower median")
     incomplete_count = len(incomplete_groups)
     admitted_count = sum(len(details.job.input_files) < len(expected_tps) for details in stat_jobs)
     excluded_count = incomplete_count - admitted_count
     print(f"Found {len(rasters)} supported input rasters.")
     print(
-        f"Prepared {len(stat_jobs)} TP {first_stage_statistic} groups: "
+        f"Prepared {len(stat_jobs)} TP {statistic_label} groups: "
         f"{len(stat_jobs) - admitted_count} complete; {admitted_count} incomplete admitted; {excluded_count} excluded."
     )
-    print(f"Prepared {len(max_job_data)} maximum-of-{first_stage_statistic}s groups.")
+    print(f"Prepared {len(max_job_data)} maximum-of-{statistic_label}s groups.")
     if first_stage_statistic == "mean":
         print(f"Mean value method: {mean_value_method}.")
+    else:
+        median_rank = "lower_middle" if first_stage_statistic == "median_lower" else "upper_middle"
+        print(f"Median rank: {median_rank}.")
     print(f"Source rasters and original-input legends: {'enabled' if write_source else 'disabled'}.")
     print(f"Row-direction normalization: {'enabled' if normalize_raster_row_direction else 'disabled'}.")
     print(f"Incomplete TP bin override: {'enabled' if allow_incomplete_tp_bins else 'disabled'}.")
     for job, durations in max_job_data:
-        print(f"  {job.label}: {len(job.input_files)} duration {first_stage_statistic}s ({', '.join(durations)})")
+        print(f"  {job.label}: {len(job.input_files)} duration {statistic_label}s ({', '.join(durations)})")
     for incomplete in incomplete_groups:
         print(f"WARNING: incomplete TP bin: {incomplete}")
     if incomplete_groups and allow_incomplete_tp_bins:
@@ -556,7 +567,7 @@ def run_stat_then_max_workflow(
     try:
         statistic_summary: StageExecutionSummary = run_raster_operation_stage(
             jobs=[details.job for details in stat_jobs],
-            stage_name=f"temporal-pattern {first_stage_statistic}",
+            stage_name=f"temporal-pattern {statistic_label}",
             dashboard_title="Native Ensemble Raster Statistics",
             dashboard_subtitle=str(search_root),
             workers=workers,
@@ -572,10 +583,10 @@ def run_stat_then_max_workflow(
         print(f"ERROR: {error}")
         return 1
     print(
-        f"Finished {first_stage_statistic} stage: {statistic_summary.succeeded} succeeded; {statistic_summary.failed} failed."
+        f"Finished {statistic_label} stage: {statistic_summary.succeeded} succeeded; {statistic_summary.failed} failed."
     )
     if not statistic_summary.ok:
-        print(f"ERROR: {first_stage_statistic} stage failed; maximum stage was not started.")
+        print(f"ERROR: {statistic_label} stage failed; maximum stage was not started.")
         for label, error in statistic_summary.failed_jobs:
             print(f"  - {label} failed: {error}")
         return 1
@@ -584,7 +595,7 @@ def run_stat_then_max_workflow(
         try:
             max_summary: StageExecutionSummary = run_raster_operation_stage(
                 jobs=[job for job, _ in max_job_data],
-                stage_name=f"maximum of {first_stage_statistic}s",
+                stage_name=f"maximum of {statistic_label}s",
                 dashboard_title="Native Ensemble Raster Statistics",
                 dashboard_subtitle=str(search_root),
                 workers=workers,

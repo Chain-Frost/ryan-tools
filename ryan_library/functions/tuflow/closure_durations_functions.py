@@ -19,6 +19,7 @@ from loguru import logger
 from pandas import DataFrame
 
 from ...processors.tuflow.processor_collection import ProcessorCollection
+from ..ensemble_settings import MIDDLE
 from ..hydrology.closure_intervals import validate_time_axis
 
 
@@ -160,8 +161,8 @@ def calculate_threshold_durations(
     return DataFrame(data=records)
 
 
-def summarise_results(df: DataFrame) -> DataFrame:
-    """Summarise each observed scenario without manufacturing missing closures."""
+def summarise_results(df: DataFrame, *, median_rank: MIDDLE = MIDDLE.UPPER_MIDDLE) -> DataFrame:
+    """Summarise each scenario using the chosen middle rank among usable events."""
     from ..pandas.median_calc import median_stats as median_stats_func
 
     final_columns: list[str] = [
@@ -198,7 +199,7 @@ def summarise_results(df: DataFrame) -> DataFrame:
         # Existing TP/source tie-breaking in median_stats is deterministic
         # when tp_text is present; raw closure observations use the TP column.
         group_for_stats = group.assign(tp_text=group["TP"].astype("string"))
-        stats, _ = median_stats_func(group_for_stats, "Duration_Exceeding", "TP", "Duration")
+        stats, _ = median_stats_func(group_for_stats, "Duration_Exceeding", "TP", "Duration", median_rank=median_rank)
         count_valid = stats.get("count_TP_aep", 0)
         count_unusable = stats.get("count_unusable_TP_aep", 0)
         population_status = "UNUSABLE" if count_valid == 0 else ("PARTIAL" if count_unusable else "OK")

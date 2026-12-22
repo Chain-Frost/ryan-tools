@@ -8,7 +8,8 @@ without launching ``asc_to_asc.exe``:
   ``-change`` and ``-nowetdry`` semantics. ``combine_wd`` is a Python-only
   extension that writes the ``-99``/``+99`` wet/dry classes into the result.
 * :func:`compute_stat` supports ``-statMean``, ``-statMedian``, ``-statMin``
-  and ``-statMax`` value rasters, source rasters and source legends.
+  and ``-statMax`` value rasters, source rasters and source legends. The native
+  ``median_lower`` statistic selects the lower central contributor.
 
 ``-statFrac``, ``-statRank`` and ``-statAll`` are intentionally unsupported.
 The configurable NoData policies are project-aware Python behaviour and are
@@ -35,10 +36,11 @@ from rasterio.windows import Window
 
 from ..gdal.raster_processing import geotiff_creation_options
 from .raster_performance import RasterExecutionOptions, RasterOperationTimings
+from .raster_publication import cleanup_temporary_raster, publish_rasters
 
 NodataPolicy: TypeAlias = Literal["require_all", "zero", "exclude"]
 MeanValueMethod: TypeAlias = Literal["closest_source", "arithmetic", "asc_to_asc"]
-StatisticType: TypeAlias = Literal["mean", "median", "min", "max"]
+StatisticType: TypeAlias = Literal["mean", "median", "median_lower", "min", "max"]
 
 
 class _RasterDataset(Protocol):
@@ -268,62 +270,6 @@ def _open_inputs(
     return paths, datasets
 
 
-def _replace_output(temporary_path: Path, output_path: Path) -> None:
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    # On Windows, background indexers or antivirus may briefly lock a recently closed file.
-    for attempt in range(5):
-        try:
-            temporary_path.replace(output_path)
-            return
-        except PermissionError:
-            if attempt < 4:
-                time.sleep(0.5)
-            else:
-                raise
-
-
-_RASTER_SIDECAR_SUFFIXES = (".msk", ".msk.aux.xml", ".aux.xml", ".ovr")
-
-
-def _check_raster_output_paths(output_path: Path) -> None:
-    if output_path.is_dir() and not output_path.is_symlink():
-        msg = f"Raster output path is a directory: {output_path}"
-        raise IsADirectoryError(msg)
-    for suffix in _RASTER_SIDECAR_SUFFIXES:
-        sidecar = output_path.with_name(output_path.name + suffix)
-        if sidecar.is_dir() and not sidecar.is_symlink():
-            msg = f"Raster sidecar path is a directory: {sidecar}"
-            raise IsADirectoryError(msg)
-
-
-def _replace_raster_output(temporary_path: Path, output_path: Path) -> None:
-    _check_raster_output_paths(output_path)
-    backups: list[Path] = []
-    with ExitStack() as rollback:
-        for suffix in _RASTER_SIDECAR_SUFFIXES:
-            temporary_sidecar = temporary_path.with_name(temporary_path.name + suffix)
-            output_sidecar = output_path.with_name(output_path.name + suffix)
-            if output_sidecar.exists() or output_sidecar.is_symlink():
-                # A previous mask, PAM override or overview describes the superseded pixels.
-                backup = temporary_sidecar.with_name(temporary_sidecar.name + ".old")
-                _replace_output(output_sidecar, backup)
-                rollback.callback(_replace_output, backup, output_sidecar)
-                backups.append(backup)
-            if temporary_sidecar.exists():
-                _replace_output(temporary_sidecar, output_sidecar)
-                rollback.callback(_replace_output, output_sidecar, temporary_sidecar)
-        _replace_output(temporary_path, output_path)
-        rollback.pop_all()
-    for backup in backups:
-        backup.unlink()
-
-
-def _cleanup_temporary_raster(path: Path) -> None:
-    path.unlink(missing_ok=True)
-    for suffix in _RASTER_SIDECAR_SUFFIXES:
-        path.with_name(path.name + suffix).unlink(missing_ok=True)
-
-
 def _source_output_paths(
     output_path: Path,
     source_output_file: str | None,
@@ -345,6 +291,9 @@ def _source_output_paths(
     ):
         msg = "Source raster path must differ from the value raster path"
         raise ValueError(msg)
+    if legend_path.resolve() in {source_path.resolve(), output_path.resolve()}:
+        msg = "Source legend path must differ from both raster paths"
+        raise ValueError(msg)
     return source_path, legend_path
 
 
@@ -357,8 +306,22 @@ def source_output_paths(
     return _source_output_paths(Path(output_file).absolute(), source_output_file, source_legend_file)
 
 
-def _write_source_legend(legend_path: Path, input_paths: list[Path], source_counts: npt.NDArray[np.int64]) -> None:
-    """Atomically write source IDs, original paths, and selected cell counts."""
+def _publish_outputs(
+    rasters: list[tuple[Path, Path]],
+    profile: dict[str, object],
+    legend: tuple[Path, list[Path], npt.NDArray[np.int64]] | None = None,
+) -> None:
+    """Stage the CSV before publishing any of its associated grids."""
+    ascii_grid = str(profile.get("driver", "")).casefold() == "aaigrid"
+    if ascii_grid and profile.get("crs") is not None:
+        for stage, _ in rasters:
+            if not stage.with_suffix(".prj").is_file():
+                msg = f"Projected ASCII grid is missing its staged projection: {stage}"
+                raise FileNotFoundError(msg)
+    if legend is None:
+        publish_rasters(rasters, ascii_grid=ascii_grid)
+        return
+    legend_path, input_paths, source_counts = legend
     if source_counts.shape != (len(input_paths) + 1,):
         msg = "Source counts must contain one bin per input plus NoData source ID 0"
         raise ValueError(msg)
@@ -372,7 +335,7 @@ def _write_source_legend(legend_path: Path, input_paths: list[Path], source_coun
                 (source_id, str(path), int(source_counts[source_id]))
                 for source_id, path in enumerate(input_paths, start=1)
             )
-        _replace_output(temporary_path, legend_path)
+        publish_rasters(rasters, ascii_grid=ascii_grid, legend=(temporary_path, legend_path))
     finally:
         temporary_path.unlink(missing_ok=True)
 
@@ -550,11 +513,10 @@ def flatten_nested_source_provenance(
                 source_counts += np.bincount(flattened_ids.ravel(), minlength=source_counts.size)
                 measured.source_seconds += time.perf_counter() - started
         started = time.perf_counter()
-        _replace_raster_output(temporary_source_path, source_path)
-        _write_source_legend(legend_path, original_paths, source_counts)
+        _publish_outputs([(temporary_source_path, source_path)], profile, (legend_path, original_paths, source_counts))
         measured.write_seconds += time.perf_counter() - started
     finally:
-        _cleanup_temporary_raster(temporary_source_path)
+        cleanup_temporary_raster(temporary_source_path)
         measured.total_seconds += time.perf_counter() - operation_started
 
 
@@ -699,10 +661,10 @@ def compute_max(
                 )
                 measured.write_seconds += time.perf_counter() - started
         started = time.perf_counter()
-        _replace_raster_output(temporary_path, output_path)
+        _publish_outputs([(temporary_path, output_path)], profile)
         measured.write_seconds += time.perf_counter() - started
     finally:
-        _cleanup_temporary_raster(temporary_path)
+        cleanup_temporary_raster(temporary_path)
         measured.total_seconds += time.perf_counter() - operation_started
 
 
@@ -791,15 +753,14 @@ def compute_diff(
                     )
                 measured.write_seconds += time.perf_counter() - started
         started = time.perf_counter()
+        rasters = [(temporary_output, output_path)]
         if not change and not nowetdry and not combine_wd:
-            _check_raster_output_paths(wet_dry_path)
-        _replace_raster_output(temporary_output, output_path)
-        if not change and not nowetdry and not combine_wd:
-            _replace_raster_output(temporary_wet_dry, wet_dry_path)
+            rasters.append((temporary_wet_dry, wet_dry_path))
+        _publish_outputs(rasters, profile)
         measured.write_seconds += time.perf_counter() - started
     finally:
-        _cleanup_temporary_raster(temporary_output)
-        _cleanup_temporary_raster(temporary_wet_dry)
+        cleanup_temporary_raster(temporary_output)
+        cleanup_temporary_raster(temporary_wet_dry)
         measured.total_seconds += time.perf_counter() - operation_started
 
 
@@ -919,15 +880,16 @@ def _mean_or_median_window(
     write_source: bool,
     timings: RasterOperationTimings,
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_], npt.NDArray[np.int32] | None]:
-    median = statistic_type == "median"
+    median = statistic_type in {"median", "median_lower"}
     values, eligibility, output_valid, counts = _read_stat_values(
         datasets, mask_reads, window, nodata_policy, median=median, timings=timings
     )
     started = time.perf_counter()
     if median:
         sorted_indexes = np.argsort(values, axis=0, kind="stable")
-        upper_indexes = np.broadcast_to(np.asarray(counts // 2, dtype=np.int64), values.shape[1:])
-        source_indexes = np.take_along_axis(sorted_indexes, upper_indexes[np.newaxis, ...], axis=0)[0]
+        ranks = np.maximum(counts - 1, 0) if statistic_type == "median_lower" else counts
+        middle_indexes = np.broadcast_to(np.asarray(ranks // 2, dtype=np.int64), values.shape[1:])
+        source_indexes = np.take_along_axis(sorted_indexes, middle_indexes[np.newaxis, ...], axis=0)[0]
         statistic = np.take_along_axis(values, source_indexes[np.newaxis, ...], axis=0)[0]
         timings.calculate_seconds += time.perf_counter() - started
         started = time.perf_counter()
@@ -1010,17 +972,18 @@ def _write_statistic_tags(
 ) -> None:
     """Embed provenance only in TIFF profiles that store GDAL metadata internally."""
     if (
-        statistic not in {"mean", "median"}
+        statistic not in {"mean", "median", "median_lower"}
         or str(profile.get("driver", "")).casefold() != "gtiff"
         or str(profile.get("profile", "GDALGeoTIFF")).casefold() != "gdalgeotiff"
     ):
         # Sidecars would have temporary names and are outside the output contract.
         return
 
-    if statistic == "median":
-        statistic_name = "upper_median"
-        value_method = "upper_middle_value"
-        source_selection = "upper_middle_rank"
+    if statistic in {"median", "median_lower"}:
+        rank = "lower" if statistic == "median_lower" else "upper"
+        statistic_name = f"{rank}_median"
+        value_method = f"{rank}_middle_value"
+        source_selection = f"{rank}_middle_rank"
         ties = "stable_input_order_at_selected_rank"
     else:
         statistic_name = "arithmetic_mean"
@@ -1070,6 +1033,8 @@ def compute_stat(
 
     Median uses ASC_to_ASC's upper-median convention: for an even number of
     contributing values, index ``n // 2`` in ascending order is returned.
+    Choose ``median_lower`` for index ``(n - 1) // 2``. Both use the same
+    central contributor for an odd count.
 
     For mean, the default ``closest_source`` method first calculates the
     arithmetic mean under the selected NoData policy, then returns the nearest
@@ -1094,7 +1059,7 @@ def compute_stat(
     the ``ryan_tools`` metadata domain. Other formats receive no metadata sidecar
     from this operation.
 
-    Only mean, median, minimum and maximum statistics are supported. With
+    Mean, both median ranks, minimum and maximum are supported. With
     normalize_raster_row_direction=True, compatible south-up inputs are read
     in north-up window order; masks and source IDs follow the same rows.
     The default requires identical input transforms. With output_nodata_nan,
@@ -1106,7 +1071,7 @@ def compute_stat(
     stored precision, but avoids a second complete source-raster rewrite.
     """
     normalized_stat: str = stat_type.lower().removeprefix("-stat")
-    if normalized_stat not in {"mean", "median", "min", "max"}:
+    if normalized_stat not in {"mean", "median", "median_lower", "min", "max"}:
         msg = f"Unsupported stat_type: {stat_type}"
         raise ValueError(msg)
     if nodata_policy not in {"require_all", "zero", "exclude"}:
@@ -1180,7 +1145,7 @@ def compute_stat(
             pixel_bytes = (
                 96
                 if normalized_stat in {"max", "min"}
-                else 96 + len(datasets) * (17 if normalized_stat == "median" else 9)
+                else 96 + len(datasets) * (17 if normalized_stat in {"median", "median_lower"} else 9)
             )
             windows = partial(
                 _chunk_windows, datasets[0], memory_limit_mb=options.chunk_mb, bytes_per_pixel=pixel_bytes
@@ -1228,14 +1193,12 @@ def compute_stat(
                     source_counts += np.bincount(source_ids.ravel(), minlength=source_counts.size)
                     measured.source_seconds += time.perf_counter() - started
         started = time.perf_counter()
+        rasters = [(temporary_path, output_path)]
         if write_source:
-            _check_raster_output_paths(source_path)
-        _replace_raster_output(temporary_path, output_path)
-        if write_source:
-            _replace_raster_output(temporary_source_path, source_path)
-            _write_source_legend(legend_path, legend_inputs, source_counts)
+            rasters.append((temporary_source_path, source_path))
+        _publish_outputs(rasters, profile, (legend_path, legend_inputs, source_counts) if write_source else None)
         measured.write_seconds += time.perf_counter() - started
     finally:
-        _cleanup_temporary_raster(temporary_path)
-        _cleanup_temporary_raster(temporary_source_path)
+        cleanup_temporary_raster(temporary_path)
+        cleanup_temporary_raster(temporary_source_path)
         measured.total_seconds += time.perf_counter() - operation_started

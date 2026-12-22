@@ -261,7 +261,7 @@
       "value_type": "float"
     },
     "MedianAbsMax": {
-      "description": "AbsMax from the middle temporal-pattern result after sorting AbsMax from lowest to highest. For an odd number of results, this is the single middle value; for an even number, it is the higher of the two middle values. The value comes from an actual result and is not the average of the two middle values.",
+      "description": "AbsMax from the middle temporal-pattern result after sorting AbsMax from lowest to highest. For an odd number of results, this is the single middle value; for an even number, it is the higher of the two middle values by default or the lower when configured. The value comes from an actual result and is not the average of the two middle values.",
       "value_type": "float"
     },
     "median_duration": {
@@ -281,7 +281,7 @@
       "value_type": "float"
     },
     "mean_PeakFlow": {
-      "description": "Actual AbsMax from the temporal-pattern record nearest to mean_including_zeroes; this is a representative event value, not the arithmetic mean itself.",
+      "description": "Actual AbsMax from the temporal-pattern record selected relative to mean_including_zeroes. The default is nearest with lower ties. See the selection rule for overrides.",
       "value_type": "float"
     },
     "mean_Duration": {
@@ -345,11 +345,11 @@
       "value_type": "string"
     },
     "mean_internalName": {
-      "description": "Full source run code for the selected nearest-mean TP record, independent of any median representative.",
+      "description": "Full source run code for the TP record selected by the mean representative rule, independent of any median representative.",
       "value_type": "string"
     },
     "mean_file": {
-      "description": "Source file name for the selected nearest-mean TP record.",
+      "description": "Source file name for the TP record selected by the mean representative rule.",
       "value_type": "string"
     },
     "count_total": {
@@ -397,7 +397,7 @@
       "value_type": "float"
     },
     "adopted_Q": {
-      "description": "Discharge from the representative event selected using Q: nearest to the arithmetic mean for a mean report, or the higher-middle observed Q for a median report.",
+      "description": "Discharge from the representative event selected using Q: nearest to the arithmetic mean by default for a mean report, or the higher-middle observed Q by default for a median report. See the configured selection rule.",
       "value_type": "float"
     },
     "adopted_V": {
@@ -517,7 +517,7 @@
       "value_type": "string"
     },
     "Central_Value": {
-      "description": "Higher-middle Duration_Exceeding value after sorting the contributing scenarios; an even middle pair is not averaged.",
+      "description": "Ranked Duration_Exceeding after sorting the contributing scenarios. An even middle pair uses the higher value by default or the configured lower value.",
       "value_type": "float"
     },
     "Critical_Duration": {
@@ -874,7 +874,7 @@
       "description_template": "Arithmetic mean of {base_name} across the contributing temporal-pattern results. Base quantity: {base_description}"
     },
     "median_": {
-      "description_template": "Middle observed {base_name} after sorting the contributing temporal-pattern results from lowest to highest. For an even number of results, the higher middle value is selected and the middle pair is not averaged. Base quantity: {base_description}"
+      "description_template": "Middle observed {base_name} after sorting the contributing temporal-pattern results from lowest to highest. For an even number of results, the higher middle value is selected by default. The lower rank can be specified. The middle pair is not averaged. Base quantity: {base_description}"
     },
     "min_": {
       "description_template": "Minimum observed {base_name} across the contributing results. Base quantity: {base_description}"
@@ -919,7 +919,7 @@
         "value_type": "float"
       },
       "MedianAbsMax": {
-        "description": "AbsMax from the middle temporal-pattern result in this AEP/duration/location/type/run group after sorting AbsMax from lowest to highest. For an even number of results, the higher of the two middle values is selected; the middle pair is not averaged.",
+        "description": "AbsMax from the middle temporal-pattern result in this AEP/duration/location/type/run group after sorting AbsMax from lowest to highest. For an even number of results, the higher of the two middle values is selected by default. The lower rank can be specified. The middle pair is not averaged.",
         "value_type": "float"
       }
     },
@@ -935,7 +935,7 @@
     },
     "aep-dur-mean": {
       "mean_PeakFlow": {
-        "description": "Actual AbsMax from the temporal-pattern record nearest to the arithmetic mean for this AEP/duration/location/type/run group.",
+        "description": "Actual AbsMax from the temporal-pattern record selected relative to the arithmetic mean for this AEP/duration/location/type/run group. The default selects the nearest response with lower ties.",
         "value_type": "float"
       }
     },
@@ -977,7 +977,7 @@
         "value_type": "string"
       },
       "mean_PeakFlow": {
-        "description": "Largest duration-level mean_PeakFlow representative-event value for this AEP/location/type/run group.",
+        "description": "Representative peak at the critical duration for this AEP/location/type/run group. By default the largest representative peak governs. Statistic ranking uses the largest inclusive mean instead.",
         "value_type": "float"
       }
     }

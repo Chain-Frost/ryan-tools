@@ -30,11 +30,12 @@ from ryan_library.functions.versioning import get_tools_version
 from ryan_library.processors.tuflow.base_processor import BaseProcessor
 from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
 
+from .. import ensemble_settings as params
 from ..pandas.median_calc import (
     finite_sorted_rows,
+    middle_position,
     nearest_mean_position,
     summarise_duration_statistics,
-    upper_middle_position,
 )
 
 if TYPE_CHECKING:
@@ -196,7 +197,12 @@ def _ordered_columns(
     return ordered
 
 
-def _select_internal_names_for_group(group: DataFrame) -> tuple[object, object]:
+def _select_internal_names_for_group(
+    group: DataFrame,
+    *,
+    median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
+    mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
+) -> tuple[object, object]:
     """Compatibility helper returning the same deterministic finite event choices."""
     if "internalName" not in group.columns or "AbsMax" not in group.columns:
         return pd.NA, pd.NA
@@ -205,8 +211,8 @@ def _select_internal_names_for_group(group: DataFrame) -> tuple[object, object]:
     if ordered.empty:
         return pd.NA, pd.NA
 
-    median_position = upper_middle_position(len(ordered))
-    mean_position = nearest_mean_position(ordered["AbsMax"])
+    median_position = middle_position(len(ordered), median_rank)
+    mean_position = nearest_mean_position(ordered["AbsMax"], mean_representative=mean_representative)
     return ordered["internalName"].iloc[median_position], ordered["internalName"].iloc[mean_position]
 
 
@@ -455,6 +461,9 @@ def save_to_excel(
     aep_sheet_name: str = "aep-max",
     *,
     statistic: Literal["mean", "median"] | None = None,
+    median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
+    mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
+    critical_ranking: params.CriticalRanking = params.RANK.REPRESENTATIVE,
 ) -> None:
     """Save peak DataFrames to an Excel file."""
     logger.info("Output path: {}", output_path)
@@ -468,6 +477,9 @@ def save_to_excel(
         aep_dur_sheet_name=aep_dur_sheet_name,
         aep_sheet_name=aep_sheet_name,
         statistic=statistic,
+        median_rank=median_rank,
+        mean_representative=mean_representative,
+        critical_ranking=critical_ranking,
     )
 
     sheet_frames: dict[str, DataFrame] = {
@@ -515,6 +527,9 @@ def _build_metadata_rows(
     aep_sheet_name: str,
     *,
     statistic: Literal["mean", "median"] | None = None,
+    median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
+    mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
+    critical_ranking: params.CriticalRanking = params.RANK.REPRESENTATIVE,
 ) -> Mapping[str, str]:
     """Return ordered metadata rows for the data dictionary sheet."""
     generated_at: str = datetime.now(UTC).astimezone().isoformat(timespec="seconds")
@@ -545,16 +560,26 @@ def _build_metadata_rows(
             metadata["Duration statistic"] = (
                 "Arithmetic mean of finite AbsMax values, with an additional mean excluding zeroes."
             )
-            metadata["Representative event"] = (
-                "The TP nearest the inclusive arithmetic mean. Equal distances select the lower value. "
-                "mean_PeakFlow is the selected event's AbsMax."
-            )
+            selection = {
+                params.MEAN.NEAREST_LOWER: (
+                    "The TP nearest the inclusive arithmetic mean. Equal distances select the lower value."
+                ),
+                params.MEAN.NEAREST_UPPER: (
+                    "The TP nearest the inclusive arithmetic mean. Equal distances select the higher value."
+                ),
+                params.MEAN.AT_OR_BELOW: "The TP with the largest AbsMax at or below the inclusive arithmetic mean.",
+                params.MEAN.AT_OR_ABOVE: "The TP with the smallest AbsMax at or above the inclusive arithmetic mean.",
+            }[params.MEAN(mean_representative)]
+            metadata["Representative event"] = f"{selection} mean_PeakFlow is the selected event's AbsMax."
+            ranking_column = _mean_ranking_column(critical_ranking)
             metadata["Critical duration ranking"] = (
-                "Maximum mean_PeakFlow across durations. Equal maxima keep the first duration summary row."
+                f"Maximum {ranking_column} across durations. Equal maxima keep the first duration summary row."
             )
         else:
-            metadata["Duration statistic"] = "Upper-middle finite AbsMax (sixth when ten TPs contribute)."
-            metadata["Representative event"] = "The actual TP at the upper-middle rank. Its AbsMax is MedianAbsMax."
+            upper = params.MIDDLE(median_rank) is params.MIDDLE.UPPER_MIDDLE
+            rank, position = ("upper-middle", "sixth") if upper else ("lower-middle", "fifth")
+            metadata["Duration statistic"] = f"{rank.capitalize()} finite AbsMax ({position} when ten TPs contribute)."
+            metadata["Representative event"] = f"The actual TP at the {rank} rank. Its AbsMax is MedianAbsMax."
             metadata["Critical duration ranking"] = (
                 "Maximum MedianAbsMax across durations. Equal maxima follow available TP and source keys, "
                 "then duration summary order."
@@ -609,8 +634,15 @@ def save_peak_report(
     logger.info("Completed peak report export to {}", output_path)
 
 
-def find_aep_dur_median(aggregated_df: DataFrame) -> DataFrame:
-    """Return median stats for each AEP/Duration/Location/Type/RunCode group."""
+def find_aep_dur_median(
+    aggregated_df: DataFrame,
+    *,
+    median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
+    mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
+) -> DataFrame:
+    """Return finite-member statistics and representative events for each duration group."""
+    median_rank = params.MIDDLE(median_rank)
+    mean_representative = params.MEAN(mean_representative)
     group_cols: list[str] = [
         "aep_text",
         "duration_text",
@@ -635,6 +667,8 @@ def find_aep_dur_median(aggregated_df: DataFrame) -> DataFrame:
                 stat_col="AbsMax",
                 tp_col="tp_text",
                 dur_col="duration_text",
+                median_rank=median_rank,
+                mean_representative=mean_representative,
             )
             row: dict[str, Any] = {
                 "aep_text": grp["aep_text"].iloc[0],
@@ -651,7 +685,9 @@ def find_aep_dur_median(aggregated_df: DataFrame) -> DataFrame:
                 if "median_internalName" in row and "mean_internalName" in row:
                     row["internalName"] = row.pop("median_internalName")
                 else:
-                    median_name, mean_name = _select_internal_names_for_group(grp)
+                    median_name, mean_name = _select_internal_names_for_group(
+                        grp, median_rank=median_rank, mean_representative=mean_representative
+                    )
                     row["internalName"] = median_name
                     row["mean_internalName"] = mean_name
             if "median_file" in row:
@@ -874,9 +910,13 @@ def find_aep_median_max(aep_dur_median: DataFrame) -> DataFrame:
     return aep_med_max
 
 
-def find_aep_dur_mean(aggregated_df: DataFrame) -> DataFrame:
-    """Return mean stats for each AEP/Duration/Location/Type/RunCode group."""
-    aep_dur_median: DataFrame = find_aep_dur_median(aggregated_df=aggregated_df)
+def find_aep_dur_mean(
+    aggregated_df: DataFrame, *, mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER
+) -> DataFrame:
+    """Return mean statistics and representative events for each duration group."""
+    aep_dur_median: DataFrame = find_aep_dur_median(
+        aggregated_df=aggregated_df, mean_representative=mean_representative
+    )
     if aep_dur_median.empty:
         return aep_dur_median
 
@@ -922,21 +962,30 @@ def find_aep_dur_mean(aggregated_df: DataFrame) -> DataFrame:
     return aep_dur_median[ordered_cols]
 
 
+def _mean_ranking_column(critical_ranking: params.CriticalRanking) -> str:
+    """Return the column containing the selected critical-duration measure."""
+    if params.RANK(critical_ranking) is params.RANK.STATISTIC:
+        return "mean_including_zeroes"
+    return "mean_PeakFlow"
+
+
 def find_aep_mean_max(
     aep_dur_mean: DataFrame,
     *,
     standard_durations: Sequence[int] = STANDARD_DURATIONS_MINUTES,
     expected_tp_count: int = 10,
+    critical_ranking: params.CriticalRanking = params.RANK.REPRESENTATIVE,
 ) -> DataFrame:
-    """Return rows representing the maximum mean for each AEP/Location/Type/RunCode group."""
+    """Rank durations by the adopted event value or the calculated inclusive mean."""
+    ranking_column = _mean_ranking_column(critical_ranking)
     group_cols: list[str] = ["aep_text", "Location", "Type", "trim_runcode"]
     try:
         df: DataFrame = aep_dur_mean.copy()
-        if "mean_PeakFlow" not in df.columns:
-            logger.error("'mean_PeakFlow' column not present for mean analysis. Returning empty DataFrame.")
+        if ranking_column not in df.columns:
+            logger.error("'{}' column not present for mean analysis. Returning empty DataFrame.", ranking_column)
             return DataFrame()
 
-        df["_mean_peakflow_numeric"] = pd.to_numeric(arg=df["mean_PeakFlow"], errors="coerce")
+        df["_mean_ranking_numeric"] = pd.to_numeric(arg=df[ranking_column], errors="coerce")
         if "count_TP" in df.columns:
             df["_count_numeric"] = pd.to_numeric(arg=df["count_TP"], errors="coerce").fillna(value=0)
         else:
@@ -957,15 +1006,15 @@ def find_aep_mean_max(
             )
 
         valid_df: DataFrame = df[
-            df["_mean_peakflow_numeric"].notna() & df["_mean_peakflow_numeric"].abs().ne(float("inf"))
+            df["_mean_ranking_numeric"].notna() & df["_mean_ranking_numeric"].abs().ne(float("inf"))
         ]
         if valid_df.empty:
             logger.warning("No valid mean peak flow values found. Returning empty DataFrame.")
             return DataFrame()
 
-        idx: Series = valid_df.groupby(by=group_cols, observed=True)["_mean_peakflow_numeric"].idxmax()
+        idx: Series = valid_df.groupby(by=group_cols, observed=True)["_mean_ranking_numeric"].idxmax()
         aep_mean_max: DataFrame = df.loc[idx].drop(
-            columns=["_mean_peakflow_numeric", "_count_numeric", "_valid_duration"]
+            columns=["_mean_ranking_numeric", "_count_numeric", "_valid_duration"]
         )
         aep_mean_max = aep_mean_max.reset_index(drop=True)
 
@@ -1044,9 +1093,11 @@ def save_peak_report_median(
     timestamp: str,
     suffix: str = "_med_peaks.xlsx",
     include_pomm: bool = True,
+    *,
+    median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
 ) -> None:
     """Save median-based peak data tables to an Excel file."""
-    aep_dur_med: DataFrame = find_aep_dur_median(aggregated_df=aggregated_df)
+    aep_dur_med: DataFrame = find_aep_dur_median(aggregated_df=aggregated_df, median_rank=median_rank)
     aep_med_max: DataFrame = find_aep_median_max(aep_dur_median=aep_dur_med)
     output_filename: str = f"{timestamp}{suffix}"
     output_path: Path = script_directory / output_filename
@@ -1061,6 +1112,7 @@ def save_peak_report_median(
         include_pomm=include_pomm,
         timestamp=timestamp,
         statistic="median",
+        median_rank=median_rank,
     )
     logger.info("Completed median peak report export to {}", output_path)
 
@@ -1074,13 +1126,16 @@ def save_peak_report_mean(
     *,
     standard_durations: Sequence[int] = STANDARD_DURATIONS_MINUTES,
     expected_tp_count: int = 10,
+    mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
+    critical_ranking: params.CriticalRanking = params.RANK.REPRESENTATIVE,
 ) -> None:
     """Save mean-based peak data tables to an Excel file."""
-    aep_dur_mean: DataFrame = find_aep_dur_mean(aggregated_df=aggregated_df)
+    aep_dur_mean: DataFrame = find_aep_dur_mean(aggregated_df=aggregated_df, mean_representative=mean_representative)
     aep_mean_max: DataFrame = find_aep_mean_max(
         aep_dur_mean=aep_dur_mean,
         standard_durations=standard_durations,
         expected_tp_count=expected_tp_count,
+        critical_ranking=critical_ranking,
     )
     logger.info(
         "Preparing mean peak report. POMM rows: {}, AEP-duration mean rows: {}, AEP mean-max rows: {}.",
@@ -1103,5 +1158,7 @@ def save_peak_report_mean(
         aep_dur_sheet_name="aep-dur-mean",
         aep_sheet_name="aep-mean-max",
         statistic="mean",
+        mean_representative=mean_representative,
+        critical_ranking=critical_ranking,
     )
     logger.info("Completed mean peak report export to {}", output_path)

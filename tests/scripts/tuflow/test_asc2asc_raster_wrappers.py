@@ -8,8 +8,11 @@ import importlib.util
 import sys
 from pathlib import Path
 from types import ModuleType
+from unittest.mock import Mock
 
 import pytest
+
+from ryan_library.functions import ensemble_settings as params
 
 SCRIPTS_DIRECTORY = Path(__file__).parents[3] / "ryan-scripts" / "TUFLOW-python" / "raster_processing"
 
@@ -133,6 +136,66 @@ def test_incomplete_tp_override_defaults_and_cli_precedence(
 
     assert module.main(working_directory=tmp_path, allow_incomplete_tp_bins=options.allow_incomplete_tp_bins) == 0
     assert captured["allow_incomplete_tp_bins"] is expected
+
+
+@pytest.mark.parametrize(
+    ("setting", "text", "flag", "dispatch"),
+    [
+        (params.RASTER.ASC_TO_ASC, "asc_to_asc", "ARITHMETIC", "arithmetic"),
+        ("closest_source", "closest_source", "ASC_TO_ASC", "asc_to_asc"),
+    ],
+)
+def test_raster_mean_accepts_text_and_enum_with_cli_override(
+    setting: params.RasterMean,
+    text: str,
+    flag: str,
+    dispatch: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_script("run_asc_to_asc_mean_then_maximum.py")
+    run = Mock(return_value=0)
+    monkeypatch.setattr(module, "run_stat_then_max_workflow", run)
+    monkeypatch.setattr(module, "MEAN_VALUE_METHOD", setting)
+    monkeypatch.chdir(tmp_path)
+
+    assert module.main(working_directory=tmp_path, dry_run=True) == 0
+    assert run.call_args.kwargs["mean_value_method"] == text
+
+    monkeypatch.setattr(sys, "argv", ["mean", "--mean-value-method", flag])
+    cli_options = module._parse_cli_arguments()
+    assert module.main(working_directory=tmp_path, mean_value_method=cli_options.mean_value_method) == 0
+    assert run.call_args.kwargs["mean_value_method"] == dispatch
+
+
+@pytest.mark.parametrize(
+    ("setting", "statistic", "flag", "dispatch"),
+    [
+        (params.MIDDLE.UPPER_MIDDLE, "median", "LOWER_MIDDLE", "median_lower"),
+        ("lower_middle", "median_lower", "UPPER_MIDDLE", "median"),
+    ],
+)
+def test_raster_median_accepts_text_and_enum_with_cli_override(
+    setting: params.MedianRank,
+    statistic: str,
+    flag: str,
+    dispatch: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_script("run_asc_to_asc_median_then_maximum.py")
+    run = Mock(return_value=0)
+    monkeypatch.setattr(module, "run_stat_then_max_workflow", run)
+    monkeypatch.setattr(module, "MEDIAN_RANK", setting)
+    monkeypatch.chdir(tmp_path)
+
+    assert module.main(working_directory=tmp_path, dry_run=True) == 0
+    assert run.call_args.kwargs["first_stage_statistic"] == statistic
+
+    monkeypatch.setattr(sys, "argv", ["median", "--median-rank", flag])
+    cli_options = module._parse_cli_arguments()
+    assert module.main(working_directory=tmp_path, median_rank=cli_options.median_rank) == 0
+    assert run.call_args.kwargs["first_stage_statistic"] == dispatch
 
 
 def test_max_search_wrapper_dry_run_uses_configured_fixture_layout(

@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from ryan_library.functions.ensemble_settings import MIDDLE
 from ryan_library.orchestrators.rorb.closure_durations import (
     _default_thresholds,
     _process_hydrographs,
@@ -51,7 +52,13 @@ def test_process_hydrographs_can_run_serially(tmp_path: Path) -> None:
     assert result["Duration_Exceeding"].tolist() == [1.0, 0.0]
 
 
-def test_summary_uses_upper_middle_critical_duration_and_includes_zeroes() -> None:
+@pytest.mark.parametrize(
+    ("rank", "critical_storm", "central_value", "critical_tp", "average"),
+    [(None, 24, 9.0, 3, 5.0), (MIDDLE.LOWER_MIDDLE, 12, 2.0, 2, 3.0)],
+)
+def test_summary_middle_rank_can_change_critical_storm(
+    rank: MIDDLE | None, critical_storm: int, central_value: float, critical_tp: int, average: float
+) -> None:
     result = pd.DataFrame(
         {
             "AEP": ["1"] * 8,
@@ -64,19 +71,18 @@ def test_summary_uses_upper_middle_critical_duration_and_includes_zeroes() -> No
         }
     )
 
-    summary = _summarise_results(result)
+    summary = _summarise_results(result) if rank is None else _summarise_results(result, median_rank=rank)
 
     row = summary.iloc[0]
-    assert row["Central_Value"] == 9.0
-    assert row["Critical_Duration"] == 24
-    assert row["Critical_Tp"] == 3
+    assert row["Central_Value"] == central_value
+    assert row["Critical_Duration"] == critical_storm
+    assert row["Critical_Tp"] == critical_tp
     assert row["Low_Value"] == 0.0
     assert row["High_Value"] == 10.0
-    assert row["Average_Value"] == 5.0
-    # Legacy "Closest" fields describe the upper-middle event. The actual
-    # nearest-to-mean rule would break the tie in favour of the lower value at TP 2.
-    assert row["Closest_Tpcrit"] == row["Critical_Tp"] == 3
-    assert row["Closest_Value"] == row["Central_Value"] == 9.0
+    assert row["Average_Value"] == average
+    # Legacy "Closest" fields repeat the selected event.
+    assert row["Closest_Tpcrit"] == row["Critical_Tp"]
+    assert row["Closest_Value"] == row["Central_Value"]
 
 
 def test_summary_uses_the_middle_record_for_an_odd_pattern_count() -> None:

@@ -67,14 +67,14 @@ def run_python_raster_job(
     """Execute one supported native raster operation.
 
     Supported operations are ``-max`` and the ``-statMean``, ``-statMedian``,
-    ``-statMin`` and ``-statMax`` subset. Statistical jobs honour the job's
+    ``-statMin`` and ``-statMax`` subset, plus native ``median_lower``. Statistical jobs honour the job's
     Python-specific NoData and mean-value policies and also write source rasters
     and per-result source legends.
     """
     started = perf_counter()
     options = execution_options or RasterExecutionOptions()
     operation: str = job.operation.casefold()
-    if operation not in {"-max", "-statmean", "-statmedian", "-statmin", "-statmax"}:
+    if operation not in {"-max", "-statmean", "-statmedian", "median_lower", "-statmin", "-statmax"}:
         msg = f"Unsupported native ASC_to_ASC operation: {job.operation}"
         raise RuntimeError(msg)
     job.output_file.parent.mkdir(parents=True, exist_ok=True)
@@ -100,7 +100,7 @@ def run_python_raster_job(
                 timings=timings,
                 normalize_raster_row_direction=job.normalize_raster_row_direction,
             )
-        elif operation in {"-statmean", "-statmedian", "-statmin", "-statmax"}:
+        else:
             compute_stat(
                 stat_type=job.operation,
                 input_files=input_files,
@@ -144,6 +144,10 @@ def run_asc_to_asc_job(*, executable: Path, job: RasterOperationJob, output_file
     acceptance has varied between ASC_to_ASC builds; callers comparing those
     builds should account for any source rasters and legends they create.
     """
+    operation: str = job.operation.casefold()
+    if operation == "median_lower":
+        msg = "Lower-middle median is available through the Python raster workflow"
+        raise ValueError(msg)
     if job.normalize_raster_row_direction or job.output_nodata_nan:
         msg = "Row-direction normalization and NaN output NoData are native-only options"
         raise ValueError(msg)
@@ -153,7 +157,6 @@ def run_asc_to_asc_job(*, executable: Path, job: RasterOperationJob, output_file
 
     requested_output: Path = output_file or job.output_file
     requested_output.parent.mkdir(parents=True, exist_ok=True)
-    operation: str = job.operation.casefold()
     command: list[str] = [str(executable), "-b"]
     if operation in {"-min", "-max"}:
         command.append("-src")

@@ -119,13 +119,16 @@ def _measure(
     return float(linear_percentile(ordered, percentile, method="linear"))
 
 
-def _select(ordered: list[float], target: float, rule: Representative) -> int | None:
+def representative_position(ordered: list[float], target: float, rule: Representative) -> int | None:
+    """Select a zero-based position from finite ascending values, keeping the first duplicate for mean rules."""
     if rule == "none":
         return None
     if rule == "upper_middle":
         return upper_middle_position(len(ordered))
     if rule == "lower_middle":
         return (len(ordered) - 1) // 2
+    # A rounded mean can fall just outside a constant population.
+    target = min(max(target, ordered[0]), ordered[-1])
     if rule == "at_or_above":
         return next(i for i, value in enumerate(ordered) if value >= target)
     if rule == "at_or_below":
@@ -189,7 +192,7 @@ def summarise_ensemble(
     # A rounded mean can be one ulp outside the sample range, e.g. three
     # identical 0.1 values. Every supported measure lies within these bounds.
     value = min(ordered[-1], max(ordered[0], value))
-    position = _select(ordered, value, representative)
+    position = representative_position(ordered, value, representative)
     return EnsembleSummary(
         statistic,
         value,
