@@ -15,7 +15,7 @@ from typing import Any
 from .file_verification import is_junction
 
 
-def _publish_new_path(stage: Path, destination: Path) -> None:
+def publish_new_path(stage: Path, destination: Path) -> None:
     """Move a staged file or directory atomically, refusing existing destinations."""
     if os.name == "nt":
         stage.rename(destination)  # Windows refuses an existing destination.
@@ -64,4 +64,4 @@ def staged_new_output(destination: Path) -> Generator[Path, None, None]:
         if staged.is_symlink() or is_junction(staged) or not (staged.is_file() or staged.is_dir()):
             msg = f"Missing or invalid staged output for {destination}"
             raise OSError(msg)
-        _publish_new_path(staged, destination)
+        publish_new_path(staged, destination)
