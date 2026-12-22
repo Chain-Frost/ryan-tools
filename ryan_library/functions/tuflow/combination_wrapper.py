@@ -221,7 +221,9 @@ class CombinationWrapper:
                 "file_log_level": kwargs["file_log_level"],
             }
             if settings.dry_run:
-                details.discovered = self._preview(working, kwargs, quiet=settings.json_summary)
+                # Another CLI in the same process can leave a console sink on stdout.
+                with redirect_stdout(sys.stderr) if settings.json_summary else nullcontext():
+                    details.discovered = self._preview(working, kwargs, quiet=settings.json_summary)
             elif not self._execute(
                 workflow,
                 change_directory,

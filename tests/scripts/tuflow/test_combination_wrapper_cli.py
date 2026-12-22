@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from ryan_library.functions import excel_export
+from ryan_library.functions.tuflow import combination_wrapper
 
 ROOT = Path(__file__).absolute().parents[3] / "ryan-scripts" / "TUFLOW-python"
 PO_SCRIPT = "po_and_timeseries/combine_po_results.py"
@@ -96,3 +97,17 @@ def test_json_reports_published_paths_and_rejects_existing_output(
     assert summary["status"] == "failed"
     assert summary["outputs"] == []
     assert list(tmp_path.glob("*combined_PO.xlsx"))
+
+
+def test_json_preview_keeps_discovery_messages_off_stdout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def noisy_discovery(*_args: object) -> list[Path]:
+        print("Existing console sink: found a matching file")
+        return [tmp_path / "run_PO.csv"]
+
+    monkeypatch.setattr(combination_wrapper, "collect_files", noisy_discovery)
+    assert run_cli(PO_SCRIPT, ["--working-directory", str(tmp_path), "--dry-run", "--json"], monkeypatch) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["discovered"] == 1
+    assert "Existing console sink" in captured.err
