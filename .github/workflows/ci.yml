@@ -131,14 +131,26 @@ jobs:
           python -m ruff format --check -- $pythonFiles
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Fail early on syntax, GIS bootstrap and wheel regressions
+      - name: Fail early on syntax, GIS bootstrap, wheel and installer regressions
         if: steps.scope.outputs.full != 'false'
+        shell: bash
         env:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+          PYTEST_ADDOPTS: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 && '--maxfail=1' || '' }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || format('{0}^', github.sha) }}
+          COMPARISON_AVAILABLE: ${{ steps.scope.outputs.comparison_available }}
         run: |
           python -m compileall -q ryan_library
           python -m pip install -r repo-scripts/ci-helper-requirements.txt
-          python -m pytest -qx --confcutdir=tests/repo_scripts tests/repo_scripts/test_ci_gis_bootstrap.py tests/repo_scripts/test_vendor_pytuflow_wheel.py
+          checks=(tests/repo_scripts/test_ci_gis_bootstrap.py tests/repo_scripts/test_vendor_pytuflow_wheel.py)
+          # Include the offline pip exercise only for installer-related PRs or an unknown comparison.
+          if [[ "$GITHUB_EVENT_NAME" != pull_request || "$COMPARISON_AVAILABLE" != true ]] ||
+             ! git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- \
+               .github/workflows/ci.yml pyproject.toml requirements.txt 'install*.bat' \
+               repo-scripts tests/repo_scripts; then
+            checks+=(tests/repo_scripts/test_install_from_pypi.py tests/repo_scripts/test_install_latest_wheel.py)
+          fi
+          python -m pytest -q --confcutdir=tests/repo_scripts "${checks[@]}"
 
       - name: Check GitHub Actions workflows
         shell: bash
