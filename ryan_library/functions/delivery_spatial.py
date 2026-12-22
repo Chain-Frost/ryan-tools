@@ -1,8 +1,9 @@
 """Read-only local delivery checks for scheduled QGIS layers and reviewed flood products."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
+from datetime import datetime
 from importlib import import_module
 from math import isfinite
 from pathlib import Path
@@ -11,6 +12,7 @@ from typing import Any
 import numpy as np
 from pandas import DataFrame
 
+from .project_criteria import Assessment, Criterion, Observation, assess_project
 from .qgis_project import QgisLayerSource, local_source_path, project_layer_sources
 
 
@@ -134,6 +136,67 @@ def _sample(grid: Any, point: AffluxControl) -> float | None:
         msg = "Nonfinite unmasked sample"
         raise ValueError(msg)
     return value
+
+
+def assess_depth_speed(
+    depth: Path,
+    speed: Path,
+    criterion: Criterion,
+    *,
+    event: str,
+    instant: str,
+    cells: Mapping[str, tuple[int, int]],
+) -> Assessment:
+    """Evaluate depth times speed in m²/s for labelled zero-based (row, column) controls.
+
+    Require raw single-band grids tagged with the exact event, offset-aware
+    ISO instant and units. Supply a versioned rule and a complete case map.
+    Neither independently maximised grids nor display-filtered data are valid
+    inputs. The caller must establish source provenance before sampling.
+    """
+    if criterion.metric != "depth times speed" or criterion.unit != "m2/s" or criterion.limit < 0:
+        msg = "Expected a nonnegative depth times speed criterion in m2/s"
+        raise ValueError(msg)
+    if not event.strip() or datetime.fromisoformat(instant).utcoffset() is None:
+        msg = "Supply an event and an ISO timestamp with a UTC offset"
+        raise ValueError(msg)
+    if set(criterion.cases) != set(cells):
+        msg = "Cell labels must match the complete criterion schedule"
+        raise ValueError(msg)
+    rio = import_module("rasterio")
+    observations: list[Observation] = []
+    with rio.open(depth) as d, rio.open(speed) as v:
+        _aligned(d, v)
+        for grid, unit in ((d, "m"), (v, "m/s")):
+            tags = grid.tags()
+            if (tags.get("event"), tags.get("instant"), tags.get("units")) != (event, instant, unit):
+                msg = f"Expected matching event, instant and units ({unit}) in {grid.name}"
+                raise ValueError(msg)
+            if grid.scales != (1.0,) or grid.offsets != (0.0,) or grid.units[0] not in (None, unit):
+                msg = f"Expected unscaled physical samples in {unit}"
+                raise ValueError(msg)
+
+        for case in criterion.cases:
+            row, column = cells[case]
+            if type(row) is not int or type(column) is not int or not (0 <= row < d.height and 0 <= column < d.width):
+                msg = f"Invalid cell for {case}"
+                raise ValueError(msg)
+            point = AffluxControl(row, column, None)
+            h, u = _sample(d, point), _sample(v, point)
+            if (h is not None and h < 0) or (u is not None and u < 0):
+                msg = f"Negative depth or speed at {case}"
+                raise ValueError(msg)
+            observations.append(
+                Observation(
+                    asset=criterion.asset,
+                    metric=criterion.metric,
+                    case=case,
+                    unit=criterion.unit,
+                    value=None if h is None or u is None else h * u,
+                    source=f"{event} {instant} [{row},{column}] depth={depth} ({h} m) speed={speed} ({u} m/s)",
+                )
+            )
+    return assess_project([criterion], observations)[0]
 
 
 def afflux_table(
