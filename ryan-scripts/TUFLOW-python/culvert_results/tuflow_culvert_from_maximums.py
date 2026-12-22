@@ -10,7 +10,7 @@ Example:
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-07.1"
+WRAPPER_VERSION = "2026-12-22.1"
 
 import argparse
 import csv
@@ -25,7 +25,10 @@ from ryan_library.classes.culvert import CulvertMaterialName
 from ryan_library.functions.culvert.tuflow_attributes import (
     TuflowCulvertAttributes,
     load_tuflow_culvert_attributes,
+    parse_barrel_count,
+    parse_blockage_percent,
     parse_culvert_material,
+    parse_tuflow_number,
     resolve_circular_configuration,
     resolve_tuflow_losses,
 )
@@ -46,39 +49,6 @@ from ryan_library.functions.culvert.tuflow_engines import (
 from ryan_library.functions.wrapper_utils import print_wrapper_banner
 
 
-def _float(row: dict[str, Any], key: str, default: float | None = None) -> float | None:
-    raw = row.get(key)
-    if raw is None or (isinstance(raw, str) and not raw.strip()) or bool(pd.isna(raw)):
-        return default
-    try:
-        value = float(raw)
-    except (TypeError, ValueError) as exc:
-        msg = f"{key} must contain a numeric value."
-        raise ValueError(msg) from exc
-    if not isfinite(value):
-        msg = f"{key} must contain a finite numeric value."
-        raise ValueError(msg)
-    return value
-
-
-def _blockage_percent(row: dict[str, Any]) -> float:
-    raw = row.get("pBlockage")
-    if raw is None or (isinstance(raw, str) and not raw.strip()) or bool(pd.isna(raw)):
-        return 0.0
-    try:
-        value = float(raw)
-    except (TypeError, ValueError) as exc:
-        msg = (
-            "pBlockage must be a numeric percentage for this workflow; "
-            "category-based blockage must be resolved before evaluation."
-        )
-        raise ValueError(msg) from exc
-    if not isfinite(value) or value < 0.0 or value >= 100.0:
-        msg = "pBlockage must be at least 0 and less than 100 percent for this workflow."
-        raise ValueError(msg)
-    return value
-
-
 def _headwater_ratio(value: float) -> float:
     ratio = float(value)
     if not isfinite(ratio) or ratio <= 0.0:
@@ -95,31 +65,6 @@ def _run_identity(row: dict[str, Any]) -> str:
     return str(row.get("internalName") or "").strip()
 
 
-def _int_first(row: dict[str, Any], keys: tuple[str, ...]) -> int:
-    for key in keys:
-        if key not in row:
-            continue
-        raw = row.get(key)
-        if raw is None or (isinstance(raw, str) and not raw.strip()) or bool(pd.isna(raw)):
-            continue
-        try:
-            value = float(raw)
-        except (TypeError, ValueError) as exc:
-            msg = f"{key} must contain a numeric integer barrel count."
-            raise ValueError(msg) from exc
-        if not isfinite(value):
-            msg = f"{key} must contain a finite integer barrel count."
-            raise ValueError(msg)
-        rounded = round(value)
-        if abs(value - rounded) > 1e-9 or rounded <= 0:
-            msg = f"{key} must contain a strictly positive integer barrel count."
-            raise ValueError(msg)
-        return int(rounded)
-    joined = ", ".join(keys)
-    msg = f"A barrel count is required in one of: {joined}."
-    raise ValueError(msg)
-
-
 def _definition(
     row: dict[str, Any],
     material_override: CulvertMaterialName | None = None,
@@ -130,22 +75,22 @@ def _definition(
     if shape is not CulvertShapeName.CIRCULAR:
         msg = "This migrated workflow currently supports circular TUFLOW Type 'C' rows only."
         raise ValueError(msg)
-    nominal_diameter = _float(row, "Height")
+    nominal_diameter = parse_tuflow_number(row, "Height")
     if nominal_diameter is None or nominal_diameter <= 0.0:
         msg = "Height must contain a positive circular culvert diameter."
         raise ValueError(msg)
-    blockage_percent = _blockage_percent(row)
+    blockage_percent = parse_blockage_percent(row, categorical=False)
     diameter = nominal_diameter * sqrt(1.0 - blockage_percent / 100.0)
-    length = _float(row, "Length")
-    inlet = _float(row, "US Invert")
-    outlet = _float(row, "DS Invert")
+    length = parse_tuflow_number(row, "Length")
+    inlet = parse_tuflow_number(row, "US Invert")
+    outlet = parse_tuflow_number(row, "DS Invert")
     if length is None or inlet is None or outlet is None:
         msg = "Length, US Invert and DS Invert are required Maximums geometry fields."
         raise ValueError(msg)
     if inlet == -99999.0 or outlet == -99999.0:
         msg = "US Invert/DS Invert contains the unresolved TUFLOW -99999 sentinel."
         raise ValueError(msg)
-    roughness = _float(row, "n or Cd")
+    roughness = parse_tuflow_number(row, "n or Cd")
     if roughness is None or roughness <= 0.0:
         msg = "n or Cd must contain a positive Manning roughness for circular culverts."
         raise ValueError(msg)
@@ -164,7 +109,7 @@ def _definition(
         inlet_invert_m=inlet,
         outlet_invert_m=outlet,
         roughness_manning_n=roughness,
-        barrels=_int_first(row, ("Num_barrels", "num_barrels", "Barrels")),
+        barrels=parse_barrel_count(row, ("Num_barrels", "num_barrels", "Barrels")),
         nominal_diameter_m=nominal_diameter,
         losses=losses,
     )
@@ -352,19 +297,19 @@ def run(args: argparse.Namespace) -> int:
                 args.inlet_configuration,
                 attribute_map.get(crossing),
             )
-            flow = _float(row, "Q")
+            flow = parse_tuflow_number(row, "Q")
             if flow is None:
                 msg = "Q must contain a positive finite discharge after row selection."
                 raise ValueError(msg)
             ds_invert = definition.outlet_invert_m
-            ds_headwater = _float(row, "DS_h", ds_invert)
+            ds_headwater = parse_tuflow_number(row, "DS_h", ds_invert)
             if ds_headwater is None:
                 ds_headwater = ds_invert
             cases: list[tuple[str, str, float, float]] = [
                 ("forward", "Q @ DS_h TW", flow, ds_headwater),
                 ("forward", "Q @ invert TW", flow, ds_invert),
             ]
-            us_headwater = _float(row, "US_h")
+            us_headwater = parse_tuflow_number(row, "US_h")
             if us_headwater is not None:
                 cases.append(("inverse", "HW = US_h", us_headwater, ds_headwater))
             ratio_headwater = definition.inlet_invert_m + headwater_ratio * definition.hw_diameter_m
