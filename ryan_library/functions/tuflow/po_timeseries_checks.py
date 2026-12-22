@@ -1035,3 +1035,41 @@ def order_dataframe_columns(df: pd.DataFrame, first_cols: list[str]) -> pd.DataF
         return df
     ordered: list[str] = [c for c in first_cols if c in df.columns] + [c for c in df.columns if c not in first_cols]
     return df.reindex(columns=ordered)
+
+
+def read_po_measurement(path: Path, measurement: str) -> tuple[list[float], dict[str, list[float]]]:
+    """Read a single PO measurement on the original hour axis, refusing ambiguous station identities.
+
+    Keep invalid ordinates as NaN for the calling diagnostic to reject. Inspect the original
+    labels before pandas can silently disambiguate duplicates.
+    """
+    data, reason, _ = _parse_po_csv(path)
+    if data is None:
+        raise ValueError(reason or "Missing PO data")
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = (row for row in csv.reader(stream, strict=True) if row)
+        kinds, names = next(rows, list[str]()), next(rows, list[str]())
+    if (
+        len(names) < 3
+        or len(kinds) != len(names)
+        or names[1].strip().casefold() != "time"
+        or len(kinds) != len(data.df.columns) + 1
+    ):
+        msg = "Expected two PO headers with Time in the second column"
+        raise ValueError(msg)
+    result: dict[str, list[float]] = {}
+    seen: set[str] = set()
+    for index, kind in enumerate(kinds[2:], start=1):
+        if kind.strip().casefold() != measurement.strip().casefold():
+            continue
+        name = names[index + 1].strip()
+        if not name or name.casefold() in seen:
+            msg = f"Blank or duplicate PO location for {measurement}: {name!r}"
+            raise ValueError(msg)
+        seen.add(name.casefold())
+        values, _ = clean_hydraulic_samples(data.df.iloc[:, index], measurement=kind)
+        result[name] = values.to_numpy(dtype="float64", na_value=np.nan).tolist()
+    if not result:
+        msg = f"No PO locations for {measurement!r}"
+        raise ValueError(msg)
+    return data.time_hours.to_numpy(dtype="float64").tolist(), result

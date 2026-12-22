@@ -1,0 +1,157 @@
+"""Station-based PO timing and review flags for one explicitly selected measurement."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from itertools import pairwise
+from math import isfinite
+from pathlib import Path
+
+from ..hydrology.closure_intervals import ClosureInterval, calculate_closure_intervals, validate_time_axis
+from .po_timeseries_checks import read_po_measurement
+
+
+@dataclass(frozen=True, slots=True)
+class RateFlag:
+    """Observed step whose absolute slope exceeds the supplied review limit."""
+
+    start_h: float
+    end_h: float
+    rate_per_h: float
+
+
+@dataclass(frozen=True, slots=True)
+class Wave:
+    """Times use model hours, values use source units. Recession is a positive magnitude."""
+
+    arrival_h: float | None
+    final_fall_h: float | None
+    duration_h: float
+    intervals: tuple[ClosureInterval, ...]
+    peak: float
+    first_peak_h: float
+    peak_samples: int
+    max_rise_per_h: float
+    max_recession_per_h: float
+    rate_flags: tuple[RateFlag, ...]
+    warnings: tuple[str, ...]
+
+
+def analyse_wave(
+    hours: Sequence[float], values: Sequence[float], *, threshold: float, max_gap_h: float, rate_limit: float
+) -> Wave:
+    """Find strict exceedances and timestamp abrupt changes in a signed series.
+
+    Parameters
+    ----------
+    hours, values
+        Model hours and coincident observations in one source unit, in original order.
+    threshold, max_gap_h, rate_limit
+        Threshold in source units, maximum sample spacing in hours and absolute rate
+        limit in source units per hour. Equality at the limit is allowed.
+
+    Returns
+    -------
+    Wave
+        Linear crossings without extrapolation. Censored ends have unknown crossing time.
+        The earliest observed maximum wins ties. No smoothing or peak interpolation.
+
+    Raises
+    ------
+    ValueError
+        Invalid limits, gaps, fewer than two samples, nonfinite input or derived slope.
+
+    Examples
+    --------
+    >>> analyse_wave([0, 1, 2], [0, 2, 0], threshold=1, max_gap_h=1, rate_limit=2).arrival_h
+    0.5
+    """
+    if len(hours) < 2 or not isfinite(rate_limit) or rate_limit <= 0:
+        msg = "Require at least two samples and a positive finite rate limit"
+        raise ValueError(msg)
+    timing = calculate_closure_intervals(hours, values, threshold, max_gap_hours=max_gap_h)
+    slopes = [
+        RateFlag(a, b, (right - left) / (b - a))
+        for (a, b), (left, right) in zip(pairwise(hours), pairwise(values), strict=True)
+    ]
+    if not all(isfinite(step.rate_per_h) for step in slopes):
+        msg = "Nonfinite rate"
+        raise ValueError(msg)
+    peak = max(values)
+    peaks = [time for time, value in zip(hours, values, strict=True) if value == peak]
+    flags = tuple(step for step in slopes if abs(step.rate_per_h) > rate_limit)
+    warnings = {
+        "censored": timing.censored,
+        "multiple_exceedances": timing.closure_count > 1,
+        "peak_at_boundary": peak in (values[0], values[-1]),
+        "tied_peak": len(peaks) > 1,
+        "rapid_change": bool(flags),
+    }
+    return Wave(
+        timing.first_closure_hours,
+        timing.final_reopening_hours,
+        timing.total_hours,
+        timing.intervals,
+        peak,
+        peaks[0],
+        len(peaks),
+        max(0.0, *(step.rate_per_h for step in slopes)),
+        max(0.0, -min(step.rate_per_h for step in slopes)),
+        flags,
+        tuple(key for key, active in warnings.items() if active),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Station:
+    name: str
+    wave: Wave | None
+    arrival_lag_h: float | None
+    peak_lag_h: float | None
+    error: str | None
+
+
+def _lag(time: float | None, origin: float | None) -> float | None:
+    return None if time is None or origin is None else time - origin
+
+
+def _unique_peak(wave: Wave | None) -> float | None:
+    if wave is None or wave.peak_samples != 1 or "peak_at_boundary" in wave.warnings:
+        return None
+    return wave.first_peak_h
+
+
+def review_po_waves(
+    source: Path, *, measurement: str, threshold: float, max_gap_h: float, rate_limit: float, reference: str | None
+) -> list[Station]:
+    """Compare all selected stations in one PO file. Signed lags are station minus reference.
+
+    Omit the reference to suppress lags. No wave matching across multiple exceedances
+    is inferred. An invalid station remains visible and cannot contribute a lag.
+    """
+    if not measurement.strip() or not isfinite(threshold) or not isfinite(rate_limit) or rate_limit <= 0:
+        msg = "Supply a measurement, finite threshold and positive finite rate limit"
+        raise ValueError(msg)
+    hours, records = read_po_measurement(source, measurement)
+    validate_time_axis(hours, max_gap_hours=max_gap_h)
+    if reference is not None and reference not in records:
+        msg = f"Missing reference station {reference!r}"
+        raise ValueError(msg)
+    waves: dict[str, Wave] = {}
+    errors: dict[str, str] = {}
+    for name, values in records.items():
+        try:
+            waves[name] = analyse_wave(hours, values, threshold=threshold, max_gap_h=max_gap_h, rate_limit=rate_limit)
+        except ValueError as exc:
+            errors[name] = str(exc)
+    origin = waves.get(reference) if reference is not None else None
+    return [
+        Station(
+            name,
+            wave,
+            _lag(wave.arrival_h if wave else None, origin.arrival_h if origin else None),
+            _lag(_unique_peak(wave), _unique_peak(origin)),
+            errors.get(name),
+        )
+        for name in records
+        for wave in [waves.get(name)]
+    ]
