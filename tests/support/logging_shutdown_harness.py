@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from typing import Any
+from unittest.mock import patch
 
 import psutil
 from loguru import logger
@@ -111,9 +112,42 @@ def exercise(mode: str, path: str, relay: str) -> None:
             logger.info("SHUTDOWN_RECOVERED")
 
 
+def no_acknowledgement(*_args: Any, **_kwargs: Any) -> None:
+    time.sleep(60)
+
+
+def exit_before_acknowledgement(*_args: Any, **_kwargs: Any) -> None:
+    return
+
+
+def exercise_startup_failure(relay: str) -> None:
+    for target, expected in ((no_acknowledgement, TimeoutError), (exit_before_acknowledgement, RuntimeError)):
+        with (
+            patch.object(loguru_helpers, "_run_listener", target),
+            patch.object(
+                loguru_helpers, "LISTENER_STARTUP_TIMEOUT_SECONDS", 1.0 if target is no_acknowledgement else 10.0
+            ),
+        ):
+            try:
+                with loguru_helpers.setup_logger(console_in_parent=relay == "relay"):
+                    msg = "Startup was unexpectedly accepted"
+                    raise AssertionError(msg)
+            except expected as error:
+                if "during startup" not in str(error):
+                    raise
+        assert not mp.active_children()
+        assert not loguru_helpers.LoguruMultiprocessingLogger.has_active_context()
+        assert not any(t.name.startswith("ryan-log-") for t in threading.enumerate())
+        with loguru_helpers.setup_logger(console_in_parent=relay == "relay"):
+            logger.info("STARTUP_RECOVERED")
+
+
 def main() -> None:
     mp.set_start_method("spawn")
     mode, path, relay = sys.argv[1:]
+    if mode == "startup":
+        exercise_startup_failure(relay)
+        return
     if mode != "repeat":
         exercise(mode, path, relay)
         return

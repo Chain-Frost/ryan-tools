@@ -13,6 +13,7 @@ import os
 import pickle
 import sys
 import threading
+import time
 import traceback
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
@@ -36,6 +37,7 @@ ROTATION = "10 MB"
 RETENTION = "10 days"
 COMPRESSION = "zip"
 DIAGNOSE = False
+LISTENER_STARTUP_TIMEOUT_SECONDS = 30.0
 LISTENER_SHUTDOWN_TIMEOUT_SECONDS = 5.0
 _LISTENER_HEARTBEAT = b"\x00"
 
@@ -566,6 +568,27 @@ def worker_configurer(queue: LogQueue, level: str | None = None) -> None:
     )
 
 
+def _run_listener(started: Any, listen: Callable[..., None], *args: Any, **kwargs: Any) -> None:
+    # A spawned child has now reconstructed every argument, including pipe
+    # handles. Acknowledge ownership independently of application log traffic.
+    started.value = 1
+    listen(*args, **kwargs)
+
+
+def _wait_for_listener_start(listener: Process, started: Any) -> None:
+    # On Windows, killing a process immediately after start() can strand the
+    # duplicate reader in its parent before the child has claimed the handle.
+    deadline = time.monotonic() + LISTENER_STARTUP_TIMEOUT_SECONDS
+    while not started.value:
+        if not listener.is_alive():
+            msg = "Logging listener exited during startup."
+            raise RuntimeError(msg)
+        if time.monotonic() >= deadline:
+            msg = "Logging listener timed out during startup."
+            raise TimeoutError(msg)
+        listener.join(timeout=0.01)
+
+
 class LoguruMultiprocessingLogger:
     """Own one process-wide listener and producer queue for a workflow."""
 
@@ -635,10 +658,18 @@ class LoguruMultiprocessingLogger:
                     name="ryan-log-console-relay",
                     daemon=True,
                 )
+            started = RawValue("b", 0)
             reader, writer = Pipe(duplex=False)
             self.listener = Process(
-                target=listener_process,
-                args=(self.queue, self.log_file, self.console_log_level, self.file_log_level),
+                target=_run_listener,
+                args=(
+                    started,
+                    listener_process,
+                    self.queue,
+                    self.log_file,
+                    self.console_log_level,
+                    self.file_log_level,
+                ),
                 kwargs={
                     "parent_reader": reader,
                     "console_include_source": self.console_include_source,
@@ -648,6 +679,7 @@ class LoguruMultiprocessingLogger:
             )
             try:
                 self.listener.start()
+                _wait_for_listener_start(self.listener, started)
                 self.queue.parent_sender = _ParentSender(writer)
             except BaseException:
                 writer.close()
@@ -702,9 +734,9 @@ class LoguruMultiprocessingLogger:
         output_queue = self._console_output_queue
         if output_queue is None:
             return
-        output_queue.put(None)
         if self._console_thread is not None:
             if self._console_thread.ident is not None:
+                output_queue.put(None)
                 self._console_thread.join(timeout=LISTENER_SHUTDOWN_TIMEOUT_SECONDS)
                 if self._console_thread.is_alive():
                     sys.stderr.write(

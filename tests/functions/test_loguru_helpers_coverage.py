@@ -174,6 +174,12 @@ def test_repeated_failures_release_feeders_and_handles(tmp_path: Path, relay: st
     assert result.stdout.count("SHUTDOWN_RECOVERED") == 4
 
 
+@pytest.mark.parametrize("relay", ["direct", "relay"])
+def test_listener_startup_failure_releases_context(tmp_path: Path, relay: str) -> None:
+    result = _shutdown_harness("startup", tmp_path / "unused.log", relay)
+    assert result.stdout.count("STARTUP_RECOVERED") == 2
+
+
 def _shutdown_harness(mode: str, path: Path, relay: str) -> subprocess.CompletedProcess[str]:
     root = Path(__file__).resolve().parents[2]
     env = os.environ.copy()
