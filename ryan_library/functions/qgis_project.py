@@ -9,6 +9,8 @@ from __future__ import annotations
 import ntpath
 import os
 import shutil
+from collections import Counter
+from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -78,6 +80,48 @@ class QgisSourceChange:
     name: str
     old_uri: str
     new_uri: str
+
+
+def find_qgis_projects(start_dir: Path) -> list[Path]:
+    """Find all .qgs and .qgz projects in stable order."""
+    projects: list[Path] = []
+    for root, _, names in os.walk(start_dir):
+        projects.extend(Path(root) / name for name in names if name.lower().endswith((".qgs", ".qgz")))
+    return sorted(projects)
+
+
+def check_project_attachments(project: Path, required: Sequence[str]) -> None:
+    """Require one archive entry per scheduled name without extracting or reading payloads.
+
+    Names are exact, case-sensitive ZIP member paths. A missing sidecar is an
+    error only when the caller explicitly schedules attachments.
+    """
+    if isinstance(required, str) or len(set(required)) != len(required):
+        msg = "Supply distinct attachment names as a sequence"
+        raise ValueError(msg)
+    if not required:
+        return
+    for name in required:
+        if (
+            not name.strip()
+            or ntpath.splitdrive(name)[0]
+            or "\\" in name
+            or any(part in {"", ".", ".."} for part in name.split("/"))
+            or name.lower().endswith((".qgs", ".qgd"))
+        ):
+            msg = f"Invalid attachment name: {name!r}"
+            raise ValueError(msg)
+    suffix = project.suffix.lower()
+    if suffix not in {".qgs", ".qgz"}:
+        msg = f"Expected QGS or QGZ project: {project}"
+        raise ValueError(msg)
+    source = project if suffix == ".qgz" else project.with_name(f"{project.stem}_attachments.zip")
+    with ZipFile(source) as archive:
+        counts = Counter(info.filename for info in archive.infolist() if not info.is_dir())
+    failures = [name for name in required if counts[name] != 1]
+    if failures:
+        msg = f"Missing or duplicate attachment entries: {failures}"
+        raise ValueError(msg)
 
 
 def _qgs_member(archive: ZipFile) -> str:
