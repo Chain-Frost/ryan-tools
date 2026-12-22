@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pandas as pd
 from pandas import DataFrame
 
+from ...functions.file_publication import publish_new_path
 from ...functions.file_verification import is_junction
 from ._parquet_frames import frame_contract, portable_frame, rehydrate_categories
 from .base_processor import BaseProcessor
@@ -336,20 +337,9 @@ def _write_durable(path: Path, contents: bytes) -> None:
 
 def _publish_new_directory(stage: Path, destination: Path) -> None:
     """Atomic directory no-clobber; fail closed where no such OS primitive exists."""
-    if os.name == "nt":
-        stage.rename(destination)  # Windows MoveFile cannot replace an existing directory.
-        return
-    if sys.platform == "linux":
-        renameat2: Any = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
-        if renameat2 is None:
-            raise OSError(errno.ENOTSUP, "Atomic no-clobber directory rename is unavailable")
-        renameat2.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-        renameat2.restype = ctypes.c_int
-        if renameat2(-100, os.fsencode(stage), -100, os.fsencode(destination), 1) != 0:
-            error = ctypes.get_errno()
-            raise OSError(error, os.strerror(error), str(destination))
-        return
-    raise OSError(errno.ENOTSUP, "Atomic no-clobber directory rename is unavailable on this OS")
+    if os.name != "nt" and sys.platform != "linux":
+        raise OSError(errno.ENOTSUP, "Atomic no-clobber directory rename is unavailable on this OS")
+    publish_new_path(stage, destination)
 
 
 def _unsafe_link(path: Path) -> bool:
@@ -377,14 +367,16 @@ def _checked_members(directory: Path, entries: list[dict[str, Any]], lookup: dic
 
 def _validate_inventory(  # noqa: C901
     payload: dict[str, Any],
+    *,
+    verify_processing: bool,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None, str]:
     if payload.get("format") != _FORMAT or payload.get("version") != _FORMAT_VERSION:
         message = "Unsupported Parquet directory format or version"
         raise ValueError(message)
-    if payload.get("processor_registry_sha256") != _registry_digest():
+    if verify_processing and payload.get("processor_registry_sha256") != _registry_digest():
         message = "Parquet directory registry differs from installed processor registry"
         raise ValueError(message)
-    if payload.get("processing_semantics_sha256") != _semantics_digest():
+    if verify_processing and payload.get("processing_semantics_sha256") != _semantics_digest():
         message = "Parquet directory processing semantics have changed"
         raise ValueError(message)
     generation = payload.get("active_generation")
@@ -422,6 +414,8 @@ def _validate_inventory(  # noqa: C901
 
 def _checked_manifest(  # noqa: C901
     path: Path,
+    *,
+    verify_processing: bool = True,
 ) -> tuple[dict[str, Any], Path, list[dict[str, Any]], dict[str, Any] | None]:
     if not path.is_dir() or _unsafe_link(path):
         message = f"Parquet collection path must be a real directory: {path}"
@@ -442,7 +436,7 @@ def _checked_manifest(  # noqa: C901
         message = "Parquet directory manifest must be an object"
         raise ValueError(message)
     manifest = cast("dict[str, Any]", payload)
-    entries, lookup, generation = _validate_inventory(manifest)
+    entries, lookup, generation = _validate_inventory(manifest, verify_processing=verify_processing)
     if generation == ".":
         allowed = {_MANIFEST, "processors", _LOOKUP, _VERSIONS, ".publish.lock"}
         for child in path.iterdir():
@@ -474,6 +468,28 @@ def _checked_manifest(  # noqa: C901
             raise ValueError(message)
         _checked_members(directory, entries, lookup)
     return manifest, directory, entries, lookup
+
+
+def collection_cache_identity(path: Path) -> tuple[str, dict[str, object]] | None:
+    """Read ownership metadata even for a snapshot from older processing code."""
+    manifest, _active, entries, lookup = _checked_manifest(path, verify_processing=False)
+    if len(entries) != 1 or lookup is not None or manifest.get("sources_verified_at_export") is not True:
+        return None
+    entry = entries[0]
+    registry: object = manifest.get("processor_registry_sha256")
+    semantics: object = manifest.get("processing_semantics_sha256")
+    source: object = entry.get("source")
+    if (
+        not isinstance(registry, str)
+        or not isinstance(semantics, str)
+        or re.fullmatch(r"[0-9a-f]{64}", registry) is None
+        or re.fullmatch(r"[0-9a-f]{64}", semantics) is None
+        or not isinstance(source, dict)
+        or entry.get("include_path_columns") is not True
+        or any(entry.get(key) != [] for key in ("entity_filter", "applied_location_filter", "applied_entity_filter"))
+    ):
+        return None
+    return f"{_FORMAT_VERSION}:{registry}:{semantics}", cast("dict[str, object]", source)
 
 
 def _member_path(directory: Path, entry: dict[str, Any]) -> Path:

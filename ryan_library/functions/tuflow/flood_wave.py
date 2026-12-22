@@ -1,14 +1,17 @@
 """Station-based PO timing and review flags for one explicitly selected measurement."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from math import isfinite
 from pathlib import Path
+from types import MappingProxyType
 
 from ..hydrology.closure_intervals import ClosureInterval, calculate_closure_intervals, validate_time_axis
+from ._cache_policy import CacheMode as POWaveCacheMode
+from ._cache_policy import validate_cache_mode
 from .po_measurement_cache import read_cached_po_measurement
-from .po_timeseries_checks import read_po_measurement
+from .po_timeseries_checks import po_time_slice, read_po_measurement, select_po_locations
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,7 +166,8 @@ def _lag(time: float | None, origin: float | None) -> float | None:
     return None if time is None or origin is None else time - origin
 
 
-def _unique_peak(wave: Wave | None) -> float | None:
+def unique_peak_time(wave: Wave | None) -> float | None:
+    """Return a comparable interior peak time, omitting tied and boundary peaks."""
     if wave is None or wave.peak_samples != 1 or "peak_at_boundary" in wave.warnings:
         return None
     return wave.first_peak_h
@@ -177,6 +181,67 @@ class WaveReview:
     cache: dict[str, str | None] | None
 
 
+@dataclass(frozen=True, slots=True)
+class POWaveMeasurement:
+    """Source observations that can be reviewed repeatedly with different settings."""
+
+    source: Path
+    measurement: str
+    hours: tuple[float, ...]
+    records: Mapping[str, tuple[float, ...]]
+    cache: Mapping[str, str | None] | None
+
+
+def load_po_wave_measurement(
+    source: Path,
+    measurement: str,
+    *,
+    cache_dir: Path | None = None,
+    cache_mode: POWaveCacheMode | None = None,
+    locations: Iterable[str] | None = None,
+    start_h: float | None = None,
+    end_h: float | None = None,
+) -> POWaveMeasurement:
+    """Load one PO measurement and optional station/hour selection for repeated analyses.
+
+    Measurement names match case-insensitively. Location names match exactly after
+    trimming and retain source order. The inclusive time window retains observed
+    samples only. No endpoints are interpolated. The source clock and CSV widths
+    are validated in full. Cached entries always store the complete measurement.
+    """
+    if not measurement.strip():
+        msg = "Supply a PO measurement"
+        raise ValueError(msg)
+    mode = cache_mode if cache_mode is not None else ("off" if cache_dir is None else "auto")
+    validate_cache_mode(mode)
+    receipt: dict[str, str | None] | None = None
+    if mode == "off":
+        hours, records = read_po_measurement(source, measurement, locations=locations, start_h=start_h, end_h=end_h)
+    else:
+        if cache_dir is None:
+            msg = "Supply a cache directory for enabled PO cache modes"
+            raise ValueError(msg)
+        cached = read_cached_po_measurement(source, measurement, cache_dir=cache_dir, cache_mode=mode)
+        window = po_time_slice(cached.hours, start_h, end_h)
+        hours = cached.hours[window] if start_h is not None or end_h is not None else cached.hours
+        records = {name: cached.records[name] for name in select_po_locations(cached.records, locations)}
+        if start_h is not None or end_h is not None:
+            records = {name: values[window] for name, values in records.items()}
+        receipt = {
+            "status": cached.status,
+            "key": cached.key,
+            "source_sha256": cached.source_sha256,
+            "reason": cached.reason,
+        }
+    return POWaveMeasurement(
+        source.absolute(),
+        measurement.strip(),
+        tuple(hours),
+        MappingProxyType({name: tuple(values) for name, values in records.items()}),
+        None if receipt is None else MappingProxyType(receipt),
+    )
+
+
 def review_po_waves(
     source: Path,
     *,
@@ -187,6 +252,7 @@ def review_po_waves(
     reference: str | None,
     min_reversals: int | None = None,
     cache_dir: Path | None = None,
+    cache_mode: POWaveCacheMode | None = None,
 ) -> list[Station]:
     """Return station results only. Use review_po_wave_report to also inspect cache provenance."""
     return review_po_wave_report(
@@ -198,6 +264,7 @@ def review_po_waves(
         reference=reference,
         min_reversals=min_reversals,
         cache_dir=cache_dir,
+        cache_mode=cache_mode,
     ).stations
 
 
@@ -211,6 +278,7 @@ def review_po_wave_report(
     reference: str | None,
     min_reversals: int | None = None,
     cache_dir: Path | None = None,
+    cache_mode: POWaveCacheMode | None = None,
 ) -> WaveReview:
     """Compare all selected stations in one PO file. Signed lags are station minus reference.
 
@@ -222,22 +290,44 @@ def review_po_wave_report(
     if not measurement.strip() or not isfinite(threshold) or not isfinite(rate_limit) or rate_limit <= 0:
         msg = "Supply a measurement, finite threshold and positive finite rate limit"
         raise ValueError(msg)
+    _validate_wave_settings(threshold, max_gap_h, rate_limit, min_reversals)
+    observations = load_po_wave_measurement(source, measurement, cache_dir=cache_dir, cache_mode=cache_mode)
+    return _review_loaded_po_wave(observations, threshold, max_gap_h, rate_limit, reference, min_reversals)
+
+
+def _validate_wave_settings(threshold: float, max_gap_h: float, rate_limit: float, min_reversals: int | None) -> None:
+    if not isfinite(threshold) or not isfinite(rate_limit) or rate_limit <= 0:
+        msg = "Supply a finite threshold and a positive finite rate limit"
+        raise ValueError(msg)
     _validate_reversals(min_reversals)
     if not isfinite(max_gap_h) or max_gap_h <= 0:
         msg = "Supply a finite positive maximum gap in hours"
         raise ValueError(msg)
-    receipt: dict[str, str | None] | None = None
-    if cache_dir is None:
-        hours, records = read_po_measurement(source, measurement)
-    else:
-        cached = read_cached_po_measurement(source, measurement, cache_dir=cache_dir)
-        hours, records = cached.hours, cached.records
-        receipt = {
-            "status": cached.status,
-            "key": cached.key,
-            "source_sha256": cached.source_sha256,
-            "reason": cached.reason,
-        }
+
+
+def review_loaded_po_wave(
+    measurement: POWaveMeasurement,
+    *,
+    threshold: float,
+    max_gap_h: float,
+    rate_limit: float,
+    reference: str | None,
+    min_reversals: int | None = None,
+) -> WaveReview:
+    """Recompute station diagnostics from an existing measurement without reading its source."""
+    _validate_wave_settings(threshold, max_gap_h, rate_limit, min_reversals)
+    return _review_loaded_po_wave(measurement, threshold, max_gap_h, rate_limit, reference, min_reversals)
+
+
+def _review_loaded_po_wave(
+    measurement: POWaveMeasurement,
+    threshold: float,
+    max_gap_h: float,
+    rate_limit: float,
+    reference: str | None,
+    min_reversals: int | None,
+) -> WaveReview:
+    hours, records = measurement.hours, measurement.records
     validate_time_axis(hours, max_gap_hours=max_gap_h)
     if reference is not None and reference not in records:
         msg = f"Missing reference station {reference!r}"
@@ -262,10 +352,10 @@ def review_po_wave_report(
             name,
             wave,
             _lag(wave.arrival_h if wave else None, origin.arrival_h if origin else None),
-            _lag(_unique_peak(wave), _unique_peak(origin)),
+            _lag(unique_peak_time(wave), unique_peak_time(origin)),
             errors.get(name),
         )
         for name in records
         for wave in [waves.get(name)]
     ]
-    return WaveReview(stations, receipt)
+    return WaveReview(stations, None if measurement.cache is None else dict(measurement.cache))

@@ -6,7 +6,7 @@
 | Owner | Unassigned |
 | Created and updated | 2026-12-22 |
 | Next review | 2026-12-29 |
-| Git delivery | PR #507 via #508, followed by experimental PO caching and anomaly screening |
+| Git delivery | PR #507 via #508, #513 and the experimental RT20–23 reviews |
 | Next step | Validate project results under [#509](https://github.com/Chain-Frost/ryan-tools/issues/509) and native cache behaviour under [#510](https://github.com/Chain-Frost/ryan-tools/issues/510). |
 
 ## Reproduce the worked project
@@ -61,6 +61,34 @@ Repeat the alternating example with a **new** JSON output path. The cache receip
 It recomputes every threshold, reference comparison and anomaly on each review. Changing source bytes,
 measurement or cache version selects another entry. Each hit still reads the CSV to verify its digest.
 Use a trusted private directory on local disk. Use `--no-cache` to override configured caching.
+
+The [processor guide](../../ryan_library/processors/tuflow/README.md#compare-cache-policies-and-preview-cleanup)
+compares the waveform and native `load_results` cache modes, identifies entries
+for cleanup and shows how to reuse loaded wave observations across analyses.
+
+A local Linux CPython 3.12 run used 12 synthetic files of 32 stations, three measurements
+and 1,441 times each (19,247,421 CSV bytes). Each wave phase ran two reviews per file.
+Native phases included loading complete processor frames and hashing the results for parity.
+The benchmark ran each phase in a fresh subprocess and sampled RSS every 50 ms.
+
+| Case | Time (s) | Peak sampled RSS (MiB) |
+| --- | ---: | ---: |
+| Wave CSV reload per review | 4.917 | 124.3 |
+| Wave load once and review twice | 3.623 | 122.9 |
+| Wave cache first fill | 4.506 | 135.6 |
+| Wave verified cache hit | 3.017 | 133.2 |
+| Wave CSV, two selected stations over hours 2–6 | 0.991 | 118.1 |
+| Wave verified cache hit, same selection | 0.108 | 130.8 |
+| Native cache off | 8.431 | 241.5 |
+| Native cache first fill | 15.584 | 290.3 |
+| Native read-only hits | 2.751 | 433.9 |
+| Native auto after one source changed | 3.535 | 428.8 |
+| Native off after one source changed | 12.315 | 240.8 |
+
+Wave and native parity held in their respective comparisons. The shared cache grew
+from 6,483,293 to 6,840,355 bytes after changing one source and loading native results.
+Wave entries used 2,554,250 bytes. Warm native loads were faster and used more RSS in
+this run. Windows and production SMB timings remain open under #510 and #518.
 A `bypassed` receipt explains fallback to CSV. Corrupt entries stay in place for inspection.
 There is no automatic eviction. Remove obsolete entries only when no process is using them.
 
@@ -128,6 +156,136 @@ calculation APIs. The wrappers are repository trials, excluded from MCP and the 
 | EXP-16 and 17 | Static four-neighbour connectivity found the 4 m saddle. Three-by-three mean aggregation produced 1.778 m, maximum 6 m and minimum 0 m. None preserved connectivity in this control. No dynamic flood prediction. |
 | EXP-20 | Of 174 finished TLF records, 81 had at least two qualifying earlier same-family runs. Use same host, version and GPU, with one minute of timing allowance. Family median reduced mean absolute error from 4.84 to 4.29 s relative to the hardware-matched median. Too narrow to schedule production runs. |
 | EXP-22 | Four linear reservoir coefficients tested using PyRORB against an analytical step response. Only 2 and 4 h met the illustrative 4 m³/s limit. Real basin geometry and outlet optimisation remain unqualified. |
+
+## RT20–23 worked checks
+
+Use the generated demo above. All limits here are synthetic examples. These experimental checks leave
+control files and source data unchanged. The [PO guide](../TUFLOW_PO_PLACEMENT.md) covers line placement
+and audits. See [cache behaviour](../../ryan_library/processors/tuflow/README.md) before enabling reuse.
+
+### Compare hydrographs and model revisions
+
+```powershell
+$tools = "ryan-scripts/TUFLOW-python"
+python "$tools/po_and_timeseries/review_flood_waves.py" --po demo/later_PO.csv --baseline-po demo/pulse_PO.csv --threshold 2 --rate-limit 4 --max-gap-h 1 --output demo/revisions.json --end-limit-m3s 0.1 --reach A B --peak-limit-m3s 1 --volume-limit-m3 500 --similar-within 0 --no-pause
+```
+
+A now arrives, peaks and recedes one hour later. B has no timing change. Both revised stations carry
+14,400 m³ and have identical samples. The example declares A upstream and B downstream. The reach
+comparison reports zero differences. Supply each real pair explicitly with another `--reach`.
+
+- Revision changes are current minus baseline. Match the event, datum, thresholds, units and model clock
+  independently. Observation start and end must agree. Sampling inside the window may differ. Reported
+  peak timing excludes ties and boundary peaks. An unobserved crossing remains unknown. Total duration
+  changes use observed support only. Exit 2 includes missing or invalid stations on either side.
+- Select Flow or Q in m³/s for volumes. Net volume uses linear integration over the actual time intervals.
+  Forward volume splits a reversal at its zero crossing. Peak differences compare signed maxima, which
+  may occur at different times. Reach flags use absolute differences strictly above the supplied limits.
+  Tributaries, storage and routing can all explain these changes. No mass balance is inferred.
+- The end check flags absolute final flow above the chosen limit. Consider baseflow, tides, reverse flow
+  and final peak timing before extending a run. A low terminal sample cannot rule out another wave.
+- Similarity requires agreement within the absolute tolerance at every sample and a range greater than
+  the tolerance for each trace. The pair search grows quadratically. Review location purpose before
+  considering removal. Incomplete series stop the optional flow and similarity calculations.
+
+The RT22 replay compared the pre-change CSV parser against the revised loader for all 171 station
+series, preserving labels, signed values, missing samples and timestamps. Selecting one location and
+an interior window in each of 125 measurement groups matched the corresponding source slice.
+Across 33 Flow/Q traces, integrated net volumes agreed with SciPy trapezoidal integration within
+1e-6 m³ absolute or 1e-11 relative tolerance. An illustrative end limit of 0.1 m³/s flagged 31 of 33.
+That result illustrates the need to choose site-specific limits before interpreting the screen.
+
+### Compare declared paths and neighbouring temporal patterns
+
+Use only distinct, consistently oriented paths over the same model window and a complete expected
+pattern roster for each paired location. The following Python example uses two synthetic independent
+flow paths. In the revision example above the same labels demonstrate a different, in-series interpretation.
+
+```python
+from pathlib import Path
+from ryan_library.functions.tuflow.flood_wave import load_po_wave_measurement
+from ryan_library.functions.tuflow.flow_comparison import compare_paths, discharge_summary, pattern_disagreement
+
+def volumes(name: str):
+    data = load_po_wave_measurement(Path("demo") / name, "Flow")
+    return discharge_summary(data, max_gap_h=1, end_limit_m3s=0.1)
+
+print(compare_paths(volumes("pulse_PO.csv"), volumes("later_PO.csv"), active_above_m3=100))
+print(pattern_disagreement({"p1": 2, "p2": 1, "p3": 2}, {"p1": 1, "p2": 3, "p3": 2},
+                           expected=["p1", "p2", "p3"]))
+```
+
+Both branches tie for largest forward volume in both files despite the changed timing. The path check
+reports newly active and lost branches as well as all leaders, with strict activation above the limit.
+It screens supplied crossings only. In the pattern example both comparable pairs reverse ordering.
+One pair ties at the first station and is excluded. A completely tied population yields no discordance
+fraction. Match duration, probability, scenario and storm identifiers before attributing differences
+to catchment response.
+
+### Place and audit a section
+
+Run these commands with the generated project and PyTuflow mesh support. The first writes the candidate
+used by the second. The second previews the audit. The third publishes the evidence to a new folder.
+
+```powershell
+python "$tools/po_and_timeseries/place_2d_po.py" --config demo/placement.toml --write --no-pause
+python "$tools/po_and_timeseries/place_2d_po.py" --audit --config demo/audit.toml --no-pause
+python "$tools/po_and_timeseries/place_2d_po.py" --audit --config demo/audit.toml --write --no-pause
+```
+
+The west-to-east line is 50 m long. The northward unit discharge of 2 m²/s gives a signed flux of
++100 m³/s at each of 0, 1 and 2 model hours. The audit uses coincident sampled vectors and depths.
+Use a matched native PO run to check the solver's actual cell-side selection and discharge.
+
+### Resolution experiment
+
+Run `python -m pytest -q tests/benchmarks/test_section_resolution.py`. A 10 m wide, 1 m deep section
+contains a central 2 m strip moving at 6 m/s. The remaining width moves at 1 m/s. The analytical
+flux is 20 m³/s. With two 5 m faces sampled at their centres the model representation misses the
+strip and gives 10 m³/s at both 1 m and 0.25 m probe spacing. Ten 1 m faces recover 20 m³/s in
+this aligned case. The example's three-face review threshold flags the coarse profiles. It cannot
+establish convergence. Compare a refined run and check the sensitivity of nearby sections before
+drawing a conclusion about mesh adequacy.
+
+### Reproduce a consolidated spatial review
+
+Run the checkerboard command above first to create demo/checks. Then run the following commands once.
+
+```powershell
+python "$tools/raster_processing/review_hydraulic_grids.py" --inputs demo/second_checker.tif --mode checkerboard --limit 1 --unit m --output-folder demo/checks2
+python "$tools/raster_processing/review_hydraulic_grids.py" --inputs demo/checks/review.tif demo/checks2/review.tif --time-steps 1 2 --time-unit h --mode spatial --terrain demo/revised.tif m 0.5 --wet demo/depth.tif demo/seeds.tif m 0.1 --output-folder demo/spatial
+```
+
+Open `demo/spatial/findings.gpkg`. The disconnected wet group covers 400 m². The persistent and
+single-occurrence flags each occupy one 100 m² anchor cell. The terrain rise also occupies one
+cell. Mapped area determines review order. It does not establish severity or cause.
+
+Use exactly aligned rasters with a projected CRS. Check model event, quantity, units and common elevation
+datum before screening. Connected cells share an edge. Individual passes read full rasters into memory
+for global connectivity. A clipped review changes the wet connectivity boundary.
+
+| Review | Preparation and interpretation |
+| --- | --- |
+| Anomaly groups and persistence | Pass `review.tif` outputs from the same diagnostic, limit and units. Valid diagnostics are extrema, difference, checkerboard and gradient. Group polygons cover flagged anchor cells across the supplied grids. The original checkerboard or gradient `flags.gpkg` retains the window or edge geometry. Supply increasing timestep values and their unit for multiple grids. For time snapshots, review comparable output times at each anchor. For runs with different solver timesteps, supply the timestep size and compare the same result statistic. |
+| Timestep evidence | The raster reports flag count, valid-grid count, peak absolute score and class for each anchor. A persistent cell has complete support and flags in every supplied grid by default. Use `--minimum-occurrences` to test persistence at a smaller count of at least two. Classes are 0 for complete support without a flag, 1 for one occurrence, 2 for repeated below the persistence count, 3 for persistent and 4 for incomplete support. A single review yields occurrence classes without a persistence claim. Occurrence counts describe the supplied sample times or timestep sizes. |
+| Wet areas | Supply nonnegative depth values with explicit zero or below-threshold dry cells where known. Mask unknown values. The aligned reference raster is dimensionless and uses 1 for nominated wet-network seed cells, 0 for known non-seed cells and NoData for unknown seed support. Supply at least one seed on modelled depth strictly above the wet threshold. |
+| Wet connectivity evidence | In `wet_class`, 0 is observed below or at the threshold, 1 is connected to a supplied wet seed, 2 is disconnected and 3 is uncertain. An observed wet component is uncertain if unknown depths or unknown reference cells could connect it to the reference, or if a route could leave the raster boundary. NoData depth remains NoData in the raster. The package maps disconnected and uncertain groups for ponding review. Check seed coverage, structures and surveyed drainage when interpreting a group. |
+| Terrain evidence | Supply the elevation raster, its unit and a strictly exceeded rise limit. The row and column bands give the height above the higher of the two opposite neighbours on each axis, floored at zero. Missing neighbours make that axis unavailable. Either supported axis can flag a group. With a wet review, the feature evidence counts flagged terrain cells on or edge-adjacent to disconnected wet cells. Check the surface, model structures and profiles at each candidate crest before interpreting the local rise as an obstruction. |
+
+Open `findings.gpkg` and `spatial.tif` in QGIS. Filter the `findings` layer by `kind` and `status`,
+then use `group_id` to locate cells in the corresponding group band. Rank uses descending footprint
+cell count across the selected analyses, with ties by kind and group identifier. The projected cell area
+and peak statistic with its unit are included for inspection. The loaded layers can overlap, and the
+rank represents inspection order by mapped footprint. The per-feature `evidence` field holds class
+counts or contextual observations. `evidence.json` records sources, units, thresholds, class definitions,
+timestep labels and band names. The directory must be new.
+
+The two prepared checkerboards yield one persistent group and one single-occurrence group. The depth
+control has a connected seven-cell strip and a disconnected four-cell pool. The revised terrain flags one crest. Substituting ground.tif in a new output folder
+provides the no-crest control. The focused tests add a two-sided ridge, incomplete support, a tile
+boundary and paths across missing wet coverage. The raster screening is experimental. Project
+acceptance requires comparison with a modeller's known cases, terrain and network evidence, and the
+target QGIS environment under [#509](https://github.com/Chain-Frost/ryan-tools/issues/509).
 
 ## Review boundary
 

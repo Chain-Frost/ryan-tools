@@ -34,15 +34,19 @@ REVIEW_MODES = tuple(_BANDS)
 _SINGLE_GRID_MODES = ("extrema", "checkerboard", "gradient")
 
 
-class _FlagWriter(Protocol):
+class FlagWriter(Protocol):
+    """Fiona collection interface for batched review features."""
+
     def writerecords(self, records: Iterable[FeatureRecord]) -> None: ...
 
 
-def _read(source: Any, window: Window) -> Grid:
-    values: Grid = source.read(1, window=window, out_dtype="float64")
-    valid = (source.read_masks(1, window=window) != 0) & np.isfinite(values)
-    if source.nodata is not None:
-        valid &= values != source.nodata
+def read_grid_band(source: Any, window: Window | None = None, *, band: int = 1) -> Grid:
+    """Read float64 values with both the nodata sentinel and explicit mask honoured."""
+    values: Grid = source.read(band, window=window, out_dtype="float64")
+    valid = (source.read_masks(band, window=window) != 0) & np.isfinite(values)
+    nodata = source.nodatavals[band - 1]
+    if nodata is not None:
+        valid &= values != nodata
     return np.where(valid, values, np.nan)
 
 
@@ -52,7 +56,9 @@ def _neighbourhood(source: Any, window: Window) -> Grid:
     end_y, end_x = min(source.height, row + h + 1), min(source.width, col + w + 1)
     padded = np.full((h + 2, w + 2), np.nan)
     y, x = top - row + 1, left - col + 1
-    padded[y : y + end_y - top, x : x + end_x - left] = _read(source, Window(left, top, end_x - left, end_y - top))
+    padded[y : y + end_y - top, x : x + end_x - left] = read_grid_band(
+        source, Window(left, top, end_x - left, end_y - top)
+    )
     return padded
 
 
@@ -111,7 +117,7 @@ def _bands(
         row = (padded[2:, 1:-1] - centre) / spacing[1]
         maximum = np.fmax(abs(column), abs(row))
         return [maximum, _flags(maximum, limit), column, row]
-    stack = np.stack([_read(source, window) for source in sources])
+    stack = np.stack([read_grid_band(source, window) for source in sources])
     support = np.isfinite(stack).sum(axis=0).astype(float)
     if mode == "difference":
         delta = stack[1] - stack[0]
@@ -154,7 +160,8 @@ def _flag_features(
             yield {"geometry": geometry, "properties": properties}
 
 
-def _check_inputs(sources: list[Any], unit: str) -> None:
+def validate_review_sources(sources: list[Any], unit: str) -> None:
+    """Require aligned unscaled single-band grids with a shared projected CRS."""
     first = sources[0]
     if not unit.strip() or not first.crs or not first.crs.is_projected or first.transform.determinant == 0:
         msg = "Specify source units and a projected, nonsingular grid"
@@ -193,7 +200,7 @@ def _check_request(inputs: Sequence[Path], mode: Mode, limit: float, minutes: Se
         raise ValueError(msg)
 
 
-def _open_flags(folder: Path, source: Any, mode: Mode, stack: ExitStack) -> _FlagWriter | None:
+def _open_flags(folder: Path, source: Any, mode: Mode, stack: ExitStack) -> FlagWriter | None:
     if mode not in ("checkerboard", "gradient"):
         return None
     import fiona
@@ -212,7 +219,7 @@ def _open_flags(folder: Path, source: Any, mode: Mode, stack: ExitStack) -> _Fla
         )
     )
     # The local Fiona stub omits its batched write method.
-    return cast(_FlagWriter, collection)
+    return cast(FlagWriter, collection)
 
 
 def review_grids(
@@ -253,7 +260,7 @@ def review_grids(
     evaluated = 0
     with staged_new_output(destination) as folder, ExitStack() as stack:
         sources = [stack.enter_context(rasterio.open(path)) for path in inputs]
-        _check_inputs(sources, unit)
+        validate_review_sources(sources, unit)
         first = sources[0]
         spacing = _gradient_spacing(first) if mode == "gradient" else None
         score_unit = f"{unit} per projected m" if mode == "gradient" else unit

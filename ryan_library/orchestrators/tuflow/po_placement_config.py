@@ -5,10 +5,11 @@ import tomllib
 from dataclasses import dataclass, fields
 from math import isfinite
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from pyproj import CRS
 
+from ...functions.tuflow.po_audit import AuditCriteria
 from ...functions.tuflow.po_placement import SamplingCriteria
 
 
@@ -18,6 +19,34 @@ class LayerSource:
 
     path: Path
     layer: str
+
+
+@dataclass(frozen=True, slots=True)
+class PoAuditLayer:
+    """Explicit source layer and persistent line identifier."""
+
+    source: LayerSource
+    role: Literal["existing", "proposed"]
+    id_field: str = "Label"
+    native_po: bool = True
+
+    def __post_init__(self) -> None:
+        if self.role not in ("existing", "proposed") or not self.id_field.strip():
+            msg = "Describe the layer as existing or proposed and supply its line ID field."
+            raise ValueError(msg)
+
+
+@dataclass(frozen=True, slots=True)
+class PoAuditConfig:
+    """Resolved inputs and thresholds for a multi-time audit."""
+
+    xmdf: Path
+    mesh: Path
+    result_crs: CRS
+    times_hours: tuple[float, ...]
+    layers: tuple[PoAuditLayer, ...]
+    criteria: AuditCriteria
+    output_directory: Path
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,4 +254,76 @@ def read_po_config(path: Path) -> PoPlacementConfig:
         existing_po=tuple(_layer(entry, base, "existing_po") for entry in cast("list[object]", existing)),
         criteria_rationale=_required_text(table.get("criteria_rationale"), "criteria_rationale"),
         criteria=_criteria(table.get("criteria")),
+    )
+
+
+def _audit_layer(value: object, base: Path) -> PoAuditLayer:
+    table = _table(value, {"path", "layer", "role", "id_field", "native_po"}, "audit layers")
+    role = table.get("role")
+    native_po = table.get("native_po", True)
+    if role != "existing" and role != "proposed":
+        msg = "Each audit layer role must be 'existing' or 'proposed'."
+        raise ValueError(msg)
+    if not isinstance(native_po, bool):
+        msg = "Each audit layer's native_po setting must be true or false."
+        raise ValueError(msg)
+    source = _layer({name: table.get(name) for name in ("path", "layer")}, base, "layers")
+    return PoAuditLayer(
+        source,
+        cast('Literal["existing", "proposed"]', role),
+        _required_text(table.get("id_field", "Label"), "layers.id_field"),
+        native_po,
+    )
+
+
+def _audit_criteria(value: object) -> AuditCriteria:
+    table = _table(value, {field.name for field in fields(AuditCriteria)}, "criteria")
+    probe_limit = table.get("max_probes", 10_000)
+    if type(probe_limit) is not int:
+        msg = "criteria.max_probes must be a positive integer."
+        raise ValueError(msg)
+    return AuditCriteria(
+        max_step_m=_number(table.get("max_step_m"), "criteria.max_step_m"),
+        min_depth_m=_number(table.get("min_depth_m"), "criteria.min_depth_m"),
+        min_coverage=_number(table.get("min_coverage"), "criteria.min_coverage"),
+        significant_flow_m3s=_number(table.get("significant_flow_m3s"), "criteria.significant_flow_m3s"),
+        bypass_extension_m=_number(table.get("bypass_extension_m", 0.0), "criteria.bypass_extension_m"),
+        max_probes=probe_limit,
+    )
+
+
+def read_po_audit_config(path: Path) -> PoAuditConfig:
+    """Load the audit TOML and resolve its paths relative to the TOML file."""
+    path = path.expanduser().absolute()
+    with path.open("rb") as stream:
+        table = _table(
+            tomllib.load(stream),
+            {
+                "xmdf",
+                "mesh",
+                "result_crs",
+                "confirm_result_si",
+                "times_hours",
+                "layers",
+                "criteria",
+                "output_directory",
+            },
+            "PO audit config",
+        )
+    if table.get("confirm_result_si") is not True:
+        msg = "confirm_result_si = true is required after confirming source units and vector axes"
+        raise ValueError(msg)
+    times, layers = table.get("times_hours"), table.get("layers")
+    if not isinstance(times, list) or not times or not isinstance(layers, list) or not layers:
+        msg = "Choose native times in times_hours and include at least one [[layers]] table."
+        raise ValueError(msg)
+    base = path.parent
+    return PoAuditConfig(
+        xmdf=_path(table.get("xmdf"), base, name="xmdf", suffix=".xmdf"),
+        mesh=_path(table.get("mesh"), base, name="mesh", suffix=".2dm"),
+        result_crs=CRS(_required_text(table.get("result_crs"), "result_crs")),
+        times_hours=tuple(_number(time, "times_hours") for time in cast("list[object]", times)),
+        layers=tuple(_audit_layer(layer, base) for layer in cast("list[object]", layers)),
+        criteria=_audit_criteria(table.get("criteria")),
+        output_directory=_path(table.get("output_directory"), base, name="output_directory", input_file=False),
     )
