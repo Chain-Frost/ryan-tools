@@ -121,7 +121,7 @@ requires a representative. Record both values and the rule used.
 
 ### Compare named selections in one peak report
 
-Use `create_mean_culvert_peak_report.py` or `create_pomm_mean_peak_report.py`
+Use [the culvert peak wrapper](culvert_results/create_mean_culvert_peak_report.py) or [the POMM peak wrapper](po_and_timeseries/create_pomm_mean_peak_report.py)
 to compare multiple choices from the same discovered files. For example:
 
 ```sh
