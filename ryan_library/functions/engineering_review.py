@@ -16,6 +16,14 @@ from .project_criteria import Assessment
 from .result_revisions import RevisionReview as ResultReview
 
 _FIELDS = {
+    "frequent_run": "Run with the larger AEP in an adjacent pair.",
+    "rare_run": "Run with the smaller AEP in an adjacent pair.",
+    "frequent_aep_pct": "More frequent annual exceedance probability in percent.",
+    "rare_aep_pct": "Rarer annual exceedance probability in percent.",
+    "frequent_peak": "AbsMax for the more frequent run, in result units.",
+    "rare_peak": "AbsMax for the rarer run, in result units.",
+    "peak_change": "Rarer minus more frequent AbsMax, in result units.",
+    "event_order": "Increase, exact tie or reversal. Investigate reversals before adoption.",
     "exit_code": "Exit status recorded for the selected launch.",
     "expected_sha256": "SHA-256 from the independent production receipt.",
     "plan_ref": "Approved plan identifier covering model revision, run IDs and scope.",
