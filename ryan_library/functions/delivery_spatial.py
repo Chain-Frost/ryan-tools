@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 from pandas import DataFrame
 
 from .qgis_project import QgisLayerSource, local_source_path, project_layer_sources
@@ -293,3 +294,171 @@ def _extent_counts(source: Any, extent: Any, shapes: list[Any], cutoff: float) -
         counts["changed_cells"] += int(np.count_nonzero(wet != flooded))
         counts["polygon_mismatches"] += int(np.count_nonzero(vector != flooded))
     return counts
+
+
+_TERRAIN = ("cut", "unchanged", "fill", "base_only", "revised_only", "neither")
+_DEPTH = ("unknown", "dry", "wet")
+
+
+def _metre_grid(reference: Any, grid: Any) -> None:
+    _aligned(reference, grid)
+    t = grid.transform
+    if (
+        grid.crs.linear_units_factor[1] != 1
+        or t.b
+        or t.d
+        or t.a <= 0
+        or t.e >= 0
+        or not all(isfinite(x) for x in (*t, t.determinant))
+        or t.determinant == 0
+        or grid.units != ("m",)
+        or grid.scales != (1.0,)
+        or grid.offsets != (0.0,)
+        or np.dtype(grid.dtypes[0]).kind not in "iuf"
+    ):
+        msg = "Supply north-up grids in projected metres with real, unscaled metre bands"
+        raise ValueError(msg)
+
+
+def _read_metres(grid: Any, window: Any) -> NDArray[np.float64]:
+    raw = grid.read(1, window=window)
+    # An explicit dataset mask can supersede nodata in GDAL. Respect both.
+    valid = grid.read_masks(1, window=window) != 0
+    if grid.nodata is not None:
+        valid &= ~np.isnan(raw) if np.isnan(grid.nodata) else raw != grid.nodata
+    values: NDArray[np.float64] = raw.astype(np.float64)
+    values[~valid] = np.nan
+    if not np.isfinite(values[valid]).all():
+        msg = "Nonfinite unmasked sample"
+        raise ValueError(msg)
+    return values
+
+
+def _terrain_classes(first: Any, second: Any, window: Any) -> tuple[NDArray[np.int64], NDArray[np.float64]]:
+    base = _read_metres(first, window)
+    revised = _read_metres(second, window)
+    with np.errstate(over="raise"):
+        delta = revised - base
+    # Class indices follow _TERRAIN. Unpaired cells contribute no volume.
+    classes = np.where(delta < 0, 0, np.where(delta > 0, 2, 1))
+    classes[np.isnan(revised)] = 3
+    classes[np.isnan(base)] = 4
+    classes[np.isnan(base) & np.isnan(revised)] = 5
+    return classes, delta
+
+
+def _depth_classes(grid: Any, window: Any, cutoff: float) -> NDArray[np.int64]:
+    data = _read_metres(grid, window)
+    if (data < 0).any():
+        msg = "Negative depth outside NoData coverage"
+        raise ValueError(msg)
+    return np.where(np.isnan(data), 0, np.where(data >= cutoff, 2, 1))
+
+
+def _transition(base: str, revised: str) -> str:
+    if "unknown" in (base, revised):
+        return "unknown"
+    return ("stable_" if base == revised else "new_") + revised
+
+
+def _change_counts(
+    grids: list[Any], *, has_terrain: bool, cutoff: float | None
+) -> tuple[NDArray[np.int64], NDArray[np.float64]]:
+    # Axes are terrain change, old depth state and new depth state. Use the
+    # first position on an omitted axis and leave its output label blank.
+    shape = (len(_TERRAIN), len(_DEPTH), len(_DEPTH))
+    counts = np.zeros(shape, dtype=np.int64)
+    totals = np.zeros(shape, dtype=np.float64)
+    with np.errstate(over="raise"):
+        for _, window in grids[0].block_windows(1):
+            unused = np.zeros((int(window.height), int(window.width)), dtype=np.int64)
+            change = old = new = unused
+            delta = None
+            if has_terrain:
+                change, delta = _terrain_classes(grids[0], grids[1], window)
+            if cutoff is not None:
+                old = _depth_classes(grids[-2], window, cutoff)
+                new = _depth_classes(grids[-1], window, cutoff)
+            codes = np.ravel_multi_index((change, old, new), shape)
+            sizes = np.bincount(codes.ravel(), minlength=counts.size)
+            counts += sizes.reshape(shape)
+            if delta is not None:
+                for index in np.flatnonzero(sizes):
+                    # Only cut and fill carry a nonzero volume.
+                    if _TERRAIN[int(index) // (len(_DEPTH) ** 2)] in ("cut", "fill"):
+                        totals.flat[index] += np.sum(delta[codes == index])
+    return counts, totals
+
+
+def raster_change_table(
+    *,
+    terrain: tuple[Path, Path] | None = None,
+    depth: tuple[Path, Path] | None = None,
+    cutoff_m: float | None = None,
+) -> DataFrame:
+    """Summarise raw single-band revisions, each supplied as (base, revised).
+
+    Supply terrain, depth or both. With both pairs the observed classes are
+    cross-tabulated, preserving wet areas outside common coverage. Positive
+    revised minus base is fill. Zero is unchanged. Volumes exclude unpaired
+    terrain. Depth at or above the explicit cutoff is wet. No filtering,
+    resampling or attribution of cause is performed.
+
+    Use north-up projected metre grids with band unit 'm'. Both terrain
+    rasters must carry the same nonblank vertical_datum dataset tag. Confirm
+    the survey reference, event and model revisions independently.
+    """
+    if any(pair is not None and len(pair) != 2 for pair in (terrain, depth)):
+        msg = "Each raster pair requires exactly two paths"
+        raise ValueError(msg)
+    if terrain is None and depth is None:
+        msg = "Supply a terrain or depth pair"
+        raise ValueError(msg)
+    if (depth is None) != (cutoff_m is None) or (
+        cutoff_m is not None and (isinstance(cutoff_m, bool) or not isfinite(cutoff_m) or cutoff_m < 0)
+    ):
+        msg = "Supply a finite nonnegative cutoff only with depth grids"
+        raise ValueError(msg)
+    with ExitStack() as stack:
+        rio = import_module("rasterio")
+        paths = (terrain or ()) + (depth or ())
+        grids = [stack.enter_context(rio.open(path)) for path in paths]
+        first = grids[0]
+        for grid in grids:
+            _metre_grid(first, grid)
+        area = abs(first.transform.determinant)
+        datum = first.tags().get("vertical_datum") if terrain else None
+        if terrain and (not datum or not datum.strip() or datum != grids[1].tags().get("vertical_datum")):
+            msg = "Missing or inconsistent vertical datum"
+            raise ValueError(msg)
+        metadata = {
+            "base_terrain": str(terrain[0]) if terrain else None,
+            "revised_terrain": str(terrain[1]) if terrain else None,
+            "base_depth": str(depth[0]) if depth else None,
+            "revised_depth": str(depth[1]) if depth else None,
+            "horizontal_crs": str(first.crs),
+            "vertical_datum": datum,
+            "cutoff_m": cutoff_m,
+            "cell_area_m2": area,
+        }
+        counts, totals = _change_counts(grids, has_terrain=terrain is not None, cutoff=cutoff_m)
+        with np.errstate(over="raise"):
+            totals *= area
+    rows: list[dict[str, object]] = []
+    for i, j, k in zip(*np.nonzero(counts), strict=True):
+        terrain_index = int(i)
+        base, revised = _DEPTH[int(j)], _DEPTH[int(k)]
+        code = (i, j, k)
+        rows.append(
+            {
+                **metadata,
+                "terrain_change": _TERRAIN[terrain_index] if terrain else None,
+                "base_state": base if depth else None,
+                "revised_state": revised if depth else None,
+                "extent_change": _transition(base, revised) if depth else None,
+                "cell_count": int(counts[code]),
+                "area_m2": int(counts[code]) * area,
+                "signed_volume_m3": float(totals[code]) if terrain and terrain_index < 3 else None,
+            }
+        )
+    return DataFrame(rows, dtype=object)

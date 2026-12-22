@@ -161,6 +161,38 @@ without reproducing the sieve. Record omissions, settings and independent decisi
 under [the project follow-up](https://github.com/phantom-branch/improvement-opportunities/issues/76).
 
 
+### Compare terrain and flood extent revisions
+
+For aligned, single-band rasters, calculate terrain volumes and wet area
+transitions independently or together. The paired result can be added to
+the same review workbook as the separate extent and polygon checks.
+
+```python
+from pathlib import Path
+from ryan_library.functions.delivery_spatial import raster_change_table
+
+tables["Changes"] = raster_change_table(
+    terrain=(Path("ground_old.tif"), Path("ground_new.tif")),
+    depth=(Path("depth_old.tif"), Path("depth_new.tif")),
+    cutoff_m=0.125,
+)
+```
+
+Use north-up projected metre grids with unscaled band units of `m`. Supply
+a matching `vertical_datum` dataset tag on both terrain sources. Confirm
+the survey references, event, model inputs and threshold independently.
+The example threshold only illustrates the inclusive depth comparison.
+
+The output contains one row per observed combination across the grid.
+Area is the projected cell area times the count. A revised level 0.5 m
+lower over six 2 m × 3 m cells gives −18 m³ of signed cut. Sum signed
+volumes for net change over common terrain coverage. Missing elevations
+give blank volumes. Depth NoData and invalid masks give unknown transitions,
+with each side's wet or dry state retained where available. Equal wet area
+totals can hide wetting and drying in different places. Co-occurrence with
+earthworks does not establish causation. Omit `terrain` for depth alone,
+or omit both `depth` and `cutoff_m` for earthworks alone.
+
 ## Compare two revisions
 
 [Dependency roles](https://github.com/phantom-branch/improvement-opportunities/pull/61) and
