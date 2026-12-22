@@ -54,6 +54,7 @@ These documents stay near the code they describe so that browsing a target direc
 | TUFLOW rainfall/loss audit | [Experimental input audit](TUFLOW_RAINFALL_INPUT_AUDIT.md) | Read-only scenario/event input audit for BC-adjusted rainfall, selected material/soil definitions and uncertainty |
 | Culvert analysis/design | [Culvert analysis and design workflow](CULVERT_WORKFLOW.md) | Project/scenario models, solver boundary, design search, rating curves, CLI and output contracts |
 | TUFLOW culvert engines | [Selectable TUFLOW culvert engines](TUFLOW_CULVERT_ENGINES.md) | TUFLOW Maximums/1d_nwk ingestion, HY-8 vs ryan-culverts dispatch, output and ownership boundaries |
+| Hydraulic PO placement | [2D flow lines](TUFLOW_PO_PLACEMENT.md) | Trial configuration, geometry checks, station labels and GIS outputs |
 | TUFLOW initialiser | [Initialiser implementation](../ryan_library/orchestrators/tuflow/initialiser/README.md) | Maintained CLI, shared hydrology/project boundaries and #312 engineering framework |
 | TUFLOW processors | [Processor development notes](../ryan_library/processors/tuflow/README.md) | Processor lifecycle, collections, combinations, filtering, caching and extension |
 | RORB Python scripts | [Calibration](../ryan-scripts/RORB-python/README.md#rorb-command-line-calibration), [storm conversion](../ryan-scripts/RORB-python/README.md#tuflow-rainfall-csv-to-rorb-stm) | RORB_CMD calibration, archive scoring and TUFLOW STEPPED rainfall conversion |
@@ -160,6 +161,7 @@ but they are not current architectural policy when they conflict with the canoni
 | [TUFLOW runner model checks](work/2026-10-23-tuflow-runner-model-checks.md) | PR #159 current decisions, implementation, validation and delivery state |
 | [TUFLOW GPU availability alerts and CodeMeter validation](work/2026-11-03-tuflow-gpu-alerts-193.md) | PR #193 implementation, measured evidence, validation and delivery state |
 | [TGC terrain crop workflow](work/2026-11-04-tgc-terrain-crop.md) | Merged #204 baseline; #242/#244 integration, native-grid evidence and acceptance limits under #312 |
+| [Coarse flow PO trial](work/2026-12-22-po-placement.md) | Reader checks, geometry controls and representative model handoff for IMP #99 |
 | [TUFLOW initialiser — current record](work/tuflow-initialiser/README.md) | Accepted migration/native evidence, #312 development, #247 archive/private closeout and #314 conditional retention review |
 | [TUFLOW initialiser — aoi-entry-catchments.md](work/tuflow-initialiser/aoi-entry-catchments.md) | Historical catchment/subcatchment design and exact entry identities; current acceptance #243 |
 | [TUFLOW initialiser — engineering QA](work/tuflow-initialiser/engineering-qa.md) | Persisted D8 entry/reach and missing-flow interface QA (#243, #245) |
@@ -187,7 +189,7 @@ but they are not current architectural policy when they conflict with the canoni
 | [Installed scripts and distribution rename](work/2026-10-18-installed-scripts.md) | PR #120 wheel scripts, automatic MCP resolution, removed import shim and PyPI name migration |
 | [Installed scripts and MCP requirements](work/2026-10-17-installed-scripts-mcp-pip-distribution.md) | PR #130/#137: corrected wrapper copying, provisional packaging and outstanding engineering acceptance |
 | [Original script distribution requirements](audits/2026-10-17-installed-scripts-original-requirements.md) | Preserved original A–F requirements |
-| [Installed script inventory](audits/2026-10-19-installed-scripts-inventory.md) | All 173 source paths; 85 selected and 88 excluded; lifecycle sign-off outstanding |
+| [Installed script inventory](audits/2026-10-19-installed-scripts-inventory.md) | All 174 source paths; 85 selected and 89 excluded; lifecycle sign-off outstanding |
 | [Script remediation backlog](audits/2026-10-22-script-remediation-backlog.md) | 47 AB items: open/deferred work plus accepted-closed HY-8 evidence (AB-023); triaged safety, engineering and lifecycle tasks |
 | [CI resource efficiency and Windows acceptance](work/2026-11-08-ci-resource-efficiency.md) | Merged #272 implementation, post-merge validation and coordinated adoption by active stacks |
 | [CI dependency and PyTuflow wheel implementation](work/2026-11-08-ci-dependency-groups.md) | Completed #274/#272 wheel delivery and accepted Windows coverage; deferred, bounded dependency follow-up |
