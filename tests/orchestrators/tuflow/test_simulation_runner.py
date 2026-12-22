@@ -22,7 +22,7 @@ from loguru import logger
 from rich.console import Console, RenderableType
 
 from ryan_library.functions import live_dashboard
-from ryan_library.functions.live_dashboard import WorkflowAlert, WorkflowTask
+from ryan_library.functions.live_dashboard import WorkflowTask
 from ryan_library.functions.tuflow.command_plan import (
     CommandPlanError,
     PlannedRun,
@@ -32,8 +32,12 @@ from ryan_library.functions.tuflow.command_plan import (
 from ryan_library.functions.tuflow.execution_history import identify_runs
 from ryan_library.functions.tuflow.gpu_occupancy import GpuOccupancySnapshot
 from ryan_library.functions.tuflow.run_progress import LogProgressSnapshot
+from ryan_library.orchestrators.tuflow import simulation_export
 from ryan_library.orchestrators.tuflow import simulation_runner as runner
 from ryan_library.orchestrators.tuflow.run_progress import ProgressUpdate
+from ryan_library.orchestrators.tuflow.simulation_export import logical_signature as _logical_signature
+from ryan_library.orchestrators.tuflow.simulation_gpu import gpu_dashboard_alert as _gpu_alert
+from ryan_library.orchestrators.tuflow.simulation_plan import launch_command as _command
 
 
 @pytest.fixture(autouse=True)
@@ -114,37 +118,6 @@ def _inline_gpu_inspection(exclude_pids: Collection[int], *, timeout_seconds: fl
 
 def _unexpected_gpu_scan(*_args: object) -> None:
     pytest.fail("GPU scanned during export")
-
-
-def _logical_signature(run: PlannedRun, config: runner.RunnerSettings) -> tuple[object, ...]:
-    """Exercise the internal roundtrip contract with explicit, typed test access."""
-    signature = cast(
-        Callable[[PlannedRun, runner.RunnerSettings], tuple[object, ...]],
-        getattr(runner, "_logical_signature"),  # noqa: B009 - explicitly exercise the internal test contract
-    )
-    return signature(run, config)
-
-
-def _command(run: PlannedRun, config: runner.RunnerSettings, gpu: tuple[str, ...]) -> list[str]:
-    build = cast(
-        Callable[[PlannedRun, runner.RunnerSettings, tuple[str, ...]], list[str]],
-        getattr(runner, "_command"),  # noqa: B009 - explicitly exercise the internal test contract
-    )
-    return build(run, config, gpu)
-
-
-def _gpu_alert(
-    availability: runner.GpuAvailability,
-    groups: tuple[tuple[str, ...], ...],
-    *,
-    interval_seconds: float,
-    device_names: dict[int, str] | None = None,
-) -> WorkflowAlert | None:
-    factory = cast(
-        Callable[..., WorkflowAlert | None],
-        getattr(runner, "_gpu_dashboard_alert"),  # noqa: B009 - test the scheduler/display adapter
-    )
-    return factory(availability, groups, interval_seconds=interval_seconds, device_names=device_names)
 
 
 def _capture_dashboards(
@@ -1627,7 +1600,7 @@ def test_failed_export_preserves_previous_output_and_cleans_temporary_files(
     elif failure == "replace":
         monkeypatch.setattr(Path, "replace", fail)
     else:
-        monkeypatch.setattr(runner, "parse_command_plan", fail)
+        monkeypatch.setattr(simulation_export, "parse_command_plan", fail)
     with pytest.raises(OSError, match="Synthetic export failure"):
         runner.export_batch_commands(plan, config, target)
     assert target.read_bytes() == previous

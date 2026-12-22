@@ -2,12 +2,12 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Implementation and local software checks complete, awaiting review |
+| Status | CLI merged, internal runner separation under review |
 | Owner | ChatGPT |
 | Created and updated | 2026-12-20 |
 | Next review | 2026-12-27 |
 | Delivery | [PR #428](https://github.com/Chain-Frost/ryan-tools/pull/428) from `feat/tuflow-runner-cli` against `main` |
-| Next action | Review the [runner interface](../../ryan-scripts/TUFLOW-python/README.md#simulation-runner-inputs-and-launch-settings) and the pull request checks before merging. |
+| Next action | Preserve the 92-line editable entry point and validate the separated internals against the existing runner suite. |
 
 ## Scope and decisions
 
@@ -94,3 +94,15 @@ history on no-work Resume and no history under the package installation.
 The PR tracks hosted validation. No licensed solver, project output,
 multi-GPU installation or real SMB share was used for this CLI change.
 Native results for previous dashboard work are separate evidence.
+
+## 2026-12-22 internal runner separation
+
+PR #428 merged at `e8547871`. RT18-A keeps the 92-line user script, CLI and public
+imports intact. The library now separates ordered planning (`simulation_plan`),
+protected command output (`simulation_export`), occupancy inspection and display
+(`simulation_gpu`) and advisory checks (`simulation_checks`). Process ownership,
+cancellation and scheduler state stay together in `simulation_runner`.
+Tests call the extracted command, signature and alert helpers directly and
+inject export failures into the module that performs the write.
+The runner, workflow, CLI, advisory, launch formatting and CSV continuation
+suites cover this change. Licensed Windows placement and resume remain separate.

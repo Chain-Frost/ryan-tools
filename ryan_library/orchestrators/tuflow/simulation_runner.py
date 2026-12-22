@@ -1,115 +1,75 @@
-"""Plan, export and execute TUFLOW batches without interpreting a shell.
-
-The immutable PlannedRun from command_plan is the only logical run
-description. GPU placement, process handles and observations are transient.
-This module neither changes the process working directory nor exits/pauses.
-"""
+"""Launch and supervise TUFLOW processes. Re-export the established planning and reporting API."""
 
 from __future__ import annotations
 
-import itertools
 import math
 import os
-import re
 import shlex
 import subprocess
 import sys
 import time
 from collections import deque
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from contextlib import nullcontext
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path, PurePath
-from queue import Empty, SimpleQueue
-from tempfile import NamedTemporaryFile
-from threading import Event, Lock, Thread
-from typing import TYPE_CHECKING, Literal, Protocol, TypeAlias, cast
+from threading import Event
+from typing import TYPE_CHECKING, Protocol, TypeAlias, cast
 
 from loguru import logger
 
-from ...functions.loguru_helpers import log_settings
-
 if TYPE_CHECKING:
-    from ...functions.live_dashboard import LiveWorkflowDashboard, WorkflowAlert
+    from ...functions.live_dashboard import LiveWorkflowDashboard
     from ...functions.tuflow.run_progress import LogProgressSnapshot
-    from .command_preflight import CommandPreflightIssueGroup, CommandPreflightReport
 
 from ...functions.tuflow.command_plan import (
     CommandPlan,
     CommandPlanError,
-    DirectoryRequirement,
     PlannedRun,
-    deduplicate_plan,
     is_gpu_switch,
-    model_arguments,
     normalize_plan_path,
-    parse_command_plan,
-    read_command_plans,
-    validate_run_arguments,
 )
-from ...functions.tuflow.gpu_devices import gpu_device_label, gpu_group_label, local_cuda_device_names
-from .command_preflight import group_preflight_issues
+from ...functions.tuflow.gpu_devices import gpu_device_label, local_cuda_device_names
 from .run_progress import AdvisoryRunProgress, ProgressUpdate
+from .simulation_checks import AdvisoryInputCheck, check_plan_only
+from .simulation_export import export_batch_commands, render_batch_commands
+from .simulation_gpu import (
+    GpuAvailability,
+    GpuAvailabilityIssue,
+    GpuAvailabilityIssueKind,
+    gpu_dashboard_alert,
+    log_gpu_availability_transition,
+)
+from .simulation_gpu import blocked_external_gpu_slots as _blocked_external_gpu_slots
+from .simulation_gpu import gpu_startup_message as _gpu_startup_message
+from .simulation_plan import (
+    RunMode,
+    RunnerSettings,
+    display_runner_path,
+    launch_command,
+    prepare_plan,
+    validate_launch_executable,
+)
 
-_FLAG = re.compile(r"[es][1-9]", re.IGNORECASE)
-_PRIORITY = frozenset({"LOW", "BELOWNORMAL", "NORMAL", "ABOVENORMAL", "HIGH", "REALTIME"})
-_ENGINE = frozenset({"-b", "-x", "-t", "-nlc"})
-RunMode: TypeAlias = Literal["parameter_product", "textfiles", "both"]
-GpuAvailabilityIssueKind: TypeAlias = Literal["occupied", "unknown_assignment", "inspection_incomplete", "query_failed"]
-
-
-def _empty_run_variables() -> dict[str, str | Sequence[str]]:
-    return {}
-
-
-@dataclass(frozen=True, slots=True)
-class RunnerSettings:
-    """Effective settings supplied by the human-editable Python wrapper.
-
-    Relative paths are interpreted against working_directory, not cwd or the
-    location of the library. A None TCF permits imported multi-model batches.
-    Python batch_commands replaces imported engine/GPU switches during planning.
-    BAT/TXT input never controls executable, child cwd, process scheduling or GPU.
-    Runtime GPU groups and process priority control the launched children.
-    """
-
-    wrapper_file: Path
-    working_directory: Path
-    executable: Path
-    tcf: Path | None
-    run_variables: Mapping[str, str | Sequence[str]] = field(default_factory=_empty_run_variables)
-    input_files: tuple[Path, ...] = ()
-    mode: RunMode = "parameter_product"
-    batch_commands: str = "-b"
-    priority_order: str | None = None
-    gpu_devices: tuple[tuple[str, ...], ...] = ()
-    wait_for_available_gpu: bool = True
-    gpu_check_interval_seconds: float = 60.0
-    computational_priority: str = "LOW"
-    minimize_on_launch: bool = True
-    wait_time_after_run: float = 2.0
-    use_live_dashboard: bool = True
-    live_refresh_per_second: float = 1.0
-    live_max_rows: int = 10
-    monitor_progress: bool = True
-    progress_poll_interval_seconds: float = 10.0
-    show_progress_diagnostics: bool = True
-    output_stem: Path | None = None
-    redirect_solver_stdout: bool = False
-    compact_output: bool = False
-
-    @property
-    def history_path(self) -> Path:
-        """Give each named batch an independent Resume history."""
-        stem = self.output_stem or self.wrapper_file.with_suffix("")
-        return stem.absolute().with_name(f"{stem.name}_runs.csv")
-
-    @property
-    def export_path(self) -> Path:
-        """Keep named exports and histories together even for dotted batch names."""
-        stem = self.output_stem or self.wrapper_file.with_suffix("")
-        return stem.absolute().with_name(f"{stem.name}.txt")
+__all__ = [
+    "AdvisoryInputCheck",
+    "BatchOutcome",
+    "BeforeLaunch",
+    "GpuAvailability",
+    "GpuAvailabilityIssue",
+    "GpuAvailabilityIssueKind",
+    "ObservedCompletion",
+    "RunMode",
+    "RunOutcome",
+    "RunnerSettings",
+    "check_plan_only",
+    "display_runner_path",
+    "export_batch_commands",
+    "launch_plan",
+    "prepare_plan",
+    "render_batch_commands",
+    "validate_launch_executable",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,25 +110,6 @@ class BatchOutcome:
         return 0 if self.successful else 1
 
 
-@dataclass(frozen=True, slots=True)
-class GpuAvailabilityIssue:
-    """One confirmed or uncertain reason configured GPU slots cannot run."""
-
-    kind: GpuAvailabilityIssueKind
-    slot_indexes: frozenset[int]
-    gpu_ids: frozenset[int] = frozenset()
-    pids: tuple[int, ...] = ()
-    detail: str = ""
-
-
-@dataclass(frozen=True, slots=True)
-class GpuAvailability:
-    """One local process-inspection result used by guarded scheduling."""
-
-    blocked_slots: frozenset[int] = frozenset()
-    issues: tuple[GpuAvailabilityIssue, ...] = ()
-
-
 # Scope 04 supplies the persistence implementation, not another plan class.
 BeforeLaunch: TypeAlias = Callable[[PlannedRun], None]
 ObservedCompletion: TypeAlias = Callable[[RunOutcome], None]
@@ -203,375 +144,6 @@ class _OwnedChild:
     slot: int | None
 
 
-def _at_base(path: Path, base: Path) -> Path:
-    return path if path.is_absolute() else (base / path).absolute()
-
-
-def _is_valid_gpu_flag(flag: object) -> bool:
-    """Check untrusted runtime GPU values even if the caller is type-annotated."""
-    return isinstance(flag, str) and is_gpu_switch(flag)
-
-
-def _validate_gpu_groups(groups: tuple[tuple[str, ...], ...]) -> None:
-    """Reject malformed or shared GPU assignments before any export/launch."""
-    assigned_gpu_ids: set[int] = set()
-    for group in groups:
-        if not group or any(not _is_valid_gpu_flag(flag) for flag in group):
-            message = (
-                f"Invalid GPU group in GPU_DEVICES: {group!r}. Use '-pu0' or "
-                "['-pu0', '-pu1'] for separate slots; [['-pu0', '-pu1']] for one multi-GPU slot."
-            )
-            raise CommandPlanError(message)
-        group_ids = [int(flag[3:]) for flag in group]
-        if len(set(group_ids)) != len(group_ids) or assigned_gpu_ids.intersection(group_ids):
-            message = f"Duplicate GPU identifiers in GPU_DEVICES GPU groups: {group!r}"
-            raise CommandPlanError(message)
-        assigned_gpu_ids.update(group_ids)
-
-
-def _validate_gpu_wait_settings(settings: RunnerSettings) -> None:
-    """Validate optional GPU-scheduling controls independently of plan complexity."""
-    if type(settings.wait_for_available_gpu) is not bool:
-        message = "WAIT_FOR_AVAILABLE_GPU must be True or False"
-        raise CommandPlanError(message)
-    if not math.isfinite(settings.gpu_check_interval_seconds) or settings.gpu_check_interval_seconds <= 0:
-        message = "GPU_CHECK_INTERVAL_SECONDS must be a finite positive number"
-        raise CommandPlanError(message)
-
-
-def _validate_progress_settings(settings: RunnerSettings) -> None:
-    """Reject invalid observation controls before any exports or launches."""
-    if type(settings.monitor_progress) is not bool:
-        message = "MONITOR_PROGRESS must be True or False"
-        raise CommandPlanError(message)
-    if type(settings.show_progress_diagnostics) is not bool:
-        message = "SHOW_PROGRESS_DIAGNOSTICS must be True or False"
-        raise CommandPlanError(message)
-    if (
-        type(settings.progress_poll_interval_seconds) not in (int, float)
-        or not math.isfinite(settings.progress_poll_interval_seconds)
-        or settings.progress_poll_interval_seconds <= 0
-    ):
-        message = "PROGRESS_POLL_INTERVAL_SECONDS must be a finite positive number"
-        raise CommandPlanError(message)
-
-
-def _validate_settings(settings: RunnerSettings) -> tuple[str, ...]:
-    if settings.mode not in {"parameter_product", "textfiles", "both"}:
-        message = f"Invalid runner mode: {settings.mode}"
-        raise CommandPlanError(message)
-    if settings.computational_priority.upper() not in _PRIORITY:
-        message = f"Unsupported process priority: {settings.computational_priority}"
-        raise CommandPlanError(message)
-    if settings.wait_time_after_run < 0 or settings.live_refresh_per_second <= 0:
-        message = "Launch delay must be nonnegative and dashboard refresh must be positive"
-        raise CommandPlanError(message)
-    if type(settings.live_max_rows) is not int or settings.live_max_rows < 1:
-        message = "Dashboard row limit must be a positive integer (>=1)"
-        raise CommandPlanError(message)
-    _validate_gpu_wait_settings(settings)
-    _validate_progress_settings(settings)
-    if not settings.working_directory.is_absolute():
-        message = "The configured working directory must be absolute"
-        raise CommandPlanError(message)
-    _validate_gpu_groups(settings.gpu_devices)
-    try:
-        switches = shlex.split(settings.batch_commands, posix=True)
-    except ValueError as exc:
-        message = f"Invalid batch_commands quoting: {exc}"
-        raise CommandPlanError(message) from exc
-    if any(token not in _ENGINE and not is_gpu_switch(token) for token in switches):
-        message = "batch_commands supports only TUFLOW engine switches (-b, -x, -t, -nlc, -puN)"
-        raise CommandPlanError(message)
-    if settings.mode in {"textfiles", "both"} and not settings.input_files:
-        message = "Input BAT/text files are required for textfiles/both mode"
-        raise CommandPlanError(message)
-    return tuple(switches)
-
-
-def _required_tcf_flags(tcf: PurePath) -> set[str]:
-    """Validate TCF filename syntax, not physical file existence."""
-    if tcf.suffix.casefold() != ".tcf":
-        message = f"TCF must end in .tcf, got {tcf!s}"
-        raise CommandPlanError(message)
-    name = tcf.name
-    if name.count("~") % 2:
-        message = f"TCF filename has an unpaired ~ in {name!r}; use ~e1~ or ~s1~."
-        raise CommandPlanError(message)
-    placeholders = re.findall(r"~([^~]*)~", name)
-    for flag in placeholders:
-        if _FLAG.fullmatch(flag) is None:
-            message = f"Invalid TCF filename placeholder ~{flag}~ in {name!r}; use ~e1~..~e9~ or ~s1~..~s9~."
-            raise CommandPlanError(message)
-    return {flag.casefold() for flag in placeholders}
-
-
-def _check_tcf_flags(tcf: PurePath, pairs: tuple[tuple[str, str], ...]) -> None:
-    """Ensure each TCF filename placeholder has a supplied -eN/-sN value."""
-    missing = _required_tcf_flags(tcf) - {key.casefold() for key, _ in pairs}
-    if missing:
-        example = " ".join(f"-{key} VALUE" for key in sorted(missing))
-        message = (
-            f"TCF {tcf.name!r} requires missing event/scenario flags {sorted(missing)}. "
-            f"Add {example} to RUN_VARIABLES_RAW or the imported BAT/TXT command."
-        )
-        raise CommandPlanError(message)
-
-
-def _warn_unusual_flag_values(plan: CommandPlan) -> None:
-    """Warn about individual event/scenario values containing spaces or underscores."""
-    reported: set[tuple[str, str, str]] = set()
-    for run in plan.runs:
-        for flag, value in run.flag_pairs:
-            for character, description in ((" ", "a space (' ')"), ("_", "an underscore ('_')")):
-                signature = (flag.casefold(), value, character)
-                if character not in value or signature in reported:
-                    continue
-                logger.warning(
-                    "Are you sure you want to include {} character in your variable names: -{}? Value: {!r}",
-                    description,
-                    flag,
-                    value,
-                )
-                reported.add(signature)
-
-
-def _flags(settings: RunnerSettings) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    result: list[tuple[str, tuple[str, ...]]] = []
-    for key, raw in settings.run_variables.items():
-        if _FLAG.fullmatch(key) is None:
-            message = f"Invalid generated event/scenario key: {key!r}"
-            raise CommandPlanError(message)
-        values = tuple(raw.split() if isinstance(raw, str) else (str(value).strip() for value in raw))
-        values = tuple(value for value in values if value)
-        if not values:
-            message = f"RUN_VARIABLES_RAW[{key!r}] is empty. Remove this key instead of leaving a blank value."
-            raise CommandPlanError(message)
-        result.append((key.casefold(), values))
-    if settings.priority_order:
-        order = settings.priority_order.split()
-        result.sort(key=lambda pair: order.index(pair[0]) if pair[0] in order else len(order))
-    return tuple(result)
-
-
-def _generated_plan(settings: RunnerSettings, batch: tuple[str, ...]) -> CommandPlan:
-    if settings.tcf is None:
-        message = (
-            "Generated parameter-product runs require a TCF. Set TCF or supply --tcf, or import runs with --input-file."
-        )
-        raise CommandPlanError(message)
-    base = settings.working_directory
-    tcf = _at_base(settings.tcf, base)
-    exe = str(_at_base(settings.executable, base))
-    variables = _flags(settings)
-    required = _required_tcf_flags(tcf)
-    present = {key for key, _ in variables}
-    if missing := required - present:
-        example = ", ".join(f"{key!r}: 'VALUE'" for key in sorted(missing))
-        options = " ".join(f"--{key} VALUE" for key in sorted(missing))
-        message = (
-            f"TCF {tcf.name!r} requires missing generated flags {sorted(missing)}. "
-            f"Supply {options} or add {example} to RUN_VARIABLES_RAW."
-        )
-        raise CommandPlanError(message)
-    source = settings.wrapper_file.absolute()
-    runs: list[PlannedRun] = []
-    for number, values in enumerate(itertools.product(*(v for _, v in variables)), 1):
-        pairs = tuple((key, value) for (key, _), value in zip(variables, values, strict=True))
-        args = (*batch, *(token for key, value in pairs for token in (f"-{key}", value)), str(tcf))
-        validate_run_arguments(args)
-        runs.append(PlannedRun(number, source, 0, 0, tcf, base, pairs, args, exe))
-    return CommandPlan(source, tuple(runs), (DirectoryRequirement(base, 0, source),), 0, "commands", (source,))
-
-
-def prepare_plan(settings: RunnerSettings) -> CommandPlan:
-    """Finish every source and TCF consistency check before any side effects.
-
-    Imported files are first, then generated combinations. Both remain one
-    immutable ordered plan, including intentional duplicate occurrences.
-    """
-    batch = _validate_settings(settings)
-    plans: list[CommandPlan] = []
-    if settings.mode in {"textfiles", "both"}:
-        sources = tuple(_at_base(file, settings.working_directory) for file in settings.input_files)
-        imported = read_command_plans(
-            sources,
-            initial_directory=settings.working_directory,
-            configuration_directory=settings.working_directory,
-            fallback_tcf=str(settings.tcf) if settings.tcf is not None else None,
-            environment=dict(os.environ),
-            # Every source extension is inert model-selection data for Python.
-            # Its configured UNC cwd does not need CMD temporary drive mapping.
-            syntax="commands",
-        )
-        runs: list[PlannedRun] = []
-        for run in imported.runs:
-            arguments = (*batch, *model_arguments(run, include_gpu=False, include_batch=False), str(run.tcf))
-            validate_run_arguments(arguments)
-            _check_tcf_flags(run.tcf, run.flag_pairs)
-            # Source START, executable, and CD declarations are parsed as data,
-            # never run or replayed. The Python settings own actual launches.
-            runs.append(
-                replace(
-                    run,
-                    arguments=arguments,
-                    executable=str(_at_base(settings.executable, settings.working_directory)),
-                    working_directory=settings.working_directory,
-                )
-            )
-        plans.append(
-            replace(
-                imported,
-                runs=tuple(runs),
-                directories=(DirectoryRequirement(settings.working_directory, 0, settings.wrapper_file),),
-            )
-        )
-        logger.info("Imported selections ignore source executable, launch directory, engine and GPU switches.")
-    if settings.mode in {"parameter_product", "both"}:
-        plans.append(_generated_plan(settings, batch))
-    combined = tuple(replace(run, index=i) for i, run in enumerate((run for plan in plans for run in plan.runs), 1))
-    if not combined:
-        message = "No simulations were selected"
-        raise CommandPlanError(message)
-    result = deduplicate_plan(
-        CommandPlan(
-            source=plans[0].source,
-            runs=combined,
-            directories=(DirectoryRequirement(settings.working_directory, 0, settings.wrapper_file),),
-            ignored_statements=sum(plan.ignored_statements for plan in plans),
-            syntax=plans[0].syntax if len(plans) == 1 else "mixed",
-            source_files=tuple(source for plan in plans for source in plan.source_files),
-            duplicates_dropped=sum(plan.duplicates_dropped for plan in plans),
-            ignored_exclamations=tuple(ignored for plan in plans for ignored in plan.ignored_exclamations),
-        )
-    )
-    if result.duplicates_dropped:
-        logger.warning("Discarded {} duplicate TUFLOW selections, keeping the first.", result.duplicates_dropped)
-    if result.ignored_exclamations:
-        count = sum(ignored.count for ignored in result.ignored_exclamations)
-        logger.warning(
-            "Ignored {} literal '!' character(s) across {} source line(s); planned runs and outputs may be wrong.",
-            count,
-            len(result.ignored_exclamations),
-        )
-        for ignored in result.ignored_exclamations:
-            logger.warning(
-                "Ignored {} '!' character(s) at {}:{}.",
-                ignored.count,
-                display_runner_path(ignored.source, settings.working_directory),
-                ignored.line,
-            )
-    _warn_unusual_flag_values(result)
-    if not settings.compact_output:
-        _log_plan_preview(result, settings)
-    return result
-
-
-def _log_plan_preview(plan: CommandPlan, settings: RunnerSettings) -> None:
-    """Restore the startup settings and complete selection list before execution."""
-    values: tuple[tuple[str, object], ...] = (
-        ("WRAPPER", settings.wrapper_file),
-        ("WORKING_DIR", settings.working_directory),
-        ("TCF", settings.tcf),
-        ("TUFLOW_EXE", settings.executable),
-        ("MODE", settings.mode),
-        ("INPUT_FILES", settings.input_files),
-        ("RUN_VARIABLES", settings.run_variables),
-        ("BATCH_COMMANDS", settings.batch_commands),
-        ("PRIORITY_ORDER", settings.priority_order),
-        ("GPU_DEVICES", settings.gpu_devices or "automatic placement"),
-        ("WAIT_FOR_AVAILABLE_GPU", settings.wait_for_available_gpu),
-        ("GPU_CHECK_INTERVAL_SECONDS", settings.gpu_check_interval_seconds),
-        ("CONCURRENT_SLOTS", len(settings.gpu_devices) or 1),
-        ("COMPUTATIONAL_PRIORITY", settings.computational_priority),
-        ("MINIMIZE_ON_LAUNCH", settings.minimize_on_launch),
-        ("WAIT_TIME_AFTER_RUN (seconds)", settings.wait_time_after_run),
-        ("USE_LIVE_DASHBOARD", settings.use_live_dashboard),
-        ("LIVE_REFRESH_PER_SECOND", settings.live_refresh_per_second),
-        ("LIVE_MAX_ROWS", settings.live_max_rows),
-        ("MONITOR_PROGRESS", settings.monitor_progress),
-        ("PROGRESS_POLL_INTERVAL_SECONDS", settings.progress_poll_interval_seconds),
-        ("SHOW_PROGRESS_DIAGNOSTICS", settings.show_progress_diagnostics),
-    )
-    baseline = RunnerSettings(
-        wrapper_file=settings.wrapper_file,
-        working_directory=settings.working_directory,
-        executable=settings.executable,
-        tcf=settings.tcf,
-    )
-    defaults: dict[str, object] = {
-        name: getattr(baseline, name.lower())
-        for name in (
-            "MODE",
-            "INPUT_FILES",
-            "RUN_VARIABLES",
-            "BATCH_COMMANDS",
-            "PRIORITY_ORDER",
-            "COMPUTATIONAL_PRIORITY",
-            "MINIMIZE_ON_LAUNCH",
-            "USE_LIVE_DASHBOARD",
-            "LIVE_REFRESH_PER_SECOND",
-            "LIVE_MAX_ROWS",
-            "WAIT_FOR_AVAILABLE_GPU",
-            "GPU_CHECK_INTERVAL_SECONDS",
-            "MONITOR_PROGRESS",
-            "PROGRESS_POLL_INTERVAL_SECONDS",
-            "SHOW_PROGRESS_DIAGNOSTICS",
-        )
-    }
-    defaults.update(
-        {
-            "GPU_DEVICES": "automatic placement",
-            "CONCURRENT_SLOTS": 1,
-            "WAIT_TIME_AFTER_RUN (seconds)": baseline.wait_time_after_run,
-        }
-    )
-    log_settings("Runner settings", dict(values), defaults)
-    logger.info(
-        "Simulation plan: {} unique runs, {} duplicates discarded (before Resume filtering; GPU slots assigned at launch).",
-        len(plan.runs),
-        plan.duplicates_dropped,
-    )
-    for run in plan.runs:
-        source = display_runner_path(run.source, settings.working_directory)
-        if run.line_start:
-            source += f":{run.line_start}"
-            if run.line_end != run.line_start:
-                source += f"-{run.line_end}"
-        command = subprocess.list2cmdline(
-            [*model_arguments(run, include_gpu=False), display_runner_path(run.tcf, settings.working_directory)]
-        )
-        logger.info("Run {:03d}: {} | source {}", run.index, command, source)
-
-
-def _executable(run: PlannedRun, settings: RunnerSettings) -> str:
-    """Never use an executable path supplied by an imported BAT/TXT file."""
-    del run
-    return str(_at_base(settings.executable, settings.working_directory))
-
-
-def validate_launch_executable(plan: CommandPlan, settings: RunnerSettings) -> None:
-    """Verify the Python-selected solver before CSV RESET/START writes.
-
-    Only actual execution invokes this. Export and explicit input checking
-    remain usable without a solver. Refuse Windows batch/script launchers.
-    """
-    if not plan.runs:
-        message = "No simulations were selected"
-        raise CommandPlanError(message)
-    executable = Path(_executable(plan.runs[0], settings))
-    if os.name == "nt" and executable.suffix.casefold() != ".exe":
-        message = f"Python TUFLOW_EXE must be an .exe, not a shell script: {executable}"
-        raise CommandPlanError(message)
-    if not executable.is_file():
-        message = f"Configured Python TUFLOW_EXE does not exist: {executable}"
-        raise CommandPlanError(message)
-
-
-def _command(run: PlannedRun, settings: RunnerSettings, group: tuple[str, ...]) -> list[str]:
-    return [_executable(run, settings), *model_arguments(run, include_gpu=False), *group, str(run.tcf)]
-
-
 def _launch_flag_layout(plan: CommandPlan) -> tuple[tuple[str, int, bool], ...]:
     """Stable columns with flags classified by variation across the selected plan."""
     run_values = [{key.lower(): value for key, value in run.flag_pairs} for run in plan.runs]
@@ -600,565 +172,6 @@ def _launch_flag_text(run: PlannedRun, layout: tuple[tuple[str, int, bool], ...]
         cell = f"-{key} {value:<{width}}" if value is not None else " " * (len(key) + 2 + width)
         (constant if is_constant else changing).append(cell)
     return "  ".join(changing).rstrip(), "  ".join(constant).rstrip()
-
-
-def _bat_quote(value: str, *, always: bool = False) -> str:
-    # Double quotes protect CMD operators in data arguments. Percent/delayed
-    # expansion, embedded quotes and caret expressions remain unsupported.
-    if not value or any(char in value for char in '\r\n"%!^'):
-        message = f"Cannot safely represent BAT argument {value!r}"
-        raise CommandPlanError(message)
-    if always or any(char.isspace() or char in "&|<>()" for char in value):
-        return f'"{value}"'
-    return value
-
-
-def _logical_signature(run: PlannedRun, settings: RunnerSettings) -> tuple[object, ...]:
-    # Source text can omit/reposition the TCF and normalize parent components.
-    # Compare effective inputs without changing user-supplied launch spellings.
-    return (
-        normalize_plan_path(run.tcf),
-        normalize_plan_path(run.working_directory),
-        normalize_plan_path(_at_base(settings.executable, settings.working_directory)),
-        model_arguments(run),
-    )
-
-
-def render_batch_commands(plan: CommandPlan, settings: RunnerSettings, *, destination: Path) -> str:
-    """Render Windows batch syntax for a command TXT and verify every run.
-
-    A shared TUFLOW_EXE and BCMD are editable. TCF[_N] and additional executable
-    variables retain different models and solvers rather than replacing them.
-    START hints are deliberately regenerated from the runner's priority policy.
-    """
-    if not plan.runs:
-        message = "Cannot export an empty batch"
-        raise CommandPlanError(message)
-    tcfs = tuple(dict.fromkeys(str(run.tcf) for run in plan.runs))
-    exes = tuple(dict.fromkeys(_executable(run, settings) for run in plan.runs))
-    tcf_names = {value: ("TCF" if len(tcfs) == 1 else f"TCF_{i}") for i, value in enumerate(tcfs, 1)}
-    exe_names = {value: ("TUFLOW_EXE" if i == 1 else f"TUFLOW_EXE_{i}") for i, value in enumerate(exes, 1)}
-    arguments = [model_arguments(run) for run in plan.runs]
-    # Only factor common *leading engine switches*. Event/scenario values remain
-    # visible on each START line even if they happen to match.
-    common: list[str] = []
-    if arguments:
-        for column in zip(*arguments, strict=False):
-            if len(set(column)) == 1 and (column[0].casefold() in _ENGINE or is_gpu_switch(column[0])):
-                common.append(column[0])
-            else:
-                break
-    priority = settings.computational_priority.upper()
-    switch = f"/{priority} "
-    minimized = "/MIN " if settings.minimize_on_launch else ""
-    result = ["@echo off", "REM Edited values below apply to every matching START row."]
-    for value, name in exe_names.items():
-        result.append(f'set "{name}={value}"')
-    result.append(f'set "BCMD={" ".join(common) if common else " "}"')
-    for value, name in tcf_names.items():
-        result.append(f'set "{name}={value}"')
-    result.append("")
-    for run, args in zip(plan.runs, arguments, strict=True):
-        cwd = _bat_quote(str(run.working_directory), always=True)
-        exe_var = exe_names[_executable(run, settings)]
-        tcf_var = tcf_names[str(run.tcf)]
-        remaining = " ".join(_bat_quote(token) for token in args[len(common) :])
-        result.append(
-            f'START /D {cwd} {switch}{minimized}/WAIT "" "%{exe_var}%" %BCMD% {remaining} "%{tcf_var}%"'.rstrip()
-        )
-    result.append("")
-    result.append("REM Commands are ordered; repeated equivalent model selections were removed.")
-    text = "\r\n".join(result) + "\r\n"
-    exported = parse_command_plan(
-        text,
-        source=destination.absolute(),
-        initial_directory=settings.working_directory,
-        # Match normal .txt import semantics: these are inert Python launch
-        # selections, so a UNC cwd does not require a CMD drive mapping.
-        syntax="commands",
-    )
-    original = tuple(_logical_signature(run, settings) for run in plan.runs)
-    roundtrip = tuple(_logical_signature(run, settings) for run in exported.runs)
-    if original != roundtrip:
-        message = "BAT export/reparse changed executable, TCF, cwd, model switches or occurrence order"
-        raise CommandPlanError(message)
-    return text
-
-
-def _protected_export_paths(plan: CommandPlan, settings: RunnerSettings) -> tuple[Path, ...]:
-    wrapper = settings.wrapper_file.absolute()
-    history = settings.history_path
-    return tuple(
-        dict.fromkeys(
-            (
-                wrapper,
-                history,
-                *(Path(str(source)) for source in plan.source_files),
-                *(_at_base(source, settings.working_directory) for source in settings.input_files),
-                *(Path(str(run.tcf)) for run in plan.runs),
-                *(_at_base(Path(_executable(run, settings)), Path(str(run.working_directory))) for run in plan.runs),
-            )
-        )
-    )
-
-
-def _check_export_target(target: Path, protected: tuple[Path, ...]) -> None:
-    if target.is_symlink():
-        message = f"Refusing to overwrite a symbolic-link command output: {target}"
-        raise CommandPlanError(message)
-    # Physical resolution is deliberate here: replacement must not follow a
-    # parent junction/symlink onto a protected source, wrapper, model or CSV.
-    physical_target = target.resolve()
-    for source in protected:
-        if physical_target == source.resolve() or (target.exists() and source.exists() and target.samefile(source)):
-            message = f"Refusing to overwrite a protected input, wrapper or history file: {source}"
-            raise CommandPlanError(message)
-    if target.is_dir():
-        message = f"Command output is a directory, not a TXT file: {target}"
-        raise CommandPlanError(message)
-
-
-def export_batch_commands(plan: CommandPlan, settings: RunnerSettings, destination: Path) -> Path:
-    """Atomically refresh a .txt export without overwriting any known input.
-
-    The full plan is rendered and reparsed before replacement. A failed render,
-    write or replace leaves the previous export intact. Temporary siblings are
-    removed on success and failure; no backup or output directory is created.
-    """
-    target = _at_base(destination, settings.working_directory)
-    if target.suffix.casefold() != ".txt":
-        message = "Command exports require a .txt filename to prevent accidental batch execution"
-        raise CommandPlanError(message)
-    protected = _protected_export_paths(plan, settings)
-    _check_export_target(target, protected)
-    content = render_batch_commands(plan, settings, destination=target)
-    temporary: Path | None = None
-    try:
-        with NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            newline="",
-            dir=target.parent,
-            prefix=f".{target.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as output:
-            temporary = Path(output.name)
-            output.write(content)
-            output.flush()
-            os.fsync(output.fileno())
-        # Recheck immediately before replacement in case filesystem aliases
-        # changed while the temporary export was being written.
-        _check_export_target(target, protected)
-        temporary.replace(target)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-    return target
-
-
-def _blocked_external_gpu_slots(
-    groups: tuple[tuple[str, ...], ...],
-    *,
-    exclude_pids: set[int],
-    eligible_slots: frozenset[int] | None = None,
-) -> GpuAvailability:
-    """Inspect only GPU groups the runner has not yet claimed for this batch.
-
-    CodeMeter reports licence allocations, but not a reliable GPU ID mapping.
-    Explicit -puN assignments are comparable only in a verified shared CUDA
-    selection environment; differing or unreadable environments remain unknown.
-    Our own children are excluded; claimed slots are reserved by the runner.
-    """
-    from ...functions.tuflow.gpu_occupancy import gpu_ids_from_flags, local_gpu_occupancy
-
-    all_slots = frozenset(range(len(groups))) if eligible_slots is None else eligible_slots
-    if not all_slots:
-        return GpuAvailability()
-    try:
-        snapshot = local_gpu_occupancy(exclude_pids=exclude_pids)
-    except Exception as exc:  # noqa: BLE001 - optional inspection must not stop computation
-        return GpuAvailability(
-            issues=(
-                GpuAvailabilityIssue(
-                    kind="query_failed",
-                    slot_indexes=all_slots,
-                    detail=f"Local TUFLOW process query failed: {exc}",
-                ),
-            ),
-        )
-    issues: list[GpuAvailabilityIssue] = []
-    if snapshot.inspection_incomplete or snapshot.unknown_pids:
-        if snapshot.unknown_pids:
-            issues.append(
-                GpuAvailabilityIssue(
-                    kind="unknown_assignment",
-                    slot_indexes=all_slots,
-                    pids=snapshot.unknown_pids,
-                    detail="TUFLOW is running but its physical GPU assignment could not be determined.",
-                )
-            )
-        if snapshot.inspection_incomplete:
-            issues.append(
-                GpuAvailabilityIssue(
-                    kind="inspection_incomplete",
-                    slot_indexes=all_slots,
-                    detail=snapshot.detail
-                    or "Local process inspection was incomplete; configured GPUs cannot be declared free.",
-                )
-            )
-
-    blocked: set[int] = set()
-    group_ids = tuple(gpu_ids_from_flags(group) for group in groups)
-    for process in snapshot.assigned:
-        process_slots: set[int] = set()
-        overlapping_ids: set[int] = set()
-        for index in all_slots:
-            overlap = group_ids[index].intersection(process.gpu_ids)
-            if overlap:
-                blocked.add(index)
-                process_slots.add(index)
-                overlapping_ids.update(overlap)
-        if process_slots:
-            issues.append(
-                GpuAvailabilityIssue(
-                    kind="occupied",
-                    slot_indexes=frozenset(process_slots),
-                    gpu_ids=frozenset(overlapping_ids),
-                    pids=(process.pid,),
-                    detail="Confirmed from explicit switches and matching CUDA selection environments.",
-                )
-            )
-    return GpuAvailability(blocked_slots=frozenset(blocked), issues=tuple(issues))
-
-
-def _gpu_availability_lines(
-    availability: GpuAvailability,
-    groups: tuple[tuple[str, ...], ...],
-    *,
-    interval_seconds: float,
-    device_names: Mapping[int, str] | None = None,
-) -> tuple[str, ...]:
-    """Build shared terminal/dashboard detail for one unavailable state."""
-    lines: list[str] = []
-    for issue in availability.issues:
-        if issue.kind == "occupied":
-            gpu_text = ", ".join(f"-pu{identifier}" for identifier in sorted(issue.gpu_ids))
-            pid_text = ", ".join(str(pid) for pid in issue.pids)
-            lines.append(f"TUFLOW {gpu_text}: OCCUPIED - external TUFLOW PID {pid_text}")
-        elif issue.kind == "unknown_assignment":
-            pid_text = ", ".join(str(pid) for pid in issue.pids)
-            lines.append(f"GPU assignment UNKNOWN for external TUFLOW PID {pid_text}")
-        else:
-            lines.extend(f"GPU status UNKNOWN - {issue.detail}".splitlines())
-
-    blocked_labels = [gpu_group_label(groups[index], device_names) for index in sorted(availability.blocked_slots)]
-    available_labels = [
-        gpu_group_label(group, device_names)
-        for index, group in enumerate(groups)
-        if index not in availability.blocked_slots
-    ]
-    if blocked_labels:
-        lines.append(f"Excluded from scheduling: {', '.join(blocked_labels)}")
-    if any(issue.kind != "occupied" for issue in availability.issues):
-        lines.append("GPU inspection uncertain - continuing without verified availability; GPU sharing is possible")
-    if available_labels:
-        lines.append(f"Eligible GPU slot(s) may continue: {', '.join(available_labels)}")
-    else:
-        lines.append("ALL CONFIGURED GPU SLOTS BLOCKED - queued batch is waiting")
-    lines.append(f"Next availability check in {interval_seconds:g} seconds")
-    return tuple(lines)
-
-
-def _log_gpu_availability_transition(
-    availability: GpuAvailability,
-    previous: GpuAvailability,
-    groups: tuple[tuple[str, ...], ...],
-    *,
-    interval_seconds: float,
-    device_names: Mapping[int, str] | None = None,
-) -> None:
-    """Emit prominent errors only when the external restriction changes."""
-    if availability == previous:
-        if availability.blocked_slots:
-            logger.info(
-                "GPU availability restriction is unchanged; {} of {} configured slot(s) remain blocked. "
-                "Next check in {}s.",
-                len(availability.blocked_slots),
-                len(groups),
-                interval_seconds,
-            )
-        return
-    if previous.blocked_slots and not availability.issues:
-        logger.success("Confirmed GPU restrictions cleared; queued scheduling may resume.")
-    if not availability.issues:
-        if previous.issues:
-            logger.success("GPU inspection recovered; no external GPU restrictions detected.")
-        return
-    details = "\n".join(
-        _gpu_availability_lines(availability, groups, interval_seconds=interval_seconds, device_names=device_names)
-    )
-    if availability.blocked_slots:
-        logger.error("GPU AVAILABILITY ERROR\n{}", details)
-    else:
-        logger.warning("GPU INSPECTION WARNING - CONTINUING\n{}", details)
-
-
-def _gpu_dashboard_alert(
-    availability: GpuAvailability,
-    groups: tuple[tuple[str, ...], ...],
-    *,
-    interval_seconds: float,
-    device_names: Mapping[int, str] | None = None,
-) -> WorkflowAlert | None:
-    """Translate scheduling state into the dashboard's reusable alert model."""
-    if not availability.issues:
-        return None
-    from ...functions.live_dashboard import WorkflowAlert
-
-    blocked = bool(availability.blocked_slots)
-    return WorkflowAlert(
-        title="GPU AVAILABILITY ERROR" if blocked else "GPU INSPECTION WARNING - CONTINUING",
-        border_style="bright_red" if blocked else "yellow",
-        title_style="bold bright_red" if blocked else "bold yellow",
-        body_style="bold red" if blocked else "yellow",
-        lines=_gpu_availability_lines(
-            availability, groups, interval_seconds=interval_seconds, device_names=device_names
-        ),
-    )
-
-
-def _gpu_startup_message(groups: tuple[tuple[str, ...], ...]) -> None:
-    """Exactly one external snapshot for an executing (nonempty) batch."""
-    from ...functions.tuflow.gpu_occupancy import gpu_conflicts, gpu_ids_from_flags, local_gpu_occupancy
-
-    try:
-        snapshot = local_gpu_occupancy()
-    except Exception as exc:  # noqa: BLE001 - external inspection cannot gate launches
-        logger.warning("Startup GPU inspection unavailable: {}; assignments are unknown.", exc)
-        return
-    if not snapshot.assigned and not snapshot.unknown_pids and not snapshot.inspection_incomplete:
-        logger.success("{}", snapshot.detail or "No other running local TUFLOW models detected.")
-    assigned = {identifier for process in snapshot.assigned for identifier in process.gpu_ids}
-    capacity = [tuple(sorted(gpu_ids_from_flags(group))) for group in groups]
-    configured_ids: set[int] = {identifier for group in capacity for identifier in group}
-    if groups and capacity and all(group and set(group).intersection(assigned) for group in capacity):
-        details = ", ".join(
-            f"PID {pid}: TUFLOW switches {', '.join(f'-pu{identifier}' for identifier in sorted(identifiers))}"
-            for pid, identifiers in gpu_conflicts(configured_ids, snapshot.assigned)
-        )
-        logger.warning("All configured GPU groups appear occupied by external TUFLOW runs ({}).", details)
-    elif snapshot.assigned and groups:
-        logger.info("Configured GPU pool has capacity against confirmed external assignments.")
-    elif snapshot.assigned and not groups:
-        logger.warning("GPU assignment is automatic; external model GPU sharing cannot be assessed.")
-    if snapshot.unknown_pids:
-        logger.warning("External TUFLOW GPU assignments are unknown for PIDs {}.", snapshot.unknown_pids)
-    if snapshot.inspection_incomplete:
-        logger.warning("{}", snapshot.detail or "Local process inspection is incomplete; GPU capacity is uncertain.")
-    if groups and any(not group for group in capacity):
-        logger.warning("At least one configured GPU group has no explicit device identifier.")
-
-
-def display_runner_path(value: str | PurePath, base: Path) -> str:
-    """Show project-relative paths without dereferencing links or changing I/O paths."""
-    filename, separator, layer = str(value).partition(" >> ")
-    path = Path(filename)
-    try:
-        shown = str(path.relative_to(base.absolute())) if path.is_absolute() else str(path)
-    except ValueError:
-        shown = str(path)
-    return f"{shown}{separator}{layer}"
-
-
-def _input_issue_run_label(indices: Sequence[int]) -> str:
-    """Compact consecutive affected run indices into ranges."""
-    ranges: list[str] = []
-    for _, group in itertools.groupby(enumerate(indices), key=lambda pair: pair[1] - pair[0]):
-        consecutive = [index for _, index in group]
-        first, last = consecutive[0], consecutive[-1]
-        ranges.append(str(first) if first == last else f"{first}-{last}")
-    return ", ".join(ranges)
-
-
-def _input_issue_group_message(group: CommandPreflightIssueGroup, *, advisory: bool = False) -> str:
-    """Show the diagnostics once and identify every affected run."""
-    issue = group.issues[0]
-    run, finding = issue.run, issue.finding
-    base = Path(run.working_directory).absolute()
-
-    def display(value: str | PurePath) -> str:
-        return display_runner_path(value, base)
-
-    indices = sorted({entry.run.index for entry in group.issues})
-    source = display(run.source)
-    selection = ""
-    if len(indices) == 1:
-        run_label = f"run {run.index}"
-        selection = "".join(f" -{key} {value}" for key, value in run.flag_pairs)
-        source = f"{source}:{run.line_start}"
-        if run.line_end != run.line_start:
-            source = f"{source}-{run.line_end}"
-    else:
-        run_label = f"runs {_input_issue_run_label(indices)}"
-    owner = (
-        display(finding.owner_control_file) if finding.owner_control_file is not None else "Not provided by validator"
-    )
-    if finding.line_number is not None:
-        owner = f"{owner}:{finding.line_number}"
-    detail = finding.detail
-    if finding.csv_columns:
-        columns = ", ".join(repr(column) for column in finding.csv_columns)
-        detail = f"{detail.rstrip('. ')}. Required CSV columns: {columns}."
-    message = (
-        f"{'Input advisory' if advisory else 'Input check'} {run_label}: "
-        f"{'WARNING' if advisory else finding.status.upper()} — {display(run.tcf)}{selection} "
-        f"({finding.kind or finding.origin or 'input'})\n"
-        f"  Source      : {source}\n"
-        f"  Control file: {owner}\n"
-        f"  Command     : {finding.command_text or 'Full command not provided by validator'}\n"
-        f"  Reference   : {display(finding.reference)}\n"
-        f"  Detail      : {detail}"
-    )
-    if len(group.issues) == len(indices):
-        return message
-    details = len({issue.finding.detail for issue in group.issues})
-    columns = len({issue.finding.csv_columns for issue in group.issues})
-    return (
-        f"{message}\n"
-        f"  Repeated references: {len(group.issues):,} findings "
-        f"({details:,} distinct details; {columns:,} column selections).\n"
-        "  All individual BC/boundary references are retained in the issue report; "
-        "use check_tuflow_inputs.py --report for a full CSV."
-    )
-
-
-def _input_check_statistics(report: CommandPreflightReport) -> str:
-    """Expose phase timings and separate issue, warning and coverage counts."""
-    return (
-        f"Input check statistics: {report.completed_runs:,}/{report.run_count:,} runs checked; "
-        f"{report.affected_runs:,} affected; {len(report.issues):,} blocking findings, "
-        f"{len(report.warnings):,} advisories. "
-        f"Stages: parse {report.parse_seconds:.2f} s, "
-        f"dependencies {report.context_seconds:.2f} s, "
-        f"physical inspection {report.inventory_seconds:.2f} s. "
-        f"Inventory: {report.files_examined:,} files, "
-        f"{report.geopackages_examined:,} GeoPackages, "
-        f"{report.csv_headers_checked:,} CSV headers, "
-        f"{report.directories_scanned:,} directory scans."
-    )
-
-
-def _input_check_summary(report: CommandPreflightReport) -> str:
-    """Describe coverage and affected runs without presenting completion as failures."""
-    affected = report.affected_runs
-    run_word = "run" if affected == 1 else "runs"
-    if report.passed:
-        return f"Input check passed for all {report.run_count:,} runs."
-    if report.completed_runs == report.run_count:
-        return (
-            f"Input check completed for all {report.run_count:,} runs; "
-            f"{affected:,} {run_word} {'has' if affected == 1 else 'have'} issues."
-        )
-    issue_clause = f"; {affected:,} {run_word} {'has' if affected == 1 else 'have'} issues" if affected else ""
-    return f"Input check incomplete: checked {report.completed_runs:,} of {report.run_count:,} runs{issue_clause}."
-
-
-class AdvisoryInputCheck:
-    """At most one daemon validation of the frozen plan; never gates launching."""
-
-    def __init__(self, plan: CommandPlan, *, check_gpkg_layers: bool = True) -> None:
-        self.plan: CommandPlan = plan
-        self._layers: bool = check_gpkg_layers
-        self._messages: SimpleQueue[tuple[str, str]] = SimpleQueue()
-        self._lock: Lock = Lock()
-        self._cancel = Event()
-        self.finished = Event()
-        self.status = "Running"
-        self._thread = Thread(target=self._work, name="tuflow-runner-preflight", daemon=True)
-
-    def _work(self) -> None:
-        try:
-            from .command_preflight import check_command_plan
-
-            # Keep upstream inspection inside this daemon. Thread-pool workers
-            # are joined at interpreter exit and could hold shutdown on slow I/O.
-            report: CommandPreflightReport = check_command_plan(self.plan, check_gpkg_layers=self._layers, io_workers=1)
-            status: str = (
-                "Passed"
-                if report.passed
-                else f"Issues: {len(report.issues):,} across {report.affected_runs:,} "
-                f"{'run' if report.affected_runs == 1 else 'runs'}"
-            )
-            messages: list[tuple[str, str]] = [
-                ("WARNING", _input_issue_group_message(group)) for group in group_preflight_issues(report.issues)
-            ]
-            messages.extend(
-                ("WARNING", _input_issue_group_message(group, advisory=True))
-                for group in group_preflight_issues(report.warnings)
-            )
-            messages.append(("INFO", _input_check_statistics(report)))
-            messages.append(("SUCCESS" if report.passed else "WARNING", _input_check_summary(report)))
-        except Exception as exc:  # noqa: BLE001 - advisory checks are never a launch prerequisite
-            status = "Incomplete"
-            messages = [("WARNING", f"Input checking unavailable or incomplete: {type(exc).__name__}: {exc}")]
-        with self._lock:
-            if not self._cancel.is_set():
-                self.status = status
-                for message in messages:
-                    self._messages.put(message)
-            self.finished.set()
-
-    def start(self) -> None:
-        self._thread.start()
-
-    def drain(self) -> None:
-        while True:
-            try:
-                level, message = self._messages.get_nowait()
-            except Empty:
-                break
-            logger.log(level, "{}", message)
-
-    def close(self) -> None:
-        self.drain()
-        with self._lock:
-            if not self.finished.is_set():
-                self._cancel.set()
-                self.status = "Incomplete"
-                logger.warning("Input checking incomplete at shutdown; no all-clear is implied.")
-        self.drain()
-
-
-def check_plan_only(plan: CommandPlan, *, check_gpkg_layers: bool = True, report_csv: Path | None = None) -> bool:
-    """Blocking explicit preflight; failures and unavailable APIs are nonzero."""
-    from .command_preflight import check_command_plan
-
-    try:
-        report = check_command_plan(plan, check_gpkg_layers=check_gpkg_layers)
-    except Exception:  # noqa: BLE001 - explicit diagnostic mode returns a failed check
-        logger.exception("Input checking failed or is unavailable.")
-        return False
-    for group in group_preflight_issues(report.issues):
-        logger.warning("{}", _input_issue_group_message(group))
-    for group in group_preflight_issues(report.warnings):
-        logger.warning("{}", _input_issue_group_message(group, advisory=True))
-    logger.info("{}", _input_check_statistics(report))
-    report_saved = True
-    if report_csv is not None:
-        try:
-            created = report.write_csv(report_csv)
-            logger.info("Full per-reference preflight report: {}", created)
-        except OSError as exc:
-            logger.error("Preflight CSV was not created; refusing an all-clear: {}", exc)
-            report_saved = False
-    if not report.passed:
-        logger.error("{}", _input_check_summary(report))
-    elif not report_saved:
-        logger.error("Input inspection passed, but required CSV reporting failed; strict preflight failed.")
-    else:
-        logger.success("{}", _input_check_summary(report))
-    return report.passed and report_saved
 
 
 def _apply_priority(pid: int, name: str) -> None:
@@ -1688,7 +701,7 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
                             exclude_pids={child.process.pid for child in active},
                             eligible_slots=frozenset(range(len(groups))) - claimed_slots,
                         )
-                        _log_gpu_availability_transition(
+                        log_gpu_availability_transition(
                             inspected_availability,
                             gpu_availability,
                             groups,
@@ -1698,7 +711,7 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
                         gpu_availability = inspected_availability
                         if dashboard is not None:
                             dashboard.set_alert(
-                                _gpu_dashboard_alert(
+                                gpu_dashboard_alert(
                                     gpu_availability,
                                     groups,
                                     interval_seconds=settings.gpu_check_interval_seconds,
@@ -1728,7 +741,7 @@ def launch_plan(  # noqa: C901 - single owned-process lifecycle and observation 
                         break
                     run = queue.popleft()
                     group = groups[slot] if slot is not None else ()
-                    args = _command(run, settings, group)
+                    args = launch_command(run, settings, group)
                     started = datetime.now()
                     if on_before_launch is not None:
                         on_before_launch(run)
