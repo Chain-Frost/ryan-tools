@@ -3,7 +3,7 @@
 Read this at the start of repository work. Follow [work tracking](../WORK_TRACKING.md) for status meanings, review rules
 and the handoff template. The linked record owns detailed progress; this table is the compact discovery summary.
 
-Current script inventory scope with #118, #145, #350, #351, the DXF cleanup and #326: 173-file lifecycle audit (85 selected, 88 excluded). The four regional wrappers in #409 are repository-only. The two RORB scripts, their shared guide, the unified nested storm generator, the spatial IFD generator and the DXF TIN cleanup tool are repository-only. The experimental rainfall/loss audit wrapper is selected for the wheel but not exposed as an MCP tool.
+Current script inventory scope with #118, #145, #350, #351, the DXF cleanup and #326: 177-file lifecycle audit (85 selected, 92 excluded). The four regional wrappers in #409 are repository-only. The two RORB scripts, their shared guide, the unified nested storm generator, the spatial IFD generator and the DXF TIN cleanup tool are repository-only. The experimental rainfall/loss audit wrapper is selected for the wheel but not exposed as an MCP tool.
 
 ## Open work
 
