@@ -26,6 +26,20 @@ def tp_row_identity(row: pd.Series) -> str | None:
     return tp_identity(row.get("tp_text"), row.get("tp_numeric"))
 
 
+def fill_missing_tp_labels(rows: pd.DataFrame) -> None:
+    """Fill absent labels on selected rows only, preserving source spelling such as '02'."""
+    if "tp_numeric" not in rows or rows.empty:
+        return
+    labels: list[str | None] = rows["tp_text"].tolist() if "tp_text" in rows else [None for _ in rows.index]
+    changed = False
+    for index, raw in enumerate(labels):
+        if tp_identity(raw) is None and (label := tp_identity(rows["tp_numeric"].iloc[index])) is not None:
+            labels[index] = label
+            changed = True
+    if changed:
+        rows["tp_text"] = pd.Series(labels, index=rows.index)
+
+
 def tp_schedule(expected_tps: Sequence[str] | None) -> frozenset[str] | None:
     """Validate an independently supplied plan. Do not infer a plan from a count."""
     if expected_tps is None:

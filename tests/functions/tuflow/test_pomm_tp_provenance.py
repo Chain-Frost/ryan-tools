@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 
 from ryan_library.functions import ensemble_settings as params
+from ryan_library.functions.tuflow import culvert_peaks
 from ryan_library.functions.tuflow import pomm_statistics as pomm
 
 MEAN_UPPER = params.Policy(params.STAT.MEAN, params.REP.NEAREST_UPPER, params.RANK.STATISTIC)
@@ -92,3 +93,25 @@ def test_selected_path_is_from_the_adopted_file_even_when_basenames_match() -> N
             assert row["path"] == f"project/{folder}/Run_POMM.csv"
             assert row["rel_path"] == f"{folder}/Run_POMM.csv"
             assert row["directory_path"] == f"project/{folder}"
+
+
+@pytest.mark.parametrize("labels", [None, ["TP01", None], ["TP01", "02"]])
+def test_culvert_and_maximum_rows_retain_the_matched_tp(labels: list[str | None] | None) -> None:
+    data = _events().drop(columns="tp_text").assign(**{"Chan ID": "C01", "Q": [1.0, 3.0]})
+    if labels is not None:
+        data["tp_text"] = labels
+    expected = "02" if labels and labels[1] else "TP02"
+    plan = ["TP01", "TP02"]
+    maximum = pomm.find_aep_max(pomm.find_aep_dur_max(data, expected_tps=plan)).iloc[0]
+    named = culvert_peaks.compare_culvert_peaks(data, {"selected": MEAN_UPPER}, expected_tps=plan)["selected"]
+    preset = culvert_peaks.find_culvert_aep_dur_mean(
+        data, mean_representative=params.MEAN.NEAREST_UPPER, expected_tps=plan
+    ).iloc[0]
+    assert maximum["tp_text"] == expected
+    for row in (named.durations.iloc[0], named.critical.iloc[0], preset):
+        assert row["tp_membership_status"] == "MATCHED"
+        assert row["adopted_Q"] == 3
+        assert row["adopted_tp_text"] == expected
+    assert ("tp_text" in data) == (labels is not None)
+    if labels is not None:
+        assert data["tp_text"].fillna("").tolist() == [value or "" for value in labels]

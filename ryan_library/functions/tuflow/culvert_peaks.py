@@ -13,7 +13,7 @@ from pandas.api.types import is_numeric_dtype
 from .. import ensemble_settings as params
 from ..pandas.median_calc import finite_sorted_rows
 from .peak_comparison import PeakSelectionResult, validate_selections
-from .peak_membership import attach_tp_coverage, tp_membership, tp_schedule
+from .peak_membership import attach_tp_coverage, fill_missing_tp_labels, tp_membership, tp_schedule
 
 ADOPTED_SOURCE_COLUMNS: tuple[str, ...] = ("Q", "V", "DS_h", "US_h")
 ADOPTED_CONTEXT_COLUMNS: tuple[str, ...] = (
@@ -190,6 +190,7 @@ def _duration_tables(
     rejected = 0
     for key, group in aggregated_df.groupby(group_columns, observed=True):
         ordered = finite_sorted_rows(group, "Q")
+        fill_missing_tp_labels(ordered)
         unusable = len(group) - len(ordered)
         rejected += unusable
         common = group_key_values(group_columns, key)

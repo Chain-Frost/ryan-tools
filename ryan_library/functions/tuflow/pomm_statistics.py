@@ -24,6 +24,7 @@ from ..pandas.median_calc import (
 from .peak_comparison import PeakSelectionResult, validate_selections
 from .peak_membership import (
     attach_tp_coverage,
+    fill_missing_tp_labels,
     tp_duration_warnings,
     tp_identity,
     tp_membership,
@@ -247,6 +248,7 @@ def find_aep_dur_max(aggregated_df: DataFrame, *, expected_tps: Sequence[str] | 
         valid_counts = valid.groupby(by=groups, observed=True).size().rename("count_TP").reset_index()
         idx: Series = valid.groupby(by=groups, observed=True)["AbsMax"].idxmax()
         selected = valid.loc[idx].reset_index(drop=True)
+        fill_missing_tp_labels(selected)
         selected = selected.merge(right=valid_counts, on=groups, how="left")
         selected = selected.merge(right=observed_counts, on=groups, how="left")
         selected["count_unusable_TP"] = selected["count_total"] - selected["count_TP"]
