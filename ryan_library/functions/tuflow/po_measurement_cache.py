@@ -51,6 +51,17 @@ def _stamp(info: os.stat_result) -> _Stamp:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
+def _opened_stamp(descriptor: int, path_stamp: _Stamp) -> _Stamp:
+    """Bind the open file to its path, keeping separate change times for subsequent checks."""
+    handle_stamp = _stamp(os.fstat(descriptor))
+    # Windows stat and fstat can give ctime different meanings for one file.
+    # Compare identity, size and mtime across APIs. Compare all five fields
+    # within each API before and after reading, as in the run progress reader.
+    if handle_stamp[:4] != path_stamp[:4]:
+        raise _SourceChangedError
+    return handle_stamp
+
+
 def _check_source(path: Path, stamp: _Stamp) -> None:
     try:
         if _stamp(path.stat()) == stamp:
@@ -61,9 +72,12 @@ def _check_source(path: Path, stamp: _Stamp) -> None:
 
 
 def _fingerprint(path: Path) -> tuple[str, _Stamp]:
+    stamp = _stamp(path.stat())
     with path.open("rb") as stream:
-        stamp = _stamp(os.fstat(stream.fileno()))
+        opened = _opened_stamp(stream.fileno(), stamp)
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if _stamp(os.fstat(stream.fileno())) != opened:
+            raise _SourceChangedError
     _check_source(path, stamp)
     return digest, stamp
 
@@ -95,9 +109,11 @@ def _read_entry(entry: Path, identity: bytes) -> tuple[list[float], dict[str, li
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     with os.fdopen(os.open(entry, flags), "rb") as stream:
         stamp = _stamp(info)
-        if _stamp(os.fstat(stream.fileno())) != stamp:
+        try:
+            opened = _opened_stamp(stream.fileno(), stamp)
+        except _SourceChangedError as exc:
             msg = "Cache file changed before it was opened"
-            raise ValueError(msg)
+            raise ValueError(msg) from exc
         with pq.ParquetFile(stream, page_checksum_verification=True, arrow_extensions_enabled=False) as parquet:
             schema = parquet.schema_arrow
             metadata = schema.metadata or {}
@@ -114,7 +130,7 @@ def _read_entry(entry: Path, identity: bytes) -> tuple[list[float], dict[str, li
                 msg = "Invalid PO cache identity or schema"
                 raise ValueError(msg)
             table = parquet.read()
-        if _stamp(os.fstat(stream.fileno())) != stamp:
+        if _stamp(os.fstat(stream.fileno())) != opened or _stamp(entry.lstat()) != stamp or has_linked_component(entry):
             msg = "Cache file changed during reading"
             raise ValueError(msg)
     if not table.num_rows or any(column.null_count for column in table.columns):
