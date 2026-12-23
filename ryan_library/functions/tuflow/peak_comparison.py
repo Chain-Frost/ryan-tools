@@ -12,7 +12,7 @@ import pandas as pd
 from ...classes.column_definitions import DEFAULT_BASE_DEFINITIONS, ColumnDefinition, ColumnMetadataRegistry
 from ..ensemble_settings import Policy
 from ..excel_export import ExcelExporter, WorkbookOptions
-from ..workbook_verification import verify_saved_rows
+from ..workbook_verification import read_saved_workbook, verify_saved_rows
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,10 +56,7 @@ def peak_workbook_options(
     """Keep identifiers literal and verify the staged summary sheets before publishing."""
 
     def verify(path: Path) -> None:
-        from openpyxl import load_workbook
-
-        book = load_workbook(path, read_only=True, data_only=False)
-        try:
+        with read_saved_workbook(path) as book:
             for name, frame in summaries.items():
                 if name not in book.sheetnames:
                     msg = f"Staged peak workbook is missing worksheet {name!r}."
@@ -77,8 +74,6 @@ def peak_workbook_options(
                     matches=_same_peak_cell,
                     mismatch=f"Staged peak workbook differs from the source in {name!r}",
                 )
-        finally:
-            book.close()
 
     return WorkbookOptions(registry=registry, verify=verify, allow_oversize_fallback=allow_oversize_fallback)
 

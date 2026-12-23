@@ -14,10 +14,10 @@ from ...functions.excel_export import ExcelExporter, WorkbookOptions
 from ...functions.hydrology.event_frequency import Basis, aep_from_ari
 from ...functions.hydrology.method_reference import MethodInfo
 from ...functions.hydrology.regional_flow_reporting.dictionary import dictionary_sheet
-from ...functions.hydrology.regional_flow_reporting.excel import dependencies, literal, put, same
+from ...functions.hydrology.regional_flow_reporting.excel import literal, put, same
 from ...functions.hydrology.regional_flow_reporting.report import Cell, Sheet
 from ...functions.hydrology.regional_methods import Inputs, method_catalogue, method_info
-from ...functions.workbook_verification import verify_saved_rows
+from ...functions.workbook_verification import read_saved_workbook, verify_saved_rows
 from .regional_batch import AnnualPoint, BatchRow, BatchSite
 
 Point = tuple[str, str, float, float]
@@ -290,8 +290,7 @@ def _charts(book: Any, points: tuple[Record, ...]) -> None:
 
 def _verify_tables(path: Path, sheets: tuple[Sheet, ...]) -> None:
     """Check saved identifiers, blanks, values and literal types against the source records."""
-    book = dependencies().load_workbook(path, read_only=True, data_only=False)
-    try:
+    with read_saved_workbook(path) as book:
         for sheet in sheets:
             records = chain([sheet.columns], sheet.rows)
             verify_saved_rows(
@@ -300,8 +299,6 @@ def _verify_tables(path: Path, sheets: tuple[Sheet, ...]) -> None:
                 matches=lambda actual, expected: same(cast(Cell, actual), expected),
                 mismatch=f"Saved cell differs from comparison records in {sheet.name}",
             )
-    finally:
-        book.close()
 
 
 def write_comparisons(

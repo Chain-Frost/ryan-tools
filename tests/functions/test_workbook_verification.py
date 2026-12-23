@@ -1,11 +1,12 @@
 """Check the shared table verifier against saved Excel cells."""
 
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from openpyxl import Workbook, load_workbook
 
-from ryan_library.functions.workbook_verification import verify_saved_rows
+from ryan_library.functions.workbook_verification import read_saved_workbook, verify_saved_rows
 
 
 def same_type_and_value(actual: object, expected: object) -> bool:
@@ -81,3 +82,31 @@ def test_verify_saved_rows_requires_matching_dimensions(tmp_path: Path, expected
             )
     finally:
         saved.close()
+
+
+def test_failed_verification_releases_file_while_traceback_is_live(tmp_path: Path) -> None:
+    path = tmp_path / "stage.xlsx"
+    book = Workbook()
+    book["Sheet"].append(["Identifier"])
+    book["Sheet"].append(["wrong"])
+    book["Sheet"].append(["unread"])
+    book.save(path)
+    book.close()
+    stream = path.open("rb")
+    try:
+        with (
+            patch.object(Path, "open", return_value=stream),
+            pytest.raises(ValueError, match="row 2, column 1") as failure,
+        ):
+            with read_saved_workbook(path) as saved:
+                verify_saved_rows(
+                    saved["Sheet"].iter_rows(),
+                    [("Identifier",), ("expected",), ("unread",)],
+                    matches=same_type_and_value,
+                    mismatch="Cell changed",
+                )
+        assert failure.value.__traceback__ is not None
+        assert stream.closed
+        path.unlink()
+    finally:
+        stream.close()
