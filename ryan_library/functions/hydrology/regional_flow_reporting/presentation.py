@@ -188,7 +188,7 @@ def detail(sheets: dict[str, Sheet], method: Method) -> Sheet | None:  # noqa: C
             "Qref = 1 in 10 years flow; u, v, m, n are equation coefficients/exponents",
             unit="m³/s",
             equation="Qalt = Qref × (u × A^v)/(m × A^n)",
-            ref="F12 eq. 5, p. 5",
+            ref="F12 eq. 5, p. 6",
         )
         add(
             "Equations",
@@ -339,8 +339,8 @@ def detail(sheets: dict[str, Sheet], method: Method) -> Sheet | None:  # noqa: C
             captured(
                 cid,
                 "Recorded alternative base",
-                "Qbase",
-                "Selected equation number",
+                "Equation ID",
+                "Selected equation number (4 or 5)",
                 "/intermediate/q20_selected_equation",
                 event=event_label(20),
                 ref="F12 eqs. 4–5",

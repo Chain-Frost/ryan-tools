@@ -71,6 +71,13 @@ def test_consolidated_parity(tmp_path: Path) -> None:
         assert workbook_records(book, "Regional Flow Summary") == workbook_records(original, "Regional Flow Summary")
         for name in ("Optional RFFP Max", "Flavell 2000", "Flavell 2006", "RFFE Requests"):
             assert workbook_records(book, name) == workbook_records(original, name)
+        flavell = workbook_records(book, "Flavell 2000")
+        alternate = next(r for r in flavell if r["Section"] == "Equations" and r["Symbol"] == "Qalt")
+        assert alternate["Reference ID / location"] == "F12 eq. 5, p. 6"
+        selected = next(r for r in flavell if r["JSON path"] == "/intermediate/q20_selected_equation")
+        assert selected["Symbol"] == "Equation ID"
+        assert selected["Description"] == "Selected equation number (4 or 5)"
+        assert selected["Recorded value / constant"] in (4, 5)
         native = workbook_records(original, "Flows")
         merged = workbook_records(book, RESULTS)
         assert len(native) == len(merged) == 36
