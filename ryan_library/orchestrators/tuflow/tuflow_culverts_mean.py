@@ -44,7 +44,7 @@ from ...functions.tuflow.culvert_peaks import (
 from ...functions.tuflow.culvert_peaks import find_culvert_aep_dur_statistic as _find_culvert_aep_dur_statistic
 from ...functions.tuflow.culvert_peaks import find_culvert_aep_statistic_max as _find_culvert_aep_statistic_max
 from ...functions.tuflow.culvert_peaks import governing_discharge_column as _governing_discharge_column
-from ...functions.tuflow.peak_comparison import validate_selections, write_peak_comparison
+from ...functions.tuflow.peak_comparison import peak_workbook_options, validate_selections, write_peak_comparison
 
 __all__ = [
     "ACCEPTED_DATA_TYPES",
@@ -80,6 +80,7 @@ def run_culvert_mean_report(
     live_max_rows: int = 10,
     log_file: str | None = None,
     file_log_level: str = "INFO",
+    expected_tps: Sequence[str] | None = None,
     selection: params.Policy | None = None,
     selections: Mapping[str, params.Policy] | None = None,
     mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
@@ -89,6 +90,7 @@ def run_culvert_mean_report(
     return _run_culvert_statistic_report(
         statistic="mean",
         selection=selection,
+        expected_tps=expected_tps,
         selections=selections,
         output_suffix="mean",
         script_directory=script_directory,
@@ -120,6 +122,7 @@ def run_culvert_median_report(
     live_max_rows: int = 10,
     log_file: str | None = None,
     file_log_level: str = "INFO",
+    expected_tps: Sequence[str] | None = None,
     selection: params.Policy | None = None,
     median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
 ) -> bool:
@@ -127,6 +130,7 @@ def run_culvert_median_report(
     return _run_culvert_statistic_report(
         statistic="median",
         selection=selection,
+        expected_tps=expected_tps,
         output_suffix="med",
         script_directory=script_directory,
         paths_to_process=paths_to_process,
@@ -158,6 +162,7 @@ def _run_culvert_statistic_report(
     live_max_rows: int = 10,
     log_file: str | None = None,
     file_log_level: str = "INFO",
+    expected_tps: Sequence[str] | None = None,
     selection: params.Policy | None = None,
     selections: Mapping[str, params.Policy] | None = None,
     mean_representative: params.MEAN = params.MEAN.NEAREST_LOWER,
@@ -254,7 +259,7 @@ def _run_culvert_statistic_report(
                     return progress.failed == 0
 
                 if selections is not None:
-                    comparison = compare_culvert_peaks(aggregated_df, selections)
+                    comparison = compare_culvert_peaks(aggregated_df, selections, expected_tps=expected_tps)
                     timestamp = datetime.now().strftime("%Y%m%d-%H%M")
                     output_name = f"{timestamp}_culvert_comparison_peaks.xlsx"
                     dashboard.set_metrics(
@@ -283,6 +288,7 @@ def _run_culvert_statistic_report(
                         aggregated_df=aggregated_df,
                         statistic=statistic,
                         selection=selection,
+                        expected_tps=expected_tps,
                         mean_representative=mean_representative,
                         median_rank=median_rank,
                     )
@@ -337,6 +343,9 @@ def _run_culvert_statistic_report(
                         output_directory=script_directory,
                         file_name=output_name,
                         include_data_dictionary=True,
+                        workbook_options=peak_workbook_options(
+                            {sheet_names[0]: aep_dur_stat, sheet_names[1]: aep_stat_max}, allow_oversize_fallback=True
+                        ),
                         data_dictionary_metadata=_report_metadata(
                             statistic,
                             selection=selection,

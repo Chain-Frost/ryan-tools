@@ -119,6 +119,32 @@ requires a representative. Record both values and the rule used.
 | Mean with a run at or above it | `mean` | `at_or_above` | `statistic` |
 | Mean only, without a run | `mean` | `none` | `statistic` |
 
+### Check the temporal patterns in a peak report
+
+Set `EXPECTED_TPS` in a copied POMM or culvert mean or median script, or pass the full
+study list after `--expected-tps`. For example, a three-pattern study could use
+
+```sh
+python create_pomm_mean_peak_report.py --expected-tps TP01 TP02 TP03 --no-pause
+```
+
+In Python, pass `expected_tps=["TP01", "TP02", "TP03"]` to the peak selection or
+comparison function. This list supplies the expected count for POMM mean coverage.
+Without it, a matching file count alone leaves membership `UNCHECKED`. Each duration
+reports observed rows (`count_total`), finite contributors (`count_TP` for POMM or
+`count` for culverts) and distinct IDs (`count_distinct_TP`). A repeated TP09 in place
+of TP10 gives ten rows and nine IDs. The report flags the duplicate even without a
+schedule and identifies the missing TP10 with a ten-pattern schedule.
+
+Review `tp_membership_warning` on each duration before adopting a result. On critical
+sheets `tp_membership_status` describes the selected duration, while `tp_coverage_status`
+and `tp_coverage_warning` cover all durations in the same group. Warnings
+retain observations for investigation. Use separate run variants for intentional
+replicates. `MATCHED` confirms IDs only. Check `tp_population_status` for unusable
+hydraulic values and use the POMM `PopulationPlan` to check full runs and sources.
+All three Excel paths store identifiers as literal text and verify staged summary
+sheets before publication.
+
 ### Compare named selections in one peak report
 
 Use [the culvert peak wrapper](culvert_results/create_mean_culvert_peak_report.py) or [the POMM peak wrapper](po_and_timeseries/create_pomm_mean_peak_report.py)

@@ -130,6 +130,14 @@ def _failure_reason(processor: BaseProcessor | None, error: BaseException | None
     return "no usable result"
 
 
+def require_valid_result(file_path: Path, processor: BaseProcessor | None) -> BaseProcessor:
+    """Apply the report failure rules to a strict load, including rejection diagnostics."""
+    if processor is None or _result_status(processor) == "FAIL":
+        message = f"Unable to load TUFLOW result: {file_path} ({_failure_reason(processor)})"
+        raise ValueError(message)
+    return processor
+
+
 def _dashboard_detail(processor: BaseProcessor | None) -> str:
     status = _result_status(processor)
     if status == "SKIP" and processor is not None and getattr(processor, "filtered_empty", False):

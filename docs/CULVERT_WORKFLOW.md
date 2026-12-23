@@ -196,8 +196,9 @@ simple hydraulic-size ranking, not a cost or constructability optimisation.
 ## Imported events
 
 `load_event_csv` imports externally supplied event rows with a name, AEP, or both. Each row must contain exactly one
-of `discharge_m3s` or `target_headwater_elevation_m` and may override `tailwater_elevation_m`. The equivalent Python/list
-API is a `Sequence[EventDefinition]` passed directly to `materialize_event_scenarios`; no CSV round trip is required.
+of `discharge_m3s` or `target_headwater_elevation_m` and may override `tailwater_elevation_m`. Use unique column headers
+and supply one cell per column in every record, leaving optional cells empty when needed. The equivalent Python/list API
+is a `Sequence[EventDefinition]` passed directly to `materialize_event_scenarios`.
 
 `materialize_event_scenarios` passes supplied discharges through unchanged and resolves headwater targets with the
 public `culvert_solver.solve_crossing_discharge_for_headwater` API. Source, notes, AEP, target headwater, resolved

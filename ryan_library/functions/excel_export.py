@@ -59,12 +59,15 @@ class WorkbookOptions:
     Each callback runs once per workbook. Neither may publish outputs.
 
     Supply registry with include_data_dictionary=True to use project definitions.
-    These options require an Excel target for every report.
+    These options require an Excel target for every report by default. Set
+    allow_oversize_fallback to retain standard Parquet and CSV fallback for
+    oversized workbooks. Workbook callbacks run only for Excel targets.
     """
 
     registry: ColumnMetadataRegistry | None = None
     customise: Callable[[Workbook], None] | None = None
     verify: Callable[[Path], None] | None = None
+    allow_oversize_fallback: bool = False
 
 
 @dataclass(frozen=True)
@@ -238,8 +241,8 @@ class ExcelExporter:
                 column. Parquet-only exports are unchanged. Defaults to ``False``.
             workbook_options (WorkbookOptions | None, optional):
                 Request literal text, staged Excel publication and optional
-                customisation and verification. Incompatible with Parquet-only
-                output and automatic oversize fallback. Omit for legacy behaviour.
+                customisation and verification. Requires Excel or both mode.
+                Enable allow_oversize_fallback to retain standard fallback.
             data_dictionary_metadata (Mapping[str, str] | None, optional):
                 Additional metadata rows to place before the column definitions.
             raw_exports (Sequence[RawTableExport], optional):
@@ -276,7 +279,14 @@ class ExcelExporter:
             raw_exports,
         )
         if workbook_options is not None:
-            if not export_dict or sum(target.kind == "excel" for target in targets) != len(export_dict):
+            if (
+                not export_dict
+                or export_mode.lower() == "parquet"
+                or (
+                    not workbook_options.allow_oversize_fallback
+                    and sum(target.kind == "excel" for target in targets) != len(export_dict)
+                )
+            ):
                 msg = "Workbook options require an Excel workbook for every report"
                 raise ValueError(msg)
             if workbook_options.registry is not None and not include_data_dictionary:
@@ -611,8 +621,8 @@ class ExcelExporter:
                 Add a ``data-dictionary`` worksheet to Excel output.
             workbook_options (WorkbookOptions | None, optional):
                 Request literal text, staged Excel publication and optional
-                customisation and verification. Incompatible with Parquet-only
-                output and automatic oversize fallback. Omit for legacy behaviour.
+                customisation and verification. Requires Excel or both mode.
+                Enable allow_oversize_fallback to retain standard fallback.
             data_dictionary_metadata (Mapping[str, str] | None, optional):
                 Additional metadata rows for the data dictionary.
         """

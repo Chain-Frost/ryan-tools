@@ -3,7 +3,6 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 
 import pandas as pd
-import pytest
 
 from ryan_library.processors.tuflow.other_processors.POMMProcessor import POMMProcessor
 
@@ -72,7 +71,7 @@ def test_pomm_processor_synthetic(tmp_path: Path, change_cwd: Callable[[Path], A
         # Let's use a known suffix if possible.
         # From WORKFLOW.md: "POMM" format.
         # Let's assume "_POMM.csv" is a valid suffix or similar.
-        # Actually, let's use the find_test_file to see what a real POMM file looks like.
+        # Actually, let's use the TUFLOW fixture to see what a real POMM file looks like.
         # But for synthetic test, we might need to mock the config or use a valid name.
         # Let's try "Test_Run_POMM.csv" - hopefully that maps.
 
@@ -122,22 +121,12 @@ def test_pomm_processor_robustness(tmp_path: Path, change_cwd: Callable[[Path], 
         assert not proc_bad.processed
 
 
-def test_pomm_processor_real_file(find_test_file: Callable[[str], Path | None]):
-    """Test POMMProcessor with a real file if available."""
-    # Try to find a POMM file. Suffix might be _POMM.csv?
-    # Or maybe it's just .csv but in a specific folder?
-    # Let's try searching for "POMM" in name.
-    file_path = find_test_file("POMM.csv")  # Heuristic
-    if not file_path:
-        # Try _1d_POMM.csv
-        file_path = find_test_file("_1d_POMM.csv")
-
-    if not file_path:
-        pytest.skip("No POMM file found in test data")
-
+def test_pomm_processor_real_file(project_test_data: Callable[[str], Path]) -> None:
+    """Test POMMProcessor with a retained tutorial result."""
+    file_path = project_test_data("tuflow/tutorials/Module_01/results/M01_5m_001_POMM.csv")
     processor = POMMProcessor(file_path=file_path)
     processor.process()
 
-    if processor.processed:
-        assert not processor.df.empty
-        assert "Max" in processor.df.columns
+    assert processor.processed
+    assert not processor.df.empty
+    assert "Max" in processor.df.columns

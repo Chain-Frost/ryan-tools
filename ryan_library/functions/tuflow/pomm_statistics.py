@@ -5,9 +5,9 @@ from __future__ import annotations
 
 __lazy_modules__: list[str] = ["pandas"]
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from math import isfinite
-from typing import Any, cast
+from typing import Any
 
 import pandas as pd
 from loguru import logger
@@ -22,6 +22,7 @@ from ..pandas.median_calc import (
     summarise_duration_statistics,
 )
 from .peak_comparison import PeakSelectionResult, validate_selections
+from .peak_membership import attach_tp_coverage, tp_duration_warnings, tp_identity, tp_membership, tp_schedule
 
 # ARR storm-duration sequence in minutes; see the TUFLOW scripts README for provenance.
 STANDARD_DURATIONS_MINUTES: tuple[int, ...] = (
@@ -102,6 +103,7 @@ def _mean_coverage_findings(  # noqa: C901 - preserve the existing grouped calcu
                 bad_bins.append(f"{label}: {count_text}")
             if pd.notna(unusable) and unusable > 0:
                 unusable_bins.append(f"{label}: {unusable:g} unusable")
+        bad_bins.extend(tp_duration_warnings(group))
         duration_notes: list[str] = []
         if missing:
             duration_notes.append("Missing intermediate durations (min): " + ", ".join(map(str, missing)))
@@ -196,19 +198,25 @@ def _select_internal_names_for_group(
     return ordered["internalName"].iloc[median_position], ordered["internalName"].iloc[mean_position]
 
 
-def find_aep_dur_max(aggregated_df: DataFrame) -> DataFrame:
+def find_aep_dur_max(aggregated_df: DataFrame, *, expected_tps: Sequence[str] | None = None) -> DataFrame:
     """Select finite duration peaks and count contributing events, not repeated group sizes."""
+    plan = tp_schedule(expected_tps)
     groups = ["aep_text", "duration_text", "Location", "Type", "trim_runcode"]
     aep_groups = ["aep_text", "Location", "Type", "trim_runcode"]
     try:
         df = aggregated_df.copy().reset_index(drop=True)
         numeric = pd.to_numeric(arg=df["AbsMax"], errors="coerce")
         valid_mask = numeric.notna() & numeric.abs().ne(float("inf"))
-        observed_counts = df.groupby(by=groups, observed=True).size().rename("_observed_TP").reset_index()
         valid = df.loc[valid_mask].copy()
         if valid.empty:
             logger.warning("No finite POMM observations found for duration peak selection.")
             return DataFrame()
+        observed_counts = DataFrame(
+            [
+                {**dict(zip(groups, key, strict=True)), **tp_membership(group, plan)}
+                for key, group in df.groupby(groups, observed=True)
+            ]
+        )
         valid["AbsMax"] = numeric.loc[valid_mask]
         valid = finite_sorted_rows(group=valid, value_column="AbsMax")
         valid_counts = valid.groupby(by=groups, observed=True).size().rename("count_TP").reset_index()
@@ -216,7 +224,7 @@ def find_aep_dur_max(aggregated_df: DataFrame) -> DataFrame:
         selected = valid.loc[idx].reset_index(drop=True)
         selected = selected.merge(right=valid_counts, on=groups, how="left")
         selected = selected.merge(right=observed_counts, on=groups, how="left")
-        selected["count_unusable_TP"] = selected["_observed_TP"] - selected["count_TP"]
+        selected["count_unusable_TP"] = selected["count_total"] - selected["count_TP"]
         selected["tp_population_status"] = selected["count_unusable_TP"].map(lambda count: "PARTIAL" if count else "OK")
         for field in ("count_TP", "count_unusable_TP"):
             target = "count_TP_aep" if field == "count_TP" else "count_unusable_TP_aep"
@@ -235,7 +243,7 @@ def find_aep_dur_max(aggregated_df: DataFrame) -> DataFrame:
             "Int64"
         )
         observed_aep = (
-            observed_counts.groupby(by=aep_groups, observed=True)["_observed_TP"]
+            observed_counts.groupby(by=aep_groups, observed=True)["count_total"]
             .sum()
             .rename("_observed_TP_aep")
             .reset_index()
@@ -243,7 +251,8 @@ def find_aep_dur_max(aggregated_df: DataFrame) -> DataFrame:
         selected = selected.merge(right=observed_aep, on=aep_groups, how="left")
         # Includes all-invalid duration bins which have no selected peak row.
         selected["count_unusable_TP_aep"] = (selected["_observed_TP_aep"] - selected["count_TP_aep"]).astype("Int64")
-        selected = selected.drop(columns=["_observed_TP", "_observed_durations", "_observed_TP_aep"])
+        selected = selected.drop(columns=["_observed_durations", "_observed_TP_aep"])
+        selected = attach_tp_coverage(observed_counts, selected, aep_groups)
         if bool((~valid_mask).any()):
             logger.warning("Discarded {} unusable POMM peak records.", int((~valid_mask).sum()))
         return selected
@@ -270,7 +279,7 @@ def find_aep_max(aep_dur_max: DataFrame) -> DataFrame:
         if valid.empty:
             return DataFrame()
         idx: Series = valid.groupby(by=groups, observed=True)["AbsMax"].idxmax()
-        result = valid.loc[idx].reset_index(drop=True)
+        result = attach_tp_coverage(df, valid.loc[idx].reset_index(drop=True), groups)
         logger.info("Selected AEP maxima while retaining contributing event counts.")
         return result
     except KeyError as exc:
@@ -283,8 +292,10 @@ def find_aep_dur_median(  # noqa: C901 - preserve the existing grouped calculati
     *,
     median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
     mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
+    expected_tps: Sequence[str] | None = None,
 ) -> DataFrame:
     """Return finite-member statistics and representative events for each duration group."""
+    plan = tp_schedule(expected_tps)
     median_rank = params.MIDDLE(median_rank)
     mean_representative = params.MEAN(mean_representative)
     group_cols: list[str] = [
@@ -322,6 +333,7 @@ def find_aep_dur_median(  # noqa: C901 - preserve the existing grouped calculati
                 "trim_runcode": grp["trim_runcode"].iloc[0],
             }
             row.update(stats_dict)
+            row.update(tp_membership(grp, plan))
             if "internalName" in grp.columns:
                 # Normal processing gets both identifiers directly from the
                 # same already-selected statistical records. The fallback is
@@ -341,15 +353,9 @@ def find_aep_dur_median(  # noqa: C901 - preserve the existing grouped calculati
         median_df = DataFrame(rows)
         if not median_df.empty:
             # Normalise TP / duration text so the "mean storm equals median storm" flag is stable.
-            def _normalize_tp(value: object) -> object:
-                if pd.isna(cast("Any", value)):
-                    return pd.NA
-                normalized: str | None = TuflowStringParser.normalize_tp_label(value)
-                return pd.NA if normalized is None else normalized
-
             for column in ("median_TP", "mean_TP"):
                 if column in median_df.columns:
-                    median_df[column] = median_df[column].apply(cast("Callable[[object], Any]", _normalize_tp))
+                    median_df[column] = median_df[column].map(tp_identity).astype("string")
 
             mean_storm_matches: Series[bool] = pd.Series(False, index=median_df.index)
             required_cols: set[str] = {
@@ -445,6 +451,8 @@ def find_aep_dur_median(  # noqa: C901 - preserve the existing grouped calculati
             )
 
             median_df = median_df[ordered_cols]
+            if plan is not None:
+                median_df.attrs["expected_tp_count"] = len(plan)
         logger.info("Created 'aep_dur_median' DataFrame with median records for each AEP-Duration group.")
     except KeyError as e:
         logger.error("Missing expected columns for 'aep_dur_median' grouping: {}", e)
@@ -468,11 +476,14 @@ def find_aep_median_max(aep_dur_median: DataFrame) -> DataFrame:  # noqa: C901 -
             df["count_duration"] = (
                 df.groupby(by=group_cols, observed=True)["duration_text"].transform("nunique").astype("Int64")
             )
-        valid = finite_sorted_rows(group=df, value_column="MedianAbsMax")
+        # Match explicit policies on tied critical scores, retaining duration order.
+        values = pd.to_numeric(df["MedianAbsMax"], errors="coerce")
+        valid = df.loc[values.notna() & values.abs().ne(float("inf"))].copy()
+        valid["MedianAbsMax"] = values.loc[valid.index]
         if valid.empty:
             return DataFrame()
         idx: Series = valid.groupby(by=group_cols, observed=True)["MedianAbsMax"].idxmax()
-        aep_med_max: DataFrame = valid.loc[idx].reset_index(drop=True)
+        aep_med_max = attach_tp_coverage(df, valid.loc[idx].reset_index(drop=True), group_cols)
         mean_value_columns: list[str] = [
             column
             for column in (
@@ -555,11 +566,14 @@ def find_aep_median_max(aep_dur_median: DataFrame) -> DataFrame:  # noqa: C901 -
 
 
 def find_aep_dur_mean(
-    aggregated_df: DataFrame, *, mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER
+    aggregated_df: DataFrame,
+    *,
+    mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
+    expected_tps: Sequence[str] | None = None,
 ) -> DataFrame:
     """Return mean statistics and representative events for each duration group."""
     aep_dur_median: DataFrame = find_aep_dur_median(
-        aggregated_df=aggregated_df, mean_representative=mean_representative
+        aggregated_df=aggregated_df, mean_representative=mean_representative, expected_tps=expected_tps
     )
     if aep_dur_median.empty:
         return aep_dur_median
@@ -608,7 +622,6 @@ def find_aep_dur_mean(
 
 def mean_ranking_column(critical_ranking: params.CriticalRanking) -> str:
     """Return the peak column used for the legacy mean duration ranking."""
-    """Return the column containing the selected critical-duration measure."""
     if params.RANK(critical_ranking) is params.RANK.STATISTIC:
         return "mean_including_zeroes"
     return "mean_PeakFlow"
@@ -623,6 +636,9 @@ def find_aep_mean_max(
     critical_ranking: params.CriticalRanking = params.RANK.REPRESENTATIVE,
 ) -> DataFrame:
     """Rank durations by the adopted event value or the calculated inclusive mean."""
+    planned_count = aep_dur_mean.attrs.get("expected_tp_count")
+    if type(planned_count) is int:
+        expected_tp_count = planned_count
     ranking_column = "ranking_value" if use_selection else mean_ranking_column(critical_ranking)
     group_cols: list[str] = ["aep_text", "Location", "Type", "trim_runcode"]
     try:
@@ -665,6 +681,7 @@ def find_aep_mean_max(
         aep_mean_max = aep_mean_max.reset_index(drop=True)
 
         if not aep_mean_max.empty:
+            aep_mean_max = attach_tp_coverage(df, aep_mean_max, group_cols)
             aep_mean_max = _mean_coverage_findings(df, aep_mean_max, standard_durations, expected_tp_count)
             id_columns: list[str] = [
                 "aep_text",
@@ -709,14 +726,21 @@ def find_aep_mean_max(
     return aep_mean_max
 
 
-def selection_rows(aggregated_df: DataFrame, selection: params.Policy) -> DataFrame:
-    """Keep the calculated peak and its optional actual event distinct for each duration."""
+def _selection_tables(
+    aggregated_df: DataFrame, selections: Mapping[str, params.Policy], expected_tps: Sequence[str] | None
+) -> dict[str, DataFrame]:
+    """Prepare each duration once, discarding the source group after its final selection."""
+    plan = tp_schedule(expected_tps)
+    rows: dict[str, list[dict[str, Any]]] = {name: [] for name in selections}
     keys = ["aep_text", "duration_text", "Location", "Type", "trim_runcode"]
-    rows: list[dict[str, Any]] = []
+    if aggregated_df.empty:
+        return {name: DataFrame() for name in selections}
     for _, group in aggregated_df.groupby(keys, observed=True):
         ordered = finite_sorted_rows(group, "AbsMax")
-        row = {key: group[key].iloc[0] for key in keys}
-        row.update(
+        values = [float(value) for value in ordered["AbsMax"]] if not ordered.empty else []
+        common = {key: group[key].iloc[0] for key in keys}
+        common.update(tp_membership(group, plan))
+        common.update(
             count_TP=len(ordered),
             count_unusable_TP=len(group) - len(ordered),
             tp_population_status="UNUSABLE" if ordered.empty else ("OK" if len(group) == len(ordered) else "PARTIAL"),
@@ -727,20 +751,31 @@ def selection_rows(aggregated_df: DataFrame, selection: params.Policy) -> DataFr
             internalName=None,
             file=None,
         )
-        if not ordered.empty:
-            result = selection.summarise(ordered["AbsMax"].tolist())
-            row.update(
-                statistic_value=result.value,
-                representative_value=result.selected_value,
-                ranking_value=result.ranking_value(selection.critical_ranking.value),
-            )
-            if result.index is not None:
-                event = ordered.iloc[result.index]
+        for name, selection in selections.items():
+            row = common.copy()
+            if values:
+                result = selection.summarise_ordered(values)
                 row.update(
-                    representative_TP=event["tp_text"], internalName=event.get("internalName"), file=event.get("file")
+                    statistic_value=result.value,
+                    representative_value=result.selected_value,
+                    ranking_value=result.ranking_value(selection.critical_ranking.value),
                 )
-        rows.append(row)
-    return DataFrame(rows)
+                if result.index is not None:
+                    event = ordered.iloc[result.index]
+                    row.update(
+                        representative_TP=tp_identity(event.get("tp_text")),
+                        internalName=event.get("internalName"),
+                        file=event.get("file"),
+                    )
+            rows[name].append(row)
+    return {name: DataFrame(items) for name, items in rows.items()}
+
+
+def selection_rows(
+    aggregated_df: DataFrame, selection: params.Policy, *, expected_tps: Sequence[str] | None = None
+) -> DataFrame:
+    """Keep calculated and representative peaks distinct for each duration."""
+    return _selection_tables(aggregated_df, {"single": selection}, expected_tps)["single"]
 
 
 def select_pomm_peaks(
@@ -749,17 +784,16 @@ def select_pomm_peaks(
     *,
     standard_durations: Sequence[int] = STANDARD_DURATIONS_MINUTES,
     expected_tp_count: int = 10,
+    expected_tps: Sequence[str] | None = None,
 ) -> PeakSelectionResult:
     """Return calculated and representative peaks by duration, with independent critical ranking."""
-    durations = selection_rows(aggregated_df, selection) if not aggregated_df.empty else DataFrame()
-    critical = (
-        find_aep_mean_max(
-            durations, standard_durations=standard_durations, expected_tp_count=expected_tp_count, use_selection=True
-        )
-        if not durations.empty
-        else DataFrame()
-    )
-    return PeakSelectionResult(selection, durations, critical)
+    return compare_pomm_peaks(
+        aggregated_df,
+        {"single": selection},
+        standard_durations=standard_durations,
+        expected_tp_count=expected_tp_count,
+        expected_tps=expected_tps,
+    )["single"]
 
 
 def compare_pomm_peaks(
@@ -768,12 +802,22 @@ def compare_pomm_peaks(
     *,
     standard_durations: Sequence[int] = STANDARD_DURATIONS_MINUTES,
     expected_tp_count: int = 10,
+    expected_tps: Sequence[str] | None = None,
 ) -> dict[str, PeakSelectionResult]:
-    """Run named selections against one loaded POMM table in the supplied order."""
+    """Apply several policies to the same groups. Explicit TP IDs determine the expected count."""
     validate_selections(selections)
-    return {
-        name: select_pomm_peaks(
-            aggregated_df, selection, standard_durations=standard_durations, expected_tp_count=expected_tp_count
+    tables = _selection_tables(aggregated_df, selections, expected_tps)
+    results: dict[str, PeakSelectionResult] = {}
+    for name, durations in tables.items():
+        critical = (
+            find_aep_mean_max(
+                durations,
+                standard_durations=standard_durations,
+                expected_tp_count=len(expected_tps) if expected_tps is not None else expected_tp_count,
+                use_selection=True,
+            )
+            if not durations.empty
+            else DataFrame()
         )
-        for name, selection in selections.items()
-    }
+        results[name] = PeakSelectionResult(selections[name], durations, critical)
+    return results

@@ -316,15 +316,21 @@ def _stage_tables(collection: ProcessorCollection, stage: Path, entries: list[di
 
 
 def _manifest_bytes(
-    entries: list[dict[str, Any]], lookup: dict[str, Any] | None, generation: str, *, verified: bool
+    entries: list[dict[str, Any]],
+    lookup: dict[str, Any] | None,
+    generation: str,
+    *,
+    verified: bool,
+    identity: str | None,
 ) -> bytes:
+    _, registry, semantics = (identity if identity is not None else processing_identity()).split(":")
     manifest: dict[str, Any] = {
         "format": _FORMAT,
         "version": _FORMAT_VERSION,
         "created_at_utc": datetime.now(UTC).isoformat(),
         "active_generation": generation,
-        "processor_registry_sha256": _registry_digest(),
-        "processing_semantics_sha256": _semantics_digest(),
+        "processor_registry_sha256": registry,
+        "processing_semantics_sha256": semantics,
         "sources_verified_at_export": verified,
         "processors": entries,
         "basic_info_lookup": lookup,
@@ -377,16 +383,19 @@ def _validate_inventory(  # noqa: C901
     payload: dict[str, Any],
     *,
     verify_processing: bool,
+    identity: str | None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None, str]:
     if payload.get("format") != _FORMAT or payload.get("version") != _FORMAT_VERSION:
         message = "Unsupported Parquet directory format or version"
         raise ValueError(message)
-    if verify_processing and payload.get("processor_registry_sha256") != _registry_digest():
-        message = "Parquet directory registry differs from installed processor registry"
-        raise ValueError(message)
-    if verify_processing and payload.get("processing_semantics_sha256") != _semantics_digest():
-        message = "Parquet directory processing semantics have changed"
-        raise ValueError(message)
+    if verify_processing:
+        _, registry, semantics = (identity if identity is not None else processing_identity()).split(":")
+        if payload.get("processor_registry_sha256") != registry:
+            message = "Parquet directory registry differs from installed processor registry"
+            raise ValueError(message)
+        if payload.get("processing_semantics_sha256") != semantics:
+            message = "Parquet directory processing semantics have changed"
+            raise ValueError(message)
     generation = payload.get("active_generation")
     if not isinstance(generation, str) or (generation != "." and not _GENERATION_RE.fullmatch(generation)):
         message = "Invalid Parquet directory generation path"
@@ -424,6 +433,7 @@ def _checked_manifest(  # noqa: C901
     path: Path,
     *,
     verify_processing: bool = True,
+    identity: str | None = None,
 ) -> tuple[dict[str, Any], Path, list[dict[str, Any]], dict[str, Any] | None]:
     if not path.is_dir() or _unsafe_link(path):
         message = f"Parquet collection path must be a real directory: {path}"
@@ -444,7 +454,7 @@ def _checked_manifest(  # noqa: C901
         message = "Parquet directory manifest must be an object"
         raise ValueError(message)
     manifest = cast("dict[str, Any]", payload)
-    entries, lookup, generation = _validate_inventory(manifest, verify_processing=verify_processing)
+    entries, lookup, generation = _validate_inventory(manifest, verify_processing=verify_processing, identity=identity)
     if generation == ".":
         allowed = {_MANIFEST, "processors", _LOOKUP, _VERSIONS, ".publish.lock"}
         for child in path.iterdir():
@@ -827,6 +837,7 @@ def _overwrite_collection(  # noqa: C901
     entries: list[dict[str, Any]],
     lookup: dict[str, Any] | None,
     verify_sources: bool,
+    identity: str | None,
 ) -> None:
     """Publish a new immutable generation; always release lock and owned temporaries."""
     lock_path = destination / ".publish.lock"
@@ -844,7 +855,7 @@ def _overwrite_collection(  # noqa: C901
             locked = True
             os.close(lock_fd)
             _assert_pinned_directory(destination, directory_fd)
-            _checked_manifest(destination)
+            _checked_manifest(destination, identity=identity)
             _assert_pinned_directory(destination, directory_fd)
             if directory_fd is not None:
                 with suppress(FileExistsError):
@@ -859,7 +870,7 @@ def _overwrite_collection(  # noqa: C901
                 versions_guard.enter_context(_guard_publication_directory(versions))
             token = uuid.uuid4().hex
             generation = f"{_VERSIONS}/{token}"
-            encoded = _manifest_bytes(entries, lookup, generation, verified=verify_sources)
+            encoded = _manifest_bytes(entries, lookup, generation, verified=verify_sources, identity=identity)
             _assert_pinned_directory(destination, directory_fd)
             if directory_fd is not None:
                 if versions_fd is None:
@@ -938,8 +949,9 @@ def _publish_fresh(
     lookup: dict[str, Any] | None,
     *,
     verify_sources: bool,
+    identity: str | None = None,
 ) -> None:
-    encoded = _manifest_bytes(entries, lookup, ".", verified=verify_sources)
+    encoded = _manifest_bytes(entries, lookup, ".", verified=verify_sources, identity=identity)
     _write_durable(stage / _MANIFEST, encoded)
     if verify_sources:
         _all_sources_unchanged(entries)
@@ -952,6 +964,7 @@ def write_collection_bundle(
     *,
     overwrite: bool = False,
     verify_sources: bool = True,
+    _processing_identity: str | None = None,
 ) -> None:
     """Write a complete Parquet dataset directory, preserving the previous snapshot."""
     destination = Path(directory).absolute()
@@ -966,7 +979,9 @@ def write_collection_bundle(
         if verify_sources:
             _all_sources_unchanged(entries)
         if not destination.exists():
-            _publish_fresh(destination, stage, entries, lookup, verify_sources=verify_sources)
+            _publish_fresh(
+                destination, stage, entries, lookup, verify_sources=verify_sources, identity=_processing_identity
+            )
         else:
             if not overwrite:
                 message = f"Parquet directory already exists (set overwrite=True): {destination}"
@@ -977,6 +992,7 @@ def write_collection_bundle(
                 entries=entries,
                 lookup=lookup,
                 verify_sources=verify_sources,
+                identity=_processing_identity,
             )
 
 
@@ -1043,6 +1059,7 @@ def read_collection_bundle(  # noqa: C901
     *,
     data_types: Collection[str] | None = None,
     verify_sources: bool = True,
+    _processing_identity: str | None = None,
 ) -> ProcessorCollection:
     """Restore selected trusted native processors without reading unrelated Parquet tables.
 
@@ -1055,7 +1072,7 @@ def read_collection_bundle(  # noqa: C901
     if path.suffix.casefold() in {".parquet", ".rtparquet"}:
         message = "ProcessorCollection.from_parquet requires a dataset directory, not a Parquet file"
         raise ValueError(message)
-    _manifest, active, entries, lookup = _checked_manifest(path)
+    _manifest, active, entries, lookup = _checked_manifest(path, identity=_processing_identity)
     desired_types = set(data_types) if data_types is not None else None
     desired_locations = BaseProcessor.normalize_locations(locations)
     # EOF aliases must be resolved against ALL original full channel IDs,

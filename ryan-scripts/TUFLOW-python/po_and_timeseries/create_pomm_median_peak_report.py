@@ -24,7 +24,11 @@ from pathlib import Path
 
 from ryan_library.functions import ensemble_settings as params
 
-WRAPPER_VERSION = "2026-12-22.1"
+WRAPPER_VERSION = "2026-12-23.1"
+
+# Check each duration against the study's TP IDs, e.g. ["TP01", "TP02", "TP03"].
+# None still flags duplicates. A supplied list also checks for missing and unexpected IDs.
+EXPECTED_TPS: list[str] | None = None
 
 # None inherits the preset below. Use --help for all choices.
 # Example: params.STAT.MEDIAN (midpoint), params.REP.AT_OR_ABOVE and params.RANK.STATISTIC.
@@ -86,6 +90,7 @@ def main(
     use_live_dashboard: bool | None = None,
     live_refresh_per_second: float | None = None,
     live_max_rows: int | None = None,
+    expected_tps: list[str] | None = None,
     statistic: params.Statistic | None = None,
     representative: params.Representative | None = None,
     critical_ranking: params.CriticalRanking | None = None,
@@ -154,6 +159,7 @@ def main(
                 LIVE_REFRESH_PER_SECOND if live_refresh_per_second is None else live_refresh_per_second
             ),
             live_max_rows=LIVE_MAX_ROWS if live_max_rows is None else live_max_rows,
+            expected_tps=EXPECTED_TPS if expected_tps is None else expected_tps,
             selection=selection,
             median_rank=rank,
         )
@@ -179,6 +185,9 @@ def _parse_cli_arguments() -> tuple[CommonWrapperOptions, argparse.Namespace]:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     add_common_cli_arguments(parser=parser)
+    parser.add_argument(
+        "--expected-tps", nargs="+", metavar="TP", help="Expected IDs in each duration, e.g. TP01 TP02 TP03."
+    )
     params.add_selection_arguments(parser)
     parser.add_argument("--median-rank", type=params.MIDDLE, choices=list(params.MIDDLE), help=params.MIDDLE_HELP)
     args: argparse.Namespace = parser.parse_args()
@@ -195,6 +204,7 @@ if __name__ == "__main__":
         use_live_dashboard=common_options.use_live_dashboard,
         live_refresh_per_second=common_options.live_refresh_per_second,
         live_max_rows=common_options.live_max_rows,
+        expected_tps=cli.expected_tps,
         statistic=cli.statistic,
         representative=cli.representative,
         critical_ranking=cli.critical_ranking,

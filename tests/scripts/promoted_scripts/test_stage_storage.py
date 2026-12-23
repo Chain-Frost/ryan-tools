@@ -15,6 +15,11 @@ from ryan_library.functions.gdal.stage_storage import compute_stage_storage, fin
 
 
 class _RasterWriter(Protocol):
+    scales: tuple[float, ...]
+    offsets: tuple[float, ...]
+
+    def set_band_unit(self, index: int, unit: str) -> None: ...
+
     def write(self, data: npt.NDArray[np.float32], indexes: int) -> None: ...
 
     def write_mask(self, mask: npt.NDArray[np.uint8]) -> None: ...
@@ -33,6 +38,9 @@ def _write_dem(
     crs: str | None = "EPSG:32750",
     *,
     mask: npt.NDArray[np.uint8] | None = None,
+    unit: str | None = None,
+    scale: float = 1,
+    offset: float = 0,
 ) -> None:
     destination = cast(
         "_RasterWriter",
@@ -51,6 +59,10 @@ def _write_dem(
     )
     try:
         destination.write(data, 1)
+        if unit is not None:
+            destination.set_band_unit(1, unit)
+        destination.scales = (scale,)
+        destination.offsets = (offset,)
         if mask is not None:
             destination.write_mask(mask)
     finally:
@@ -68,6 +80,26 @@ def test_compute_stage_storage_for_known_cells(tmp_path: Path) -> None:
     volumes = compute_stage_storage(dem_path, levels=[0.5, 1.5, 2.5, 3.5])
 
     assert volumes == {0.5: 0.0, 1.5: 2.5, 2.5: 12.5, 3.5: 37.5}
+
+
+@pytest.mark.parametrize(
+    ("unit", "scale", "offset", "message"),
+    [("m", 0.01, 0, "scale 0.01"), (None, 1, 1, "offset 1"), ("ft", 1, 0, "unit .*received 'ft'")],
+)
+def test_stage_storage_rejects_incompatible_elevation_metadata(
+    tmp_path: Path, unit: str | None, scale: float, offset: float, message: str
+) -> None:
+    dem_path = tmp_path / "metadata.tif"
+    _write_dem(dem_path, np.array([[100]], dtype=np.float32), "EPSG:28350", unit=unit, scale=scale, offset=offset)
+
+    with pytest.raises(ValueError, match=rf"metadata\.tif: band 1.*{message}"):
+        find_elevation_bounds(dem_path)
+    with pytest.raises(ValueError, match=rf"metadata\.tif: band 1.*{message}"):
+        compute_stage_storage(dem_path, [2])
+
+    _write_dem(dem_path, np.array([[1]], dtype=np.float32), "EPSG:28350", unit="metre")
+    assert find_elevation_bounds(dem_path) == (1, 1)
+    assert compute_stage_storage(dem_path, [2]) == {2: 1}
 
 
 def test_stage_storage_respects_mask_and_effective_nodata(tmp_path: Path) -> None:

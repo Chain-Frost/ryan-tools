@@ -109,9 +109,14 @@ python repo-scripts/build_library.py
 By default, the build script advances the normalized calendar version in `pyproject.toml`. Use `--no-bump` to rebuild
 and verify the current version without changing it, `--skip-pip` when the build dependency is already installed, or
 `--skip-artifacts` in an environment that cannot create or retain wheel artifacts. The wheel is built in temporary
-storage, checked against the project metadata and bundled resource sources, and only then promoted into `dist/`; a
+storage, checked against the project metadata, Python sources and bundled resources, and only then promoted into `dist/`; a
 failed build or verification leaves the previous wheel and package version intact. Wheel builds require the QGIS
 resource submodule because `setup.py` stages the pinned TUFLOW QML styles into the package.
+
+For automation that imported a TUFLOW wrapper through `culvert_results`, `gis_processing`, `log_processing`,
+`model_management`, `po_and_timeseries` or `raster_processing`, use the relevant `ryan_library` API or copy the
+reviewed wrapper with `ryan-scripts copy`. The installed `tuflow-runner` command and
+`python -m model_management.run_tuflow_simulations` continue to use the same runner.
 
 To re-check the retained wheel without rebuilding it:
 

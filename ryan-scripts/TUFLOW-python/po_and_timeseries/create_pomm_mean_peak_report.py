@@ -29,7 +29,11 @@ from pathlib import Path
 
 from ryan_library.functions import ensemble_settings as params
 
-WRAPPER_VERSION = "2026-12-22.2"
+WRAPPER_VERSION = "2026-12-23.1"
+
+# Check each duration against the study's TP IDs, e.g. ["TP01", "TP02", "TP03"].
+# None still flags duplicates. A supplied list also checks for missing and unexpected IDs.
+EXPECTED_TPS: list[str] | None = None
 
 # Optional comparison. Each row contains a name, statistic, representative rule and ranking.
 # Example: ("midpoint", "median", "none", "statistic").
@@ -127,6 +131,7 @@ def main(
     live_refresh_per_second: float | None = None,
     live_max_rows: int | None = None,
     selections: Sequence[Sequence[str]] | None = None,
+    expected_tps: list[str] | None = None,
     statistic: params.Statistic | None = None,
     representative: params.Representative | None = None,
     mean_representative: params.MeanRepresentative | None = None,
@@ -212,6 +217,7 @@ def main(
             live_max_rows=LIVE_MAX_ROWS if live_max_rows is None else live_max_rows,
             standard_durations=STANDARD_DURATIONS_MINUTES,
             expected_tp_count=EXPECTED_TP_COUNT,
+            expected_tps=EXPECTED_TPS if expected_tps is None else expected_tps,
             selection=selection,
             selections=comparison or None,
             mean_representative=effective_representative,
@@ -240,6 +246,9 @@ def _parse_cli_arguments() -> tuple[CommonWrapperOptions, argparse.Namespace]:
     )
     add_common_cli_arguments(parser=parser)
     parser.add_argument("--mean-representative", type=params.MEAN, choices=list(params.MEAN), help=params.MEAN_HELP)
+    parser.add_argument(
+        "--expected-tps", nargs="+", metavar="TP", help="Expected IDs in each duration, e.g. TP01 TP02 TP03."
+    )
     params.add_selection_arguments(parser)
     params.add_comparison_argument(parser)
     args: argparse.Namespace = parser.parse_args()
@@ -257,6 +266,7 @@ if __name__ == "__main__":
         live_refresh_per_second=common_options.live_refresh_per_second,
         live_max_rows=common_options.live_max_rows,
         selections=cli.selection,
+        expected_tps=cli.expected_tps,
         statistic=cli.statistic,
         representative=cli.representative,
         mean_representative=cli.mean_representative,

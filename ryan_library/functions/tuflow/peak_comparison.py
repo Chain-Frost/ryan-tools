@@ -2,6 +2,9 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from itertools import chain
+from math import isclose, isinf, isnan
+from numbers import Integral, Real
 from pathlib import Path
 
 import pandas as pd
@@ -18,6 +21,64 @@ class PeakSelectionResult:
     policy: Policy
     durations: pd.DataFrame
     critical: pd.DataFrame
+
+
+def _same_peak_cell(actual: object, expected: object) -> bool:
+    if isinstance(expected, str):
+        if not expected:
+            return actual is None
+        return isinstance(actual, str) and actual == expected
+    if expected is None or expected is pd.NA or expected is pd.NaT:
+        return actual is None
+    if pd.api.types.is_bool(expected):
+        return actual is bool(expected)
+    if isinstance(expected, Integral):
+        return isinstance(actual, (int, float)) and not isinstance(actual, bool) and actual == int(expected)
+    if isinstance(expected, Real):
+        value = float(expected)
+        if isnan(value):
+            return actual is None
+        if isinf(value):
+            return actual == str(value)  # pandas writes nonfinite infinities as text in Excel.
+        return (
+            isinstance(actual, (int, float)) and not isinstance(actual, bool) and isclose(actual, value, rel_tol=1e-14)
+        )
+    return True  # The peak tables' identifier, count and measure fields are scalar text or numeric.
+
+
+def peak_workbook_options(
+    summaries: Mapping[str, pd.DataFrame],
+    *,
+    registry: ColumnMetadataRegistry | None = None,
+    allow_oversize_fallback: bool = False,
+) -> WorkbookOptions:
+    """Keep identifiers literal and verify the staged summary sheets before publishing."""
+
+    def verify(path: Path) -> None:
+        from openpyxl import load_workbook
+
+        book = load_workbook(path, read_only=True, data_only=False)
+        try:
+            for name, frame in summaries.items():
+                if name not in book.sheetnames:
+                    msg = f"Staged peak workbook is missing worksheet {name!r}."
+                    raise ValueError(msg)
+                if not len(frame.columns):
+                    continue
+                sheet = book[name]
+                if sheet.max_row != len(frame) + 1 or sheet.max_column != len(frame.columns):
+                    msg = f"Staged peak workbook dimensions differ from the source in {name!r}."
+                    raise ValueError(msg)
+                records = chain([tuple(frame.columns)], frame.itertuples(index=False, name=None))
+                for row_number, (saved, expected) in enumerate(zip(sheet.iter_rows(), records, strict=True), start=1):
+                    for column_number, (cell, value) in enumerate(zip(saved, expected, strict=True), start=1):
+                        if cell.data_type in {"f", "e"} or not _same_peak_cell(cell.value, value):
+                            msg = f"Staged peak workbook differs from the source in {name!r}, row {row_number}, column {column_number}."
+                            raise ValueError(msg)
+        finally:
+            book.close()
+
+    return WorkbookOptions(registry=registry, verify=verify, allow_oversize_fallback=allow_oversize_fallback)
 
 
 def validate_selections(selections: Mapping[str, object]) -> None:
@@ -73,6 +134,7 @@ def write_peak_comparison(
     for frame in tables.values():
         names = frame.pop("selection_name")
         frame.insert(0, "selection_name", names)
+    summaries = tables.copy()
     if raw is not None:
         tables["raw-peaks"] = raw
     definitions = {
@@ -94,5 +156,7 @@ def write_peak_comparison(
             "Unavailable results": "Unusable duration groups have no ranking value. "
             "'none' as representative leaves adopted fields blank.",
         },
-        workbook_options=WorkbookOptions(registry=ColumnMetadataRegistry(base_definitions=definitions)),
+        workbook_options=peak_workbook_options(
+            summaries, registry=ColumnMetadataRegistry(base_definitions=definitions)
+        ),
     )

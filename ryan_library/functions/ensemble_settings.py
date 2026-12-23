@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal, Self, TypeAlias
 
-from .ensemble_statistics import EnsembleSummary, summarise_ensemble
+from .ensemble_statistics import EnsembleSummary, summarise_ensemble, summarise_ordered_peaks
 
 
 class _Choice(StrEnum):
@@ -154,6 +154,10 @@ class Policy:
     def summarise(self, values: Sequence[float]) -> EnsembleSummary:
         """Summarise finite contributors in stable source order."""
         return summarise_ensemble(values, statistic=self.statistic.value, representative=self.representative.value)
+
+    def summarise_ordered(self, values: list[float]) -> EnsembleSummary:
+        """Use a peak group's already validated, finite, ascending values in stable source order."""
+        return summarise_ordered_peaks(values, self.statistic.value, self.representative.value)
 
     def describe(self) -> str:
         """Record the resolved choices including implicit defaults."""

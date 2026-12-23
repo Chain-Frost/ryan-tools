@@ -5,7 +5,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime
 from importlib import import_module
-from math import isfinite, nan
+from math import isfinite, isnan, nan
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,7 @@ from numpy.typing import NDArray
 from pandas import DataFrame
 
 from .file_publication import staged_new_output
+from .gdal.physical_band import validate_unscaled_band
 from .project_criteria import Assessment, Criterion, Observation, assess_project
 from .qgis_project import QgisLayerSource, local_source_path, project_layer_sources
 
@@ -132,7 +133,10 @@ def _aligned(first: Any, other: Any) -> None:
 def _sample(grid: Any, point: AffluxControl) -> float | None:
     window = ((point.row, point.row + 1), (point.column, point.column + 1))
     value = float(grid.read(1, window=window)[0, 0])
-    if not grid.read_masks(1, window=window)[0, 0] or value == grid.nodata:
+    nodata = grid.nodata
+    if not grid.read_masks(1, window=window)[0, 0] or value == nodata:
+        return None
+    if nodata is not None and isnan(nodata) and isnan(value):
         return None
     if not isfinite(value):
         msg = "Nonfinite unmasked sample"
@@ -174,9 +178,7 @@ def assess_depth_speed(
             if (tags.get("event"), tags.get("instant"), tags.get("units")) != (event, instant, unit):
                 msg = f"Expected matching event, instant and units ({unit}) in {grid.name}"
                 raise ValueError(msg)
-            if grid.scales != (1.0,) or grid.offsets != (0.0,) or grid.units[0] not in (None, unit):
-                msg = f"Expected unscaled physical samples in {unit}"
-                raise ValueError(msg)
+            validate_unscaled_band(grid, grid.name, unit=unit, allow_untagged_units=True)
 
         for case in criterion.cases:
             row, column = cells[case]
@@ -204,7 +206,10 @@ def assess_depth_speed(
 def afflux_table(
     difference: Path, transitions: Path, controls: Sequence[AffluxControl], *, tolerance_m: float
 ) -> DataFrame:
-    """Compare signed metre differences and separate validity codes to independent controls."""
+    """Compare unscaled signed metre differences and separate validity codes to independent controls.
+
+    A difference band without a unit label is interpreted as metres.
+    """
     if (
         not controls
         or len({(p.row, p.column) for p in controls}) != len(controls)
@@ -217,6 +222,7 @@ def afflux_table(
     rows: list[dict[str, object]] = []
     with rio.open(difference) as levels, rio.open(transitions) as codes:
         _aligned(levels, codes)
+        validate_unscaled_band(levels, difference, unit="m", allow_untagged_units=True)
         for point in controls:
             target = point.rise_m
             if (
@@ -284,6 +290,7 @@ def extent_table(
 ) -> DataFrame:
     """Check binary extent against depth coverage, polygon centres and independently expected area.
 
+    Supply unscaled depth samples in metres. A depth band without a unit label is interpreted as metres.
     Use sieved=True only for a reviewed filtered extent. Report changed cell count
     relative to the raw threshold independently of polygon agreement.
     """
@@ -301,6 +308,7 @@ def extent_table(
         if source.crs.linear_units_factor[1] != 1 or extent.nodata not in (0, None):
             msg = "Expected projected metres and a binary extent with zero or no NoData sentinel"
             raise ValueError(msg)
+        validate_unscaled_band(source, depth, unit="m", allow_untagged_units=True)
         shapes = _geometries(polygons, source.crs)
         counts = _extent_counts(source, extent, shapes, cutoff_m)
         cell_area = abs(source.transform.determinant)
@@ -375,13 +383,10 @@ def _metre_grid(reference: Any, grid: Any, *, allow_untagged_units: bool = False
         or t.e >= 0
         or not all(isfinite(x) for x in (*t, t.determinant))
         or t.determinant == 0
-        or (grid.units != ("m",) and not (allow_untagged_units and grid.units == (None,)))
-        or grid.scales != (1.0,)
-        or grid.offsets != (0.0,)
-        or np.dtype(grid.dtypes[0]).kind not in "iuf"
     ):
-        msg = "Supply north-up grids in projected metres with real, unscaled metre bands"
+        msg = f"Supply north-up grids in projected metres: {grid.name}"
         raise ValueError(msg)
+    validate_unscaled_band(grid, grid.name, unit="m", allow_untagged_units=allow_untagged_units)
 
 
 def _read_metres(grid: Any, window: Any) -> NDArray[np.float64]:
@@ -481,7 +486,7 @@ def raster_change_table(
     terrain. Depth at or above the explicit cutoff is wet. No filtering,
     resampling or attribution of cause is performed.
 
-    Use north-up projected metre grids with band unit 'm' and the same
+    Use north-up projected metre grids with unscaled metre bands and the same
     nonblank vertical_datum dataset tag on both terrain inputs. An explicit
     terrain_vertical_datum confirms the datum and metre units of untagged
     terrain inputs. Existing metadata must agree with the declaration.

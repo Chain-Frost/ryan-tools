@@ -52,7 +52,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
-WRAPPER_VERSION = "2026-12-22.1"
+WRAPPER_VERSION = "2026-12-23.1"
 
 WORKING_DIR: Path = Path(__file__).absolute().parent
 DEFAULT_PROJECT_FILE = Path("culvert_project.json")
@@ -393,7 +393,7 @@ def _run_uncertainty_command(
         event_path = event_file if event_file.is_absolute() else working_directory / event_file
         event_raw, event_artifact = capture_input(event_path, "events")
         input_artifacts.append(event_artifact)
-        events = parse_event_csv_bytes(event_raw)
+        events = parse_event_csv_bytes(event_raw, source=event_path)
         event_crossing = _uncertainty_event_reference_crossing(project, study, events)
         project = replace(
             project,
@@ -477,7 +477,7 @@ def main(
                 event_path = event_file if event_file.is_absolute() else target_directory / event_file
                 event_raw, event_artifact = capture_input(event_path, "events")
                 input_artifacts.append(event_artifact)
-                events = parse_event_csv_bytes(event_raw)
+                events = parse_event_csv_bytes(event_raw, source=event_path)
                 project = replace(
                     project,
                     scenarios=materialize_event_scenarios(

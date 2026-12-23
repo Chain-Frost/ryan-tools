@@ -125,18 +125,7 @@ exclude = [
   "tests.*",
 ]
 include = [
-  "culvert_results",
-  "culvert_results.*",
-  "gis_processing",
-  "gis_processing.*",
-  "log_processing",
-  "log_processing.*",
   "model_management",
-  "model_management.*",
-  "po_and_timeseries",
-  "po_and_timeseries.*",
-  "raster_processing",
-  "raster_processing.*",
   "ryan_library",
   "ryan_library.*",
   "vendor",
@@ -147,6 +136,9 @@ include = [
 ]
 namespaces = true
 where = [".", "ryan-scripts/TUFLOW-python"]
+
+[tool.setuptools.exclude-package-data]
+"model_management" = ["*"]
 
 [tool.pyright]
 extraPaths = ["vendor", "ryan-scripts/RORB-python"]

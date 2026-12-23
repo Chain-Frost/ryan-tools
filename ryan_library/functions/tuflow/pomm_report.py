@@ -21,7 +21,7 @@ from ..excel_export import (
     build_data_dictionary,
 )
 from ..versioning import get_tools_version
-from .peak_comparison import write_peak_comparison
+from .peak_comparison import peak_workbook_options, write_peak_comparison
 from .pomm_statistics import (
     STANDARD_DURATIONS_MINUTES,
     compare_pomm_peaks,
@@ -109,6 +109,9 @@ def save_to_excel(
         },
         output_directory=output_path.parent,
         file_name=output_path.name,
+        workbook_options=peak_workbook_options(
+            {aep_dur_sheet_name: aep_dur_max, aep_sheet_name: aep_max}, allow_oversize_fallback=True
+        ),
     )
 
     logger.info("Peak data exported to {}", output_path)
@@ -213,9 +216,11 @@ def save_peak_report(
     timestamp: str,
     suffix: str = "_peaks.xlsx",
     include_pomm: bool = True,
+    *,
+    expected_tps: Sequence[str] | None = None,
 ) -> None:
     """Save peak data tables to an Excel file."""
-    aep_dur_max: DataFrame = find_aep_dur_max(aggregated_df=aggregated_df)
+    aep_dur_max: DataFrame = find_aep_dur_max(aggregated_df=aggregated_df, expected_tps=expected_tps)
     aep_max: DataFrame = find_aep_max(aep_dur_max=aep_dur_max)
     output_filename: str = f"{timestamp}{suffix}"
     output_path: Path = script_directory / output_filename
@@ -263,9 +268,14 @@ def _save_comparison(
     selections: Mapping[str, params.Policy],
     standard_durations: Sequence[int],
     expected_tp_count: int,
+    expected_tps: Sequence[str] | None,
 ) -> None:
     results = compare_pomm_peaks(
-        aggregated_df, selections, standard_durations=standard_durations, expected_tp_count=expected_tp_count
+        aggregated_df,
+        selections,
+        standard_durations=standard_durations,
+        expected_tp_count=expected_tp_count,
+        expected_tps=expected_tps,
     )
     write_peak_comparison(
         script_directory / f"{timestamp}_pomm_comparison_peaks.xlsx",
@@ -283,10 +293,15 @@ def _save_selection(
     selection: params.Policy,
     standard_durations: Sequence[int] = STANDARD_DURATIONS_MINUTES,
     expected_tp_count: int = 10,
+    expected_tps: Sequence[str] | None = None,
 ) -> None:
     """Reuse the peak report's coverage, grouping and workbook machinery."""
     result = select_pomm_peaks(
-        aggregated_df, selection, standard_durations=standard_durations, expected_tp_count=expected_tp_count
+        aggregated_df,
+        selection,
+        standard_durations=standard_durations,
+        expected_tp_count=expected_tp_count,
+        expected_tps=expected_tps,
     )
     save_to_excel(
         result.durations,
@@ -309,13 +324,16 @@ def save_peak_report_median(
     include_pomm: bool = True,
     *,
     selection: params.Policy | None = None,
+    expected_tps: Sequence[str] | None = None,
     median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
 ) -> None:
     """Save median-based peak data tables to an Excel file."""
     if selection is not None:
-        _save_selection(aggregated_df, script_directory, timestamp, include_pomm, selection)
+        _save_selection(aggregated_df, script_directory, timestamp, include_pomm, selection, expected_tps=expected_tps)
         return
-    aep_dur_med: DataFrame = find_aep_dur_median(aggregated_df=aggregated_df, median_rank=median_rank)
+    aep_dur_med: DataFrame = find_aep_dur_median(
+        aggregated_df=aggregated_df, median_rank=median_rank, expected_tps=expected_tps
+    )
     aep_med_max: DataFrame = find_aep_median_max(aep_dur_median=aep_dur_med)
     output_filename: str = f"{timestamp}{suffix}"
     output_path: Path = script_directory / output_filename
@@ -346,6 +364,7 @@ def save_peak_report_mean(
     selections: Mapping[str, params.Policy] | None = None,
     standard_durations: Sequence[int] = STANDARD_DURATIONS_MINUTES,
     expected_tp_count: int = 10,
+    expected_tps: Sequence[str] | None = None,
     mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
     critical_ranking: params.CriticalRanking = params.RANK.REPRESENTATIVE,
 ) -> None:
@@ -355,19 +374,35 @@ def save_peak_report_mean(
             msg = "Supply selection or selections."
             raise ValueError(msg)
         _save_comparison(
-            aggregated_df, script_directory, timestamp, include_pomm, selections, standard_durations, expected_tp_count
+            aggregated_df,
+            script_directory,
+            timestamp,
+            include_pomm,
+            selections,
+            standard_durations,
+            expected_tp_count,
+            expected_tps,
         )
         return
     if selection is not None:
         _save_selection(
-            aggregated_df, script_directory, timestamp, include_pomm, selection, standard_durations, expected_tp_count
+            aggregated_df,
+            script_directory,
+            timestamp,
+            include_pomm,
+            selection,
+            standard_durations,
+            expected_tp_count,
+            expected_tps,
         )
         return
-    aep_dur_mean: DataFrame = find_aep_dur_mean(aggregated_df=aggregated_df, mean_representative=mean_representative)
+    aep_dur_mean: DataFrame = find_aep_dur_mean(
+        aggregated_df=aggregated_df, mean_representative=mean_representative, expected_tps=expected_tps
+    )
     aep_mean_max: DataFrame = find_aep_mean_max(
         aep_dur_mean=aep_dur_mean,
         standard_durations=standard_durations,
-        expected_tp_count=expected_tp_count,
+        expected_tp_count=len(expected_tps) if expected_tps is not None else expected_tp_count,
         critical_ranking=critical_ranking,
     )
     logger.info(

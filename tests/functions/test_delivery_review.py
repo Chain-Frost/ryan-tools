@@ -136,7 +136,16 @@ def test_performance_and_decision_history(tmp_path: Path, footer: str) -> None:
         performance_tables(plan, project="Demo", attempts=attempts, exceptions=exceptions)
 
 
-def _grid(path: Path, values: list[float], *, masked: bool = False) -> None:
+def _grid(
+    path: Path,
+    values: list[float],
+    *,
+    mask: tuple[int, int] | None = None,
+    nodata: float = -9999,
+    unit: str | None = None,
+    scale: float = 1,
+    offset: float = 0,
+) -> None:
     rio = import_module("rasterio")
     with rio.open(
         path,
@@ -148,11 +157,15 @@ def _grid(path: Path, values: list[float], *, masked: bool = False) -> None:
         crs="EPSG:7850",
         transform=rio.transform.from_origin(500000, 7000010, 10, 10),
         dtype="float32",
-        nodata=0 if path.name == "mask.tif" else -9999,
+        nodata=nodata,
     ) as ds:
         ds.write(np.array([values], dtype="float32"), 1)
-        if masked:
-            ds.write_mask(np.array([[0, 255]], dtype="uint8"))
+        if unit is not None:
+            ds.set_band_unit(1, unit)
+        ds.scales = (scale,)
+        ds.offsets = (offset,)
+        if mask is not None:
+            ds.write_mask(np.array([mask], dtype="uint8"))
 
 
 def _polygon(path: Path) -> None:
@@ -206,19 +219,52 @@ def test_signed_levels_transition_codes_and_polygon_centres(tmp_path: Path) -> N
         tmp_path / name for name in ("diff.tif", "wd.tif", "depth.tif", "mask.tif", "extent.gpkg")
     ]
     _grid(diff, [-0.25, -9999])
-    _grid(wd, [-9999, 99])
+    _grid(wd, [-9999, 99], unit="code")
     controls = [AffluxControl(0, 0, -0.25), AffluxControl(0, 1, None, 99)]
     signed = afflux_table(diff, wd, controls, tolerance_m=0)
     assert signed["review_status"].tolist() == ["Matched", "Matched"]
     assert afflux_table(diff, wd, [AffluxControl(0, 0, 0.25)], tolerance_m=0).loc[0, "review_status"] == "Hold"
-    _grid(depth, [4, 0.125], masked=True)
-    _grid(mask, [0, 1])
+    _grid(depth, [4, 0.125], mask=(0, 255))
+    _grid(mask, [0, 1], nodata=0)
     _polygon(vector)
     area = extent_table(depth, mask, vector, cutoff_m=0.125, expected_area_m2=100, tolerance_m2=0)
     assert area.loc[0, "review_status"] == "Matched"
     write_review_workbook(tmp_path / "map.xlsx", {"Afflux": signed, "Extent": area})
-    _grid(mask, [1, 0])
+    _grid(mask, [1, 0], nodata=0)
     changed = extent_table(depth, mask, vector, cutoff_m=0.125, expected_area_m2=100, tolerance_m2=0)
     assert changed.loc[0, "review_status"] == "Hold"
     assert changed.loc[0, "invalid_cells"] == 1
     assert changed.loc[0, "polygon_mismatches"] == 2
+
+
+@pytest.mark.parametrize(
+    ("unit", "scale", "offset", "message"),
+    [("m", 0.01, 0, "scale 0.01"), (None, 1, -1, "offset -1"), ("ft", 1, 0, "unit .*received 'ft'")],
+)
+def test_delivery_rejects_incompatible_physical_band_metadata(
+    tmp_path: Path, unit: str | None, scale: float, offset: float, message: str
+) -> None:
+    grid, codes, mask, vector = [tmp_path / name for name in ("metadata.tif", "wd.tif", "mask.tif", "extent.gpkg")]
+    _grid(grid, [100, 0], unit=unit, scale=scale, offset=offset)
+    _grid(codes, [-9999, -9999], unit="code")
+    _grid(mask, [0, 1], nodata=0)
+    _polygon(vector)
+
+    with pytest.raises(ValueError, match=rf"metadata\.tif: band 1.*{message}"):
+        afflux_table(grid, codes, [AffluxControl(0, 0, 100)], tolerance_m=0)
+    with pytest.raises(ValueError, match=rf"metadata\.tif: band 1.*{message}"):
+        extent_table(grid, mask, vector, cutoff_m=1, expected_area_m2=100, tolerance_m2=0)
+
+
+@pytest.mark.parametrize(("value", "mask", "nodata"), [(5, (0, 255), -9999), (float("nan"), (255, 255), float("nan"))])
+def test_afflux_control_distinguishes_missing_sample_from_zero(
+    tmp_path: Path, value: float, mask: tuple[int, int], nodata: float
+) -> None:
+    diff, codes = tmp_path / "levels.tif", tmp_path / "wd.tif"
+    _grid(diff, [value, 0], mask=mask, nodata=nodata, unit="m")
+    _grid(codes, [-99, -9999], unit="code")
+
+    controls = [AffluxControl(0, 0, None, -99), AffluxControl(0, 1, 0)]
+    report = afflux_table(diff, codes, controls, tolerance_m=0)
+    assert report["rise_m"].tolist() == [None, 0]
+    assert report["review_status"].tolist() == ["Matched", "Matched"]

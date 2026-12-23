@@ -356,6 +356,26 @@
       "description": "Observed duration bins with no valid finite hydraulic observations for this AEP/Location/Type/run.",
       "value_type": "int"
     },
+    "count_distinct_TP": {
+      "description": "Distinct temporal pattern identifiers before hydraulic filtering, excluding unlabelled rows.",
+      "value_type": "int"
+    },
+    "tp_membership_status": {
+      "description": "MATCHED against the specified TP schedule, UNCHECKED without a schedule or WARNING for duplicate, missing, unexpected or unlabelled members.",
+      "value_type": "string"
+    },
+    "tp_membership_warning": {
+      "description": "Temporal pattern identity discrepancies in this duration group. Inspect source rows before adopting a peak.",
+      "value_type": "string"
+    },
+    "tp_coverage_status": {
+      "description": "TP membership across all observed durations in the comparable group. WARNING identifies at least one duration with a discrepancy, MATCHED means all durations match their schedule, and UNCHECKED means schedule membership is unverified.",
+      "value_type": "string"
+    },
+    "tp_coverage_warning": {
+      "description": "TP identity discrepancies by duration, including durations without a finite hydraulic result.",
+      "value_type": "string"
+    },
     "tp_population_status": {
       "description": "OK when every observed row is usable, PARTIAL if some observed rows are unusable, or UNUSABLE if none is valid; completeness relative to unobserved runs cannot be inferred.",
       "value_type": "string"
@@ -369,7 +389,7 @@
       "value_type": "string"
     },
     "count_total": {
-      "description": "Total processed rows available in a culvert duration group, including unusable hydraulic values.",
+      "description": "Total processed rows available in a duration group, including unusable hydraulic values.",
       "value_type": "int"
     },
     "count_unusable": {
@@ -980,7 +1000,7 @@
         "value_type": "string"
       },
       "tp_bin_warning": {
-        "description": "Lists every duration bin whose observed input count (finite plus unusable hydraulic records) differs from the expected ensemble size (default 10). Counts are records, not proof of distinct temporal patterns.",
+        "description": "Lists duration bins with unexpected record counts or temporal pattern identity warnings. Observed counts include unusable hydraulic records.",
         "value_type": "string"
       },
       "duration_coverage_warning": {

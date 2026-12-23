@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from io import FileIO
 from pathlib import Path
@@ -25,7 +26,6 @@ _HEADER = "Simulation Started: 2024-Dec-03 19:22\n"
 _HPC_HEADER = (
     "HPC version 3.40.0 (Aug 9 2024 11:50:24)\nStart Time = 0:00:00\niStep time maxNu maxNc maxNd nWet vol dt Eff\n"
 )
-_FIXTURES = Path(__file__).absolute().parents[2] / "test_data" / "tuflow"
 
 
 def _write(path: Path, text: str, *, modified: float = _LAUNCH + 1) -> None:
@@ -528,10 +528,10 @@ def test_model_record_split_between_contiguous_windows_is_retained(tmp_path: Pat
         ("TUFLOW_Example_Model_Dataset/log/EG06_004.tlf", 1, 3),
     ],
 )
-def test_real_fixture_replay(tmp_path: Path, relative: str, start: float, end: float) -> None:
-    original = _FIXTURES / relative
-    if not original.is_file():
-        pytest.skip("The scoped TUFLOW test-data submodule is unavailable")
+def test_real_fixture_replay(
+    tmp_path: Path, relative: str, start: float, end: float, project_test_data: Callable[[str], Path]
+) -> None:
+    original = project_test_data(f"tuflow/{relative}")
     path = tmp_path / original.name
     text = re.sub(r"Simulation Started:[^\n]*\n", _HEADER, original.read_text(encoding="utf-8"), count=1)
     _write(path, text)
@@ -763,10 +763,10 @@ def test_sharing_conflicts_retain_verified_telemetry_and_original_age(
         ("tutorials/Module_11/runs/log/M11_5m_002.tlf", 0.845, -0.20),
     ],
 )
-def test_real_fixture_final_telemetry(tmp_path: Path, relative: str, timestep: float, mass_error: float) -> None:
-    original = _FIXTURES / relative
-    if not original.is_file():
-        pytest.skip("The scoped TUFLOW test-data submodule is unavailable")
+def test_real_fixture_final_telemetry(
+    tmp_path: Path, relative: str, timestep: float, mass_error: float, project_test_data: Callable[[str], Path]
+) -> None:
+    original = project_test_data(f"tuflow/{relative}")
     path = tmp_path / original.name
     text = re.sub(r"Simulation Started:[^\n]*\n", _HEADER, original.read_text(encoding="utf-8"), count=1)
     _write(path, text)
@@ -777,10 +777,10 @@ def test_real_fixture_final_telemetry(tmp_path: Path, relative: str, timestep: f
     assert result.final_mass_error_percent == pytest.approx(mass_error)
 
 
-def test_real_fixture_phase_transitions_precede_final_mass_error(tmp_path: Path) -> None:
-    original = _FIXTURES / "tutorials/Module_11/runs/log/M11_5m_001.tlf"
-    if not original.is_file():
-        pytest.skip("The scoped TUFLOW test-data submodule is unavailable")
+def test_real_fixture_phase_transitions_precede_final_mass_error(
+    tmp_path: Path, project_test_data: Callable[[str], Path]
+) -> None:
+    original = project_test_data("tuflow/tutorials/Module_11/runs/log/M11_5m_001.tlf")
     text = re.sub(r"Simulation Started:[^\n]*\n", _HEADER, original.read_text(encoding="utf-8"), count=1)
     path = tmp_path / original.name
     first_sim = text.index("\nSIM:") + 1

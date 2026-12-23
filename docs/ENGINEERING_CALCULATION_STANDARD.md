@@ -113,6 +113,15 @@ among equal values. `lower_middle` and `upper_middle` take the actual sorted ran
 of weighting. Stable input order resolves equal values at a rank. Preorder by TP or source as required.
 `none` leaves the index and selected value absent.
 
+For scalar and tabular peaks, compare the bracketing flows at calculation precision.
+An exact observed value takes priority. Close to an arithmetic midpoint, account for
+the rounding residual of the mean with compensated summation. Treat distances as tied
+when they differ by at most two floating-point steps at the smaller distance. Never round values to report precision to
+choose a representative. For example, five values of 0.3 and five of 0.9 give an arithmetic
+mean of 0.6 and a lower representative of 0.3. Against a second duration with a constant
+0.5, ranking by the statistic selects the first duration and ranking by the representative
+selects the second.
+
 The [worked example and comparison export](../ryan-scripts/TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic)
 show a 60-minute critical duration by median and a 90-minute critical duration by adopted peak.
 Use the same validated cohorts and units when comparing rules. Store both scores, the source TP

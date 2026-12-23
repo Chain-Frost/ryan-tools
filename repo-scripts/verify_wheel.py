@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import configparser
 import hashlib
 import json
 import re
@@ -97,8 +98,8 @@ def _verify_source_files(
             raise ValueError(msg)
 
 
-def _verify_script_allowlist(archive: zipfile.ZipFile, names: set[str]) -> None:
-    """Require exact, byte-identical installed scripts from the reviewed manifest."""
+def _verify_script_allowlist(archive: zipfile.ZipFile, names: set[str]) -> dict[str, Path]:
+    """Verify staged scripts and return the source files of supported import targets."""
     manifest = PROJECT_ROOT / "ryan_library" / "resources" / "mcp" / "installed_scripts.json"
     raw_policy: object = json.loads(manifest.read_text(encoding="utf-8"))
     if not isinstance(raw_policy, dict):
@@ -138,6 +139,45 @@ def _verify_script_allowlist(archive: zipfile.ZipFile, names: set[str]) -> None:
             msg = f"Packaged script differs from repository source: {name}"
             raise ValueError(msg)
 
+    return _importable_script_sources(policy.get("importable_tuflow_files"), expected)
+
+
+def _importable_script_sources(raw_imports: object, installed: set[str]) -> dict[str, Path]:
+    """Map reviewed script paths to their separate installed import paths."""
+    imports = cast("list[object]", raw_imports) if isinstance(raw_imports, list) else []
+    if not imports or not all(isinstance(item, str) for item in imports) or len(imports) != len(set(imports)):
+        msg = "Invalid importable_tuflow_files in installed_scripts.json."
+        raise ValueError(msg)
+    importable: dict[str, Path] = {}
+    for relative in cast("list[str]", imports):
+        source = f"ryan-scripts/{relative}"
+        if source not in installed or not relative.startswith("TUFLOW-python/") or not relative.endswith(".py"):
+            msg = f"Importable TUFLOW script is outside the reviewed Python allowlist: {relative}"
+            raise ValueError(msg)
+        importable[relative.removeprefix("TUFLOW-python/")] = PROJECT_ROOT / source
+    return importable
+
+
+def _verify_python_files(archive: zipfile.ZipFile, names: set[str], importable_scripts: dict[str, Path]) -> None:
+    """Require the exact Python inventory and contents outside the verified script tree."""
+    expected = {
+        path.relative_to(PROJECT_ROOT).as_posix(): path
+        for package in ("ryan_library", "vendor")
+        for path in (PROJECT_ROOT / package).rglob("*.py")
+        if path.is_file()
+    }
+    expected.update(importable_scripts)
+    actual = {name for name in names if name.lower().endswith(".py") and not name.startswith("ryan-scripts/")}
+    if actual != expected.keys():
+        missing = sorted(expected.keys() - actual)
+        unexpected = sorted(actual - expected.keys())
+        msg = f"Wheel Python inventory mismatch: missing={missing}, unexpected={unexpected}"
+        raise ValueError(msg)
+    for name in sorted(expected):
+        if archive.read(name) != expected[name].read_bytes():
+            msg = f"Packaged Python module differs from repository source: {name}"
+            raise ValueError(msg)
+
 
 def _verify_external_dependencies(metadata: str, names: set[str]) -> None:
     """Check declared third-party requirements and separately published engines."""
@@ -167,6 +207,21 @@ def _verify_external_dependencies(metadata: str, names: set[str]) -> None:
             raise ValueError(msg)
 
 
+def _verify_tuflow_runner(archive: zipfile.ZipFile, names: set[str]) -> None:
+    """Require both supported installed runner entry paths."""
+    module = "model_management.run_tuflow_simulations"
+    entry_points = configparser.ConfigParser(interpolation=None)
+    entry_points.optionxform = lambda optionstr: optionstr
+    entry_points.read_string(archive.read(_single_name(names, ".dist-info/entry_points.txt")).decode("utf-8"))
+    if (
+        f"{module.replace('.', '/')}.py" not in names
+        or "model_management/__init__.py" not in names
+        or entry_points.get("console_scripts", "tuflow-runner", fallback=None) != f"{module}:cli"
+    ):
+        msg = "Wheel is missing the supported tuflow-runner console or module entry point."
+        raise ValueError(msg)
+
+
 def _verify_wheel(
     wheel: Path,
     *,
@@ -178,7 +233,11 @@ def _verify_wheel(
 ) -> None:
     """Verify metadata, licensing, bundled packages, typed markers and resources."""
     with zipfile.ZipFile(wheel) as archive:
-        names = set(archive.namelist())
+        members = archive.namelist()
+        names = set(members)
+        if len(names) != len(members):
+            msg = "Wheel contains duplicate archive members."
+            raise ValueError(msg)
         metadata_name = _single_name(names, ".dist-info/METADATA")
         license_name = _single_name(names, ".dist-info/licenses/LICENSE")
         metadata = archive.read(metadata_name).decode("utf-8")
@@ -240,27 +299,22 @@ def _verify_wheel(
             msg = f"Wheel contains development or generated inputs: {forbidden_members[:10]}"
             raise ValueError(msg)
 
-        # Ensure bundled Python helpers match the source checkout, not only
-        # static resources; the retained wheel must contain newly added modules.
-        for source_directory, archive_directory in (
-            (PROJECT_ROOT / "ryan_library" / "functions", "ryan_library/functions"),
-            (PROJECT_ROOT / "ryan_library" / "orchestrators", "ryan_library/orchestrators"),
-            (PROJECT_ROOT / "vendor", "vendor"),
-        ):
-            _verify_source_files(
-                archive,
-                names,
-                source_directory=source_directory,
-                archive_directory=archive_directory,
-                suffixes=("", ".py", ".md") if archive_directory == "vendor" else (".py",),
-            )
+        _verify_source_files(
+            archive,
+            names,
+            source_directory=PROJECT_ROOT / "vendor",
+            archive_directory="vendor",
+            suffixes=("", ".md"),
+        )
 
         for table in ("agrd05b_figure_3_17.csv", "rock_classes.csv"):
             member = f"ryan_library/functions/data/{table}"
             if member not in names or archive.read(member) != (PROJECT_ROOT / member).read_bytes():
                 msg = f"Missing or changed rock lookup table: {member}"
                 raise ValueError(msg)
-        _verify_script_allowlist(archive, names)
+        importable_scripts = _verify_script_allowlist(archive, names)
+        _verify_python_files(archive, names, importable_scripts)
+        _verify_tuflow_runner(archive, names)
 
         _verify_source_files(
             archive,

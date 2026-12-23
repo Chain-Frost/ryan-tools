@@ -1,8 +1,6 @@
 """Validate Ryan Tools interchange, preserve evidence and create unapproved comparison candidates."""
 
-import csv
 import hashlib
-import io
 import json
 import re
 from dataclasses import dataclass
@@ -12,6 +10,7 @@ from math import isfinite
 from pathlib import Path
 from typing import Protocol, cast
 
+from ...csv_safety import read_csv_structure
 from ...csv_safety import safe_cell as safe_cell  # noqa: PLC0414 - preserve the existing import
 from ...csv_safety import write_safe_csv as write_csv
 from ...file_publication import staged_new_output
@@ -93,23 +92,18 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def csv_rows(data: bytes, fields: tuple[str, ...], *, subset: bool = False) -> list[dict[str, str]]:
+def csv_rows(
+    data: bytes, fields: tuple[str, ...], *, subset: bool = False, source: str | Path = "RFFE input"
+) -> list[dict[str, str]]:
     """Read one byte snapshot, rejecting duplicate headers and ragged rows."""
-    reader = csv.DictReader(io.StringIO(data.decode("utf-8-sig"), newline=""), strict=True)
-    headers = reader.fieldnames or []
-    if len(headers) != len(set(headers)) or not set(fields) <= set(headers):
-        msg = f"Missing or duplicate headers; expected {fields}"
+    headers, rows = read_csv_structure(data, source=source)
+    if not set(fields) <= set(headers):
+        msg = f"{source}: missing CSV headers. Expected {fields}."
         raise ValueError(msg)
     if not subset and set(headers) != set(fields):
-        msg = f"Unexpected headers; expected {fields}"
+        msg = f"{source}: unexpected CSV headers. Expected {fields}."
         raise ValueError(msg)
-    rows: list[dict[str, str]] = []
-    for row in reader:
-        if None in row or any(v is None for v in row.values()):
-            msg = f"Wrong column count at line {reader.line_num}"
-            raise ValueError(msg)
-        rows.append({k: v.strip() for k, v in row.items()})
-    return rows
+    return [{key: value.strip() for key, value in row.items()} for _, row in rows]
 
 
 def safe_id(value: str) -> str:
@@ -184,9 +178,17 @@ def payload_digest(payload: dict[str, str]) -> str:
 
 def load_handoff(snapshots: dict[str, bytes]) -> tuple[dict[str, Request], dict[str, dict[str, str]]]:  # noqa: C901 - retain the benchmarked validation and calculation order
     """Cross-check effective input, PR #5 manifest and original geometry provenance."""
-    manifest = keyed(csv_rows(snapshots["rffe_request_manifest.csv"], MANIFEST_FIELDS), "catchment_id")
-    geometry = keyed(csv_rows(snapshots["catchments.csv"], GEOMETRY_FIELDS, subset=True), "catchment_id")
-    request_rows = keyed(csv_rows(snapshots["input_catchments.csv"], REQUEST_FIELDS), "Catchment")
+    manifest = keyed(
+        csv_rows(snapshots["rffe_request_manifest.csv"], MANIFEST_FIELDS, source="rffe_request_manifest.csv"),
+        "catchment_id",
+    )
+    geometry = keyed(
+        csv_rows(snapshots["catchments.csv"], GEOMETRY_FIELDS, subset=True, source="catchments.csv"),
+        "catchment_id",
+    )
+    request_rows = keyed(
+        csv_rows(snapshots["input_catchments.csv"], REQUEST_FIELDS, source="input_catchments.csv"), "Catchment"
+    )
     if not manifest or set(manifest) != set(geometry):
         msg = "Missing or mismatched manifest/geometry IDs"
         raise ValueError(msg)
@@ -264,8 +266,8 @@ def parse_events(rows: list[dict[str, str]], schema: dict[str, str]) -> list[Eve
     return ordered
 
 
-def read_schema(data: bytes) -> tuple[dict[str, str], tuple[str, ...]]:
-    rows = csv_rows(data, SCHEMA_FIELDS)
+def read_schema(data: bytes, *, source: str | Path = "response_schema.csv") -> tuple[dict[str, str], tuple[str, ...]]:
+    rows = csv_rows(data, SCHEMA_FIELDS, source=source)
     if len(rows) != 1:
         msg = "Exactly one response schema row required"
         raise ValueError(msg)
@@ -437,7 +439,10 @@ def run_review(handoff: Path, capture: Path, output: Path, *, replay_raw: bool =
         if path.is_file():
             evidence[f"capture/{name}"] = path.read_bytes()
     receipts = (
-        keyed(csv_rows(evidence["capture/capture_receipts.csv"], RECEIPT_FIELDS), "catchment_id")
+        keyed(
+            csv_rows(evidence["capture/capture_receipts.csv"], RECEIPT_FIELDS, source=capture / "capture_receipts.csv"),
+            "catchment_id",
+        )
         if "capture/capture_receipts.csv" in evidence
         else {}
     )
@@ -454,15 +459,15 @@ def run_review(handoff: Path, capture: Path, output: Path, *, replay_raw: bool =
         if schema_data is None:
             msg = "Response schema mapping absent"
             raise ValueError(msg)
-        schema, headers = read_schema(schema_data)
+        schema, headers = read_schema(schema_data, source=capture / "response_schema.csv")
         if native is not None:
-            for row in csv_rows(native, headers):
+            for row in csv_rows(native, headers, source=capture / "rffe_results.csv"):
                 key = row[schema["id_column"]]
                 if key not in requests:
                     msg = "Native results contain unknown catchment ID"
                     raise ValueError(msg)
                 grouped[key].append(row)
-    except (ValueError, csv.Error) as exc:
+    except ValueError as exc:
         schema_error = str(exc)
 
     statuses: list[dict[str, object]] = []
