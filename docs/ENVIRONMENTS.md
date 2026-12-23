@@ -395,7 +395,9 @@ Python 3.11–3.15 is the supported runtime target; Python 3.14 remains preferre
 The routine hosted test matrix runs Python 3.11 for ordinary PRs, and Python 3.11 and 3.15 on changes to the main
 CI workflow and on every main push. Manual Python CI dispatch defaults to the endpoints; select `all_versions`
 to test all supported minor versions (3.11–3.15). Dependency-related PRs also run the focused Windows Python 3.15
-dependency workflow. The pandas 2.3.3 compatibility regression runs on the compatible older lanes, not on 3.15,
+dependency workflow. On ordinary PRs that touch PO measurement caching, its reader, shared publication or
+file identity, the Windows routing job also runs the focused PO cache suite on 3.15. The full endpoints
+already cover it on main and workflow changes. The pandas 2.3.3 compatibility regression runs on the compatible older lanes, not on 3.15,
 because that release has no 3.15 wheel. The required Hosted tests aggregate fails if any matrix lane or its MCP
 contracts fail. The release builder uses Python 3.15; publication controls are unchanged. Native application
 qualification remains separate.
