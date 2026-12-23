@@ -320,7 +320,10 @@ application-specific GDAL workflow is supported. Historical independent-workflow
 
 [`tuflow-input-validation.yml`](../.github/workflows/tuflow-input-validation.yml) keeps its targeted PR paths and
 manual trigger. The full 161-TCF regression starts only after the public-API and incompatible-parser rejection
-checks pass. Each dependency profile has a distinct pip-cache hash; lightweight jobs cannot freeze the native GIS
+checks pass. The jobs import the checkout directly. They install the approved parser together with the
+Windows h5py requirements from project metadata. The native job also checks that GDAL and h5py import
+in the same process. Python CI exercises installed and editable Ryan Tools packages separately.
+Each dependency profile has a distinct pip-cache hash; lightweight jobs cannot freeze the native GIS
 profile's cache before its wheels are downloaded. Superseded PR runs are cancelled. All model reports remain
 available, with seven-day artifact retention; this exhaustive regression does not stop at the first finding.
 
