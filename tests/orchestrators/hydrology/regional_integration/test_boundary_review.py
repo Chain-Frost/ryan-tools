@@ -1,13 +1,15 @@
 """Read-only candidate GIS evidence, without synthetic engineering approvals."""
 
 import json
+from contextlib import AbstractContextManager
+from importlib import import_module
 from pathlib import Path
+from typing import Protocol, cast
 
-import fiona
 import openpyxl
 import pytest
 from pyproj import Transformer
-from shapely.geometry import box, mapping
+from shapely.geometry import Polygon, box, mapping
 from shapely.ops import transform
 
 from ryan_library.orchestrators.hydrology.regional_boundary_review import (
@@ -18,6 +20,7 @@ from ryan_library.orchestrators.hydrology.regional_boundary_review import (
 from ryan_library.orchestrators.hydrology.regional_hydrology_workflow import (
     ReviewedInput,
     digest,
+    object_value,
     run_project,
 )
 
@@ -33,17 +36,30 @@ def _file(path: Path) -> ReviewedInput:
     return ReviewedInput(path, digest(path), "Synthetic test only")
 
 
-def _write(path: Path, layer: str, geometries: list[tuple[str, object]], crs: str = "EPSG:9473") -> None:
-    with fiona.open(
-        path,
-        mode="w",
-        driver="GPKG",
-        layer=layer,
-        crs=crs,
-        schema={"geometry": "Polygon", "properties": {"catchment_id": "str", "custom": "str"}},
-    ) as dataset:
+class _FixtureWriter(Protocol):
+    def write(self, record: dict[str, object]) -> None: ...
+
+
+def _write(path: Path, layer: str, geometries: list[tuple[str, Polygon]], crs: str = "EPSG:9473") -> None:
+    fiona = import_module("fiona")
+    writer = cast(
+        AbstractContextManager[_FixtureWriter],
+        fiona.open(
+            path,
+            mode="w",
+            driver="GPKG",
+            layer=layer,
+            crs=crs,
+            schema={"geometry": "Polygon", "properties": {"catchment_id": "str", "custom": "str"}},
+        ),
+    )
+    with writer as dataset:
         for cid, polygon in geometries:
             dataset.write({"geometry": mapping(polygon), "properties": {"catchment_id": cid, "custom": "keep me"}})
+
+
+def _sites(audit: dict[str, object]) -> dict[str, list[dict[str, object]]]:
+    return cast(dict[str, list[dict[str, object]]], object_value(audit["sites"]))
 
 
 def _fixture(tmp_path: Path) -> tuple[Path, Path]:
@@ -95,7 +111,7 @@ def test_candidate_overlap_and_holds(tmp_path: Path) -> None:
     audit = review_boundaries(
         _file(catalogue), _file(polygons), {"inside", "cross", "touch", "near", "outside", "held"}, {"held"}
     )
-    sites = audit["sites"]
+    sites = _sites(audit)
     for cid, state, overlap in [
         ("inside", "covers", 100),
         ("cross", "crosses", 50),
@@ -107,7 +123,7 @@ def test_candidate_overlap_and_holds(tmp_path: Path) -> None:
         assert row["relation"] == state
         assert row["overlap_percent"] == pytest.approx(overlap)
         assert row["status"] == "reviewed_candidate_not_approved"
-        assert row["attributes"]["custom"] == "keep me"
+        assert object_value(row["attributes"])["custom"] == "keep me"
     assert sites["held"] == []
     assert sites["inside"][0]["comparison_role"] == "covered_near_edge"
     assert sites["cross"][0]["comparison_role"] == "boundary_crossing"
@@ -150,9 +166,10 @@ def test_zone51_and_geographic_reproject(tmp_path: Path, crs: str) -> None:
     t = Transformer.from_crs("EPSG:9473", crs, always_xy=True)
     geom = transform(t.transform, box(point.x - 50, point.y - 50, point.x + 50, point.y + 50))
     polygons.unlink()
+    assert isinstance(geom, Polygon)
     _write(polygons, "catchments", [("inside", geom)], crs)
     audit = review_boundaries(_file(catalogue), _file(polygons), {"inside"}, set())
-    assert audit["sites"]["inside"][0]["overlap_percent"] == pytest.approx(100)
+    assert _sites(audit)["inside"][0]["overlap_percent"] == pytest.approx(100)
     assert audit["catchment_crs"] == crs
 
 
@@ -192,7 +209,11 @@ def test_candidate_report_integration(tmp_path: Path, monkeypatch: pytest.Monkey
         regional_boundary_catalogue=_pin(catalogue),
     )
     config.write_text(json.dumps(raw))
-    monkeypatch.setattr(workflow, "check_geometry", lambda *_: None)
+
+    def mocked_geometry_replay(*_paths: Path) -> None:
+        pass
+
+    monkeypatch.setattr(workflow, "check_geometry", mocked_geometry_replay)
     output = run_project(config)
     assert (output / "regional_boundary_audit.json").is_file()
     with (output / "excel" / "regional_hydrology_consolidated.xlsx").open("rb") as stream:
@@ -230,15 +251,15 @@ def test_two_adjacent_regions(tmp_path: Path) -> None:
         ],
     )
     audit = review_boundaries(_file(catalogue), _file(polygons), {"cross", "near"}, set())
-    assert [r["comparison_role"] for r in audit["sites"]["cross"]] == ["boundary_crossing"] * 2
-    assert [r["overlap_percent"] for r in audit["sites"]["cross"]] == pytest.approx([50, 50])
-    assert [r["comparison_role"] for r in audit["sites"]["near"]] == ["covered_near_edge", "nearby_comparison"]
-    assert audit["sites"]["near"][1]["distance_to_region_km"] == pytest.approx(0.05)
+    assert [r["comparison_role"] for r in _sites(audit)["cross"]] == ["boundary_crossing"] * 2
+    assert [r["overlap_percent"] for r in _sites(audit)["cross"]] == pytest.approx([50, 50])
+    assert [r["comparison_role"] for r in _sites(audit)["near"]] == ["covered_near_edge", "nearby_comparison"]
+    assert _sites(audit)["near"][1]["distance_to_region_km"] == pytest.approx(0.05)
     raw["nearby_km"] = 0
     catalogue.write_text(json.dumps(raw))
     audit = review_boundaries(_file(catalogue), _file(polygons), {"cross", "near"}, set())
-    assert audit["sites"]["near"][1]["comparison_role"] == "outside_search_radius"
-    assert [r["comparison_role"] for r in audit["sites"]["cross"]] == ["boundary_crossing"] * 2
+    assert _sites(audit)["near"][1]["comparison_role"] == "outside_search_radius"
+    assert [r["comparison_role"] for r in _sites(audit)["cross"]] == ["boundary_crossing"] * 2
 
 
 @pytest.mark.parametrize("invalid", [-1, True, "10", float("inf")])

@@ -247,3 +247,27 @@ repository checker. Require full hosted CI on the reconciled head, maintainer
 review, native Excel/Windows/share checks and independent approved geographic,
 rainfall and catchment evidence. Keep PR #456 in draft; no release or design
 adoption is authorised.
+
+### 2026-12-23 — PR #456 strict typing follow-up
+
+[Hosted run 51205289188](https://github.com/Chain-Frost/ryan-tools/actions/runs/51205289188)
+passed eight jobs (including preflight, packaging and runtime suites); the
+Windows Python 3.14 Policy job reported 25 errors in the candidate boundary
+orchestrator and its tests. Remove wheel-dependent Fiona ignore comments by
+using the existing read-only vector protocol at the external API boundary.
+Give the fixture writer, polygon fixtures, audit assertions and mocked
+geometry replay explicit types. Do not weaken Pyright policy, remove tests,
+change calculation logic or activate candidate geography.
+
+Linux Python 3.12 source-only validation: Pyright 1.1.414 reports zero errors
+and warnings on both changed Python files; Ruff lint and format pass.
+All 38 regional integration tests pass with the unrelated global test-data
+submodule gate omitted (`--noconftest`); retain the existing Shapely
+deprecation warnings. No-bump wheel build and canonical verification pass
+on the reconstructed checkout. This is not native Windows or Excel acceptance.
+
+Incorporate main `47196ce5e72f3d2d4663d2212405484d6f913ea4` without
+force-pushing; preserve the independent PO cache changes and both work-register
+entries. Require the exact new head's hosted Policy and runtime results before
+declaring CI resolved. Keep the PR in draft; all engineering and workstation
+acceptance gates remain open.

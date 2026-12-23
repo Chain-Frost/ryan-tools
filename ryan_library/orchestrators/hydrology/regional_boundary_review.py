@@ -7,11 +7,11 @@ Approved method selection continues through the existing reviewed selection cont
 from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from importlib import import_module
 from math import isfinite
 from pathlib import Path
 from typing import Any, Protocol, cast
 
-import fiona  # pyright: ignore[reportMissingTypeStubs]
 from pyproj import CRS, Transformer
 from shapely.geometry import MultiPolygon, Polygon, shape
 from shapely.ops import transform
@@ -49,8 +49,9 @@ class _VectorSource(Protocol):
 
 
 def _open_vector(path: Path, layer: str) -> AbstractContextManager[_VectorSource]:
-    # Fiona provides the supported driver and model; its Python API lacks type stubs.
-    return cast(AbstractContextManager[_VectorSource], fiona.open(path, layer=layer, mode="r"))  # pyright: ignore[reportUnknownMemberType]
+    # Fiona's typing varies by wheel; keep the external API behind our read-only protocol.
+    fiona = import_module("fiona")
+    return cast(AbstractContextManager[_VectorSource], fiona.open(path, layer=layer, mode="r"))
 
 
 @dataclass(frozen=True)

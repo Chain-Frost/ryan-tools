@@ -6,6 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 from math import copysign, isnan
 from pathlib import Path
 from threading import Barrier
+from types import SimpleNamespace
+from typing import cast
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -200,3 +202,47 @@ def test_independent_processes_publish_one_measurement(source: Path, tmp_path: P
     assert verified.records["Z, first"][0] == -2.5
     assert list(folder.iterdir()) == [folder / f"{verified.key}.parquet"]
     assert source.read_text(encoding="utf-8") == PO
+
+
+@pytest.mark.parametrize("change", ["different_ctime", "replaced", "changed_during_read"])
+@pytest.mark.parametrize("target", ["csv", "parquet"])
+def test_path_and_handle_observations(
+    source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str, change: str
+) -> None:
+    """Different timestamp origins are harmless. Identity and within-handle changes still matter."""
+    folder = tmp_path / "cache"
+    assert cache.read_cached_po_measurement(source, "Flow", cache_dir=folder).status == "populated"
+    (entry,) = folder.iterdir()
+    identity = (entry if target == "parquet" else source).stat()
+    original = os.fstat
+    calls = 0
+
+    def handle_metadata(fd: int) -> os.stat_result:
+        nonlocal calls
+        value = original(fd)
+        if not os.path.samestat(value, identity):
+            return value
+        calls += 1
+        return cast(
+            os.stat_result,
+            SimpleNamespace(
+                st_dev=value.st_dev,
+                st_ino=value.st_ino + int(change == "replaced"),
+                st_size=value.st_size,
+                st_mtime_ns=value.st_mtime_ns,
+                st_ctime_ns=value.st_ctime_ns + 1_000_000_000 + (calls if change == "changed_during_read" else 0),
+            ),
+        )
+
+    monkeypatch.setattr(os, "fstat", handle_metadata)
+    if change == "different_ctime":
+        hit = cache.read_cached_po_measurement(source, "Flow", cache_dir=folder, cache_mode="readonly")
+        assert hit.status == "hit"
+        assert hit.records["Z, first"][0] == -2.5
+        assert calls >= 2
+    else:
+        with pytest.raises(ValueError, match="Cannot verify"):
+            cache.read_cached_po_measurement(source, "Flow", cache_dir=folder, cache_mode="readonly")
+        bypass = cache.read_cached_po_measurement(source, "Flow", cache_dir=folder)
+        assert bypass.reason == ("source_changed" if target == "csv" else "invalid_cache_entry")
+        assert bypass.records["Z, first"][0] == -2.5
