@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, replace
 from importlib import import_module
-from itertools import groupby
+from itertools import chain, groupby
 from math import isfinite, sqrt
 from pathlib import Path
 from typing import Any, cast
@@ -17,6 +17,7 @@ from ...functions.hydrology.regional_flow_reporting.dictionary import dictionary
 from ...functions.hydrology.regional_flow_reporting.excel import dependencies, literal, put, same
 from ...functions.hydrology.regional_flow_reporting.report import Cell, Sheet
 from ...functions.hydrology.regional_methods import Inputs, method_catalogue, method_info
+from ...functions.workbook_verification import verify_saved_rows
 from .regional_batch import AnnualPoint, BatchRow, BatchSite
 
 Point = tuple[str, str, float, float]
@@ -292,12 +293,13 @@ def _verify_tables(path: Path, sheets: tuple[Sheet, ...]) -> None:
     book = dependencies().load_workbook(path, read_only=True, data_only=False)
     try:
         for sheet in sheets:
-            records = (sheet.columns, *sheet.rows)
-            for row, expected in zip(book[sheet.name].iter_rows(), records, strict=True):
-                for cell, value in zip(row, expected, strict=True):
-                    if cell.data_type in ("f", "e") or not same(cell.value, value):
-                        msg = f"Saved cell differs from comparison records in {sheet.name}"
-                        raise ValueError(msg)
+            records = chain([sheet.columns], sheet.rows)
+            verify_saved_rows(
+                book[sheet.name].iter_rows(),
+                records,
+                matches=lambda actual, expected: same(cast(Cell, actual), expected),
+                mismatch=f"Saved cell differs from comparison records in {sheet.name}",
+            )
     finally:
         book.close()
 

@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from math import isfinite, sqrt
 
+from .regional_schema import geometry_hold_evidence
+
 SLOPE = "GF-L12-S"
 NO_SLOPE = "GF-L12-N"
 SAMPLE = {
@@ -57,7 +59,12 @@ def screen(review: Review, method: str, ari_years: int) -> Record:  # noqa: C901
         reasons.append("UNSUPPORTED_EVENT")
     if not reasons:
         equation = (32 if method == SLOPE else 38) + ARIS.index(ari_years)
-    if not review.catchment_id.strip() or not review.geometry_reference.strip() or review.geometry_held:
+    if (
+        not review.catchment_id.strip()
+        or not review.geometry_reference.strip()
+        or review.geometry_held
+        or geometry_hold_evidence(review.geometry_reference, review.slope_reference) is not None
+    ):
         reasons.append("GEOMETRY_HELD")
     if review.physical_class != "representative_incised_channel" or not review.physical_reference.strip():
         reasons.append("PHYSICAL_REVIEW")

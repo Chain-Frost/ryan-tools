@@ -8,6 +8,29 @@
 | Next review | 2027-01-05 |
 | Next action | Track remaining engineering evidence in #406, workflow adoption and performance measurements in #518, and PDF destination handling in #517. |
 
+## Report checks, 2026-12-23
+
+The work references below follow the RT24–RT26 engineering review. The parallel
+[peak and input review](https://github.com/Chain-Frost/ryan-tools/pull/528)
+uses separate numbering. Its shared selection, TP membership and single-sort
+implementation covers RT24-B, RT25-C and RT26-A here.
+
+- RT24-B and RT25-C. Keep lower and upper choices distinct at adjacent numeric
+  midpoints. Resolve missing text TP labels from numeric IDs. Retain source
+  paths when basenames coincide. Report the discharge source on culvert peaks,
+  preserving independent maxima from other files in the same run.
+
+- RT24-C. Validate RORB thresholds at both entry points, calculate before
+  writing and stage the four raw outputs together. Preserve index-free gzip
+  Parquet. Existing files are protected against same-minute and concurrent
+  publication. A late publication error identifies any files already published.
+- RT25-B. Store imported text literally in peak, PO stability and closure
+  workbooks. Preserve Parquet and automatic fallback. Record common POMM
+  coverage assumptions across policies. The engineering review, culvert
+  audit, regional comparison and peak writers share streaming saved-cell checks.
+  Each report retains its own tolerances and layout checks. Continue native
+  workbook and project review under #406 and workflow adoption under #518.
+
 ## Delivered interfaces and review boundaries
 
 - RT17-A/B and RT18-E. [Report workflows](https://github.com/Chain-Frost/ryan-tools/pull/516)

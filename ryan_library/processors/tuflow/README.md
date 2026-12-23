@@ -189,6 +189,10 @@ Choose a combination method that matches the configured `processingParts.datafor
 | `POMM` | `pomm_combine()` | Concatenates processed POMM tables without additional grouping. |
 | Any | `combine_raw()` | Concatenates every non-empty processed DataFrame without specialist grouping. |
 
+Culvert peak reports use `combine_1d_maximums(keep_discharge_source=True)`
+to retain the file and path supplying maximum Q for each run and channel.
+The default omits these paths. Other fields keep their independent maxima.
+
 `combine_1d_timeseries()` and `combine_1d_maximums()` automatically align truncated channel labels found in EOF
 reports with full IDs from matching non-EOF results before combining. Call `align_eof_channel_ids()` explicitly when
 the aligned IDs are also required in a raw export prepared before those combination methods.

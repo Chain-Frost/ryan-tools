@@ -2,6 +2,7 @@
 
 from collections import Counter
 from collections.abc import Sequence
+from itertools import repeat
 from re import fullmatch
 
 import pandas as pd
@@ -9,15 +10,20 @@ import pandas as pd
 from ...classes.tuflow_string_classes import TuflowStringParser
 
 
-def tp_identity(value: object) -> str | None:
-    """Normalize standard TP labels and retain custom event identifiers."""
+def tp_identity(value: object, fallback: object = None) -> str | None:
+    """Normalize standard TP labels, preserving custom IDs before any numeric fallback."""
     text = str(value).strip()
     if text.casefold() in {"", "none", "nan", "<na>", "nat"}:
-        return None
+        return tp_identity(fallback) if fallback is not None else None
     if fullmatch(r"(?:[Tt][Pp]\s*)?[0-9]{1,2}(?:\.0+)?", text):
         return TuflowStringParser.normalize_tp_label(text)
     # A project may use its own event IDs. Never extract arbitrary embedded digits.
     return text
+
+
+def tp_row_identity(row: pd.Series) -> str | None:
+    """Read the identity from the same source row as the selected peak."""
+    return tp_identity(row.get("tp_text"), row.get("tp_numeric"))
 
 
 def tp_schedule(expected_tps: Sequence[str] | None) -> frozenset[str] | None:
@@ -33,9 +39,11 @@ def tp_schedule(expected_tps: Sequence[str] | None) -> frozenset[str] | None:
 
 def tp_membership(group: pd.DataFrame, plan: frozenset[str] | None) -> dict[str, object]:
     """Report missing evidence, duplicates and plan discrepancies before filtering."""
-    field = "tp_text" if "tp_text" in group else "tp_numeric"
-    values = group[field].tolist() if field in group else []
-    counts = Counter(label for value in values if (label := tp_identity(value)))
+    text = group.get("tp_text", repeat(None, len(group)))
+    numeric = group.get("tp_numeric", repeat(None, len(group)))
+    counts = Counter(
+        label for raw, fallback in zip(text, numeric, strict=True) if (label := tp_identity(raw, fallback))
+    )
     absent = len(group) - counts.total()
     warnings: list[str] = []
     if absent:

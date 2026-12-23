@@ -1,5 +1,7 @@
 """Engineering statistics, actual event identity and duration-ranking contracts."""
 
+from math import inf, nextafter
+
 import pytest
 
 from ryan_library.functions.ensemble_statistics import Representative, Statistic, summarise_ensemble
@@ -94,3 +96,23 @@ def test_directional_selection_on_constant_fractional_values() -> None:
     assert result.exclude_zeroes
     assert result.missing == "reject"
     assert result.expected_count == 3
+
+
+@pytest.mark.parametrize("statistic", ["mean", "median"])
+@pytest.mark.parametrize("low", [1.0, nextafter(1.0, inf), -1.0])
+def test_midpoint_rounding_onto_a_sample_keeps_both_directions(statistic: Statistic, low: float) -> None:
+    high = nextafter(low, inf)
+    assert summarise_ensemble([high, low], statistic=statistic, representative="nearest_lower").index == 1
+    assert summarise_ensemble([high, low], statistic=statistic, representative="nearest_upper").index == 0
+    with pytest.raises(ValueError, match="Multiple nearest"):
+        summarise_ensemble([high, low], statistic=statistic, representative="nearest")
+
+
+@pytest.mark.parametrize("rule", ["nearest_lower", "nearest_upper"])
+def test_exact_hits_and_unequal_populations_across_adjacent_samples(rule: Representative) -> None:
+    middle = nextafter(1.0, inf)
+    high = nextafter(middle, inf)
+    assert summarise_ensemble([high, 1.0, middle], statistic="mean", representative=rule).index == 2
+    assert summarise_ensemble([1.0, middle, middle], statistic="mean", representative=rule).index == 1
+    assert summarise_ensemble([middle, 1.0, 1.0], statistic="mean", representative=rule).index == 1
+    assert summarise_ensemble([0.1, 0.2, 0.3], statistic="mean", representative=rule).index == 1

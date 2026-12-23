@@ -16,7 +16,16 @@ from .peak_comparison import PeakSelectionResult, validate_selections
 from .peak_membership import attach_tp_coverage, tp_membership, tp_schedule
 
 ADOPTED_SOURCE_COLUMNS: tuple[str, ...] = ("Q", "V", "DS_h", "US_h")
-ADOPTED_CONTEXT_COLUMNS: tuple[str, ...] = ("tp_text", "internalName")
+ADOPTED_CONTEXT_COLUMNS: tuple[str, ...] = (
+    "tp_text",
+    "internalName",
+    "file",
+    "path",
+    "rel_path",
+    "directory_path",
+    "discharge_file",
+    "discharge_path",
+)
 EXCLUDED_MEAN_NUMERIC_COLUMNS: frozenset[str] = frozenset({"tp_numeric"})
 
 

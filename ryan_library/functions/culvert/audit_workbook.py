@@ -3,6 +3,7 @@
 import hashlib
 import json
 from collections.abc import Iterator, Sequence
+from itertools import chain
 from math import isclose
 from pathlib import Path
 from typing import cast
@@ -11,6 +12,7 @@ import pandas as pd
 from openpyxl import load_workbook
 
 from ..excel_export import DATA_DICTIONARY_SHEET_NAME, ExcelExporter, WorkbookOptions
+from ..workbook_verification import verify_saved_rows
 from .run_manifest import WORKFLOW_OUTPUTS, verified_run_manifest
 
 
@@ -79,12 +81,13 @@ def _verify_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> None:
             msg = "Audit workbook sheet names differ from the source tables."
             raise ValueError(msg)
         for name, frame in sheets.items():
-            records = (tuple(frame.columns), *frame.itertuples(index=False, name=None))
-            for row, expected in zip(book[name].iter_rows(), records, strict=True):
-                for cell, value in zip(row, expected, strict=True):
-                    if cell.data_type in {"f", "e"} or not _same_cell(cell.value, value):
-                        msg = f"Saved audit cell differs from the source record in {name}."
-                        raise ValueError(msg)
+            records = chain([tuple(frame.columns)], frame.itertuples(index=False, name=None))
+            verify_saved_rows(
+                book[name].iter_rows(),
+                records,
+                matches=_same_cell,
+                mismatch=f"Saved audit cell differs from the source record in {name}.",
+            )
     finally:
         book.close()
 

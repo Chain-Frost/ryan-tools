@@ -5,10 +5,23 @@
 | Status | Active |
 | Owner | Unassigned |
 | Created | 2026-12-19 |
-| Updated | 2026-12-20 |
+| Updated | 2026-12-23 |
 | Next review | 2027-01-02 |
 | Baseline | Ryan Tools main 46cf27f5, improvement-opportunities fd5678b9, hydrology-datapack 9a2e2f97 |
 | Tracking | [#406](https://github.com/Chain-Frost/ryan-tools/issues/406) |
+
+## Regional inputs and batch comparisons, 2026-12-23
+
+- RT25-A. Interpret legacy engineering holds consistently for catchment, slope,
+  method, comparison and project inputs. A populated held row remains held.
+  Check valid shared geometry for conflicts. Invalid length blocks Pilbara
+  2000 and retains the direct Pilbara 2006 warning and result.
+- RT26-B. Reuse Pilbara series within a single site, method and geographic
+  context. The 100-site synthetic regression compares every row with the
+  single-event API. It expects 200 series calls, 1,194 results and six local
+  failures. Keep event-specific Kimberley rainfall separate.
+- Continue independent method evidence under #406. The consolidated project
+  workbook in #456 has a separate review.
 
 ## Outcome and scope
 

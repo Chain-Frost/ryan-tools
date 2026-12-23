@@ -21,7 +21,7 @@ from ..excel_export import (
     build_data_dictionary,
 )
 from ..versioning import get_tools_version
-from .peak_comparison import peak_workbook_options, write_peak_comparison
+from .peak_comparison import coverage_metadata, peak_workbook_options, write_peak_comparison
 from .pomm_statistics import (
     STANDARD_DURATIONS_MINUTES,
     compare_pomm_peaks,
@@ -146,14 +146,14 @@ def _build_metadata_rows(
     if include_pomm:
         metadata["POMM rows"] = str(len(aggregated_df))
 
-    metadata.update(aep_max.attrs.get("coverage_settings", {}))
+    metadata.update(coverage_metadata(aep_max))
     if statistic is not None:
         metadata["Population"] = (
             "Finite AbsMax observations contribute, including zeroes. "
             "Missing or nonfinite observations are excluded and counted separately."
         )
         metadata["Representative value ties"] = (
-            "Equal values are ordered by TP number, TP label, run name and file where available. "
+            "Equal values are ordered by TP number, TP label, run name and file, then available source paths. "
             "Identical keys preserve input order."
         )
         if statistic == "mean":
@@ -181,8 +181,7 @@ def _build_metadata_rows(
             metadata["Duration statistic"] = f"{rank.capitalize()} finite AbsMax ({position} when ten TPs contribute)."
             metadata["Representative event"] = f"The actual TP at the {rank} rank. Its AbsMax is MedianAbsMax."
             metadata["Critical duration ranking"] = (
-                "Maximum MedianAbsMax across durations. Equal maxima follow available TP and source keys, "
-                "then duration summary order."
+                "Maximum MedianAbsMax across durations. Equal maxima keep the first duration summary row."
             )
 
     if "directory_path" in aggregated_df.columns:

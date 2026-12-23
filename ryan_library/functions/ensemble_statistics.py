@@ -4,7 +4,7 @@ Callers own cohort identity, units, clock checks and source order. Indices alway
 refer to the original input, even after filtering and stable sorting.
 """
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
@@ -142,6 +142,28 @@ def representative_position(ordered: list[float], target: float, rule: Represent
     return _nearest_position(ordered, target, rule)
 
 
+def _rounded_mean_match(ordered: list[float], index: int, rule: Representative) -> tuple[int, bool]:
+    """Resolve a mean that rounded onto one of two very close contributors."""
+    target = ordered[index]
+    after = bisect_right(ordered, target, lo=index)
+    # Only a neighbour within two rounding steps can compete with this hit.
+    close_below = index > 0 and target - ordered[index - 1] <= 2 * ulp(target)
+    close_above = after < len(ordered) and ordered[after] - target <= 2 * ulp(target)
+    if not (close_below or close_above):
+        return index, False
+    offset = fsum(term for value in ordered for term in (value, -target))
+    if not ((offset < 0 and close_below) or (offset > 0 and close_above)):
+        return index, False
+    neighbour = after if offset > 0 else index - 1
+    # Compare twice the displacement with one full step in the same units.
+    # Dividing by the population first can round away a half-step.
+    displacement = 2 * abs(offset)
+    step = len(ordered) * abs(ordered[neighbour] - target)
+    tied = displacement == step
+    preferred = "nearest_upper" if offset > 0 else "nearest_lower"
+    return (neighbour if displacement > step or (tied and rule == preferred) else index), tied
+
+
 def _nearest_position(
     ordered: list[float], target: float, rule: Representative, *, arithmetic_mean: bool = False
 ) -> int:
@@ -149,7 +171,9 @@ def _nearest_position(
     upper = bisect_left(ordered, target)
     chosen = upper
     tied = False
-    if upper and ordered[upper] != target:
+    if arithmetic_mean and ordered[upper] == target:
+        chosen, tied = _rounded_mean_match(ordered, upper, rule)
+    elif upper and ordered[upper] != target:
         left = target - ordered[upper - 1]
         right = ordered[upper] - target
         # Near a midpoint, recover the mean residual without subtracting two
@@ -259,6 +283,9 @@ def _summarise_ordered(
     value = min(ordered[-1], max(ordered[0], value))
     # The conventional median is exactly halfway between its neighbours.
     # Subtracting a rounded midpoint can spuriously break a tie (e.g. 0.1 and 0.2).
+    if statistic == "median" and representative == "nearest" and len(ordered) % 2 == 0:
+        msg = "Multiple nearest observations. Specify a tie policy"
+        raise ValueError(msg)
     if statistic == "median" and representative in ("nearest_lower", "nearest_upper"):
         rank = (len(ordered) - 1) // 2 if representative == "nearest_lower" else len(ordered) // 2
         position = bisect_left(ordered, ordered[rank])

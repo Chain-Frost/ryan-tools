@@ -22,7 +22,16 @@ from ..pandas.median_calc import (
     summarise_duration_statistics,
 )
 from .peak_comparison import PeakSelectionResult, validate_selections
-from .peak_membership import attach_tp_coverage, tp_duration_warnings, tp_identity, tp_membership, tp_schedule
+from .peak_membership import (
+    attach_tp_coverage,
+    tp_duration_warnings,
+    tp_identity,
+    tp_membership,
+    tp_row_identity,
+    tp_schedule,
+)
+
+_SOURCE_PATH_COLUMNS = ("file", "path", "rel_path", "directory_path")
 
 # ARR storm-duration sequence in minutes; see the TUFLOW scripts README for provenance.
 STANDARD_DURATIONS_MINUTES: tuple[int, ...] = (
@@ -63,13 +72,17 @@ def _duration_minutes(value: object) -> float:
     return minutes if isfinite(minutes) and minutes > 0 else float("nan")
 
 
-def _mean_coverage_findings(  # noqa: C901 - preserve the existing grouped calculation
-    duration_rows: DataFrame,
-    peak_rows: DataFrame,
-    standard_durations: Sequence[int],
-    expected_tp_count: int,
-) -> DataFrame:
-    """Attach coverage findings using every duration in the same report group."""
+def _record_tp_plan(table: DataFrame, plan: frozenset[str] | None) -> None:
+    """Retain the reviewed identities when a duration table is passed to a later summary."""
+    if plan is not None:
+        table.attrs["expected_tp_count"] = len(plan)
+        table.attrs["expected_tps"] = ", ".join(sorted(plan))
+
+
+def _coverage_settings(
+    standard_durations: Sequence[int], expected_tp_count: int, plan: str | None
+) -> tuple[list[int], dict[str, str]]:
+    """Use the same recorded assumptions even if no duration has a usable peak."""
     if type(expected_tp_count) is not int or expected_tp_count < 1:
         msg = "expected_tp_count must be a positive integer, for example 10."
         raise ValueError(msg)
@@ -77,6 +90,23 @@ def _mean_coverage_findings(  # noqa: C901 - preserve the existing grouped calcu
         msg = "standard_durations must contain positive integer minutes, for example (30, 60, 90)."
         raise ValueError(msg)
     standards = sorted(set(standard_durations))
+    settings = {
+        "Expected storms per duration": str(expected_tp_count),
+        "Standard duration schedule (minutes)": ", ".join(map(str, standards)),
+        "Duration coverage rule": "Check missing standard durations strictly between each group's sampled bounds.",
+    }
+    if plan is not None:
+        settings["Expected temporal patterns"] = plan
+    return standards, settings
+
+
+def _mean_coverage_findings(  # noqa: C901 - preserve the existing grouped calculation
+    duration_rows: DataFrame,
+    peak_rows: DataFrame,
+    standards: Sequence[int],
+    expected_tp_count: int,
+) -> DataFrame:
+    """Attach coverage findings using every duration in the same report group."""
     keys = ["aep_text", "Location", "Type", "trim_runcode"]
     findings: list[dict[str, Any]] = []
     for key, group in duration_rows.groupby(keys, observed=True, dropna=False):
@@ -155,11 +185,6 @@ def _mean_coverage_findings(  # noqa: C901 - preserve the existing grouped calcu
     ]
     has_warnings = (result[warning_columns] != "").any(axis=1)
     result["findings_status"] = has_warnings.map({True: "WARNING", False: "OK"})
-    result.attrs["coverage_settings"] = {
-        "Expected storms per duration": str(expected_tp_count),
-        "Standard duration schedule (minutes)": ", ".join(map(str, standards)),
-        "Duration coverage rule": "Check missing standard durations strictly between each group's sampled bounds.",
-    }
     return result
 
 
@@ -324,6 +349,7 @@ def find_aep_dur_median(  # noqa: C901 - preserve the existing grouped calculati
                 dur_col="duration_text",
                 median_rank=median_rank,
                 mean_representative=mean_representative,
+                tp_value=tp_row_identity,
             )
             row: dict[str, Any] = {
                 "aep_text": grp["aep_text"].iloc[0],
@@ -346,8 +372,9 @@ def find_aep_dur_median(  # noqa: C901 - preserve the existing grouped calculati
                     )
                     row["internalName"] = median_name
                     row["mean_internalName"] = mean_name
-            if "median_file" in row:
-                row["file"] = row.pop("median_file")
+            for field in _SOURCE_PATH_COLUMNS:
+                if f"median_{field}" in row:
+                    row[field] = row.pop(f"median_{field}")
             row["MedianAbsMax"] = row.pop("median")
             rows.append(row)
         median_df = DataFrame(rows)
@@ -451,8 +478,7 @@ def find_aep_dur_median(  # noqa: C901 - preserve the existing grouped calculati
             )
 
             median_df = median_df[ordered_cols]
-            if plan is not None:
-                median_df.attrs["expected_tp_count"] = len(plan)
+            _record_tp_plan(median_df, plan)
         logger.info("Created 'aep_dur_median' DataFrame with median records for each AEP-Duration group.")
     except KeyError as e:
         logger.error("Missing expected columns for 'aep_dur_median' grouping: {}", e)
@@ -512,9 +538,9 @@ def find_aep_median_max(aep_dur_median: DataFrame) -> DataFrame:  # noqa: C901 -
                     .idxmax()
                 )
                 merge_columns: list[str] = mean_value_columns.copy()
-                for field in ("mean_internalName", "mean_file"):
-                    if field in aep_dur_median.columns:
-                        merge_columns.append(field)
+                for field in ("internalName", *_SOURCE_PATH_COLUMNS):
+                    if f"mean_{field}" in aep_dur_median.columns:
+                        merge_columns.append(f"mean_{field}")
                 if "mean_storm_is_median_storm" in aep_dur_median.columns:
                     merge_columns.append("mean_storm_is_median_storm")
                 mean_subset: DataFrame = mean_df.loc[idx_mean, group_cols + merge_columns]
@@ -578,12 +604,9 @@ def find_aep_dur_mean(
     if aep_dur_median.empty:
         return aep_dur_median
 
-    if "mean_internalName" in aep_dur_median.columns:
-        aep_dur_median["internalName"] = aep_dur_median["mean_internalName"]
-        aep_dur_median = aep_dur_median.drop(columns=["mean_internalName"], errors="ignore")
-    if "mean_file" in aep_dur_median.columns:
-        aep_dur_median["file"] = aep_dur_median["mean_file"]
-        aep_dur_median = aep_dur_median.drop(columns=["mean_file"], errors="ignore")
+    for field in ("internalName", *_SOURCE_PATH_COLUMNS):
+        if f"mean_{field}" in aep_dur_median.columns:
+            aep_dur_median[field] = aep_dur_median.pop(f"mean_{field}")
 
     id_columns: list[str] = [
         "aep_text",
@@ -639,13 +662,18 @@ def find_aep_mean_max(
     planned_count = aep_dur_mean.attrs.get("expected_tp_count")
     if type(planned_count) is int:
         expected_tp_count = planned_count
+    standards, settings = _coverage_settings(
+        standard_durations, expected_tp_count, aep_dur_mean.attrs.get("expected_tps")
+    )
+    no_peak = DataFrame()
+    no_peak.attrs["coverage_settings"] = settings
     ranking_column = "ranking_value" if use_selection else mean_ranking_column(critical_ranking)
     group_cols: list[str] = ["aep_text", "Location", "Type", "trim_runcode"]
     try:
         df: DataFrame = aep_dur_mean.copy()
         if ranking_column not in df.columns:
             logger.error("'{}' column not present for mean analysis. Returning empty DataFrame.", ranking_column)
-            return DataFrame()
+            return no_peak
 
         df["_mean_ranking_numeric"] = pd.to_numeric(arg=df[ranking_column], errors="coerce")
         if "count_TP" in df.columns:
@@ -672,7 +700,7 @@ def find_aep_mean_max(
         ]
         if valid_df.empty:
             logger.warning("No valid mean peak flow values found. Returning empty DataFrame.")
-            return DataFrame()
+            return no_peak
 
         idx: Series = valid_df.groupby(by=group_cols, observed=True)["_mean_ranking_numeric"].idxmax()
         aep_mean_max: DataFrame = df.loc[idx].drop(
@@ -682,7 +710,7 @@ def find_aep_mean_max(
 
         if not aep_mean_max.empty:
             aep_mean_max = attach_tp_coverage(df, aep_mean_max, group_cols)
-            aep_mean_max = _mean_coverage_findings(df, aep_mean_max, standard_durations, expected_tp_count)
+            aep_mean_max = _mean_coverage_findings(df, aep_mean_max, standards, expected_tp_count)
             id_columns: list[str] = [
                 "aep_text",
                 "duration_text",
@@ -722,7 +750,8 @@ def find_aep_mean_max(
         logger.info("Created 'aep_mean_max' DataFrame with maximum mean records for each AEP group.")
     except KeyError as e:
         logger.error("Missing expected columns for 'aep_mean_max' grouping: {}", e)
-        aep_mean_max = DataFrame()
+        return no_peak
+    aep_mean_max.attrs["coverage_settings"] = settings
     return aep_mean_max
 
 
@@ -735,6 +764,7 @@ def _selection_tables(
     keys = ["aep_text", "duration_text", "Location", "Type", "trim_runcode"]
     if aggregated_df.empty:
         return {name: DataFrame() for name in selections}
+    source_columns = ("internalName", "file", *(field for field in _SOURCE_PATH_COLUMNS[1:] if field in aggregated_df))
     for _, group in aggregated_df.groupby(keys, observed=True):
         ordered = finite_sorted_rows(group, "AbsMax")
         values = [float(value) for value in ordered["AbsMax"]] if not ordered.empty else []
@@ -748,9 +778,8 @@ def _selection_tables(
             representative_value=None,
             ranking_value=None,
             representative_TP=None,
-            internalName=None,
-            file=None,
         )
+        common.update(dict.fromkeys(source_columns))
         for name, selection in selections.items():
             row = common.copy()
             if values:
@@ -762,13 +791,13 @@ def _selection_tables(
                 )
                 if result.index is not None:
                     event = ordered.iloc[result.index]
-                    row.update(
-                        representative_TP=tp_identity(event.get("tp_text")),
-                        internalName=event.get("internalName"),
-                        file=event.get("file"),
-                    )
+                    row["representative_TP"] = tp_row_identity(event)
+                    row.update({field: event.get(field) for field in source_columns})
             rows[name].append(row)
-    return {name: DataFrame(items) for name, items in rows.items()}
+    tables = {name: DataFrame(items) for name, items in rows.items()}
+    for table in tables.values():
+        _record_tp_plan(table, plan)
+    return tables
 
 
 def selection_rows(

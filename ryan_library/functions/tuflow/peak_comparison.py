@@ -12,6 +12,7 @@ import pandas as pd
 from ...classes.column_definitions import DEFAULT_BASE_DEFINITIONS, ColumnDefinition, ColumnMetadataRegistry
 from ..ensemble_settings import Policy
 from ..excel_export import ExcelExporter, WorkbookOptions
+from ..workbook_verification import verify_saved_rows
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,11 +71,12 @@ def peak_workbook_options(
                     msg = f"Staged peak workbook dimensions differ from the source in {name!r}."
                     raise ValueError(msg)
                 records = chain([tuple(frame.columns)], frame.itertuples(index=False, name=None))
-                for row_number, (saved, expected) in enumerate(zip(sheet.iter_rows(), records, strict=True), start=1):
-                    for column_number, (cell, value) in enumerate(zip(saved, expected, strict=True), start=1):
-                        if cell.data_type in {"f", "e"} or not _same_peak_cell(cell.value, value):
-                            msg = f"Staged peak workbook differs from the source in {name!r}, row {row_number}, column {column_number}."
-                            raise ValueError(msg)
+                verify_saved_rows(
+                    sheet.iter_rows(),
+                    records,
+                    matches=_same_peak_cell,
+                    mismatch=f"Staged peak workbook differs from the source in {name!r}",
+                )
         finally:
             book.close()
 
@@ -96,6 +98,15 @@ def validate_selections(selections: Mapping[str, object]) -> None:
             msg = f"Peak selection {name!r} requires a Policy."
             raise ValueError(msg)
         names.add(key)
+
+
+def coverage_metadata(first: pd.DataFrame, *others: pd.DataFrame) -> dict[str, str]:
+    """Return the coverage assumptions shared by all reported selections."""
+    settings = dict(first.attrs.get("coverage_settings", {}))
+    if any(frame.attrs.get("coverage_settings", {}) != settings for frame in others):
+        msg = "Peak comparison selections have inconsistent coverage settings."
+        raise ValueError(msg)
+    return settings
 
 
 def write_peak_comparison(
@@ -150,6 +161,7 @@ def write_peak_comparison(
         file_name=output_path.name,
         include_data_dictionary=True,
         data_dictionary_metadata={
+            **coverage_metadata(*(result.critical for result in results.values())),
             "Population": population,
             "Critical duration": "Find the maximum ranking value independently within each selection. "
             "Equal maxima retain the first duration summary row.",

@@ -1,5 +1,13 @@
 # RT2-G — Roadway closure and AATOC (#92, #249)
 
+## Sample spacing, 2026-12-23
+
+RT25-D allows round-off from the two stored timestamps, subtraction and
+declared maximum spacing, capped relative to the cadence. Tests cover regular
+1, 5, 6 and 10-minute series, missing samples, reversed or duplicate times,
+overruns and large clock offsets. Threshold comparisons and interval endpoints
+are unchanged. Representative project checks remain under #249.
+
 ## RT7-B — Multiple road sites in one table (#249)
 
 **2026-12-22, in review.** The Python API accepts one event per wide, UTF-8

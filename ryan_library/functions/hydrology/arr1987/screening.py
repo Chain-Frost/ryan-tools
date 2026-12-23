@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
 
+from ..regional_schema import geometry_hold_evidence
 from .catalogue import ARIS, METHODS, REGIONS, SOURCE, SOURCE_SHA256, VERSION
 
 UNITS = {
@@ -145,6 +146,9 @@ def screen(review: Review, method_id: str, frequency: int, frequency_kind: str =
 
     if not review.geometry_source.strip() or not review.slope_source.strip():
         add("MISSING_INPUT", "Reviewed full-area/mainstream and slope source references required.")
+    held_evidence = geometry_hold_evidence(review.geometry_source, review.slope_source)
+    if held_evidence is not None:
+        add("GEOMETRY_HELD", f"Upstream geometry held: {held_evidence}")
     if review.slope_method != "equal_area_mainstream":
         add("UNSUITABLE_SLOPE", "Require reviewed equal-area mainstream slope, not terrain/endpoint slope.")
 
@@ -153,8 +157,9 @@ def screen(review: Review, method_id: str, frequency: int, frequency_kind: str =
         method.region in ("south_west", "wheatbelt") or any(b.field == "clearing_percent" for b in method.sample)
     ):
         required.add("clearing_percent")
-    for name in sorted(required | set(review.quantities)):
-        q = review.quantities.get(name)
+    quantities: Mapping[str, Quantity] = {} if held_evidence is not None else review.quantities
+    for name in sorted(required | set(quantities)):
+        q = quantities.get(name)
         if name not in UNITS:
             add("INVALID_INPUT", f"Unknown quantity: {name}")
             continue
