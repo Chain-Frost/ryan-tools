@@ -1,13 +1,14 @@
 # TUFLOW initialiser in ryan-tools
 
+<!-- check-work-register -->
+
 | Field | Value |
 | --- | --- |
-| Status | Migration merged; archive/private closeout authorised; July 2027 deletion-readiness review retained separately |
-| Owner | ChatGPT for closeout; child implementation owners recorded when claimed |
-| Updated | 2026-11-15 |
-| Next review | 2026-11-29, or a child delivery/data-availability milestone |
-| Delivery | #246 integrated into #204; #204, #275 and #307 merged into `main` |
-| Current documentation branch | `docs/initialiser-retirement-framework`; checks, PR delivery and retirement state tracked in #247 |
+| Status | Active — initialiser integration and engineering acceptance |
+| Owner | Unassigned |
+| Updated | 2026-12-23 |
+| Next review | 2027-01-06 |
+| Delivery | #246 integrated into #204; #204, #275, #307 and #313 merged into `main`; #247 closed completed |
 
 The [standalone initialiser](https://github.com/Chain-Frost/tuflow-initialiser) has
 been consolidated into `ryan-tools`. Workflow orchestration is maintained under
@@ -19,12 +20,26 @@ canonical TUFLOW project templates are shared under
 [Development framework #312](https://github.com/Chain-Frost/ryan-tools/issues/312)
 owns the continuing programme and existing child issues.
 [Retirement tracker #247](https://github.com/Chain-Frost/ryan-tools/issues/247)
-owns source documentation, transfer records and verification of the authorised
-archive/private settings. [Deletion-readiness tracker](https://github.com/Chain-Frost/ryan-tools/issues/314)
-owns the conditional July 2027 review. This is the single living initialiser
-evidence record. The maintainer authorised archive and private visibility on
-2026-11-15; actual repository-setting execution is recorded in #247. This document
-does not itself assert that the settings have already changed.
+closed completed on 2026-11-15 after the closeout merges and verification of private,
+archived settings and authenticated access to pinned fixtures. The open
+[deletion-readiness tracker #314](https://github.com/Chain-Frost/ryan-tools/issues/314)
+owns independent preservation and the conditional July 2027 decision.
+
+## 2026-12-23 — programme and source closeout reconciled
+
+Verified the archive and private settings on GitHub and the merged
+[closeout PR #313](https://github.com/Chain-Frost/ryan-tools/pull/313) at `ef16b304`.
+The maintainer retains the source until #314 verifies independent custody and retrieval
+of valuable fixtures, history and evidence, and obtains explicit final deletion confirmation.
+The #247 receipt records the authenticated immutable fixture access check. It was not repeated
+for this review.
+
+Continue [#242](https://github.com/Chain-Frost/ryan-tools/issues/242) model-footprint and
+outer-margin integration under #312, coordinating the representative original/prepared terrain
+comparison with [#244](https://github.com/Chain-Frost/ryan-tools/issues/244). The terrain-reader
+compatibility follow-up [#478](https://github.com/Chain-Frost/ryan-tools/issues/478) is closed.
+#243, #245 and #266 retain the separate decisions and representative input needs below. Review on
+the recorded date or when a child is claimed, delivers, or receives representative data.
 
 ## Delivered baseline and accepted evidence
 

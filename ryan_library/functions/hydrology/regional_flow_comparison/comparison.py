@@ -15,7 +15,7 @@ from ...csv_safety import read_csv_structure, write_safe_csv
 from ...csv_safety import safe_cell as safe_cell  # noqa: PLC0414 - preserve the existing import
 from ...file_publication import staged_new_output
 from ...file_verification import sha256_file
-from ..regional_schema import COMPARISON_FIELDS, FLOW_FIELDS
+from ..regional_schema import COMPARISON_FIELDS, FLOW_FIELDS, geometry_hold_evidence
 
 METHODS: tuple[str, ...] = ("FLAVELL_PILBARA_2000", "FLAVELL_PILBARA_2006")
 ARIS: tuple[int, ...] = (2, 5, 10, 20, 50, 100)
@@ -223,8 +223,7 @@ def index_source(  # noqa: C901 - retain the benchmarked validation and calculat
     held = {
         cid
         for cid, snapshot in inputs.items()
-        if "ENGINEERING HOLD"
-        in (snapshot.get("geometry_source", "") + " | " + snapshot.get("slope_source", "")).upper()
+        if geometry_hold_evidence(snapshot.get("geometry_source", ""), snapshot.get("slope_source", "")) is not None
     }
     raw_traces: object = json.loads(files["calculation_records.json"])
     if not isinstance(raw_traces, list):
@@ -271,8 +270,7 @@ def index_source(  # noqa: C901 - retain the benchmarked validation and calculat
             msg = "duplicate source flow key"
             raise ValueError(msg)
         indexed[key] = Child(number, row, traces.get((cid, method)))
-        evidence = (row["reason"] + " | " + row["warnings"]).upper().replace("_", " ")
-        if "ENGINEERING HOLD" in evidence:
+        if geometry_hold_evidence(row["reason"], row["warnings"]) is not None:
             held.add(cid)
     return catchments, indexed, held
 

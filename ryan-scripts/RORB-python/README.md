@@ -37,6 +37,13 @@ python rorb-peaks_v2.py --median-rank lower_middle
 python RORB-find-closure-durations.py --median-rank lower_middle --no-pause
 ```
 
+Supply at least one finite flow threshold. The closure script calculates the summary before staging
+all four files together. It refuses an existing destination, including same-minute TUFLOW
+`_durex` outputs. Use a separate folder or retry in a new minute. A staging failure publishes
+nothing. If publication stops after a file has been published, the diagnostic lists completed
+files to retain. Treat that timestamp as incomplete, even if another writer supplied a
+missing file. The gzip Parquet result omits the DataFrame index.
+
 The normal Ryan Tools installation includes PyRORB. Both scripts use its
 [readers](../../ryan_library/functions/RORB/README.md) for recognised RORBWin reports.
 The reader limit is 32 MiB per file. Check the diagnostics and file counts when combining

@@ -91,6 +91,12 @@ Neither callback should write external files. Failure of either callback
 prevents publication of the entire staged batch. Domain-specific checks
 remain the caller's responsibility.
 
+Use `literal_text=True` on either export method for imported identifiers.
+Headers, data and dictionary strings such as `=1+1` and `#N/A` are stored as
+text in Excel. Numeric and Boolean cells keep their types. This setting
+also works with Parquet-only output and automatic oversize fallback.
+Trusted workbook customisation can still add intentional formulas.
+
 Workbook options require Excel output for every requested report by default.
 Enable `allow_oversize_fallback` to keep the standard Parquet and CSV fallback
 for oversized reports while using literal text and workbook callbacks for
@@ -110,7 +116,8 @@ reports retain oversize fallback. Named comparisons require XLSX output.
 staging and publication batch as the formatted reports. `export_mode` selects
 the formatted reports; it does not disable explicitly supplied raw tables.
 CSV omits the index, while raw Parquet retains pandas' default index
-representation and uses the batch's `parquet_compression`. Existing report
+representation and uses the batch's `parquet_compression`. Pass `parquet_index=False`
+on a raw table to omit its index, as in RORB closure exports. Existing report
 Parquet files continue to omit the index. DataFrames are not copied to plan
 these outputs.
 

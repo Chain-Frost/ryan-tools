@@ -8,7 +8,7 @@ observation window is made. Censored endpoints are bounds, not observed crossing
 from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
-from math import fsum, isfinite
+from math import fsum, isfinite, sqrt, ulp
 from typing import Literal
 
 IntervalMethod = Literal["linear", "previous"]
@@ -72,7 +72,8 @@ def validate_time_axis(times_hours: Sequence[float], *, max_gap_hours: float | N
 
     An explicit None accepts all adjacent finite gaps as observed support; it
     does not establish that an expected sample was not omitted. Supply the
-    maximum supported spacing when expected cadence is known.
+    maximum supported spacing when expected cadence is known. The comparison
+    allows for floating-point rounding in timestamps and gap arithmetic.
     """
     if max_gap_hours is not None and (not isfinite(max_gap_hours) or max_gap_hours <= 0):
         msg = "Maximum supported gap must be finite and positive"
@@ -89,8 +90,13 @@ def validate_time_axis(times_hours: Sequence[float], *, max_gap_hours: float | N
             msg = "Time axis must be strictly increasing with finite gaps"
             raise ValueError(msg)
         if max_gap_hours is not None and gap > max_gap_hours:
-            msg = f"Unsupported observation gap: {gap} hours exceeds {max_gap_hours}"
-            raise ValueError(msg)
+            # Round-to-nearest contributes at most half an ulp per input and subtraction.
+            rounding_bound = (ulp(left) + ulp(right) + ulp(gap) + ulp(max_gap_hours)) / 2
+            # Keep roughly half the float precision relative to the cadence at large offsets.
+            cadence_bound = max_gap_hours * sqrt(ulp(1.0))
+            if gap - max_gap_hours > min(rounding_bound, cadence_bound):
+                msg = f"Unsupported observation gap: {gap} hours exceeds {max_gap_hours}"
+                raise ValueError(msg)
 
 
 def _crossing(left_time: float, right_time: float, left_value: float, right_value: float, threshold: float) -> float:

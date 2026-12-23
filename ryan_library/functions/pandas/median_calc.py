@@ -3,6 +3,7 @@
 
 __lazy_modules__ = ["pandas"]
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, TypedDict
 
@@ -37,6 +38,12 @@ class MedianStatistics(TypedDict, total=False):
     mean_internalName: object
     median_file: object
     mean_file: object
+    median_path: object
+    mean_path: object
+    median_rel_path: object
+    mean_rel_path: object
+    median_directory_path: object
+    mean_directory_path: object
 
 
 def upper_middle_position(row_count: int) -> int:
@@ -76,8 +83,8 @@ def finite_sorted_rows(group: DataFrame, value_column: str) -> DataFrame:
     """Return finite observations in stable statistic/TP/source order.
 
     Non-numeric, missing and infinite values do not represent usable hydraulic
-    observations. Zero is a valid observation. Secondary keys make all ties
-    deterministic across input permutations without changing untied ranks.
+    observations. Zero is a valid observation. Break ties by TP and source
+    identifiers, including paths when filenames alone cannot distinguish sources.
     """
     if value_column not in group.columns:
         return group.iloc[:0].copy()
@@ -91,7 +98,17 @@ def finite_sorted_rows(group: DataFrame, value_column: str) -> DataFrame:
     valid[value_column] = values.loc[finite]
     sort_columns = [value_column]
     temporary_columns: list[str] = []
-    for candidate in ("tp_numeric", "tp_text", "internalName", "file"):
+    for candidate in (
+        "tp_numeric",
+        "tp_text",
+        "internalName",
+        "file",
+        "discharge_path",
+        "discharge_file",
+        "path",
+        "rel_path",
+        "directory_path",
+    ):
         if candidate not in valid.columns or candidate == value_column:
             continue
         temporary = f"_finite_sort_{len(temporary_columns)}"
@@ -138,6 +155,7 @@ def summarise_duration_statistics(
     *,
     mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
     median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
+    tp_value: Callable[[pd.Series], object] | None = None,
 ) -> MedianStatistics:
     """Calculate finite-member TP statistics and coherent selected-event metadata."""
     mean_representative = params.MEAN(mean_representative)
@@ -183,10 +201,10 @@ def summarise_duration_statistics(
         "mean_including_zeroes": mean_including_zeroes,
         "mean_excluding_zeroes": mean_excluding_zeroes,
         "mean_Duration": mean_row[dur_col],
-        "mean_TP": mean_row[tp_col],
+        "mean_TP": mean_row[tp_col] if tp_value is None else tp_value(mean_row),
         "mean_PeakFlow": float(mean_row[stat_col]),
         "median_duration": median_row[dur_col],
-        "median_TP": median_row[tp_col],
+        "median_TP": median_row[tp_col] if tp_value is None else tp_value(median_row),
         "median": float(median_row[stat_col]),
         "low": float(stat_series.iloc[0]),
         "high": float(stat_series.iloc[-1]),
@@ -200,6 +218,15 @@ def summarise_duration_statistics(
     if "file" in ensemblestat.columns:
         stats["median_file"] = median_row["file"]
         stats["mean_file"] = mean_row["file"]
+    if "path" in ensemblestat.columns:
+        stats["median_path"] = median_row["path"]
+        stats["mean_path"] = mean_row["path"]
+    if "rel_path" in ensemblestat.columns:
+        stats["median_rel_path"] = median_row["rel_path"]
+        stats["mean_rel_path"] = mean_row["rel_path"]
+    if "directory_path" in ensemblestat.columns:
+        stats["median_directory_path"] = median_row["directory_path"]
+        stats["mean_directory_path"] = mean_row["directory_path"]
     return stats
 
 

@@ -1,33 +1,48 @@
 # TUFLOW input checking and runner integration
 
+<!-- check-work-register -->
+
 | Field | Value |
 | --- | --- |
-| Status | #181 strict PyTuflow archive acceptance verified; dated runner investigation below retained as historical evidence |
+| Status | Complete — #181 strict PyTuflow archive acceptance |
 | Owner | ChatGPT |
-| Created / Updated | 2026-10-23 / 2026-11-08 |
-| Next review | 2026-11-15: WP14 documentation review and #181 issue disposition |
-| Pull request | [ryan-tools #159](https://github.com/Chain-Frost/ryan-tools/pull/159), merged; WP14 documentation stacked on [#251](https://github.com/Chain-Frost/ryan-tools/pull/251) |
+| Created | 2026-10-23 |
+| Updated | 2026-12-23 |
+| Next review | — |
+| Pull request | [ryan-tools #159](https://github.com/Chain-Frost/ryan-tools/pull/159) and [#251](https://github.com/Chain-Frost/ryan-tools/pull/251) merged |
 | Branch / delivery base | Historical #159 runner branch documented below; WP14 evidence checked against validated PR #277, main `8de77a67`, and #251 parent `dc6d7445` |
-| Delivery | Existing #159/#211/#235 parser corrections and #272/#274 verified wheel already delivered; #181 archive acceptance verified without a new parser change |
-| Next action | Review WP14 documentation evidence, then decide #181 closure; do not repeat the unchanged Windows archive campaign or repin the accepted parser. |
+| Delivery | #181 closed completed on 2026-11-08; WP14 documentation and the subsequent tutorial CRS fixture correction delivered through #251 |
+
+## 2026-12-23 — archive acceptance closed
+
+Verified [#181's completion receipt](https://github.com/Chain-Frost/ryan-tools/issues/181#issuecomment-6722136013)
+and the [successful dedicated Windows archive run](https://github.com/Chain-Frost/ryan-tools/actions/runs/42467929379)
+covering 161 TCFs and 174 contexts. Its three advisory CRS findings belong to the earlier fixture snapshot.
+[#289](https://github.com/Chain-Frost/ryan-tools/pull/289) later integrated the corrected tutorial metadata
+through #251. Its [Windows replay](https://github.com/Chain-Frost/ryan-tools/actions/runs/42487898427) had
+zero warnings or blocking findings. The current dependency and installed origin are tracked in the
+[PyTuflow 1.3.1 record](2026-11-15-pytuflow-pr17-131.md).
+
+The [runner CLI work record](2026-12-20-tuflow-runner-cli.md) and
+[#482](https://github.com/Chain-Frost/ryan-tools/issues/482) retain physical GPU assignment, licensed solver
+execution and UNC resume acceptance. No archive campaign or solver launch was repeated for this reconciliation.
 
 ## WP14 — accepted PyTuflow archive evidence (8 November 2026)
 
-This is the **current #181 disposition**. The dated October/early-November
-investigations below describe older parser revisions and historical temporary
-allowances; they are not current installation instructions or acceptance status.
+This is the original #181 verification evidence. The dated October/early-November
+investigations that follow refer to older parser revisions and temporary allowances.
 
 - **Existing implementation:** PRs [#159](https://github.com/Chain-Frost/ryan-tools/pull/159),
   [#211](https://github.com/Chain-Frost/ryan-tools/pull/211) and
   [#235](https://github.com/Chain-Frost/ryan-tools/pull/235) delivered the
   consumer and upstream boundary fixes. [#274](https://github.com/Chain-Frost/ryan-tools/pull/274)
   and [#272](https://github.com/Chain-Frost/ryan-tools/pull/272) delivered the
-  verified local PyTuflow 1.3.0 dependency wheel into `main`. The current
-  [requirement](../../repo-scripts/pytuflow-requirement.txt) selects source
+  verified local PyTuflow 1.3.0 dependency wheel into `main`. The
+  [requirement](../../repo-scripts/pytuflow-requirement.txt) at that checkpoint selected source
   `887534ea8c15b80d185a38a7ead1d42ab42a7167`; the wheel is 976,447 bytes,
   SHA-256 `4bfcd24734349f9e0dcf60776ee06a2e17953ac342f40e3611b0e2aae33b30e3`.
   Plain `pip install ryan-tools` alone does not locate this repository-local
-  dependency. Use the documented repository installer and provenance guard.
+  dependency. The repository installer and provenance guard supply the designated wheel.
 - **Actual native evidence:** [Windows Python 3.14 TUFLOW validation run
   42467929379](https://github.com/Chain-Frost/ryan-tools/actions/runs/42467929379)
   succeeded for PR #277 source head
@@ -72,10 +87,8 @@ allowances; they are not current installation instructions or acceptance status.
   does not rerun native tests, Ruff or Pyright against unchanged Python sources.
   Existing strict typing, package/copied-wrapper and earlier reviewed-wheel
   acceptance are recorded in [#274](https://github.com/Chain-Frost/ryan-tools/pull/274).
-  Keep #181 open until this evidence closeout is reviewed; no merge into `main`
-  or additional solver run is authorised.
 
-## Current scope and decisions
+## Historical runner scope and decisions
 
 ### Wrapper-default documentation alignment — 1 November 2026
 

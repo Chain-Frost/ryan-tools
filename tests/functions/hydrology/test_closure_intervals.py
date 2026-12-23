@@ -6,6 +6,7 @@ from ryan_library.functions.hydrology.closure_intervals import (
     calculate_closure_intervals,
     calculate_state_intervals,
     sampled_exceedance_hours,
+    validate_time_axis,
 )
 
 
@@ -77,6 +78,27 @@ def test_zero_duration_observations() -> None:
 def test_invalid_observation_rejected(times: list[float], values: list[float], gap: float | None) -> None:
     with pytest.raises(ValueError):
         calculate_closure_intervals(times, values, 0, max_gap_hours=gap)
+
+
+@pytest.mark.parametrize("step_minutes", [1, 5, 6, 10])
+@pytest.mark.parametrize("offset_hours", [0.0, 24.0])
+def test_regular_fractional_hours_at_the_supported_gap(step_minutes: int, offset_hours: float) -> None:
+    times = [offset_hours + i * step_minutes / 60 for i in range(61)]
+    validate_time_axis(times, max_gap_hours=step_minutes / 60)
+
+
+@pytest.mark.parametrize(
+    ("times", "cadence"),
+    [
+        ((0, 5 / 60, 10 / 60 + 1e-10), 5 / 60),
+        ((0, 5 / 60, 15 / 60), 5 / 60),
+        ((2.0**50, 2.0**50 + 0.25), 0.125),
+        ((2.0**50, 2.0**50 + 1.25), 1.0),
+    ],
+)
+def test_rejects_real_overruns_and_missing_samples(times: tuple[float, ...], cadence: float) -> None:
+    with pytest.raises(ValueError, match="Unsupported observation gap"):
+        validate_time_axis(times, max_gap_hours=cadence)
 
 
 def test_overflow_safe_crossing() -> None:

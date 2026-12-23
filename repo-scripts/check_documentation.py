@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote
 
+from check_work_register import DEFAULT_REGISTER, check_register
+
 REPO_ROOT: Path = Path(__file__).absolute().parents[1]
 DOCUMENTATION_INDEX: Path = REPO_ROOT / "docs" / "README.md"
 DEFAULT_DOCUMENTS: tuple[Path, ...] = (
@@ -224,6 +226,10 @@ def main() -> int:
 
     if using_default_documents:
         issues.extend(check_documentation_index())
+        issues.extend(
+            DocumentationIssue(document=DEFAULT_REGISTER, kind="work record", reference=detail)
+            for detail in check_register(DEFAULT_REGISTER)
+        )
 
     if issues:
         for issue in issues:

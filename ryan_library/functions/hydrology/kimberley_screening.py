@@ -13,6 +13,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Protocol, cast
 
+from .regional_schema import geometry_hold_evidence
+
 AREA = "FLAVELL_KIMBERLEY_AREA"
 SLOPE = "FLAVELL_KIMBERLEY_AREA_SLOPE"
 MAXIMUM = "FLAVELL_KIMBERLEY_MAX"
@@ -81,6 +83,11 @@ class Review:
     geometry_region: str = ""
     geometry_region_reference: str = ""
     geometry_held: bool = False
+
+    @property
+    def has_held_geometry(self) -> bool:
+        """Honor an explicit disposition as well as legacy provenance text."""
+        return self.geometry_held or geometry_hold_evidence(self.geometry_reference, self.slope_reference) is not None
 
 
 @dataclass(frozen=True)
@@ -177,10 +184,10 @@ def _quantity_snapshot(quantity: Quantity) -> dict[str, object]:
     return {"value": _snapshot_value(quantity.value), "unit": quantity.unit}
 
 
-def _input_snapshot(review: Review) -> str:
+def _input_snapshot(review: Review, *, held: bool) -> str:
     rain = review.rainfall
     rainfall: dict[str, object] | None = None
-    if rain is not None:
+    if rain is not None and not held:
         rainfall = {
             "depth": _quantity_snapshot(rain.depth),
             "edition": rain.edition,
@@ -202,12 +209,12 @@ def _input_snapshot(review: Review) -> str:
         }
     payload: dict[str, object] = {
         "catchment_id": review.catchment_id,
-        "quantities": {name: _quantity_snapshot(q) for name, q in review.quantities.items()},
+        "quantities": {} if held else {name: _quantity_snapshot(q) for name, q in review.quantities.items()},
         "geometry_reference": review.geometry_reference,
         "slope_reference": review.slope_reference,
         "geometry_region": review.geometry_region,
         "geometry_region_reference": review.geometry_region_reference,
-        "geometry_held": review.geometry_held,
+        "geometry_held": held,
         "slope_method": review.slope_method,
         "datum": review.datum,
         "region": review.region,
@@ -270,9 +277,10 @@ def screen(review: Review, method: str, frequency: int, frequency_kind: str = "A
     if review.physical_class != "rugged_inland" or not review.physical_reference.strip():
         add("APPLICABILITY_UNVERIFIED", "Independent physical review of rugged inland suitability required.")
 
-    if review.geometry_held:
+    held = review.has_held_geometry
+    if held:
         add("GEOMETRY_HELD", "Upstream geometry held or region conflict; no enrichment permitted.")
-    quantities: Mapping[str, Quantity] = {} if review.geometry_held else review.quantities
+    quantities: Mapping[str, Quantity] = {} if held else review.quantities
     for name in sorted(set(UNITS) | set(quantities)):
         quantity = quantities.get(name)
         if name not in UNITS:
@@ -312,10 +320,10 @@ def screen(review: Review, method: str, frequency: int, frequency_kind: str = "A
         else:
             add("INVALID_INPUT", "Nonfinite or underflowed shape diagnostic.")
 
-    rain = review.rainfall
+    rain = None if held else review.rainfall
     receipt = rain.receipt_sha256 if rain is not None else ""
     if required:
-        if review.geometry_held:
+        if held:
             add("RAINFALL_UNAVAILABLE", "No rainfall enrichment of held geometry.")
         elif rain is None:
             add("RAINFALL_UNAVAILABLE", "Event-specific historical rainfall receipt required.")
@@ -368,7 +376,7 @@ def screen(review: Review, method: str, frequency: int, frequency_kind: str = "A
         review.region_reference,
         review.physical_reference,
         receipt,
-        _input_snapshot(review),
+        _input_snapshot(review, held=held),
     )
 
 
@@ -386,8 +394,7 @@ def review_from_geometry_row(
     original_region = row.get("region", "")
     crs = row.get("coordinate_crs", "")
     held = (
-        "ENGINEERING HOLD;" in geometry
-        or "ENGINEERING HOLD;" in slope
+        geometry_hold_evidence(geometry, slope) is not None
         or not geometry.strip()
         or not slope.strip()
         or crs != "EPSG:4326"
@@ -569,7 +576,7 @@ def screen_events(review: Review, rainfall: Sequence[Rainfall] = ()) -> tuple[Re
         msg = "Supply batch rainfall separately from the single-event review"
         raise ValueError(msg)
     indexed: dict[int, Rainfall] = {}
-    if not review.geometry_held:
+    if not review.has_held_geometry:
         for entry in rainfall:
             ari = entry.ari_years
             if type(ari) is not int or ari not in ARIS or ari in indexed:

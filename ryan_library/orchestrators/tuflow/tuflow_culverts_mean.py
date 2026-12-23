@@ -247,7 +247,7 @@ def _run_culvert_statistic_report(
                     return progress.failed == 0
 
                 dashboard.set_phase("Aggregating")
-                aggregated_df: pd.DataFrame = collection.combine_1d_maximums()
+                aggregated_df: pd.DataFrame = collection.combine_1d_maximums(keep_discharge_source=True)
                 if aggregated_df.empty:
                     warn_on_invalid_types(
                         invalid_types=invalid_types,
@@ -279,7 +279,8 @@ def _run_culvert_statistic_report(
                         comparison,
                         population=(
                             "Only observations with finite Q contribute. Zero is valid. For each other numeric field, "
-                            "use the finite values among those observations."
+                            "use the finite values among those observations. The adopted discharge source identifies "
+                            "the file supplying the selected run's Q maximum. Other maxima may come from different files."
                         ),
                         raw=aggregated_df if export_raw else None,
                     )
@@ -405,7 +406,11 @@ def _report_metadata(
         ),
         "Representative value ties": (
             "Equal Q values are ordered by TP number, TP label, run name and file where available. "
-            "Identical keys preserve input order."
+            "Source paths break remaining ties. Identical keys preserve input order."
+        ),
+        "Discharge source": (
+            "The adopted discharge file and path identify the source of the selected run's Q maximum. "
+            "The full path breaks ties between files giving that maximum. Other maxima may come from different files."
         ),
         "Critical duration ranking": (
             f"Maximum {governing_column} across durations. Equal maxima keep the first duration summary row."
