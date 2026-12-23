@@ -6,12 +6,13 @@ import io
 import json
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib.util import find_spec
 from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from ...functions.hydrology import regional_schema
 from ...functions.hydrology.regional_flow_comparison.comparison import run_comparison
@@ -19,6 +20,9 @@ from ...functions.hydrology.regional_integration.evidence import check_geometry,
 from ...functions.hydrology.regional_integration.inventory import method_inventory
 from ...functions.hydrology.regional_integration.screening import normalize_trace
 from .regional_flow_workflow import run_workflow
+
+if TYPE_CHECKING:
+    from .regional_batch import BatchSite
 
 CONFIG_VERSION = "regional-project-v1"
 RESULT_VERSION = "regional-common-results-v1"
@@ -113,6 +117,8 @@ class Config:
     geometry_review: ReviewedInput | None = None
     historical_ifd: tuple[HistoricalIFD, ...] = ()
     arr1987_requests: ReviewedInput | None = None
+    regional_selection: ReviewedInput | None = None
+    regional_boundary_catalogue: ReviewedInput | None = None
 
 
 def reviewed_input(value: object, base: Path) -> ReviewedInput:
@@ -140,6 +146,8 @@ def load_config(path: Path) -> Config:  # noqa: C901 - retain the benchmarked wo
     raw.setdefault("geometry_review", None)
     raw.setdefault("historical_ifd", [])
     raw.setdefault("arr1987_requests", None)
+    raw.setdefault("regional_selection", None)
+    raw.setdefault("regional_boundary_catalogue", None)
     exact_keys(
         raw,
         {
@@ -156,6 +164,8 @@ def load_config(path: Path) -> Config:  # noqa: C901 - retain the benchmarked wo
             "geometry_review",
             "historical_ifd",
             "arr1987_requests",
+            "regional_selection",
+            "regional_boundary_catalogue",
         },
     )
     if raw["schema"] != CONFIG_VERSION:
@@ -232,7 +242,20 @@ def load_config(path: Path) -> Config:  # noqa: C901 - retain the benchmarked wo
     if arr1987_requests is not None and "arr1987" not in names:
         msg = "ARR1987 screening requests require the arr1987 family"
         raise ValueError(msg)
-    inputs = [item for item in (geometry_manifest, geometry_review, arr1987_requests) if item is not None]
+    selection = reviewed_input(raw["regional_selection"], base) if raw["regional_selection"] is not None else None
+    boundary_catalogue = (
+        reviewed_input(raw["regional_boundary_catalogue"], base)
+        if raw["regional_boundary_catalogue"] is not None
+        else None
+    )
+    if boundary_catalogue is not None and (geometry_manifest is None or geometry_review is None):
+        msg = "Regional boundary review requires a sealed catchment geometry handoff"
+        raise ValueError(msg)
+    inputs = [
+        item
+        for item in (geometry_manifest, geometry_review, arr1987_requests, selection, boundary_catalogue)
+        if item is not None
+    ]
     inputs.extend(source for item in historical_ifd for source in (item.manifest, item.raw_source))
     if any(item.path.is_relative_to(output) for item in inputs):
         msg = "Output cannot contain original evidence"
@@ -253,6 +276,8 @@ def load_config(path: Path) -> Config:  # noqa: C901 - retain the benchmarked wo
         geometry_review,
         tuple(historical_ifd),
         arr1987_requests,
+        selection,
+        boundary_catalogue,
     )
 
 
@@ -565,7 +590,7 @@ def validate_input_evidence(config: Config, stage: Path, holds: dict[str, str]) 
     return evidence
 
 
-def _run_staged(config_path: Path, config: Config, output: Path) -> None:  # noqa: C901 - retain the benchmarked workflow order
+def _run_staged(config_path: Path, config: Config, output: Path, *, legacy_report: bool = True) -> None:  # noqa: C901 - retain the benchmarked workflow order
     """Calculate and verify all outputs in an isolated workspace."""
     config_hash = digest(config_path)
     holds = geometry_holds(config.catchments.path)
@@ -587,8 +612,60 @@ def _run_staged(config_path: Path, config: Config, output: Path) -> None:  # noq
         "ryan_library.functions.hydrology.catchment_characterisation",
         "ryan_library.functions.hydrology.rainfall_inputs",
     ]
+    if not legacy_report:
+        modules.extend(
+            f"ryan_library.orchestrators.hydrology.{module}"
+            for module in (
+                "regional_consolidated",
+                "regional_equation_notes",
+                "regional_batch",
+                "regional_workbook",
+                "regional_selection",
+                "regional_boundary_review",
+            )
+        )
+        modules.extend(
+            f"ryan_library.functions.hydrology.{module}"
+            for module in (
+                "regional_methods",
+                "regional_comparison",
+                "method_reference",
+                "flavell",
+                "event_frequency",
+                "leinster_screening",
+            )
+        )
     versions = {module: module_hashes(module) for module in modules}
     input_evidence = validate_input_evidence(config, output, holds)
+    if config.regional_selection is not None:
+        config.regional_selection.verify()
+        (output / "regional_selection.json").write_bytes(config.regional_selection.path.read_bytes())
+        if digest(output / "regional_selection.json") != config.regional_selection.sha256:
+            msg = "Regional selection changed during staging"
+            raise ValueError(msg)
+    if config.regional_boundary_catalogue is not None:
+        from .regional_boundary_review import review_boundaries
+
+        geometry = config.geometry_manifest
+        if geometry is None:
+            msg = "Missing sealed catchment geometry manifest"
+            raise ValueError(msg)
+        geometry.verify()
+        polygons = ReviewedInput(
+            geometry.path.parent / "catchments.gpkg",
+            required_text(
+                object_value(read_json(geometry.path)["files"])["catchments.gpkg"], "catchment polygons SHA-256"
+            ),
+            geometry.review_evidence,
+        )
+        catalogue = config.regional_boundary_catalogue
+        identifiers = {r["catchment_id"] for r in rows(config.catchments.path, INPUT_FIELDS)}
+        audit = review_boundaries(catalogue, polygons, identifiers, set(holds))
+        write_json(output / "regional_boundary_audit.json", audit)
+        (output / "regional_boundary_catalogue.json").write_bytes(catalogue.path.read_bytes())
+        if digest(output / "regional_boundary_catalogue.json") != catalogue.sha256:
+            msg = "Regional boundary catalogue changed during staging"
+            raise ValueError(msg)
     if config.arr1987_requests is not None:
         held_records.extend(run_arr1987_screening(config, output, holds))
     run, diagnostic, report = (output / name for name in ("native_run", "diagnostic", "excel"))
@@ -631,31 +708,32 @@ def _run_staged(config_path: Path, config: Config, output: Path) -> None:  # noq
             "diagnostic": "diagnostic/pilbara_rffp_comparison.csv" if config.comparison else None,
         },
     )
-    from ...functions.hydrology.regional_flow_reporting.excel import export
+    if legacy_report:
+        from ...functions.hydrology.regional_flow_reporting.excel import export
 
-    common_path = output / "common_results.json"
-    export(
-        run,
-        report,
-        diagnostic if config.comparison else None,
-        data_dictionary=config.data_dictionary,
-        integration_results=common_path,
-    )
-    report_manifest = bound_manifest(report, "report_manifest.json", {"regional_flow_report.xlsx"})
-    if report_manifest.get("source_manifest_sha256") != digest(run / "run_manifest.json"):
-        msg = "Report source binding mismatch"
-        raise ValueError(msg)
-    if report_manifest.get("comparison_manifest_sha256") != (
-        digest(diagnostic / "comparison_manifest.json") if config.comparison else None
-    ):
-        msg = "Report comparison binding mismatch"
-        raise ValueError(msg)
-    if report_manifest.get("integration_results_sha256") != digest(common_path):
-        msg = "Report integration results binding mismatch"
-        raise ValueError(msg)
-    if config.data_dictionary and not report_manifest.get("data_dictionary_builder"):
-        msg = "Report data dictionary binding missing"
-        raise ValueError(msg)
+        common_path = output / "common_results.json"
+        export(
+            run,
+            report,
+            diagnostic if config.comparison else None,
+            data_dictionary=config.data_dictionary,
+            integration_results=common_path,
+        )
+        report_manifest = bound_manifest(report, "report_manifest.json", {"regional_flow_report.xlsx"})
+        if report_manifest.get("source_manifest_sha256") != digest(run / "run_manifest.json"):
+            msg = "Report source binding mismatch"
+            raise ValueError(msg)
+        if report_manifest.get("comparison_manifest_sha256") != (
+            digest(diagnostic / "comparison_manifest.json") if config.comparison else None
+        ):
+            msg = "Report comparison binding mismatch"
+            raise ValueError(msg)
+        if report_manifest.get("integration_results_sha256") != digest(common_path):
+            msg = "Report integration results binding mismatch"
+            raise ValueError(msg)
+        if config.data_dictionary and not report_manifest.get("data_dictionary_builder"):
+            msg = "Report data dictionary binding missing"
+            raise ValueError(msg)
     config.catchments.verify()
     if config.rffe is not None:
         config.rffe.verify()
@@ -684,22 +762,115 @@ def _run_staged(config_path: Path, config: Config, output: Path) -> None:  # noq
             "rffe_review_evidence": config.rffe.review_evidence if config.rffe else None,
             "screening_trace_inputs": [item.sha256 for item in config.screening_traces],
             "arr1987_requests_sha256": config.arr1987_requests.sha256 if config.arr1987_requests else None,
+            "regional_selection_sha256": config.regional_selection.sha256 if config.regional_selection else None,
+            "regional_selection_review_evidence": config.regional_selection.review_evidence
+            if config.regional_selection
+            else None,
+            **(
+                {"regional_boundary_catalogue_sha256": config.regional_boundary_catalogue.sha256}
+                if config.regional_boundary_catalogue
+                else {}
+            ),
             "input_evidence": input_evidence,
             "outputs": {p.relative_to(output).as_posix(): digest(p) for p in sorted(output.rglob("*")) if p.is_file()},
         },
     )
 
 
-def run_project(config_path: Path) -> Path:
-    """Stage the full project, then publish exclusively with the completion marker last."""
+def _consolidate_staged(staged: Path, sites: Sequence["BatchSite"] | None, *, nearby_km: float = 0) -> None:
+    """Seal calculation evidence before generating the one project workbook.
+
+    Preserve the exact evidence manifest that the workbook cites; the final
+    project manifest then binds both that manifest and the report. No cyclic
+    manifest hash, and no intermediate legacy workbook is published.
+    """
+    from .regional_consolidated import NAME, export_consolidated
+
+    marker = staged / "integration_manifest.json"
+    evidence_hash = digest(marker)
+    evidence = read_json(marker)
+    with TemporaryDirectory(prefix=".regional-report-", dir=staged.parent) as temp:
+        report = Path(temp) / "excel"
+        workbook = export_consolidated(staged, report, sites=sites, nearby_km=nearby_km)
+        final = bound_manifest(report, "report_manifest.json", {NAME})
+        if workbook != report / NAME or final.get("integration_manifest_sha256") != evidence_hash:
+            msg = "Consolidated report evidence mismatch"
+            raise ValueError(msg)
+        if final.get("integration_results_sha256") != digest(staged / "common_results.json"):
+            msg = "Consolidated report results mismatch"
+            raise ValueError(msg)
+        if digest(marker) != evidence_hash:
+            msg = "Calculation evidence changed during reporting"
+            raise ValueError(msg)
+        original = object_value(evidence["outputs"])
+        actual = {p.relative_to(staged).as_posix(): digest(p) for p in staged.rglob("*") if p.is_file() and p != marker}
+        if actual != original:
+            msg = "Calculation evidence changed during reporting"
+            raise ValueError(msg)
+        versions = object_value(evidence["component_source_hashes"])
+        if versions != {module: module_hashes(module) for module in versions}:
+            msg = "Component changed during reporting"
+            raise ValueError(msg)
+        report.rename(staged / "excel")
+    marker.rename(staged / "integration_evidence_manifest.json")
+    evidence.update(
+        report_format="consolidated",
+        evidence_manifest_sha256=evidence_hash,
+        outputs={p.relative_to(staged).as_posix(): digest(p) for p in sorted(staged.rglob("*")) if p.is_file()},
+    )
+    write_json(marker, evidence)
+
+
+def run_project(  # noqa: C901 - preserve atomic validation and publication order
+    config_path: Path,
+    *,
+    report_format: Literal["consolidated", "legacy"] = "consolidated",
+    comparison_sites: Sequence["BatchSite"] | None = None,
+) -> Path:
+    """Publish a sealed project with one consolidated workbook by default.
+
+    The explicit legacy format retains the historical standalone report and
+    optional dictionary setting. Consolidated reporting always includes its
+    data dictionary. Both modes retain the same native calculation evidence.
+    """
+    if report_format not in ("consolidated", "legacy"):
+        msg = "Unknown project report format"
+        raise ValueError(msg)
+    if report_format == "legacy" and comparison_sites is not None:
+        msg = "Comparison sites require consolidated reporting"
+        raise ValueError(msg)
     config_hash = digest(config_path)
     config = load_config(config_path)
     if digest(config_path) != config_hash:
         msg = "Configuration changed while reading"
         raise ValueError(msg)
+    if config.regional_boundary_catalogue is not None and report_format == "legacy":
+        msg = "Regional boundary review requires consolidated reporting"
+        raise ValueError(msg)
+    if config.regional_selection is not None and (report_format == "legacy" or comparison_sites is not None):
+        msg_0 = "Regional selection requires consolidated reporting and cannot be combined with explicit sites"
+        raise ValueError(msg_0)
     with TemporaryDirectory(prefix=".regional-stage-", dir=config.output.parent) as temporary:
         staged = Path(temporary)
-        _run_staged(config_path, config, staged)
+        if report_format == "legacy":
+            _run_staged(config_path, config, staged)
+        else:
+            _run_staged(config_path, config, staged, legacy_report=False)
+            if config.regional_selection is not None:
+                from .regional_selection import load_selection
+
+                selection = load_selection(config, staged / "native_run" / "catchments.csv")
+                _consolidate_staged(staged, selection.sites, nearby_km=selection.nearby_km)
+                config.regional_selection.verify()
+                for item in config.historical_ifd:
+                    item.manifest.verify()
+                    item.raw_source.verify()
+            else:
+                _consolidate_staged(staged, comparison_sites)
+        if config.regional_boundary_catalogue is not None:
+            from .regional_boundary_review import load_features
+
+            load_features(config.regional_boundary_catalogue)
         if digest(config_path) != config_hash:
             msg = "Configuration changed while staging"
             raise ValueError(msg)

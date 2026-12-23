@@ -5,7 +5,7 @@
 | Status | Active |
 | Owner | Unassigned |
 | Created | 2026-12-19 |
-| Updated | 2026-12-20 |
+| Updated | 2026-12-21 |
 | Next review | 2027-01-02 |
 | Baseline | Ryan Tools main 46cf27f5, improvement-opportunities fd5678b9, hydrology-datapack 9a2e2f97 |
 | Tracking | [#406](https://github.com/Chain-Frost/ryan-tools/issues/406) |
@@ -24,6 +24,8 @@ Apply the [engineering calculation standard](../ENGINEERING_CALCULATION_STANDARD
 | [Excel exporter](../../ryan_library/functions/excel_export.md) | Multiple sheets, column widths, dictionary, staging and safe publication. Culvert PR #401 already uses the exporter for audit workbooks. | Regional reports reuse the dictionary but write custom workbooks. Adopt the shared options once report-specific parity is established. #403 owns culvert manifest verification and publication of the entire workflow. |
 
 ## Next action
+
+Review the consolidated regional workbook candidate (branch `feat/regional-consolidated-workbook`) against #406. Confirm native Excel presentation, installed-package replay and engineering acceptance before changing the existing project or batch defaults. The original two exports remain available.
 
 Use the [native handoff](https://github.com/Chain-Frost/ryan-tools/issues/240#issuecomment-7882066919) for workbook and filesystem checks. Compare floodway zone selections to independent project references. Keep live provider, routing and spatial qualification separate.
 
@@ -173,3 +175,99 @@ Ruff and strict Pyright targeting Python 3.11 passed on the changed files.
 The combined #440–#444 wheel passed verification. See the
 [workstation handoff](https://github.com/Chain-Frost/ryan-tools/issues/240#issuecomment-7888075592)
 for representative floodway checks.
+
+
+### 2026-12-21 — Consolidated regional workbook candidate
+
+Based on main `84ecae806c918df1e508919c5ceef48c9a27fbbf`, the new `export_consolidated` API in `regional_consolidated.py` joins the sealed project report with the existing comparison tables. It retains the project review, RFFP diagnostic, symbolic Pilbara details, rainfall sources and RFFE intervals; combines the flow results, inventory/catalogue, applicability/bounds, references, traces and dictionary; and reuses native probability charts referencing the merged event table. Matching project and batch event identities must agree in peak and probability (relative Excel tolerance 1e-14); otherwise export stops. No numerical algorithm, live provider, default workflow, design selection or MCP listing changes. See [regional guide](../REGIONAL_HYDROLOGY.md#consolidated-project-workbook).
+
+Local reconstructed Python 3.12 regional scope: 818 tests passed, four skipped (pinned historical PR #5 source/interoperation and extracted WA IFD dataset). Includes a new synthetic RFFE/Flavell parity test and an additional Goldfields comparison test. Ruff and strict Pyright on modified Python files passed. The synthetic workbook combines 26 original tabs into 17, preserving 48/48 native summary values, 36/36 native flow rows, 30/30 comparison flow rows, 231 native trace entries, 464 comparison trace values, 184 catalogue limits and 224 applicability checks. All 17 worksheet preview ranges rendered; native Excel chart rendering remains unverified. The no-bump wheel build and canonical wheel verifier passed (SHA-256 `36aab2eef6b409ff63ee0aa5b23cf06eff0d9e124fb8dec956e4ff33d840ed44`) using reconstructed source and previously verified installed resource assets. Hosted full-checkout build, native Excel/Windows/share checks and independent engineering verification remain open. No project data or generated spreadsheet committed. Deliver as a review PR, not a merge or release.
+
+### 2026-12-21 — PR #456 follow-up: equations and default project report
+
+The earlier candidate head `9ccc5bc3bd9cd675c5f970abb3a5a02261cca55f` passed hosted Python CI (run 50714242696). No independent reviewer has approved it yet. The follow-up makes the consolidated format the default in the project API and wrappers, stages the report before publication, retains the original evidence manifest separately, binds the report in the final completion manifest, and retains explicit legacy mode. Additional reviewed BatchSite inputs can be supplied through the Python project API; shared valid geometry must match the original project. No inferred regions, provider requests or design-flow adoption.
+
+Method notes now explains Leinster, Kimberley, Wheatbelt and every available ARR1987 IFM/PRM branch. Shared branches and common symbolic terms are documented once; source constants/factor nodes are listed against their events, including interpolation rules and held source limitations. No calculation kernel was changed. Scope: 805 passed, five skipped in the local reconstructed regional/wrapper suite (historical source interop, extracted WA IFD and GRASS bridge not present); strict Pyright and Ruff passed on changed Python files. Test the hosted full checkout on the submitted head. Synthetic matched-selection workbook retains all 16 other sheets' exact cell values and has 227 Method notes rows (17 tabs total).
+
+Published catchment replay: Flavell (2012), [Design flood estimation in Western Australia](https://doi.org/10.7158/13241583.2012.11465400), Table 11 p.13, eq.35. Using rounded published geometry and no assumed coordinates, rainfall or RFFE data, default workflow gives 2.192, 6.190 and 16.162 m³/s for Leinster study catchments 3, 9 and 10 at source ARI 20. Paper RORB estimates 2.13, 6.43 and 15.64 m³/s; differences +2.90%, -3.73%, +3.34%. These are calibration-study model estimates, not independent observed flow validation or acceptance thresholds. Results remain comparison-only. Native Microsoft Excel/Windows and share checks, independent observed-flow validation in other regions, engineering source qualification and independent review remain open. No real project data transmitted. Keep PR unmerged until reviewed and approved.
+
+### 2026-12-21 — Step 3: reviewed regional method selection
+
+The consolidated project accepts a pinned, versioned `regional_selection` file
+with per-catchment reviewed coverage and boundary distances, project radius and
+independent method-specific physical reviews. Shared geometry and MAR come from
+the sealed handoff. Historical rainfall reuses the original pinned ARR1987
+receipt and curve qualification at exact method durations; no provider requests,
+automatic coordinate-to-region assumptions or fabricated input substitutes.
+Existing independent screening traces are not promoted to numerical results.
+Every catchment has a decision for all 32 implemented local method variants in
+the existing Method Applicability sheet. Nearby results remain comparison only
+in Flow Results; they do not enter the summary or charts. An explicit nearby
+Pilbara result may supplement a native geographic refusal without overwriting
+its original status, and disagreements with other holds still fail closed.
+
+Synthetic workflow test covers Pilbara, ARR1987 IFM/PRM, Leinster, Kimberley,
+Wheatbelt, held geometry and unknown regions: 192 selection decisions for six
+catchments. A separate zero-distance crossing case checks that the original
+native Pilbara refusal is retained, nearby results are omitted from charts,
+and a held catchment cannot be enriched. Tampered selection evidence is refused.
+The reconstructed regional suite passed 806 tests with five skips before the
+additional fringe regression; both new end-to-end tests passed together.
+See the [regional guide](../REGIONAL_HYDROLOGY.md#reviewed-regional-selection-step-3).
+Actual reviewed region polygons, representative real catchment evidence,
+native Excel/Windows, current-head hosted CI and independent review remain open.
+Do not infer engineering approval or merge without review.
+
+### 2026-12-23 — PR #456 candidate boundary review and main reconciliation
+
+The candidate-boundary implementation at
+`6624345395bf5a35d65977dd5bdc254e96256080` reads pinned GeoPackages without
+modifying geometry or original attributes, records full-polygon overlap and
+approximate projected proximity, and reports candidate decisions separately from
+approved method selection. See the [candidate boundary review guide](../methods/regional-boundary-review.md).
+The first hosted run (50998244330) failed the documentation-index preflight
+because that guide was not indexed; subsequent hosted suites did not run.
+
+Reconcile the existing draft branch against main
+`ad5e597a2f34e51efa0b8010733675aabc3af431`, preserving both parents and all
+upstream changes. The sole directly overlapping path was this work register's
+index; retain the main register entries and the regional review row. Register
+the candidate guide in the central documentation index and link it from the
+regional guide. No calculation code, test fixtures, configuration schema,
+candidate approval status or raw GIS data changed in this reconciliation.
+
+Local reconstructed checkout (exact PR files and fetched main regional/shared
+dependency changes) on Linux Python 3.12: 657 regional tests passed, four
+skipped; a further 165 source, frequency, RFFE and handoff tests passed, one
+skipped. The unrelated global test-data submodule gate was omitted
+(`--noconftest`); no full-checkout or installed Windows acceptance is claimed.
+Ruff lint/format and strict Pyright on the changed production files passed.
+Scoped documentation links and the new index entry were checked using the
+repository checker. Require full hosted CI on the reconciled head, maintainer
+review, native Excel/Windows/share checks and independent approved geographic,
+rainfall and catchment evidence. Keep PR #456 in draft; no release or design
+adoption is authorised.
+
+### 2026-12-23 — PR #456 strict typing follow-up
+
+[Hosted run 51205289188](https://github.com/Chain-Frost/ryan-tools/actions/runs/51205289188)
+passed eight jobs (including preflight, packaging and runtime suites); the
+Windows Python 3.14 Policy job reported 25 errors in the candidate boundary
+orchestrator and its tests. Remove wheel-dependent Fiona ignore comments by
+using the existing read-only vector protocol at the external API boundary.
+Give the fixture writer, polygon fixtures, audit assertions and mocked
+geometry replay explicit types. Do not weaken Pyright policy, remove tests,
+change calculation logic or activate candidate geography.
+
+Linux Python 3.12 source-only validation: Pyright 1.1.414 reports zero errors
+and warnings on both changed Python files; Ruff lint and format pass.
+All 38 regional integration tests pass with the unrelated global test-data
+submodule gate omitted (`--noconftest`); retain the existing Shapely
+deprecation warnings. No-bump wheel build and canonical verification pass
+on the reconstructed checkout. This is not native Windows or Excel acceptance.
+
+Incorporate main `47196ce5e72f3d2d4663d2212405484d6f913ea4` without
+force-pushing; preserve the independent PO cache changes and both work-register
+entries. Require the exact new head's hosted Policy and runtime results before
+declaring CI resolved. Keep the PR in draft; all engineering and workstation
+acceptance gates remain open.

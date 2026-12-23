@@ -11,6 +11,20 @@ from .report import Cell, Sheet
 
 # Stable domain keys, independent of the workbook's display labels.
 DEFINITIONS: dict[str, tuple[str, str]] = {
+    "batch_status": ("Batch calculation status, not an engineering approval", "text"),
+    "batch_reason": ("Additional batch refusal or review reason, if distinct from project reason", "text"),
+    "batch_warnings": ("Additional batch warnings, if distinct from project warnings", "text"),
+    "batch_aep_convention": ("Batch frequency basis; retained independently of project basis", "text"),
+    "batch_region": ("Region assessed by the batch comparison", "text"),
+    "project_family": ("Family recorded in the sealed project inventory or screening", "text"),
+    "project_status": ("Status from the sealed project method inventory", "text"),
+    "project_reason": ("Qualification reason from the sealed project inventory", "text"),
+    "record_origin": ("Record source or sources reconciled in this row", "text"),
+    "plotted_points": ("Number of available points with established annual probability", "integer"),
+    "omitted_points": ("Unavailable or unresolved-probability result rows omitted from the chart", "integer"),
+    "batch_events": ("Original source ARIs for which the same batch trace value was recorded", "text"),
+    "reference_uses": ("Method, catchment and source ARI associations of this exact reference", "text"),
+    "scope": ("Method selection decision, published limit or site-specific applicability check", "text"),
     "ari_years": ("Original recurrence interval in years, see aep_convention for interpretation", "number"),
     "category": ("Full coverage or nearby geographic comparison", "text"),
     "region_source": ("Evidence used for the boundary assessment", "text"),
@@ -26,7 +40,7 @@ DEFINITIONS: dict[str, tuple[str, str]] = {
     "lower_operator": ("Comparison of actual value to the lower limit", "text"),
     "maximum": ("Inclusive upper limit", "number"),
     "actual": ("Available input or derived value in the stated unit", "number"),
-    "check": ("Numerical check only, independent of overall eligibility", "text"),
+    "check": ("Selection state or numerical limit check; never design acceptance", "text"),
     "trace_value": ("Effective input, coefficient, intermediate or interpolation detail in field units", "mixed"),
     "reference": ("Equation locator or supporting project evidence", "text"),
     "catchment_id": ("Unique catchment identifier from the reviewed source", "identifier"),
@@ -104,6 +118,8 @@ DEFINITIONS: dict[str, tuple[str, str]] = {
 
 
 def definition(key: str) -> tuple[str, str]:
+    if key.startswith("Q_method_"):
+        return f"Comparison peak flow for {key.removeprefix('Q_method_')} (m³/s); blank is unavailable", "number"
     if key in DEFINITIONS:
         return DEFINITIONS[key]
     match = re.fullmatch(r"(Q|status)_(\d+)_(source_ARI_yr|annual_AEP_pct)(?:_m3s)?", key)

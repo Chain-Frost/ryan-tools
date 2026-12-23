@@ -113,7 +113,7 @@ def test_real_offline_replay(tmp_path: Path, dictionary: bool) -> None:
         payload = read_json(config)
         payload["data_dictionary"] = True
         config.write_text(json.dumps(payload), encoding="utf-8")
-    output = run_project(config)
+    output = run_project(config, report_format="legacy")
     assert digest(source) == original
     assert (output / "excel" / "regional_flow_report.xlsx").is_file()
     assert not list(tmp_path.glob(".regional-stage-*"))
@@ -172,7 +172,7 @@ def test_stage_failure_does_not_publish(tmp_path: Path, monkeypatch: pytest.Monk
 
     monkeypatch.setattr(workflow, "_run_staged", fail)
     with pytest.raises(ValueError, match="injected failure"):
-        run_project(config)
+        run_project(config, report_format="legacy")
     assert not (tmp_path / "review").exists()
     assert not list(tmp_path.glob(".regional-stage-*"))
 
@@ -189,7 +189,7 @@ def test_publication_collision_preserves_existing(tmp_path: Path, monkeypatch: p
 
     monkeypatch.setattr(workflow, "_run_staged", race)
     with pytest.raises(FileExistsError):
-        run_project(config)
+        run_project(config, report_format="legacy")
     assert (tmp_path / "review" / "existing.txt").read_text(encoding="utf-8") == "preserve"
     assert not (tmp_path / "review" / "integration_manifest.json").exists()
 
@@ -231,7 +231,7 @@ def test_arr1987_batch_preserves_refusal_and_historical_basis(tmp_path: Path) ->
         "review_evidence": "Synthetic rejection check",
     }
     config.write_text(json.dumps(payload), encoding="utf-8")
-    output = run_project(config)
+    output = run_project(config, report_format="legacy")
     common = read_json(output / "common_results.json")
     held = common["held_screening_records"]
     assert isinstance(held, list)
@@ -271,9 +271,9 @@ def test_interrupted_publication_has_no_completion_marker(tmp_path: Path, monkey
     monkeypatch.setattr(workflow, "_run_staged", stage)
     monkeypatch.setattr(Path, "rename", interrupt)
     with pytest.raises(OSError, match="injected publication interruption"):
-        run_project(config)
+        run_project(config, report_format="legacy")
     partial = tmp_path / "review"
     assert (partial / "a.txt").exists()
     assert not (partial / "integration_manifest.json").exists()
     with pytest.raises((FileExistsError, ValueError)):
-        run_project(config)
+        run_project(config, report_format="legacy")

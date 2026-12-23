@@ -48,7 +48,7 @@ These documents stay near the code they describe so that browsing a target direc
 | Area | Local document | Relevant work |
 | --- | --- | --- |
 | Missing TUFLOW runs | [Filename ensemble inference](../ryan-scripts/TUFLOW-python/model_management/MISSING_RUNS.md) | Folder scanning, inferred scenario/event permutations and reporting limits |
-| WA regional flow comparisons | [Batch guide](REGIONAL_HYDROLOGY.md) and [generated reference](methods/regional-reference.md) | Method selection, held cases, inputs and probability charts |
+| WA regional flow comparisons | [Batch guide](REGIONAL_HYDROLOGY.md), [generated reference](methods/regional-reference.md) and [candidate boundary review](methods/regional-boundary-review.md) | Method selection, held cases, inputs, probability charts and candidate geography |
 | RFFE batch extraction | [RFFE](RFFE.md) | Offline response parsing, authorised requests and output safety |
 | Rainfall design-storm screening | [Rainfall-loss screening](RAIN_LOSS_SCREENING.md) | BoM/ARR 2026 reader reuse, temporal-pattern and preburst loss conventions, zero-excess screening and acceptance limits |
 | TUFLOW rainfall/loss audit | [Experimental input audit](TUFLOW_RAINFALL_INPUT_AUDIT.md) | Read-only scenario/event input audit for BC-adjusted rainfall, selected material/soil definitions and uncertainty |
