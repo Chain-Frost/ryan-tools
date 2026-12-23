@@ -4,10 +4,19 @@
 | --- | --- |
 | Status | Experimental software, synthetic and tutorial evidence |
 | Owner | Unassigned |
-| Created and updated | 2026-12-22 |
+| Created / updated | 2026-12-22 / 2026-12-23 |
 | Next review | 2026-12-29 |
 | Git delivery | PR #507 via #508, #513 and the experimental RT20–23 reviews |
 | Next step | Validate project results under [#509](https://github.com/Chain-Frost/ryan-tools/issues/509) and native cache behaviour under [#510](https://github.com/Chain-Frost/ryan-tools/issues/510). |
+
+## Windows cache verification · 23 December 2026
+
+On main `ad5e597a`, [Windows Python 3.15](https://github.com/Chain-Frost/ryan-tools/actions/runs/51108013873)
+rejected cache hits. Branch `fix/po-cache-windows-verification` checks the opened identity, size and
+modification time against the path and compares change times within each metadata API. A different
+handle change-time origin reproduces the failure without changing the file. Linux Python 3.12 passed
+29 focused cache, wave and progress tests, including file substitution and changes during reads.
+See PR checks for Windows evidence. Keep mapped and UNC qualification separate under #510.
 
 ## Reproduce the worked project
 

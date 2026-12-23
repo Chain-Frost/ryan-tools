@@ -33,7 +33,8 @@ are removed alongside their `.gitmodules` entries; do not reintroduce them or lo
 ## Coding conventions
 
 - Support Python 3.11–3.15 using Python 3.11-compatible syntax; prefer Python 3.14 for development.
-  Ordinary PR runtime CI uses Python 3.11 only; changes to the main CI workflow exercise both runtime endpoints.
+  Ordinary PR runtime CI uses Python 3.11 with a focused Windows 3.15 check for PO cache and file identity changes.
+  Changes to the main CI workflow exercise both runtime endpoints.
   Main-push CI uses Python 3.11 and 3.15 before release. Python 3.12–3.14 remain supported and can be selected
   in the full manual matrix. Dependency changes also require the focused Windows Python 3.15 check.
   The separate strict typing profile retains Python 3.14 and targets Python 3.11.

@@ -31,6 +31,7 @@ jobs:
       has_types: ${{ steps.scope.outputs.type_files != '[]' }}
       nested_storm_compatibility: ${{ steps.nested-storm-scope.outputs.run }}
       runtime_versions: ${{ steps.runtime-matrix.outputs.versions }}
+      cache_smoke: ${{ steps.runtime-matrix.outputs.cache_smoke }}
     steps:
       - name: Checkout repository with comparison history
         uses: actions/checkout@v6
@@ -96,6 +97,13 @@ jobs:
             echo 'versions=["3.11","3.15"]' >> "$GITHUB_OUTPUT"
           else
             echo 'versions=["3.11"]' >> "$GITHUB_OUTPUT"
+            # Include the latest runtime for changes to PO cache identity without duplicating the full matrix.
+            if ! git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- \
+              ryan_library/functions/file_verification.py ryan_library/functions/file_publication.py \
+              ryan_library/functions/tuflow/{_cache_policy,po_measurement_cache,po_timeseries_checks}.py \
+              tests/functions/tuflow/test_po_measurement_cache.py; then
+              echo 'cache_smoke=true' >> "$GITHUB_OUTPUT"
+            fi
           fi
 
       - name: Check patch whitespace
@@ -371,6 +379,21 @@ jobs:
           name: ci-scope-${{ matrix.python-version }}
           retention-days: 7
           path: ci-scope.xml
+
+      - name: Set up Windows Python 3.15 for PO cache changes
+        if: needs.fast-checks.outputs.cache_smoke == 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.15'
+
+      - name: Check PO cache identity and concurrent publication
+        if: needs.fast-checks.outputs.cache_smoke == 'true'
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: |
+          python -m pip install --only-binary=:all: pytest loguru numpy pandas pyarrow
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pytest -q tests/functions/tuflow/test_po_measurement_cache.py
 
   hosted-test-versions:
     needs: [fast-checks]
