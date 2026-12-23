@@ -224,7 +224,7 @@ def detail(sheets: dict[str, Sheet], method: Method) -> Sheet | None:  # noqa: C
         "Rare-event peak; Qbase = 1 in 20 years flow",
         unit="m³/s",
         equation="Q(T) = Qbase × G(T)",
-        ref=f"F12 Table {table}",
+        ref=f"F12 Table {table}" if first else "F12 eqs. 12–13, Table 4, p. 7",
     )
 
     for ari, reg in REGRESSIONS[method].items():
@@ -418,20 +418,21 @@ def method_notes(has_comparison: bool) -> Sheet:
         (
             "Rainfall",
             "MAR",
-            "Mean annual rainfall; supplementary to Pilbara regressions, not a regression driver",
+            "Mean annual rainfall; optional Pilbara screening, not a regression driver; 2000 proxy for 2006",
             None,
             "mm/year",
             "",
-            "MAR",
+            "MAR / CODE",
         ),
         (
             "Rainfall",
             "D",
-            "12 h and 24 h historical 1 in 50 years depths; supplementary only",
+            "Historical 12 h and 24 h 50-year ARI depths; optional 2000 proxy for 2006. "
+            "Supplied out-of-range MAR or depths can hold results.",
             None,
             "mm",
             "",
-            "F12 / BOM87",
+            "F12 / BOM87 / CODE",
         ),
         (
             "RFFE",
@@ -536,7 +537,8 @@ def method_notes(has_comparison: bool) -> Sheet:
     return Sheet(
         "Method notes",
         "Source equations and context, not new calculations. 2000 sample bounds are a conservative "
-        "screening proxy for 2006, not independent 2006 or design limits. Table nodes are separate.",
+        "screening proxy for 2006, not independent 2006 or design limits. Table nodes are separate. "
+        "Supplied out-of-range supplementary rainfall can trigger a hold; missing rainfall is not a regression blocker.",
         ("section", "symbol", "description", "recorded_value", "unit", "equation", "reference_id"),
         tuple(rows),
     )
@@ -547,7 +549,7 @@ def references(has_comparison: bool) -> Sheet:
         (
             "F12",
             "Flavell, D. (2012). Design flood estimation in Western Australia. AJWR 16(1), 1–20.",
-            "§4 pp. 5–7, eqs. 1–5, 8–11, Tables 3–4; §§5–7 other regions",
+            "§4 pp. 5–7, eqs. 1–5, 8–13, Tables 3–4; §§5–7 other regions",
             "Producer cites supplied proof DOI 10.7158/W11-865.2012.16.1; final edition review outstanding.",
             "https://doi.org/10.7158/13241583.2012.11465400",
         ),
