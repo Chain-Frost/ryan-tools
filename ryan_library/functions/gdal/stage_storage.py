@@ -15,6 +15,8 @@ import rasterio
 from loguru import logger
 from rasterio.enums import MaskFlags
 
+from .physical_band import PhysicalBandMetadata, validate_unscaled_band
+
 
 class _AffineTransform(Protocol):
     a: float
@@ -30,7 +32,7 @@ class _RasterCRS(Protocol):
     def to_string(self) -> str: ...
 
 
-class _RasterDataset(Protocol):
+class _RasterDataset(PhysicalBandMetadata, Protocol):
     count: int
     width: int
     height: int
@@ -91,7 +93,7 @@ def _validate_volume_crs(source: _RasterDataset, path: Path) -> None:
 
 
 def find_elevation_bounds(dem_path: Path, nodata_value: float | None = None) -> tuple[float, float]:
-    """Return exact finite minimum and maximum elevations using block streaming."""
+    """Return finite bounds in metres from an unpacked DEM using block streaming."""
     if not dem_path.is_file():
         msg = f"DEM does not exist: {dem_path}"
         raise FileNotFoundError(msg)
@@ -101,6 +103,7 @@ def find_elevation_bounds(dem_path: Path, nodata_value: float | None = None) -> 
         if source.count != 1:
             msg = f"Stage-storage requires a single-band DEM: {dem_path}"
             raise ValueError(msg)
+        validate_unscaled_band(source, dem_path, unit="m", allow_untagged_units=True)
         for values in _valid_blocks(source, nodata_value):
             minimum = min(minimum, float(values.min()))
             maximum = max(maximum, float(values.max()))
@@ -113,7 +116,7 @@ def find_elevation_bounds(dem_path: Path, nodata_value: float | None = None) -> 
 def compute_stage_storage(
     dem_path: Path, levels: Sequence[float], nodata_value: float | None = None
 ) -> dict[float, float]:
-    """Return cumulative volume below each strictly increasing water level."""
+    """Return cumulative volume in cubic metres for increasing stages in metres."""
     path = dem_path.absolute()
     if not path.is_file():
         msg = f"DEM does not exist: {path}"
@@ -138,6 +141,7 @@ def compute_stage_storage(
             msg = f"Stage-storage requires a single-band DEM: {path}"
             raise ValueError(msg)
         _validate_volume_crs(source, path)
+        validate_unscaled_band(source, path, unit="m", allow_untagged_units=True)
         determinant = source.transform.a * source.transform.e - source.transform.b * source.transform.d
         cell_area = abs(float(determinant))
         if not np.isfinite(cell_area) or cell_area <= 0:

@@ -14,15 +14,15 @@ from .functions.tuflow._cache_policy import (
     collection_cache_key,
     validate_cache_mode,
 )
-from .functions.tuflow.tuflow_common import collect_files, process_file
+from .functions.tuflow.tuflow_common import collect_files, process_file, require_valid_result
 from .processors.tuflow.base_processor import BaseProcessor
-from .processors.tuflow.parquet_bundle import processing_identity
+from .processors.tuflow.parquet_bundle import processing_identity, read_collection_bundle, write_collection_bundle
 from .processors.tuflow.processor_collection import ProcessorCollection
 from .processors.tuflow.source_fingerprint import source_signature
 
 
-def _restore_cached_source(target: Path, source: Path) -> BaseProcessor:
-    saved = ProcessorCollection.from_parquet(target)
+def _restore_cached_source(target: Path, source: Path, identity: str) -> BaseProcessor:
+    saved = read_collection_bundle(target, _processing_identity=identity)
     if len(saved.processors) != 1:
         msg = f"Expected exactly one complete processor in {target}"
         raise ValueError(msg)
@@ -37,30 +37,27 @@ def _restore_cached_source(target: Path, source: Path) -> BaseProcessor:
     ):
         msg = f"Cached processor does not match the full input: {source}"
         raise ValueError(msg)
-    return restored
+    return require_valid_result(source, restored)
 
 
 def _load_source(source: Path, mode: CacheMode, root: Path | None, identity: str) -> BaseProcessor:
     signature = source_signature(source) if root is not None else None
     target = root / collection_cache_key(identity, signature) if root is not None and signature is not None else None
     if target is not None and (mode == "readonly" or (mode == "auto" and os.path.lexists(target))):
-        return _restore_cached_source(target, source)
-    processor = process_file(source)
-    if processor is None:
-        msg = f"Unable to load TUFLOW result: {source}"
-        raise ValueError(msg)
-    if target is not None:
+        return _restore_cached_source(target, source, identity)
+    processor = require_valid_result(source, process_file(source))
+    if target is not None and not processor.df.empty:
         if processor.source_at_processing != signature:
             msg = f"Input changed before processing: {source}"
             raise ValueError(msg)
         snapshot = ProcessorCollection()
         snapshot.add_processor(processor)
         try:
-            snapshot.to_parquet(target, overwrite=mode == "refresh")
+            write_collection_bundle(snapshot, target, overwrite=mode == "refresh", _processing_identity=identity)
         except FileExistsError:
             if mode != "auto":
                 raise
-            return _restore_cached_source(target, source)
+            return _restore_cached_source(target, source, identity)
     return processor
 
 
@@ -74,8 +71,9 @@ def load_results(
 ) -> ProcessorCollection:
     """Discover current sources on every call and return the native, reusable collection.
 
-    Processing is serial and strict. Any failed input or invalid snapshot stops the operation.
-    Location filtering runs after loading so one snapshot can serve multiple queries.
+    Processing is serial and strict. Failed inputs, invalid snapshots and selections with
+    only rejected data stop the operation. Location filtering runs after loading so one
+    snapshot can serve multiple queries. A selection with no matching locations is skipped.
     Only use trusted local cache directories. Source identity uses file metadata, not content hashes.
     """
     validate_cache_mode(cache_mode)
@@ -99,5 +97,11 @@ def load_results(
             msg = f"Input changed while assembling results: {processor.file_path}"
             raise ValueError(msg)
     if locations:
+        loaded = tuple(collection.processors)
         collection.filter_locations(locations)
+        for processor in loaded:
+            require_valid_result(processor.file_path, processor)
+    if root is not None and processing_identity() != identity:
+        msg = "TUFLOW processing code or registry changed while loading results. Run the load again."
+        raise ValueError(msg)
     return collection

@@ -257,16 +257,17 @@ the first failure. Reruns collect all failures in the selected preflight suite. 
 
 For each selected Python version, three Windows jobs start after preflight. Routing tests exercise real Git
 comparisons in parallel with the two hosted jobs. Reproduce routing with the helper profile and
-`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`. The command excludes the parent test-data hook.
+`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`. This command works in a source-only checkout.
 
 ```powershell
 python -m pytest -q tests/repo_scripts/test_ci_scope.py `
-  --confcutdir=tests/repo_scripts -rs `
+  -rs `
   --junitxml=ci-scope.xml
 ```
 
 Each hosted job checks out only the required submodules (`qgis-resources` and `tests/test_data`), installs the
-full hosted profile after GIS bootstrap and checks Windows MCP exports before the main tests. The TUFLOW job
+full hosted profile after GIS bootstrap and checks Windows MCP exports before the main tests. The hosted test
+command uses `--require-test-data` to check the fixture submodule before collection. The TUFLOW job
 runs the `tuflow` subdirectories of functions, processors, orchestrators and scripts plus `tests/culvert`.
 The general job runs all other hosted tests, including newly added directories, and checks MCP profiling.
 The TUFLOW job runs the additional pandas 2.3.3 checks after the default environment where supported.
@@ -276,7 +277,7 @@ routing or hosted matrices and requires MCP evidence.
 Reproduce both hosted selections together with `MPLBACKEND=Agg` after creating `test-results` using the following commands.
 
 ```powershell
-python -m pytest tests `
+python -m pytest tests --require-test-data `
   --ignore=tests/repo_scripts/test_ci_scope.py `
   --ignore=tests/functions/gdal `
   --ignore=tests/orchestrators/gdal `
@@ -364,8 +365,9 @@ specific workbook task needs it. For source-only automation, set `GIT_LFS_SKIP_S
 and restore the prior environment setting afterwards. Fetch a needed LFS asset explicitly, for example
 `git -C excel-resources lfs pull --include="*.xlsx"`; do not download every reference binary for routine CI.
 
-`tests/test_data` is required for the broad hosted suite. Tests do not automatically download unavailable proprietary
-data, and new committed fixtures should be synthetic unless sharing the source data is permitted.
+`tests/test_data` is required for the broad hosted suite. Fixture-dependent tests fail if their required inputs
+are missing. Source-only tests can use the normal pytest configuration with no submodules. Tests do not automatically
+download fixture data, and new committed fixtures should be synthetic unless sharing the source data is permitted.
 
 Never initialise, inspect or validate the `unsorted` submodule. Recursive submodule checkout is prohibited because it
 would include that excluded repository.

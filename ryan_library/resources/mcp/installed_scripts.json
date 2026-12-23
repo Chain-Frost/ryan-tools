@@ -1,6 +1,10 @@
 {
   "schema_version": 1,
   "selection_policy": "Explicit provisional wheel allowlist. Import-time network-copy scripts remain repository-only, MCP exposure is separately curated; every selected entry must pass packaging and static safety checks pending full per-file engineering acceptance.",
+  "importable_tuflow_files": [
+    "TUFLOW-python/model_management/__init__.py",
+    "TUFLOW-python/model_management/run_tuflow_simulations.py"
+  ],
   "installed_files": [
     "README.md",
     "RORB-python/RORB-find-closure-durations.py",

@@ -28,13 +28,24 @@ def test_copied_mean_wrapper_passes_the_selected_policies(
     copied.write_text(source_text, encoding="utf-8")
     argv = [str(copied), "--no-pause"]
     if cli_override:
-        argv.extend(["--mean-representative", "NEAREST_UPPER", "--critical-ranking", "representative"])
+        argv.extend(
+            [
+                "--mean-representative",
+                "NEAREST_UPPER",
+                "--critical-ranking",
+                "representative",
+                "--expected-tps",
+                "TP01",
+                "TP02",
+            ]
+        )
     monkeypatch.setattr(sys, "argv", argv)
     monkeypatch.setattr(wrapper_utils, "change_working_directory", Mock(return_value=True))
     with patch.object(pomm_max_items, "export_mean_peak_report", return_value=True) as workflow:
         with pytest.raises(SystemExit) as exited:
             runpy.run_path(str(copied), run_name="__main__")
     assert exited.value.code == 0
+    assert workflow.call_args.kwargs["expected_tps"] == (["TP01", "TP02"] if cli_override else None)
     assert workflow.call_args.kwargs["mean_representative"] is (
         params.MEAN.NEAREST_UPPER if cli_override else params.MEAN.AT_OR_BELOW
     )

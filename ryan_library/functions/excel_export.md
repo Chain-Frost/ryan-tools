@@ -91,10 +91,16 @@ Neither callback should write external files. Failure of either callback
 prevents publication of the entire staged batch. Domain-specific checks
 remain the caller's responsibility.
 
-Workbook options require Excel output for every requested report. Parquet-only
-mode and oversized frames that would trigger fallback raise before writing.
-Use `both` for companion Parquet files. Omit workbook options to retain the
-original fallback behaviour.
+Workbook options require Excel output for every requested report by default.
+Enable `allow_oversize_fallback` to keep the standard Parquet and CSV fallback
+for oversized reports while using literal text and workbook callbacks for
+reports that fit. Use `both` for companion Parquet files. Parquet-only mode
+requires omitting workbook options.
+
+POMM and culvert peak workbooks preserve literal identifiers in summaries and
+optional raw sheets. The exporter reads back staged summary tables to verify
+text, counts, measures and blanks before publishing. Preset and single-selection
+reports retain oversize fallback. Named comparisons require XLSX output.
 
 ## Raw tables accompanying reports
 

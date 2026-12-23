@@ -4,10 +4,12 @@ Callers own cohort identity, units, clock checks and source order. Indices alway
 refer to the original input, even after filtering and stable sorting.
 """
 
+from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass
-from math import fsum, isfinite
-from statistics import fmean, median, median_high, median_low
+from itertools import pairwise
+from math import fsum, isfinite, ulp
+from statistics import fmean
 from typing import Literal, get_args
 
 Statistic = Literal[
@@ -84,7 +86,9 @@ def _population(
     if not eligible:
         msg = "No contributing observations"
         raise ValueError(msg)
-    return sorted(eligible, key=lambda i: values[i])
+    if any(values[a] > values[b] for a, b in pairwise(eligible)):
+        eligible.sort(key=lambda i: values[i])
+    return eligible
 
 
 def _measure(
@@ -92,12 +96,14 @@ def _measure(
 ) -> float:
     if statistic in ("mean", "mean_nonzero"):
         return fmean(ordered)
+    # Already sorted. Avoid another sort per requested statistic.
+    lower, upper = ordered[(len(ordered) - 1) // 2], ordered[len(ordered) // 2]
     if statistic == "median":
-        return median(ordered)
+        return lower if lower == upper else (lower + upper) / 2
     if statistic == "median_lower":
-        return median_low(ordered)
+        return lower
     if statistic == "median_upper":
-        return median_high(ordered)
+        return upper
     if weights is not None:
         if statistic == "weighted_mean":
             return fmean(ordered, weights)
@@ -133,15 +139,34 @@ def representative_position(ordered: list[float], target: float, rule: Represent
         return next(i for i, value in enumerate(ordered) if value >= target)
     if rule == "at_or_below":
         return ordered.index(max(value for value in ordered if value <= target))
-    distances = [abs(value - target) for value in ordered]
-    minimum = min(distances)
-    tied = [i for i, distance in enumerate(distances) if distance == minimum]
-    if rule == "nearest" and len(tied) > 1:
+    return _nearest_position(ordered, target, rule)
+
+
+def _nearest_position(
+    ordered: list[float], target: float, rule: Representative, *, arithmetic_mean: bool = False
+) -> int:
+    """Compare only the bracketing responses. Exact matches always outrank neighbours."""
+    upper = bisect_left(ordered, target)
+    chosen = upper
+    tied = False
+    if upper and ordered[upper] != target:
+        left = target - ordered[upper - 1]
+        right = ordered[upper] - target
+        # Near a midpoint, recover the mean residual without subtracting two
+        # rounded totals. A step at the target can dwarf a real difference
+        # between close responses, so bound the tie test by the gaps alone.
+        if arithmetic_mean and abs(left - right) <= 2 * max(ulp(target), ulp(min(left, right))):
+            residual = fsum(term for value in ordered for term in (value, -target)) / len(ordered)
+            left += residual
+            right -= residual
+        tied = abs(left - right) <= 2 * ulp(min(left, right))
+        if (tied and rule == "nearest_lower") or (not tied and left < right):
+            chosen = upper - 1
+    first = bisect_left(ordered, ordered[chosen])
+    if rule == "nearest" and (tied or (first + 1 < len(ordered) and ordered[first + 1] == ordered[first])):
         msg = "Multiple nearest observations. Specify a tie policy"
         raise ValueError(msg)
-    if rule == "nearest_upper":
-        return ordered.index(ordered[tied[-1]])
-    return tied[0]
+    return first
 
 
 def summarise_ensemble(
@@ -185,6 +210,46 @@ def summarise_ensemble(
     indices = _population(values, weights, exclude_zeroes=drop_zeroes, missing=missing)
     ordered = [float(values[i]) for i in indices]
     masses = [float(weights[i]) for i in indices] if weights is not None else None
+    return _summarise_ordered(
+        ordered,
+        statistic,
+        representative,
+        indices=indices,
+        excluded=len(values) - len(indices),
+        masses=masses,
+        percentile=percentile,
+        drop_zeroes=drop_zeroes,
+        missing=missing,
+        expected_count=expected_count,
+    )
+
+
+def summarise_ordered_peaks(
+    ordered: list[float],
+    statistic: Literal["mean", "median", "median_lower", "median_upper"],
+    representative: Representative,
+) -> EnsembleSummary:
+    """Summarise already validated finite peak groups without repeating population preparation."""
+    if not ordered:
+        msg = "No contributing observations"
+        raise ValueError(msg)
+    return _summarise_ordered(ordered, statistic, representative)
+
+
+def _summarise_ordered(
+    ordered: list[float],
+    statistic: Statistic,
+    representative: Representative,
+    *,
+    indices: Sequence[int] | None = None,
+    excluded: int = 0,
+    masses: list[float] | None = None,
+    percentile: float | None = None,
+    drop_zeroes: bool = False,
+    missing: Literal["reject", "exclude"] = "reject",
+    expected_count: int | None = None,
+) -> EnsembleSummary:
+    """Apply a resolved policy to nonempty, finite, ascending contributors."""
     value = _measure(ordered, statistic, masses, percentile)
     if not isfinite(value):
         msg = "Non-finite ensemble statistic"
@@ -195,18 +260,20 @@ def summarise_ensemble(
     # The conventional median is exactly halfway between its neighbours.
     # Subtracting a rounded midpoint can spuriously break a tie (e.g. 0.1 and 0.2).
     if statistic == "median" and representative in ("nearest_lower", "nearest_upper"):
-        neighbour = median_low(ordered) if representative == "nearest_lower" else median_high(ordered)
-        position = ordered.index(neighbour)
+        rank = (len(ordered) - 1) // 2 if representative == "nearest_lower" else len(ordered) // 2
+        position = bisect_left(ordered, ordered[rank])
+    elif statistic in ("mean", "mean_nonzero") and representative in ("nearest", "nearest_lower", "nearest_upper"):
+        position = _nearest_position(ordered, value, representative, arithmetic_mean=True)
     else:
         position = representative_position(ordered, value, representative)
     return EnsembleSummary(
         statistic,
         value,
         representative,
-        indices[position] if position is not None else None,
+        indices[position] if indices is not None and position is not None else position,
         ordered[position] if position is not None else None,
-        len(indices),
-        len(values) - len(indices),
+        len(ordered),
+        excluded,
         percentile,
         drop_zeroes,
         missing,

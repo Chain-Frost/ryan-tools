@@ -25,7 +25,11 @@ from pathlib import Path
 
 from ryan_library.functions import ensemble_settings as params
 
-WRAPPER_VERSION = "2026-12-22.2"
+WRAPPER_VERSION = "2026-12-23.1"
+
+# Check each duration against the study's TP IDs, e.g. ["TP01", "TP02", "TP03"].
+# None still flags duplicates. A supplied list also checks for missing and unexpected IDs.
+EXPECTED_TPS: list[str] | None = None
 
 # Optional comparison. Each row contains a name, statistic, representative rule and ranking.
 # Example: ("midpoint", "median", "none", "statistic").
@@ -94,6 +98,7 @@ def main(
     file_log_level: str | None = None,
     export_raw: bool | None = None,
     selections: Sequence[Sequence[str]] | None = None,
+    expected_tps: list[str] | None = None,
     statistic: params.Statistic | None = None,
     representative: params.Representative | None = None,
     mean_representative: params.MeanRepresentative | None = None,
@@ -176,6 +181,7 @@ def main(
             live_max_rows=effective_rows,
             log_file=str(effective_log_file) if effective_log_file is not None else None,
             file_log_level=effective_file_level,
+            expected_tps=EXPECTED_TPS if expected_tps is None else expected_tps,
             selection=selection,
             selections=comparison or None,
             mean_representative=effective_representative,
@@ -206,6 +212,9 @@ def _parse_cli_arguments() -> argparse.Namespace:
     parser.add_argument("--log-file", type=Path, help="Optional detailed log file.")
     parser.add_argument("--file-log-level", help="File sink severity, e.g. DEBUG.")
     parser.add_argument("--mean-representative", type=params.MEAN, choices=list(params.MEAN), help=params.MEAN_HELP)
+    parser.add_argument(
+        "--expected-tps", nargs="+", metavar="TP", help="Expected IDs in each duration, e.g. TP01 TP02 TP03."
+    )
     params.add_selection_arguments(parser)
     params.add_comparison_argument(parser)
     return parser.parse_args()
@@ -227,6 +236,7 @@ if __name__ == "__main__":
         file_log_level=options.file_log_level,
         export_raw=args.export_raw,
         selections=args.selection,
+        expected_tps=args.expected_tps,
         statistic=args.statistic,
         representative=args.representative,
         mean_representative=args.mean_representative,

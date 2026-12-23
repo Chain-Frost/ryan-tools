@@ -77,7 +77,7 @@ jobs:
           require_validation_api; print(require_validation_api().diagnostic.message)"
       - name: Check real public API, fail-closed mapping and installer dry-runs
         run: >
-          python -m pytest -q
+          python -m pytest -q --require-test-data
           tests/functions/tuflow/test_pytuflow_compatibility.py
           tests/functions/tuflow/test_run_progress.py
           tests/orchestrators/tuflow/test_input_preflight.py
@@ -127,7 +127,7 @@ jobs:
         env:
           TUFLOW_EXAMPLE_REPORT_DIR: ${{ runner.temp }}/tuflow-example-regression
         run: >
-          python -m pytest -q --tb=short
+          python -m pytest -q --tb=short --require-test-data
           tests/orchestrators/tuflow/test_example_models_real.py
           --junitxml=test-results/tuflow-example-regression.xml
       - name: Retain every model finding even when the regression fails

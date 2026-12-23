@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Incremental adoption, with separate validation for each pull request |
 | Owner | ChatGPT |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-23 |
 | Next review | 2027-01-05 |
 | Next action | Track remaining engineering evidence in #406, workflow adoption and performance measurements in #518, and PDF destination handling in #517. |
 
@@ -37,6 +37,26 @@
   merged at `481e949d`. Search and describe use the MCP catalogue. Four combination
   scripts provide read-only discovery and JSON output. Other scripts retain their
   existing options until their own workflows are qualified.
+
+## RT24 and RT25 engineering review
+
+- RT24-A/B and RT25-B. POMM and culvert reports share the scalar representative rule,
+  preserve linked fields from the selected run and check TP identities independently of
+  hydraulic availability. The [peak report guide](../../ryan-scripts/TUFLOW-python/README.md#check-the-temporal-patterns-in-a-peak-report)
+  explains how to supply a schedule. Three durations and four named choices require three
+  primary sorts per product, down from twelve.
+- RT24-C/D. The culvert event, RFFE and regional readers check header uniqueness and row
+  width before interpreting fields. Stage-storage and physical review rasters reject
+  packed values and conflicting band units. Categorical transitions keep their own rules.
+- RT24-E and RT25-C. Strict loading uses the report classifier before caching, on restore
+  and after filtering. On ten synthetic POMM files, package identity reads fell from 517
+  to 94 on both cold and warm loads. Source, journal and payload checks still run. Measure
+  elapsed time and memory separately on representative workloads under #229.
+- RT24-F. Peak workbooks keep identifiers as text and validate summary sheets before
+  publication. Oversized single reports retain the existing CSV and Parquet fallback.
+- RT25-A/D. Wheel verification checks the full first-party Python inventory and bytes.
+  Preserve the importable runner and copied scripts. Source-only checks load normal
+  pytest configuration. Hosted integration commands explicitly require project fixtures.
 
 ## Validation
 

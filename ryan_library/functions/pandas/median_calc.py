@@ -59,10 +59,13 @@ def nearest_mean_position(
     mean: float | None = None,
     mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
 ) -> int:
-    """Choose the configured representative in a finite ascending series, retaining pandas arithmetic."""
-    target = float(series.mean()) if mean is None else mean
+    """Use the scalar selection policy unless the caller supplies its own target."""
+    values = series.tolist()
     rule = params.MEAN(mean_representative)
-    position = ensemble_statistics.representative_position(series.tolist(), target, rule.value)
+    if mean is None:
+        position = ensemble_statistics.summarise_ensemble(values, statistic="mean", representative=rule.value).index
+    else:
+        position = ensemble_statistics.representative_position(values, mean, rule.value)
     if position is None:
         msg = "A mean representative must select an observation"
         raise ValueError(msg)
@@ -164,12 +167,16 @@ def summarise_duration_statistics(
 
     # Stable TP/source keys resolve duplicate observed flows.
     stat_series = ensemblestat[stat_col]
-    mean_including_zeroes = float(stat_series.mean())
-    mean_excluding_zeroes = float(stat_series[stat_series != 0].mean())
-    mean_position = nearest_mean_position(
-        stat_series, mean=mean_including_zeroes, mean_representative=mean_representative
+    values = stat_series.tolist()
+    mean = ensemble_statistics.summarise_ensemble(values, statistic="mean", representative=mean_representative.value)
+    mean_including_zeroes = mean.value
+    mean_excluding_zeroes = (
+        ensemble_statistics.summarise_ensemble(values, statistic="mean_nonzero").value if any(values) else float("nan")
     )
-    mean_row = ensemblestat.iloc[mean_position]
+    if mean.index is None:
+        msg = "A mean representative must select an observation"
+        raise ValueError(msg)
+    mean_row = ensemblestat.iloc[mean.index]
     median_row = ensemblestat.iloc[middle_position(contributing_count, median_rank)]
 
     stats: MedianStatistics = {

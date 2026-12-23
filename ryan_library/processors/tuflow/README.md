@@ -664,9 +664,13 @@ maximums = results.combine_1d_maximums()
 raw = results.combine_raw()
 ```
 
-The serial loader discovers inputs each time. It raises on failed parsing or corrupt
-snapshots. A valid empty discovery returns an empty collection. Location selection
-happens after loading, so changing the selection reuses complete source tables.
+The serial loader discovers inputs each time and uses the same input failure rules
+as the report workflows. It raises with the source path and available rejection
+details when an input or a selected location has only rejected data. A valid empty
+discovery or a filter that matches no locations returns an empty collection.
+Location selection happens after loading, so changing the selection reuses complete
+source tables. Use `BaseProcessor.from_file()` and `process()` to inspect raw parser
+diagnostics. Partially usable inputs retain their diagnostic rows and counts.
 
 | Mode | Behaviour |
 | --- | --- |
@@ -679,9 +683,11 @@ The `tuflow-v1` folder stores one native bundle per input identity. Keys include
 the working directory, parser and registry versions, source path, size and nanosecond
 modification time, plus GeoPackage WAL metadata. Changes that preserve source
 metadata require `refresh`. Source files must remain available. Old snapshots are
-retained. Cache reads check member integrity and processing compatibility. Use
-the normal parallel workflows for large first-time imports. Measure end-to-end
-time on representative storage before enabling reuse in a production workflow.
+retained. Cache reads check member integrity and processing compatibility, and raise
+on corrupt snapshots. The loader shares one processing identity across all sources
+and checks for code or registry changes at the end of the load. Use the normal
+parallel workflows for large first-time imports. Measure end-to-end time on
+representative storage before enabling reuse in a production workflow.
 
 ### Reuse PO waveform measurements
 

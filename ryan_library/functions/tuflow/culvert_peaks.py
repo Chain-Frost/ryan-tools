@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from math import isfinite
 from typing import Literal, cast
 
 import pandas as pd
@@ -10,8 +11,9 @@ from loguru import logger
 from pandas.api.types import is_numeric_dtype
 
 from .. import ensemble_settings as params
-from ..pandas.median_calc import finite_sorted_rows, middle_position, middle_value, nearest_mean_position
+from ..pandas.median_calc import finite_sorted_rows
 from .peak_comparison import PeakSelectionResult, validate_selections
+from .peak_membership import attach_tp_coverage, tp_membership, tp_schedule
 
 ADOPTED_SOURCE_COLUMNS: tuple[str, ...] = ("Q", "V", "DS_h", "US_h")
 ADOPTED_CONTEXT_COLUMNS: tuple[str, ...] = ("tp_text", "internalName")
@@ -28,7 +30,10 @@ def governing_discharge_column(statistic: StatisticName, critical_ranking: param
 
 
 def find_culvert_aep_dur_mean(
-    aggregated_df: pd.DataFrame, *, mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER
+    aggregated_df: pd.DataFrame,
+    *,
+    mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
+    expected_tps: Sequence[str] | None = None,
 ) -> pd.DataFrame:
     """Return mean statistics grouped by AEP, Duration, run variant and Culvert.
 
@@ -38,12 +43,18 @@ def find_culvert_aep_dur_mean(
     arithmetic mean Q. That run supplies Q, V, DS_h and US_h.
     """
     return find_culvert_aep_dur_statistic(
-        aggregated_df=aggregated_df, statistic="mean", mean_representative=params.MEAN(mean_representative)
+        aggregated_df=aggregated_df,
+        statistic="mean",
+        mean_representative=params.MEAN(mean_representative),
+        expected_tps=expected_tps,
     )
 
 
 def find_culvert_aep_dur_median(
-    aggregated_df: pd.DataFrame, *, median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE
+    aggregated_df: pd.DataFrame,
+    *,
+    median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
+    expected_tps: Sequence[str] | None = None,
 ) -> pd.DataFrame:
     """Return ranked medians grouped by AEP, duration, run variant and culvert.
 
@@ -52,178 +63,153 @@ def find_culvert_aep_dur_median(
     of Q supplies the adopted Q, V, DS_h and US_h.
     """
     return find_culvert_aep_dur_statistic(
-        aggregated_df=aggregated_df, statistic="median", median_rank=params.MIDDLE(median_rank)
+        aggregated_df=aggregated_df,
+        statistic="median",
+        median_rank=params.MIDDLE(median_rank),
+        expected_tps=expected_tps,
     )
 
 
-def select_culvert_peaks(aggregated_df: pd.DataFrame, selection: params.Policy) -> tuple[pd.DataFrame, pd.DataFrame]:
+def select_culvert_peaks(
+    aggregated_df: pd.DataFrame, selection: params.Policy, *, expected_tps: Sequence[str] | None = None
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return per-duration and critical peaks for the same independent choices."""
-    bins = find_culvert_aep_dur_statistic(aggregated_df, "statistic", selection=selection)
-    return bins, find_culvert_aep_statistic_max(bins, "statistic", critical_ranking=selection.critical_ranking)
+    result = compare_culvert_peaks(aggregated_df, {"single": selection}, expected_tps=expected_tps)["single"]
+    return result.durations, result.critical
 
 
 def compare_culvert_peaks(
     aggregated_df: pd.DataFrame,
     selections: Mapping[str, params.Policy],
+    *,
+    expected_tps: Sequence[str] | None = None,
 ) -> dict[str, PeakSelectionResult]:
-    """Run named selections against one loaded culvert maximums table in the supplied order."""
+    """Run named selections against the same finite and ordered discharge groups."""
     validate_selections(selections)
+    tables = _duration_tables(aggregated_df, "statistic", selections, expected_tps)
     results: dict[str, PeakSelectionResult] = {}
     for name, selection in selections.items():
-        durations, critical = select_culvert_peaks(aggregated_df, selection)
+        durations = tables[name]
+        critical = find_culvert_aep_statistic_max(durations, "statistic", critical_ranking=selection.critical_ranking)
         results[name] = PeakSelectionResult(selection, durations, critical)
     return results
 
 
-def find_culvert_aep_dur_statistic(  # noqa: C901 - keep grouping and adopted-row provenance together
+def find_culvert_aep_dur_statistic(
     aggregated_df: pd.DataFrame,
     statistic: StatisticName,
     *,
     selection: params.Policy | None = None,
     mean_representative: params.MEAN = params.MEAN.NEAREST_LOWER,
     median_rank: params.MIDDLE = params.MIDDLE.UPPER_MIDDLE,
+    expected_tps: Sequence[str] | None = None,
 ) -> pd.DataFrame:
-    """Return grouped culvert statistics for each AEP/Duration/run/Culvert group."""
-    if aggregated_df.empty:
-        return pd.DataFrame()
+    """Resolve the historic output prefix and defaults before computing each group."""
+    if selection is None:
+        if statistic == "mean":
+            selection = params.Policy(params.STAT.MEAN, params.REP(mean_representative), params.RANK.STATISTIC)
+        else:
+            method = params.STAT.MEDIAN_LOWER if median_rank == params.MIDDLE.LOWER_MIDDLE else params.STAT.MEDIAN_UPPER
+            selection = params.Policy(method, params.REP(median_rank), params.RANK.STATISTIC)
+    return _duration_tables(aggregated_df, statistic, {"single": selection}, expected_tps)["single"]
 
-    group_columns: list[str] = _group_columns(df=aggregated_df, include_duration=True)
-    if not group_columns:
-        logger.error("Required grouping columns were not found in the aggregated culvert DataFrame.")
-        return pd.DataFrame()
 
-    if "Q" not in aggregated_df.columns:
-        logger.warning("Discharge Q is required for culvert TP statistics; refusing geometry-only report.")
-        return pd.DataFrame()
+def _group_statistics(
+    ordered: pd.DataFrame,
+    numeric: list[str],
+    measures: list[str],
+    statistic: StatisticName,
+    selections: Mapping[str, params.Policy],
+) -> dict[str, dict[str, object]]:
+    """Keep independent field statistics separate from the one row adopted by Q."""
+    values: dict[str, list[float]] = {}
+    ranges: dict[str, object] = {}
+    for column in numeric:
+        if column in measures and column != "Q":
+            ordered[column] = ordered[column].where(ordered[column].abs().ne(float("inf")))
+        samples = [float(x) for x in ordered[column].dropna().tolist() if isfinite(x)]
+        if column != "Q":
+            samples.sort()
+        values[column] = samples
+        if column in measures:
+            ranges[f"min_{column}"] = samples[0] if samples else pd.NA
+            ranges[f"max_{column}"] = samples[-1] if samples else pd.NA
 
-    q_values = pd.to_numeric(arg=aggregated_df["Q"], errors="coerce")
-    finite_q = q_values.notna() & q_values.abs().ne(float("inf"))
-    valid_df = aggregated_df.loc[finite_q].copy()
-    valid_df["Q"] = q_values.loc[finite_q]
+    rows: dict[str, dict[str, object]] = {}
+    fields = [*measures, *(field for field in ADOPTED_CONTEXT_COLUMNS if field in ordered)]
+    for name, selection in selections.items():
+        row = ranges.copy()
+        adopted = None
+        for column, samples in values.items():
+            result = selection.summarise_ordered(samples) if samples else None
+            row[f"{statistic}_{column}"] = result.value if result else pd.NA
+            if column == "Q" and result is not None and result.index is not None:
+                adopted = ordered.iloc[result.index]
+        for field in fields:
+            row[f"adopted_{field}"] = adopted[field] if adopted is not None else pd.NA
+        if statistic == "statistic":
+            row["ranking_value"] = row[governing_discharge_column(statistic, selection.critical_ranking)]
+        rows[name] = row
+    return rows
 
-    numeric_columns: list[str] = [
+
+def _duration_tables(
+    aggregated_df: pd.DataFrame,
+    statistic: StatisticName,
+    selections: Mapping[str, params.Policy],
+    expected_tps: Sequence[str] | None,
+) -> dict[str, pd.DataFrame]:
+    plan = tp_schedule(expected_tps)
+    group_columns = _group_columns(df=aggregated_df, include_duration=True)
+    if aggregated_df.empty or not group_columns or "Q" not in aggregated_df.columns:
+        if not aggregated_df.empty:
+            logger.warning("Culvert TP statistics require a channel identity and discharge Q.")
+        return {name: pd.DataFrame() for name in selections}
+
+    numeric = [
         col
-        for col in valid_df.columns
-        if col not in EXCLUDED_MEAN_NUMERIC_COLUMNS and is_numeric_dtype(arr_or_dtype=valid_df[col])
-    ]
-    if not numeric_columns:
-        logger.warning(f"No numeric columns available for culvert {statistic} calculations.")
-        return pd.DataFrame()
-
-    # Keep only finite field values, and base the group population on finite Q.
-    # Other independent fields may still be unavailable for an otherwise valid TP.
-    for column in numeric_columns:
-        values = pd.to_numeric(arg=valid_df[column], errors="coerce")
-        valid_df[column] = values.where(values.abs().ne(float("inf")))
-
-    grouped = valid_df.groupby(group_columns, observed=True)
-
-    # Calculate statistic values for all numeric columns.
-    if statistic == "mean":
-        statistic_df: pd.DataFrame = grouped[numeric_columns].mean(numeric_only=True).reset_index()
-    else:
-        statistic_rows: list[dict[str, object]] = []
-        for key, group in grouped:
-            statistic_entry: dict[str, object] = group_key_values(group_columns=group_columns, key=key)
-            for column in numeric_columns:
-                if selection is None:
-                    statistic_entry[column] = middle_value(group=group, value_column=column, median_rank=median_rank)
-                else:
-                    values = group[column].dropna().tolist()
-                    statistic_entry[column] = selection.summarise(values).value if values else pd.NA
-            statistic_rows.append(statistic_entry)
-        statistic_df = pd.DataFrame(data=statistic_rows)
-    rename_map: dict[str, str] = {column: f"{statistic}_{column}" for column in numeric_columns}
-    statistic_df = statistic_df.rename(columns=rename_map)
-
-    observed = aggregated_df.groupby(group_columns, observed=True).size().rename("count_total").reset_index()
-    contributing = grouped.size().rename("count").reset_index()
-    count_df: pd.DataFrame = observed.merge(right=contributing, on=group_columns, how="left")
-    count_df["count"] = count_df["count"].fillna(0).astype("Int64")
-    count_df["count_total"] = count_df["count_total"].astype("Int64")
-    count_df["count_unusable"] = count_df["count_total"] - count_df["count"]
-    count_df["tp_population_status"] = "OK"
-    count_df.loc[count_df["count_unusable"] > 0, "tp_population_status"] = "PARTIAL"
-    count_df.loc[count_df["count"] == 0, "tp_population_status"] = "UNUSABLE"
-    if bool((~finite_q).any()):
-        logger.warning(
-            "Excluded {} missing/nonfinite Q observations from culvert {} statistics.",
-            int((~finite_q).sum()),
-            statistic,
+        for col in aggregated_df.columns
+        if col == "Q"
+        or (
+            col not in EXCLUDED_MEAN_NUMERIC_COLUMNS
+            and col not in group_columns
+            and is_numeric_dtype(aggregated_df[col])
         )
+    ]
+    measures = [column for column in ADOPTED_SOURCE_COLUMNS if column in aggregated_df.columns]
+    rows: dict[str, list[dict[str, object]]] = {name: [] for name in selections}
+    rejected = 0
+    for key, group in aggregated_df.groupby(group_columns, observed=True):
+        ordered = finite_sorted_rows(group, "Q")
+        unusable = len(group) - len(ordered)
+        rejected += unusable
+        common = group_key_values(group_columns, key)
+        common.update(tp_membership(group, plan))
+        common.update(
+            count=len(ordered),
+            count_unusable=unusable,
+            tp_population_status="UNUSABLE" if ordered.empty else ("PARTIAL" if unusable else "OK"),
+        )
+        for name, summary in _group_statistics(ordered, numeric, measures, statistic, selections).items():
+            rows[name].append({**common, **summary})
+    if rejected:
+        logger.warning("Excluded {} missing/nonfinite Q observations from culvert {} statistics.", rejected, statistic)
 
-    # Determine min/max values for key columns
-    range_columns: list[str] = [column for column in ADOPTED_SOURCE_COLUMNS if column in aggregated_df.columns]
-    min_df: pd.DataFrame = pd.DataFrame()
-    max_df: pd.DataFrame = pd.DataFrame()
-    if range_columns:
-        min_df = grouped[range_columns].min(numeric_only=True).reset_index()
-        min_df = min_df.rename(columns={column: f"min_{column}" for column in range_columns})
-
-        max_df = grouped[range_columns].max(numeric_only=True).reset_index()
-        max_df = max_df.rename(columns={column: f"max_{column}" for column in range_columns})
-
-    # Use one actual run for all adopted values.
-    adopted_rows: list[dict[str, object]] = []
-    if range_columns:
-        for key, raw_group in grouped:
-            group: pd.DataFrame = raw_group
-            adopted_entry: dict[str, object] = group_key_values(
-                group_columns=group_columns,
-                key=cast("object", key),
-            )
-
-            q_series: pd.Series | None = pd.to_numeric(group["Q"], errors="coerce") if "Q" in group.columns else None
-            closest_row: pd.Series | None = None
-            if q_series is not None and bool(q_series.notna().any()):
-                ordered = finite_sorted_rows(group=group, value_column="Q")
-                position: int | None
-                if selection is not None:
-                    position = selection.summarise(ordered["Q"].tolist()).index
-                elif statistic == "mean":
-                    position = nearest_mean_position(ordered["Q"], mean_representative=mean_representative)
-                else:
-                    position = middle_position(len(ordered), median_rank)
-                if position is not None:
-                    closest_row = ordered.iloc[position]
-
-            if closest_row is not None:
-                for column in range_columns:
-                    adopted_entry[f"adopted_{column}"] = closest_row.get(column, pd.NA)
-                for column in ADOPTED_CONTEXT_COLUMNS:
-                    if column in group.columns:
-                        adopted_entry[f"adopted_{column}"] = closest_row.get(column, pd.NA)
-            else:
-                for column in range_columns:
-                    adopted_entry[f"adopted_{column}"] = pd.NA
-                for column in ADOPTED_CONTEXT_COLUMNS:
-                    if column in group.columns:
-                        adopted_entry[f"adopted_{column}"] = pd.NA
-
-            adopted_rows.append(adopted_entry)
-
-    adopted_df: pd.DataFrame = pd.DataFrame(data=adopted_rows) if adopted_rows else pd.DataFrame()
-
-    # Merge everything together
-    merged: pd.DataFrame = count_df.copy()
-    for frame in (statistic_df, adopted_df, min_df, max_df):
+    tables: dict[str, pd.DataFrame] = {}
+    for name, records in rows.items():
+        frame = pd.DataFrame(records)
         if not frame.empty:
-            merged = merged.merge(right=frame, on=group_columns, how="left")
-
-    if selection is not None:
-        for field in ("statistic_Q", "adopted_Q"):
-            if field not in merged:
-                merged[field] = pd.NA
-        merged["ranking_value"] = merged[governing_discharge_column(statistic, selection.critical_ranking)]
-    merged = merged.sort_values(by=group_columns, ignore_index=True)
-
-    ordered_columns: list[str] = _ordered_columns(
-        df=merged,
-        lead=group_columns,
-        secondary=["count", "count_total", "count_unusable", "tp_population_status"],
-        value_prefixes=(f"{statistic}_", "adopted_", "min_", "max_"),
-    )
-    return merged.loc[:, ordered_columns]
+            for field in ("count", "count_total", "count_unusable"):
+                frame[field] = frame[field].astype("Int64")
+            columns = _ordered_columns(
+                df=frame,
+                lead=group_columns,
+                secondary=["count", "count_total", "count_unusable", "tp_population_status"],
+                value_prefixes=(f"{statistic}_", "adopted_", "min_", "max_"),
+            )
+            frame = frame.loc[:, columns]
+        tables[name] = frame
+    return tables
 
 
 def find_culvert_aep_mean_max(
@@ -287,7 +273,7 @@ def find_culvert_aep_statistic_max(
     # Find the index of the max value within each group.
     idx = df[df[has_metric_column]].groupby(by=group_columns, observed=True)[metric_work_column].idxmax()
     result: pd.DataFrame = df.loc[idx].drop(columns=[metric_work_column, has_metric_column]).reset_index(drop=True)
-    result = result.sort_values(group_columns, ignore_index=True)
+    result = attach_tp_coverage(df, result, group_columns).sort_values(group_columns, ignore_index=True)
 
     ordered_columns: list[str] = _ordered_columns(
         df=result,
