@@ -7,13 +7,15 @@ import os
 import re
 import sys
 from argparse import ArgumentParser, Namespace
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
 from pathlib import Path
-from typing import cast
+from typing import TypeVar, cast
+
+_Item = TypeVar("_Item")
 
 
 @dataclass(slots=True)
@@ -32,6 +34,41 @@ class CommonWrapperOptions:
     paths_to_process: tuple[Path, ...] | None = None
     use_live_dashboard: bool | None = None
     working_directory: Path | None = None
+
+
+def select_named(items: Sequence[_Item], name: str | None, *, get_name: Callable[[_Item], str]) -> _Item:
+    """Select an exact name, or the first item when the name is omitted."""
+    if not items:
+        msg = "No selectable items are available."
+        raise ValueError(msg)
+    if name is None:
+        return items[0]
+    for item in items:
+        if get_name(item) == name:
+            return item
+    available = ", ".join(get_name(item) for item in items)
+    msg = f"Unknown name {name!r}. Available: {available}"
+    raise ValueError(msg)
+
+
+def ensure_csv_output_available(
+    path: Path,
+    *,
+    overwrite: bool,
+    input_paths: tuple[Path | None, ...] = (),
+) -> None:
+    """Check an --output-csv destination before work starts. This does not reserve the path."""
+    # Follow links deliberately: an output alias must never replace a physical input file.
+    output_identity = path.resolve()
+    for source in input_paths:
+        if source is None:
+            continue
+        if output_identity == source.resolve() or (path.exists() and source.exists() and path.samefile(source)):
+            msg = f"Output must not replace an input file: {source}. Choose a separate --output-csv path."
+            raise ValueError(msg)
+    if path.exists() and not overwrite:
+        msg = f"Output already exists: {path}. Pass --overwrite to replace it."
+        raise FileExistsError(msg)
 
 
 def _pause_windows_console() -> None:

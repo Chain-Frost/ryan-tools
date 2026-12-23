@@ -16,6 +16,7 @@ from math import isclose
 from pathlib import Path
 from typing import cast
 
+from ...file_verification import sha256_file
 from .qualification import Event, IFDContext, IFDRow, Receipt
 
 SOURCE_KEY = "BoM2016/ASCII/point-depth"
@@ -156,7 +157,7 @@ def _filename(event: Event) -> str:
 
 
 def _sha(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return sha256_file(path)
 
 
 def _check_closed(path: Path) -> None:

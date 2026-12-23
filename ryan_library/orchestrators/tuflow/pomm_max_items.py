@@ -9,7 +9,7 @@ It includes both modern workflow functions and deprecated wrappers for backward 
 __lazy_modules__: list[str] = ["pandas"]
 
 import warnings
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -37,6 +37,8 @@ from ryan_library.functions.tuflow.wrapper_helpers import (
 )
 from ryan_library.processors.tuflow.base_processor import BaseProcessor
 
+from ...functions import ensemble_settings as params
+from ...functions.tuflow.peak_comparison import validate_selections
 from ...functions.tuflow.population_review import PopulationPlan, require_population
 
 DEFAULT_DATA_TYPES: tuple[str, ...] = ("POMM", "RLL_Qmx")
@@ -185,6 +187,8 @@ def export_median_peak_report(
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
     population: PopulationPlan | None = None,
+    selection: params.Policy | None = None,
+    median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
 ) -> bool:
     """Locate and process POMM files and export **median-based** peak values.
 
@@ -197,7 +201,7 @@ def export_median_peak_report(
         include_pomm=include_pomm,
         locations_to_include=locations_to_include,
         include_data_types=include_data_types,
-        exporter=save_peak_report_median,
+        exporter=partial(save_peak_report_median, selection=selection, median_rank=params.MIDDLE(median_rank)),
         use_live_dashboard=use_live_dashboard,
         live_refresh_per_second=live_refresh_per_second,
         live_max_rows=live_max_rows,
@@ -219,11 +223,20 @@ def export_mean_peak_report(
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
     population: PopulationPlan | None = None,
+    selection: params.Policy | None = None,
+    selections: Mapping[str, params.Policy] | None = None,
+    mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
+    critical_ranking: params.CriticalRanking = params.RANK.REPRESENTATIVE,
 ) -> bool:
     """Locate and process POMM files and export **mean-based** peak values.
 
     This function is a wrapper around `run_peak_report_workflow` injecting the `save_peak_report_mean` exporter.
     """
+    if selections is not None:
+        if selection is not None:
+            msg = "Supply selection or selections."
+            raise ValueError(msg)
+        validate_selections(selections)
     return run_peak_report_workflow(
         script_directory=script_directory,
         paths_to_process=paths_to_process,
@@ -232,7 +245,13 @@ def export_mean_peak_report(
         locations_to_include=locations_to_include,
         include_data_types=include_data_types,
         exporter=partial(
-            save_peak_report_mean, standard_durations=standard_durations, expected_tp_count=expected_tp_count
+            save_peak_report_mean,
+            selection=selection,
+            selections=selections,
+            standard_durations=standard_durations,
+            expected_tp_count=expected_tp_count,
+            mean_representative=params.MEAN(mean_representative),
+            critical_ranking=params.RANK(critical_ranking),
         ),
         use_live_dashboard=use_live_dashboard,
         live_refresh_per_second=live_refresh_per_second,

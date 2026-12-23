@@ -10,9 +10,12 @@ from pathlib import Path
 from typing import Any
 
 import fiona
+import numpy as np
+from numpy.typing import NDArray
 from pyproj import CRS, Transformer
+from shapely import transform
 from shapely.geometry import MultiPolygon, Polygon, mapping, shape
-from shapely.ops import transform, unary_union
+from shapely.ops import unary_union
 
 from .spatial_ifd import SUPPORTED_GRID_CRS
 
@@ -72,6 +75,23 @@ def _polygon(geometry: Any, context: str) -> Polygon | MultiPolygon:
         msg = f"{context}: expected valid nonempty polygon geometry"
         raise ValueError(msg)
     return geometry
+
+
+def _project_footprint(
+    geometry: Polygon | MultiPolygon, transformer: Transformer, context: str
+) -> Polygon | MultiPolygon:
+    def project_coordinates(coordinates: NDArray[np.float64]) -> NDArray[np.float64]:
+        return np.asarray(transformer.transform(*coordinates.T), dtype=np.float64).T
+
+    # Transform each part with its own dimensionality so mixed XY and XYZ
+    # footprints do not pass synthetic NaN elevations to PROJ.
+    if isinstance(geometry, MultiPolygon):
+        projected = MultiPolygon(
+            [transform(part, project_coordinates, include_z=part.has_z) for part in geometry.geoms]
+        )
+    else:
+        projected = transform(geometry, project_coordinates, include_z=geometry.has_z)
+    return _polygon(projected, context)
 
 
 def read_catchments(inputs: Sequence[CatchmentInput], *, request_crs: str) -> tuple[Catchment, ...]:  # noqa: C901
@@ -144,8 +164,9 @@ def read_catchments(inputs: Sequence[CatchmentInput], *, request_crs: str) -> tu
             local = CRS.from_proj4(f"+proj=laea +lat_0={lat0} +lon_0={lon0} +datum=WGS84 +units=m +no_defs")
             # Densify long source edges before nonlinear reprojection.
             segment = 0.001 if crs.is_geographic else 1000 / crs.axis_info[0].unit_conversion_factor
+            densified = dissolved.segmentize(segment)
             forward = Transformer.from_crs(crs, local, always_xy=True, allow_ballpark=False)
-            projected = _polygon(transform(forward.transform, dissolved.segmentize(segment)), name)
+            projected = _project_footprint(densified, forward, name)
             centroid = projected.centroid
             area = projected.area / 1e6
             backward = Transformer.from_crs(local, request_crs, always_xy=True, allow_ballpark=False)
@@ -164,7 +185,7 @@ def read_catchments(inputs: Sequence[CatchmentInput], *, request_crs: str) -> tu
                 geom = dissolved
             else:
                 direct = Transformer.from_crs(crs, request_crs, always_xy=True, allow_ballpark=False)
-                geom = _polygon(transform(direct.transform, dissolved.segmentize(segment)), name)
+                geom = _project_footprint(densified, direct, name)
             output.append(
                 Catchment(
                     name,

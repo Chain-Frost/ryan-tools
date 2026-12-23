@@ -15,7 +15,7 @@ from typing import Any
 from .file_verification import is_junction
 
 
-def _publish_new_path(stage: Path, destination: Path) -> None:
+def publish_new_path(stage: Path, destination: Path) -> None:
     """Move a staged file or directory atomically, refusing existing destinations."""
     if os.name == "nt":
         stage.rename(destination)  # Windows refuses an existing destination.
@@ -30,6 +30,17 @@ def _publish_new_path(stage: Path, destination: Path) -> None:
         renameat2.restype = ctypes.c_int
         # AT_FDCWD on both sides, RENAME_NOREPLACE.
         if renameat2(-100, os.fsencode(stage), -100, os.fsencode(destination), 1) != 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error), str(destination))
+        return
+    if sys.platform == "darwin":
+        renamex_np: Any = getattr(ctypes.CDLL(None, use_errno=True), "renamex_np", None)
+        if renamex_np is None:
+            raise OSError(errno.ENOTSUP, "Atomic no-clobber rename is unavailable")
+        renamex_np.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+        renamex_np.restype = ctypes.c_int
+        # Darwin <sys/stdio.h> defines RENAME_EXCL as 0x00000004.
+        if renamex_np(os.fsencode(stage), os.fsencode(destination), 0x00000004) != 0:
             error = ctypes.get_errno()
             raise OSError(error, os.strerror(error), str(destination))
         return
@@ -53,4 +64,4 @@ def staged_new_output(destination: Path) -> Generator[Path, None, None]:
         if staged.is_symlink() or is_junction(staged) or not (staged.is_file() or staged.is_dir()):
             msg = f"Missing or invalid staged output for {destination}"
             raise OSError(msg)
-        _publish_new_path(staged, destination)
+        publish_new_path(staged, destination)

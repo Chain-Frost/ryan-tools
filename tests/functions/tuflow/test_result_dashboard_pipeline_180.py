@@ -187,22 +187,16 @@ def test_legacy_pool_oserror_fallback_and_raw_frame_disposal() -> None:
     processor.discard_raw_dataframe.assert_called_once_with()
 
 
-def test_valid_po_filtered_to_zero_is_skip_not_failure() -> None:
+def test_valid_po_filtered_to_zero_is_skip_not_failure(tmp_path: Path) -> None:
     """A location miss is expected, but a malformed source must still fail."""
-    raw = pd.DataFrame(
-        [
-            ["run", "Time", "Q"],
-            ["run", "Time", "OtherLocation"],
-            ["run", "0.0", "12.5"],
-        ]
-    )
-    processor = POProcessor(Path("synthetic_PO.csv"), entity_filter=frozenset({"SelectedLocation"}))
+    source = tmp_path / "synthetic_PO.csv"
+    source.write_text("run,Time,Q\nrun,Time,OtherLocation\nrun,0.0,12.5\n", encoding="utf-8")
+    processor = POProcessor(source, entity_filter=frozenset({"SelectedLocation"}))
     with (
         patch.object(common.BaseProcessor, "from_file", return_value=processor),
-        patch("ryan_library.processors.tuflow.other_processors.POProcessor.pd.read_csv", return_value=raw),
         patch.object(processor, "validate_data", wraps=processor.validate_data) as validate,
     ):
-        actual = common.process_file(Path("synthetic_PO.csv"), entity_filters=("SelectedLocation",))
+        actual = common.process_file(source, entity_filters=("SelectedLocation",))
 
     assert actual is processor
     assert not processor.processed
@@ -231,15 +225,13 @@ def test_valid_po_filtered_to_zero_is_skip_not_failure() -> None:
     assert [dashboard._tasks[index].status for index in (1, 2)] == ["SKIP", "OK"]
 
 
-def test_malformed_po_with_filter_remains_a_failure() -> None:
+def test_malformed_po_with_filter_remains_a_failure(tmp_path: Path) -> None:
     """A missing/invalid PO header cannot masquerade as a filtered-empty file."""
-    processor = POProcessor(Path("malformed_PO.csv"), entity_filter=frozenset({"SelectedLocation"}))
-    invalid = pd.DataFrame([["bad"]])
-    with (
-        patch.object(common.BaseProcessor, "from_file", return_value=processor),
-        patch("ryan_library.processors.tuflow.other_processors.POProcessor.pd.read_csv", return_value=invalid),
-    ):
-        actual = common.process_file(Path("malformed_PO.csv"), entity_filters=("SelectedLocation",))
+    source = tmp_path / "malformed_PO.csv"
+    source.write_text("bad\n", encoding="utf-8")
+    processor = POProcessor(source, entity_filter=frozenset({"SelectedLocation"}))
+    with patch.object(common.BaseProcessor, "from_file", return_value=processor):
+        actual = common.process_file(source, entity_filters=("SelectedLocation",))
 
     assert actual is None
     assert not processor.processed

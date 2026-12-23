@@ -5,6 +5,8 @@ from math import isfinite
 
 from culvert_solver import TailwaterBoundary, TailwaterInput
 
+from ...functions.numeric_validation import finite_float, positive_float
+
 
 def _validate_aep(value: float | None) -> float | None:
     if value is None:
@@ -19,11 +21,7 @@ def _validate_aep(value: float | None) -> float | None:
 def _validate_optional_elevation(value: float | None, name: str) -> float | None:
     if value is None:
         return None
-    result = float(value)
-    if not isfinite(result):
-        msg = f"{name} must be finite when supplied."
-        raise ValueError(msg)
-    return result
+    return finite_float(value, name, requirement="finite when supplied")
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,10 +42,7 @@ class Scenario:
         if not name:
             msg = "name must be nonempty text."
             raise ValueError(msg)
-        discharge = float(self.discharge)
-        if not isfinite(discharge) or discharge <= 0.0:
-            msg = "discharge must be finite and strictly positive."
-            raise ValueError(msg)
+        discharge = positive_float(self.discharge, "discharge", requirement="finite and strictly positive")
         tailwater: object = self.tailwater
         if isinstance(tailwater, bool):
             msg = "tailwater must be a finite elevation or TailwaterBoundary."

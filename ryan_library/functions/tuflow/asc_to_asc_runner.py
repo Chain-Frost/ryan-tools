@@ -13,7 +13,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from ryan_library.functions.tuflow.asc_to_asc_raster_operations import (
+from .. import ensemble_settings as params
+from .asc_to_asc_raster_operations import (
     MeanValueMethod,
     NodataPolicy,
     compute_max,
@@ -35,15 +36,18 @@ class RasterOperationJob:
     mean_value_method: MeanValueMethod = "closest_source"
     write_source: bool = False
     original_input_groups: tuple[tuple[Path, ...], ...] | None = None
+    selection: params.Policy | None = None
+    representative_output_file: Path | None = None
+    nested_source_files: tuple[Path, ...] | None = None
 
 
 def run_python_raster_job(*, job: RasterOperationJob) -> Path:
     """Execute one supported native raster operation.
 
     Supported operations are ``-max`` and the ``-statMean``, ``-statMedian``,
-    ``-statMin`` and ``-statMax`` subset. Statistical jobs honour the job's
-    Python-specific NoData and mean-value policies and also write source rasters
-    and per-result source legends.
+    ``-statMin`` and ``-statMax`` subset, plus native lower and arithmetic medians.
+    Statistical jobs apply the job's NoData and ensemble policies and can write
+    representative values, source rasters and per-result source legends.
     """
     job.output_file.parent.mkdir(parents=True, exist_ok=True)
     operation: str = job.operation.casefold()
@@ -52,7 +56,7 @@ def run_python_raster_job(*, job: RasterOperationJob) -> Path:
     try:
         if operation == "-max":
             compute_max(input_files=input_files, output_file=str(job.output_file))
-        elif operation in {"-statmean", "-statmedian", "-statmin", "-statmax"}:
+        elif operation in {"-statmean", "-statmedian", "median_lower", "median_arithmetic", "-statmin", "-statmax"}:
             compute_stat(
                 stat_type=job.operation,
                 input_files=input_files,
@@ -60,12 +64,18 @@ def run_python_raster_job(*, job: RasterOperationJob) -> Path:
                 nodata_policy=job.nodata_policy,
                 mean_value_method=job.mean_value_method,
                 write_source=job.write_source,
+                selection=job.selection,
+                representative_output_file=(
+                    str(job.representative_output_file) if job.representative_output_file is not None else None
+                ),
             )
             if job.write_source and job.original_input_groups is not None:
-                nested_source_files = [str(source_output_paths(str(input_file))[0]) for input_file in job.input_files]
+                nested_source_files = job.nested_source_files or tuple(
+                    source_output_paths(str(input_file))[0] for input_file in job.input_files
+                )
                 flatten_nested_source_provenance(
                     output_file=str(job.output_file),
-                    nested_source_files=nested_source_files,
+                    nested_source_files=[str(path) for path in nested_source_files],
                     original_input_groups=[
                         [str(original_input) for original_input in group] for group in job.original_input_groups
                     ],
@@ -88,13 +98,19 @@ def run_asc_to_asc_job(*, executable: Path, job: RasterOperationJob, output_file
     acceptance has varied between ASC_to_ASC builds; callers comparing those
     builds should account for any source rasters and legends they create.
     """
+    operation: str = job.operation.casefold()
+    if operation == "median_lower":
+        msg = "Lower-middle median is available through the Python raster workflow"
+        raise ValueError(msg)
+    if operation == "median_arithmetic" or job.selection is not None:
+        msg = "Explicit ensemble selection is available through the Python raster workflow"
+        raise ValueError(msg)
     if not executable.is_file():
         msg = f"ASC_to_ASC executable does not exist: {executable}"
         raise FileNotFoundError(msg)
 
     requested_output: Path = output_file or job.output_file
     requested_output.parent.mkdir(parents=True, exist_ok=True)
-    operation: str = job.operation.casefold()
     command: list[str] = [str(executable), "-b"]
     if operation in {"-min", "-max"}:
         command.append("-src")

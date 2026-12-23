@@ -12,6 +12,10 @@ from math import isfinite
 from pathlib import Path
 from typing import Protocol, cast
 
+from ...csv_safety import safe_cell as safe_cell  # noqa: PLC0414 - preserve the existing import
+from ...csv_safety import write_safe_csv as write_csv
+from ...file_publication import staged_new_output
+from ...file_verification import sha256_file
 from ...versioning import get_tools_version
 from ..rffe import parse_response, rffe_2016_aep_percent
 
@@ -382,20 +386,6 @@ def verify_receipt(req: Request, receipt: dict[str, str], input_sha: str, native
             raise ValueError(msg)
 
 
-def safe_cell(value: object) -> object:
-    """Keep analyst-opened CSV text from executing as formulas."""
-    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
-        return "'" + value
-    return value
-
-
-def write_csv(path: Path, fields: tuple[str, ...], rows: list[dict[str, object]]) -> None:
-    with path.open("x", encoding="utf-8-sig", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(fields))
-        writer.writeheader()
-        writer.writerows({k: safe_cell(v) for k, v in row.items()} for row in rows)
-
-
 class NativeTable(Protocol):
     def to_dict(self, *, orient: str) -> object: ...
 
@@ -592,30 +582,31 @@ def run_review(handoff: Path, capture: Path, output: Path, *, replay_raw: bool =
         )
         counts[status] = counts.get(status, 0) + 1
 
-    # All data is read and validated before publication; a lost/partial directory has no completion marker.
-    output.mkdir(parents=True, exist_ok=False)
-    for name, data in evidence.items():
-        destination = output / name
-        destination.parent.mkdir(exist_ok=True)
-        with destination.open("xb") as stream:
-            stream.write(data)
-    write_csv(output / "catchment_status.csv", STATUS_FIELDS, statuses)
-    write_csv(output / "rffe_review_candidate.csv", REVIEW_FIELDS, candidates)
-    completion = {
-        "version": VERSION,
-        "utc": datetime.now(UTC).isoformat(),
-        "engineering_status": "unapproved offline candidates; not authenticated service results",
-        "ryan_source_commit": RYAN_COMMIT,
-        "ryan_replay_version": get_tools_version() if replay is not None else None,
-        "counts": counts,
-        "candidate_rows": len(candidates),
-        "outputs": {
-            p.relative_to(output).as_posix(): digest(p.read_bytes()) for p in sorted(output.rglob("*")) if p.is_file()
-        },
-    }
-    with (output / "review_manifest.json").open("x", encoding="utf-8") as stream:
-        json.dump(completion, stream, indent=2, allow_nan=False)
-        stream.write("\n")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with staged_new_output(output) as staged:
+        staged.mkdir()
+        for name, data in evidence.items():
+            destination = staged / name
+            destination.parent.mkdir(exist_ok=True)
+            with destination.open("xb") as stream:
+                stream.write(data)
+        write_csv(staged / "catchment_status.csv", STATUS_FIELDS, statuses)
+        write_csv(staged / "rffe_review_candidate.csv", REVIEW_FIELDS, candidates)
+        completion = {
+            "version": VERSION,
+            "utc": datetime.now(UTC).isoformat(),
+            "engineering_status": "unapproved offline candidates; not authenticated service results",
+            "ryan_source_commit": RYAN_COMMIT,
+            "ryan_replay_version": get_tools_version() if replay is not None else None,
+            "counts": counts,
+            "candidate_rows": len(candidates),
+            "outputs": {
+                p.relative_to(staged).as_posix(): sha256_file(p) for p in sorted(staged.rglob("*")) if p.is_file()
+            },
+        }
+        with (staged / "review_manifest.json").open("x", encoding="utf-8") as stream:
+            json.dump(completion, stream, indent=2, allow_nan=False)
+            stream.write("\n")
     return counts
 
 

@@ -217,3 +217,33 @@ See the [regional guide](../REGIONAL_HYDROLOGY.md#reviewed-regional-selection-st
 Actual reviewed region polygons, representative real catchment evidence,
 native Excel/Windows, current-head hosted CI and independent review remain open.
 Do not infer engineering approval or merge without review.
+
+### 2026-12-23 — PR #456 candidate boundary review and main reconciliation
+
+The candidate-boundary implementation at
+`6624345395bf5a35d65977dd5bdc254e96256080` reads pinned GeoPackages without
+modifying geometry or original attributes, records full-polygon overlap and
+approximate projected proximity, and reports candidate decisions separately from
+approved method selection. See the [candidate boundary review guide](../methods/regional-boundary-review.md).
+The first hosted run (50998244330) failed the documentation-index preflight
+because that guide was not indexed; subsequent hosted suites did not run.
+
+Reconcile the existing draft branch against main
+`ad5e597a2f34e51efa0b8010733675aabc3af431`, preserving both parents and all
+upstream changes. The sole directly overlapping path was this work register's
+index; retain the main register entries and the regional review row. Register
+the candidate guide in the central documentation index and link it from the
+regional guide. No calculation code, test fixtures, configuration schema,
+candidate approval status or raw GIS data changed in this reconciliation.
+
+Local reconstructed checkout (exact PR files and fetched main regional/shared
+dependency changes) on Linux Python 3.12: 657 regional tests passed, four
+skipped; a further 165 source, frequency, RFFE and handoff tests passed, one
+skipped. The unrelated global test-data submodule gate was omitted
+(`--noconftest`); no full-checkout or installed Windows acceptance is claimed.
+Ruff lint/format and strict Pyright on the changed production files passed.
+Scoped documentation links and the new index entry were checked using the
+repository checker. Require full hosted CI on the reconciled head, maintainer
+review, native Excel/Windows/share checks and independent approved geographic,
+rainfall and catchment evidence. Keep PR #456 in draft; no release or design
+adoption is authorised.

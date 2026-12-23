@@ -14,6 +14,7 @@ this module wires the pieces together and handles I/O/logging.
 __lazy_modules__ = ["pandas"]
 
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -21,9 +22,11 @@ from typing import Literal
 from loguru import logger
 from pandas import DataFrame
 
+from ...functions import ensemble_settings as params
 from ...functions.excel_export import ExcelExporter, ExportContent, RawTableExport
 from ...functions.live_dashboard import LiveWorkflowDashboard
 from ...functions.loguru_helpers import setup_logger
+from ...functions.pandas.median_calc import closure_policy
 from ...functions.tuflow.closure_durations_functions import (
     calculate_threshold_durations,
     collect_po_data,
@@ -45,6 +48,42 @@ _collect_po_data = collect_po_data
 _calculate_threshold_durations = calculate_threshold_durations
 
 
+def _selection_options(
+    paths: Iterable[Path] | None,
+    interval_options: POIntervalOptions | None,
+    po_parquet_snapshot: Path | None,
+    median_rank: params.MedianRank | None,
+    statistic: params.Statistic | None,
+    representative: params.Representative | None,
+    critical_ranking: params.CriticalRanking | None,
+) -> params.Policy | POIntervalOptions:
+    if po_parquet_snapshot is not None and (paths is not None or interval_options is None):
+        msg = "A PO Parquet snapshot requires interval mode and replaces native CSV paths"
+        raise ValueError(msg)
+    if interval_options is None:
+        return closure_policy(
+            median_rank, statistic=statistic, representative=representative, critical_ranking=critical_ranking
+        )
+    if median_rank is not None:
+        msg = "median_rank applies only to sampled closure reports"
+        raise ValueError(msg)
+    if all(setting is None for setting in (statistic, representative, critical_ranking)):
+        return interval_options
+    annualisation = interval_options.annualisation
+    if annualisation is None:
+        msg = "Interval selection settings require an explicit annualisation cohort"
+        raise ValueError(msg)
+    return replace(
+        interval_options,
+        annualisation=replace(
+            annualisation,
+            statistic=annualisation.statistic if statistic is None else statistic,
+            representative=annualisation.representative if representative is None else representative,
+            critical_ranking=annualisation.critical_ranking if critical_ranking is None else critical_ranking,
+        ),
+    )
+
+
 def run_closure_durations(
     paths: Iterable[Path] | None = None,
     thresholds: list[float] | None = None,
@@ -58,6 +97,10 @@ def run_closure_durations(
     live_max_rows: int = 10,
     interval_options: POIntervalOptions | None = None,
     po_parquet_snapshot: Path | None = None,
+    median_rank: params.MedianRank | None = None,
+    statistic: params.Statistic | None = None,
+    representative: params.Representative | None = None,
+    critical_ranking: params.CriticalRanking | None = None,
 ) -> bool:
     """Process PO closure durations with a dashboard that lasts through export.
 
@@ -65,19 +108,21 @@ def run_closure_durations(
     publication batch. Shared per-file outcomes prevent publication of a partial
     input population; hydraulic validity is owned by the processor contract.
     Explicit interval_options selects a separate interval/annualisation report.
+    Sampled mode defaults to the actual upper-middle event. Selection settings
+    also apply to interval mode when a complete annualisation cohort is declared.
     A Parquet snapshot replaces CSV discovery in interval mode. Trust only
     snapshots from the PO collection writer and retain the original native files
     for the existing source-freshness verification.
     """
-    if po_parquet_snapshot is not None and (paths is not None or interval_options is None):
-        msg = "A PO Parquet snapshot requires interval mode and replaces native CSV paths"
-        raise ValueError(msg)
+    selection = _selection_options(
+        paths, interval_options, po_parquet_snapshot, median_rank, statistic, representative, critical_ranking
+    )
     if paths is None:
         paths = [Path.cwd()]
     if thresholds is None:
         values: set[int] = set(list(range(1, 10)) + list(range(10, 100, 2)) + list(range(100, 2100, 10)))
         thresholds = [float(v) for v in values]
-    if interval_options is None:
+    if isinstance(selection, params.Policy):
         validate_sampled_thresholds(thresholds)
     normalized_locations = BaseProcessor.normalize_locations(locations=allowed_locations)
     batch_progress = FileBatchProgress()
@@ -97,12 +142,10 @@ def run_closure_durations(
     ) as log_queue:
         with dashboard, log_queue.drain_console_on_exit():
             try:
-                if po_parquet_snapshot is not None and interval_options is not None:
+                if po_parquet_snapshot is not None and isinstance(selection, POIntervalOptions):
                     dashboard.set_phase("Restoring PO snapshot")
                     snapshot = _read_po_snapshot(po_parquet_snapshot)
-                    _run_interval_report(
-                        snapshot, normalized_locations, data_type, interval_options, export_mode, dashboard
-                    )
+                    _run_interval_report(snapshot, normalized_locations, data_type, selection, export_mode, dashboard)
                     return True
                 dashboard.set_phase("Discovering")
                 collection: ProcessorCollection = bulk_read_and_merge_tuflow_csv(
@@ -119,12 +162,18 @@ def run_closure_durations(
                         f"{batch_progress.completed} completed; report not exported"
                     )
                     raise RuntimeError(msg)
-                if interval_options is not None:
-                    _run_interval_report(
-                        collection, normalized_locations, data_type, interval_options, export_mode, dashboard
-                    )
+                if isinstance(selection, POIntervalOptions):
+                    _run_interval_report(collection, normalized_locations, data_type, selection, export_mode, dashboard)
                     return True
-                _run_sampled_report(collection, normalized_locations, thresholds, data_type, export_mode, dashboard)
+                _run_sampled_report(
+                    collection,
+                    normalized_locations,
+                    thresholds,
+                    data_type,
+                    export_mode,
+                    dashboard,
+                    policy=selection,
+                )
                 return True
             except KeyboardInterrupt:
                 dashboard.finish(outcome="INTERRUPTED", detail="processing interrupted")
@@ -158,6 +207,8 @@ def _run_sampled_report(
     data_type: str,
     export_mode: Literal["excel", "parquet", "both"],
     dashboard: LiveWorkflowDashboard,
+    *,
+    policy: params.Policy,
 ) -> None:
     """Preserve the legacy sampled calculation, summary, and output names."""
     if normalized_locations:
@@ -185,7 +236,12 @@ def _run_sampled_report(
         return
 
     timestamp: str = datetime.now().strftime("%Y%m%d-%H%M")
-    summary_df: DataFrame = summarise_results(df=result_df)
+    summary_df: DataFrame = summarise_results(
+        df=result_df,
+        statistic=policy.statistic,
+        representative=policy.representative,
+        critical_ranking=policy.critical_ranking,
+    )
     summary_df["AEP_sort_key"] = summary_df["AEP"].str.extract(r"([0-9]*\.?[0-9]+)")[0].astype(dtype=float)
     summary_df = summary_df.sort_values(by=["Path", "Location", "ThresholdFlow", "AEP_sort_key"], ignore_index=True)
     summary_df = summary_df.drop(columns="AEP_sort_key")
@@ -195,6 +251,7 @@ def _run_sampled_report(
         summary_df=summary_df,
         timestamp=timestamp,
         export_mode=export_mode,
+        policy=policy,
     )
     logger.info("Closure duration export complete.")
     dashboard.finish(outcome="SUCCESS", detail=f"{len(result_df)} duration row(s) exported")
@@ -206,6 +263,8 @@ def _export_closure_duration_artifacts(
     summary_df: DataFrame,
     timestamp: str,
     export_mode: Literal["excel", "parquet", "both"],
+    median_rank: params.MedianRank | None = None,
+    policy: params.Policy | None = None,
 ) -> None:
     """Export legacy raw tables and selected reports in one protected batch."""
     frames: list[DataFrame] = []
@@ -231,15 +290,50 @@ def _export_closure_duration_artifacts(
         if not durations_df.empty
         else ()
     )
+    metadata = {"Workflow": "Closure durations"}
+    policy = closure_policy(median_rank) if policy is None else policy
+    statistic_label = policy.statistic.value.replace("_", "-")
+    representative_label = policy.representative.value.replace("_", "-")
+    if not summary_df.empty:
+        central_description = f"Calculated {statistic_label} closure hours."
+        if policy.statistic in (params.STAT.MEDIAN_LOWER, params.STAT.MEDIAN_UPPER):
+            middle = "lower-middle" if policy.statistic == params.STAT.MEDIAN_LOWER else "upper-middle"
+            central_description = f"Actual {middle} temporal-pattern closure duration."
+        metadata.update(
+            {
+                "Central_Value": (
+                    f"{central_description} "
+                    "Zeroes count and non-finite results are excluded. Equal values use temporal-pattern label order."
+                ),
+                "Critical_Duration": (
+                    f"Storm duration with the largest {policy.critical_ranking} value. Equal results keep the first duration "
+                    "in sorted duration-label order."
+                ),
+                "Average_Value": "Arithmetic mean of finite results at the selected storm duration, including zeroes.",
+                "Critical_Tp": f"Adopted temporal pattern using {representative_label}, blank when none is selected.",
+                "Closest_Tpcrit and Closest_Value": "Adopted temporal pattern and its observed closure hours.",
+                "Critical_Ranking_Value": "Closure hours compared across storm durations.",
+            }
+        )
     ExcelExporter().export_dataframes(
         export_dict=export_dict,
         output_directory=Path.cwd(),
         export_mode=export_mode,
         parquet_compression="gzip",
         include_data_dictionary=True,
-        data_dictionary_metadata={"Workflow": "Closure durations"},
+        data_dictionary_metadata=metadata,
         raw_exports=raw_exports,
     )
+    if not summary_df.empty and export_mode in ("parquet", "both"):
+        logger.info(
+            "Closure summary reports {} closure hours and uses {} to rank storm durations. "
+            "The adopted temporal pattern uses {}. "
+            "Average_Value is the arithmetic mean at the selected duration, including zeroes. "
+            "Closest_Tpcrit and Closest_Value identify the representative and its observed closure hours.",
+            policy.statistic,
+            policy.critical_ranking,
+            policy.representative,
+        )
 
 
 def _run_interval_report(

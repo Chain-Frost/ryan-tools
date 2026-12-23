@@ -36,10 +36,14 @@ selected_hydrograph: str | None = "Calculated hydrograph:  Outlet"  # Example: "
 # --- End of User Configuration ---
 
 
-SCRIPT_VERSION = "2026-12-21.1"
+SCRIPT_VERSION = "2026-12-21.2"
 
-if find_spec("pyrorb") is not None:
-    from pyrorb.rorb_readers.readers import read_rorb_file
+if find_spec("pyrorb") is not None or find_spec("runoff_routing") is not None:
+    try:
+        from pyrorb.rorb_readers.readers import read_rorb_file
+    except ImportError as exc:
+        message = "Upgrade PyRORB for RORB hydrograph CSV reading: python -m pip install --upgrade pyrorb"
+        raise ImportError(message) from exc
 else:
     read_rorb_file = None
 

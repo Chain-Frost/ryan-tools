@@ -250,7 +250,10 @@ time before adopting a split. Pip caches store downloaded packages, not a ready-
 ### Hosted test and package boundaries
 
 For code changes, Ubuntu preflight compiles the library and runs the portable GIS bootstrap and PyTuflow
-wheel tests with pytest before Windows setup. These tests remain in Windows coverage as well.
+wheel tests with pytest before Windows setup. For installer, packaging, repository helper or main CI workflow
+changes, preflight also runs both installer suites, including the offline pip replacement exercise. The same
+additional checks run on main, manual dispatch and unavailable comparisons. A first PR attempt stops at
+the first failure. Reruns collect all failures in the selected preflight suite. Windows coverage stays unchanged.
 
 For each selected Python version, three Windows jobs start after preflight. Routing tests exercise real Git
 comparisons in parallel with the two hosted jobs. Reproduce routing with the helper profile and

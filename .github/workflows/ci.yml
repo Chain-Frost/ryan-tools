@@ -29,6 +29,7 @@ jobs:
     outputs:
       full: ${{ steps.scope.outputs.full }}
       has_types: ${{ steps.scope.outputs.type_files != '[]' }}
+      nested_storm_compatibility: ${{ steps.nested-storm-scope.outputs.run }}
       runtime_versions: ${{ steps.runtime-matrix.outputs.versions }}
     steps:
       - name: Checkout repository with comparison history
@@ -57,6 +58,28 @@ jobs:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || format('{0}^', github.sha) }}
           CI_SCOPE_PATH: ${{ runner.temp }}/ci-scope.json
         run: python repo-scripts/ci_scope.py
+
+      - name: Select nested storm Shapely compatibility coverage
+        id: nested-storm-scope
+        if: steps.scope.outputs.full != 'false'
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || format('{0}^', github.sha) }}
+          COMPARISON_AVAILABLE: ${{ steps.scope.outputs.comparison_available }}
+        run: |
+          if [[ "$EVENT_NAME" != workflow_dispatch && "$COMPARISON_AVAILABLE" == true ]] &&
+             git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- \
+               .github/workflows/ci.yml pyproject.toml \
+               repo-scripts/ci-test-requirements.txt repo-scripts/pytuflow-requirement.txt \
+               ryan_library/functions/hydrology \
+               ryan_library/orchestrators/hydrology/nested_storm_batch.py \
+               ryan-scripts/hydrology-python/generate_nested_storms.py \
+               tests/functions/hydrology/test_nested_storm_batch.py tests/functions/hydrology/fixtures/arr_cached; then
+            echo 'run=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Select supported runtime qualification matrix
         id: runtime-matrix
@@ -108,14 +131,26 @@ jobs:
           python -m ruff format --check -- $pythonFiles
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Fail early on syntax, GIS bootstrap and wheel regressions
+      - name: Fail early on syntax, GIS bootstrap, wheel and installer regressions
         if: steps.scope.outputs.full != 'false'
+        shell: bash
         env:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+          PYTEST_ADDOPTS: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 && '--maxfail=1' || '' }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || format('{0}^', github.sha) }}
+          COMPARISON_AVAILABLE: ${{ steps.scope.outputs.comparison_available }}
         run: |
           python -m compileall -q ryan_library
           python -m pip install -r repo-scripts/ci-helper-requirements.txt
-          python -m pytest -qx --confcutdir=tests/repo_scripts tests/repo_scripts/test_ci_gis_bootstrap.py tests/repo_scripts/test_vendor_pytuflow_wheel.py
+          checks=(tests/repo_scripts/test_ci_gis_bootstrap.py tests/repo_scripts/test_vendor_pytuflow_wheel.py)
+          # Include the offline pip exercise only for installer-related PRs or an unknown comparison.
+          if [[ "$GITHUB_EVENT_NAME" != pull_request || "$COMPARISON_AVAILABLE" != true ]] ||
+             ! git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- \
+               .github/workflows/ci.yml pyproject.toml requirements.txt 'install*.bat' \
+               repo-scripts tests/repo_scripts; then
+            checks+=(tests/repo_scripts/test_install_from_pypi.py tests/repo_scripts/test_install_latest_wheel.py)
+          fi
+          python -m pytest -q --confcutdir=tests/repo_scripts "${checks[@]}"
 
       - name: Check GitHub Actions workflows
         shell: bash
@@ -479,6 +514,28 @@ jobs:
             tests/orchestrators/tuflow/test_tuflow_culverts_mean.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Run nested storm batch compatibility tests with Shapely 2.2.0 and 2.0.7
+        # Reuse the hosted environment after the full default-dependency suite.
+        if: matrix.suite == 'general' && matrix.python-version == '3.11' && needs.fast-checks.outputs.nested_storm_compatibility == 'true'
+        shell: pwsh
+        run: |
+          $deprecation = "error:The 'shapely.ops.transform()' function is deprecated:DeprecationWarning"
+          foreach ($version in @('2.2.0', '2.0.7')) {
+            $packages = @("shapely==$version")
+            if ($version -eq '2.0.7') {
+              # GeoPandas 1.2 requires Shapely 2.1 or later.
+              $packages += 'geopandas==1.1.4'
+            }
+            python -m pip install --only-binary=:all: @packages
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -m pip check
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -c "import h5py, shapely, sys; assert shapely.__version__ == sys.argv[1], shapely.__version__; print('Shapely', shapely.__version__)" $version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -m pytest -q -rs -W $deprecation tests/functions/hydrology/test_nested_storm_batch.py --junitxml="test-results/current/nested-storm-shapely-$version.xml"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
       - name: Summarise test time by package
         if: always()
         shell: pwsh
@@ -593,7 +650,7 @@ jobs:
           python -m pip install --no-deps --target $target $wheel[0].FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # The ryan-tools wheel no longer contains these separately published packages.
-          python -m pip install --no-deps --target $target "run-hy8>=2026.11.24.1" "ryan-culverts>=26.12.21.1"
+          python -m pip install --no-deps --target $target "run-hy8>=2026.11.24.1" "ryan-culverts>=26.12.21.4"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --target $target pyrorb
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

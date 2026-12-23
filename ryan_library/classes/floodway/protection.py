@@ -1,17 +1,12 @@
 """Typed protection results for sourced floodway assessment methods."""
 
 from dataclasses import dataclass, field
-from math import isfinite
+from functools import partial
 
+from ...functions.numeric_validation import nonnegative_float
 from .models import FloodwayApplicabilityStatus, FloodwayAssessmentLayer
 
-
-def _nonnegative(value: float, name: str) -> float:
-    result = float(value)
-    if not isfinite(result) or result < 0.0:
-        msg = f"{name} must be finite and non-negative."
-        raise ValueError(msg)
-    return result
+_nonnegative = partial(nonnegative_float, requirement="finite and non-negative")
 
 
 @dataclass(frozen=True, slots=True)

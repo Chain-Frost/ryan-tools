@@ -37,7 +37,7 @@ def export_results(
     )
 
 
-def main_processing(
+def report_structure_results(
     paths_to_process: list[Path],
     include_data_types: list[str] | None = None,
     console_log_level: str | None = None,
@@ -67,3 +67,7 @@ def main_processing(
         log_file=log_file,
         file_log_level=file_log_level,
     )
+
+
+# Preserve imports in existing project scripts.
+main_processing = report_structure_results

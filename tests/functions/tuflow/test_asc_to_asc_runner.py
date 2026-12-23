@@ -140,6 +140,8 @@ def test_run_python_raster_job_does_not_require_executable(mock_compute: MagicMo
         nodata_policy="require_all",
         mean_value_method="closest_source",
         write_source=False,
+        selection=None,
+        representative_output_file=None,
     )
 
 
@@ -163,6 +165,18 @@ def test_run_asc_to_asc_stat_job_normalizes_suffixed_comparison_output(mock_run:
     assert requested_output.is_file()
     assert not suffixed_output.exists()
     assert "-src" not in mock_run.call_args.kwargs["args"]
+
+
+def test_lower_median_requires_native_runner(tmp_path: Path) -> None:
+    executable = tmp_path / "asc_to_asc.exe"
+    executable.touch()
+    output = tmp_path / "unused" / "out.tif"
+    job = RasterOperationJob("lower median", "median_lower", (tmp_path / "input.tif",), output)
+
+    with pytest.raises(ValueError, match="Lower-middle median"):
+        run_asc_to_asc_job(executable=executable, job=job)
+
+    assert not output.parent.exists()
 
 
 def test_run_raster_operation_stage_empty_without_executable() -> None:

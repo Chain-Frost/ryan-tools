@@ -14,8 +14,10 @@ import pandas as pd
 from loguru import logger
 from pandas import DataFrame
 
+from ...functions import ensemble_settings as params
 from ...functions.loguru_helpers import LogQueue, finish_worker_pool, setup_logger, worker_initializer
-from ...functions.pandas.median_calc import median_stats as median_stats_func
+from ...functions.pandas.median_calc import closure_policy, summarise_closure_group
+from ...functions.RORB._pyrorb import require_result_readers
 from ...functions.RORB.read_rorb_files import analyze_hydrograph, find_batch_files, parse_batch_output
 
 
@@ -113,14 +115,22 @@ def _process_hydrographs(
     return pd.concat(objs=populated_results, ignore_index=True) if populated_results else pd.DataFrame()
 
 
-def _summarise_results(df: pd.DataFrame) -> pd.DataFrame:
+def _summarise_results(
+    df: pd.DataFrame,
+    *,
+    median_rank: params.MedianRank | None = None,
+    statistic: params.Statistic | None = None,
+    representative: params.Representative | None = None,
+    critical_ranking: params.CriticalRanking | None = None,
+) -> pd.DataFrame:
     """Summarise each path, location, threshold, and AEP population.
 
-    The central value is the upper-middle temporal-pattern result for each
-    duration, followed by the duration with the greatest such value. Low and
-    high are the extrema across all durations; the critical-duration average
-    includes zeroes.
+    The central value and representative event are reported at the governing
+    storm duration. Low and high are the extrema across all durations.
     """
+    policy = closure_policy(
+        median_rank, statistic=statistic, representative=representative, critical_ranking=critical_ranking
+    )
     final_columns: list[str] = [
         "Path",
         "Location",
@@ -134,22 +144,30 @@ def _summarise_results(df: pd.DataFrame) -> pd.DataFrame:
         "Average_Value",
         "Closest_Tpcrit",
         "Closest_Value",
+        "Statistic",
+        "Representative",
+        "Critical_Ranking",
+        "Critical_Ranking_Value",
     ]
     rows: list[list[object]] = []
     grouped = df.groupby(["out_path", "Location", "ThresholdFlow", "AEP"], sort=False)
     for name, group in grouped:
-        stats, _ = median_stats_func(group, "Duration_Exceeding", "TP", "Duration")
+        stats = summarise_closure_group(group, policy=policy)
         rows.append(
             [
                 *name,
-                stats.get("median"),
-                stats.get("median_duration"),
-                stats.get("median_TP"),
-                stats.get("low"),
-                stats.get("high"),
-                stats.get("mean_including_zeroes"),
-                stats.get("median_TP"),
-                stats.get("median"),
+                stats.central_value,
+                stats.duration,
+                stats.representative_tp,
+                stats.low,
+                stats.high,
+                stats.average,
+                stats.representative_tp,
+                stats.representative_value,
+                policy.statistic.value,
+                policy.representative.value,
+                policy.critical_ranking.value,
+                stats.ranking_value,
             ]
         )
     return pd.DataFrame(rows, columns=final_columns)
@@ -166,6 +184,11 @@ def run_closure_durations(
     thresholds: list[float] | None = None,
     log_level: str = "INFO",
     pool_size: int | None = None,
+    *,
+    median_rank: params.MedianRank | None = None,
+    statistic: params.Statistic | None = None,
+    representative: params.Representative | None = None,
+    critical_ranking: params.CriticalRanking | None = None,
 ) -> None:
     """Process RORB ``batch.out`` files and export exceedance tables.
 
@@ -174,7 +197,14 @@ def run_closure_durations(
         thresholds: Flow thresholds. Defaults to the maintained ascending set.
         log_level: Minimum console log level.
         pool_size: Worker count, or ``None`` to select one automatically.
+        median_rank: Legacy default for both the statistic and the representative.
+        statistic: Calculated measure of closure hours within each duration.
+        representative: Rule for selecting an actual temporal pattern.
+        critical_ranking: Compare durations by the calculated or representative value.
     """
+    policy = closure_policy(
+        median_rank, statistic=statistic, representative=representative, critical_ranking=critical_ranking
+    )
     search_paths: list[Path] = list(paths) if paths is not None else [Path.cwd()]
     threshold_values: list[float] = (
         _default_thresholds() if thresholds is None else [float(value) for value in thresholds]
@@ -183,6 +213,7 @@ def run_closure_durations(
         msg = "At least one threshold is required"
         raise ValueError(msg)
 
+    require_result_readers()
     with setup_logger(console_log_level=log_level) as log_queue:
         batch_df: DataFrame = _collect_batch_data(paths=search_paths)
         if batch_df.empty:
@@ -204,7 +235,12 @@ def run_closure_durations(
 
         result_df.to_parquet(path=f"{timestamp}_durex.parquet.gzip", compression="gzip", index=False)
         result_df.to_csv(path_or_buf=f"{timestamp}_durex.csv", index=False)
-        summary_df: DataFrame = _summarise_results(df=result_df)
+        summary_df: DataFrame = _summarise_results(
+            df=result_df,
+            statistic=policy.statistic,
+            representative=policy.representative,
+            critical_ranking=policy.critical_ranking,
+        )
         summary_df["AEP_sort_key"] = pd.to_numeric(
             summary_df["AEP"].astype(str).str.extract(r"([0-9]*\.?[0-9]+)")[0],
             errors="coerce",
@@ -214,5 +250,17 @@ def run_closure_durations(
             ignore_index=True,
         )
         summary_df = summary_df.drop(columns="AEP_sort_key")
-        summary_df.to_csv(path_or_buf=f"{timestamp}_QvsTexc.csv", index=False)
+        summary_path = f"{timestamp}_QvsTexc.csv"
+        summary_df.to_csv(path_or_buf=summary_path, index=False)
+        logger.info(
+            "{} reports {} closure hours and an optional {} temporal pattern. Critical duration ranks by {}. "
+            "Zeroes count and non-finite results are excluded. "
+            "Equal closure values follow input order. Equal critical values keep the first sorted duration. "
+            "Average_Value is the arithmetic mean at the selected duration, including zeroes. "
+            "Closest_Tpcrit and Closest_Value identify the representative and its observed closure hours.",
+            summary_path,
+            policy.statistic,
+            policy.representative,
+            policy.critical_ranking,
+        )
         logger.success("RORB closure-duration processing complete")

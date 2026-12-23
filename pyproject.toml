@@ -49,7 +49,7 @@ dependencies = [
   "rich",
   "pytuflow>=1.2",
   "run-hy8>=2026.11.24.1",
-  "ryan-culverts>=26.12.21.1",
+  "ryan-culverts>=26.12.21.4",
   "pyrorb",
 ]
 description = "Collection of TUFLOW and data processing functions."
@@ -81,6 +81,7 @@ mcp = [
 ]
 
 [project.scripts]
+ryan-tools = "ryan_library.cli.catalogue:main"
 ryan-mcp = "ryan_library.mcp.server:main"
 ryan-scripts = "ryan_library.mcp.installed_scripts:main"
 tuflow-runner = "model_management.run_tuflow_simulations:cli"

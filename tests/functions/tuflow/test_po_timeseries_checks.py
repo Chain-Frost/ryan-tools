@@ -361,3 +361,21 @@ class TestAnalysis:
         flat = ptc.flatten_peak_results([res])
         assert flat[0]["file"] == "f"
         assert flat[0]["A"] == "1"
+
+
+def test_q_stability_projects_header_but_validates_entire_source(tmp_path: Path) -> None:
+    source = tmp_path / "Model_Q.csv"
+    config = ptc.StabilityCheckConfig(["Q"], False, ["a", "B"], ["B"], False, 0.01, 0.05, 0.1, 2, 3)
+    header = 'Model, Time (h), Q B [Model], "Q A [Model]", Q C [Model]\n'
+    rows = "row,0,1,2,3\nrow,1,1,3,4\nrow,2,1,4,5\n"
+    source.write_text(header + rows, encoding="utf-8")
+    full, _, _ = ptc._parse_q_csv(source)
+    projected, _, _ = ptc._parse_q_csv(source, config)
+    assert projected is not None
+    assert full is not None
+    pd.testing.assert_frame_equal(projected.df, full.df[["Time", "A"]])
+    assert [row.location for row in ptc.analyze_stability_q_csv(source, config)] == ["A"]
+    source.write_text(header + rows + "row,3,1,4\n", encoding="utf-8")
+    assert ptc.analyze_stability_q_csv(source, config)[0].status == "MALFORMED_ROW"
+    source.write_text(header + rows + "row,2,1,4,5\n", encoding="utf-8")
+    assert ptc.analyze_stability_q_csv(source, config)[0].status == "INVALID_TIME_AXIS"

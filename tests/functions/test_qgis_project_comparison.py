@@ -8,7 +8,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from ryan_library.functions.qgis_project_comparison import compare_qgis_projects
+from ryan_library.functions.qgis_project_comparison import compare_qgis_projects, project_dependencies
 
 
 def _project_xml(*layers: tuple[str, str, str, str, str], project_crs: str = "EPSG:7850") -> bytes:
@@ -120,3 +120,28 @@ def test_no_hidden_project_mutation_and_reject_invalid_qgz(tmp_path: Path) -> No
     with pytest.raises(ValueError, match="exactly one QGS"):
         compare_qgis_projects(qgs, qgz)
     assert qgz.read_bytes() == snapshot
+
+
+@pytest.mark.parametrize("suffix", [".qgs", ".qgz"])
+def test_dependency_inventory_preserves_ambiguity(tmp_path: Path, suffix: str) -> None:
+    xml = _project_xml(
+        ("A", "Roads", "ogr", "./base.gpkg|layername=roads", ""),
+        ("A", "Bridges", "ogr", "base.gpkg|layername=bridges", ""),
+        ("", "Terrain", "gdal", "terrain.tif", ""),
+        ("X", "Tiles", "wms", "url=https://example.invalid?token=secret", ""),
+        ("Y", "Custom", "custom", "base.gpkg", ""),
+        ("Z", "Stream", "gdal", "/vsicurl/https://example.invalid/secret", ""),
+    )
+    project = tmp_path / f"inventory{suffix}"
+    if suffix == ".qgz":
+        _qgz(project, xml)
+    else:
+        project.write_bytes(xml)
+    (tmp_path / "base.gpkg").touch()
+    assert all(row.available is None for row in project_dependencies(project))
+    rows = project_dependencies(project, check_files=True)
+    assert [row.id_issue for row in rows[:3]] == ["Duplicate ID", "Duplicate ID", "Missing ID"]
+    assert [row.reference_count for row in rows] == [2, 2, 1, None, None, None]
+    assert [row.available for row in rows] == [True, True, False, None, None, None]
+    assert [row.category for row in rows[3:]] == ["service", "unknown", "file-capable"]
+    assert "secret" not in repr(rows)

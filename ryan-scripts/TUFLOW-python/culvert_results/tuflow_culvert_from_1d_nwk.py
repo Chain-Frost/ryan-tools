@@ -10,7 +10,7 @@ Example:
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-07.1"
+WRAPPER_VERSION = "2026-12-22.2"
 
 import argparse
 import csv
@@ -27,7 +27,10 @@ from ryan_library.classes.culvert import CulvertMaterialName
 from ryan_library.functions.culvert.tuflow_attributes import (
     TuflowCulvertAttributes,
     load_tuflow_culvert_attributes,
+    parse_barrel_count,
+    parse_blockage_percent,
     parse_culvert_material,
+    parse_tuflow_number,
     resolve_circular_configuration,
     resolve_tuflow_losses,
 )
@@ -44,6 +47,7 @@ from ryan_library.functions.culvert.tuflow_engines import (
     solve_tuflow_culvert_inverse,
     tuflow_input_evidence,
 )
+from ryan_library.functions.wrapper_utils import ensure_csv_output_available as _ensure_output_available
 from ryan_library.functions.wrapper_utils import print_wrapper_banner
 
 DIAMETER_FIELDS = ("Width_or_D", "Width_or_Diameter", "Width_or_Dia")
@@ -54,88 +58,11 @@ SOURCE_ROW_KEY = "__source_row__"
 BLOCKAGE_NUMERIC_KEY = "__pblockage_numeric__"
 
 
-def _float(row: dict[str, Any], key: str, default: float | None = None) -> float | None:
-    raw = row.get(key)
-    if raw is None or (isinstance(raw, str) and not raw.strip()) or bool(cast("Any", isna(raw))):
-        return default
-    try:
-        value = float(raw)
-    except (TypeError, ValueError) as exc:
-        msg = f"{key} must contain a numeric value."
-        raise ValueError(msg) from exc
-    if not isfinite(value):
-        msg = f"{key} must contain a finite numeric value."
-        raise ValueError(msg)
-    return value
-
-
 def _text(row: dict[str, Any], key: str) -> str:
     raw = row.get(key)
     if raw is None or bool(cast("Any", isna(raw))):
         return ""
     return str(raw).strip()
-
-
-def _first_float(row: dict[str, Any], keys: tuple[str, ...]) -> float | None:
-    for key in keys:
-        value = _float(row, key)
-        if value is not None:
-            return value
-    return None
-
-
-def _int_first(row: dict[str, Any], keys: tuple[str, ...]) -> int:
-    for key in keys:
-        if key not in row:
-            continue
-        raw = row.get(key)
-        if raw is None or (isinstance(raw, str) and not raw.strip()) or bool(cast("Any", isna(raw))):
-            continue
-        try:
-            value = float(raw)
-        except (TypeError, ValueError) as exc:
-            msg = f"{key} must contain a numeric integer barrel count."
-            raise ValueError(msg) from exc
-        if not isfinite(value):
-            msg = f"{key} must contain a finite integer barrel count."
-            raise ValueError(msg)
-        rounded = round(value)
-        if abs(value - rounded) > 1e-9:
-            msg = f"{key} must contain an integer barrel count."
-            raise ValueError(msg)
-        if key == "Number_of" and rounded == 0:
-            return 1
-        if rounded <= 0:
-            msg = f"{key} must contain a strictly positive integer barrel count."
-            raise ValueError(msg)
-        return int(rounded)
-    joined = ", ".join(keys)
-    msg = f"A barrel count is required in one of: {joined}."
-    raise ValueError(msg)
-
-
-def _blockage_percent(row: dict[str, Any]) -> float:
-    raw = row.get("pBlockage")
-    if raw is None or (isinstance(raw, str) and not raw.strip()) or bool(cast("Any", isna(raw))):
-        if row.get(BLOCKAGE_NUMERIC_KEY) is False:
-            msg = (
-                "Blank categorical pBlockage is unresolved because TUFLOW may apply "
-                "Blockage Default; resolve the effective event blockage before evaluation."
-            )
-            raise ValueError(msg)
-        return 0.0
-    try:
-        value = float(raw)
-    except (TypeError, ValueError) as exc:
-        msg = (
-            "pBlockage must be a numeric percentage for this workflow; "
-            "category-based blockage must be resolved before evaluation."
-        )
-        raise ValueError(msg) from exc
-    if not isfinite(value) or value < 0.0 or value >= 100.0:
-        msg = "pBlockage must be at least 0 and less than 100 percent for this workflow."
-        raise ValueError(msg)
-    return value
 
 
 def _headwater_ratios(values: list[float]) -> tuple[float, ...]:
@@ -252,25 +179,6 @@ def _select_active_rows(rows: list[dict[str, Any]], crossing: str | None) -> lis
     return culverts
 
 
-def _ensure_output_available(
-    path: Path,
-    *,
-    overwrite: bool,
-    input_paths: tuple[Path | None, ...] = (),
-) -> None:
-    # Follow links deliberately: an output alias must never replace a physical input file.
-    output_identity = path.resolve()
-    for source in input_paths:
-        if source is None:
-            continue
-        if output_identity == source.resolve() or (path.exists() and source.exists() and path.samefile(source)):
-            msg = f"Output must not replace an input file: {source}. Choose a separate --output-csv path."
-            raise ValueError(msg)
-    if path.exists() and not overwrite:
-        msg = f"Output already exists: {path}. Pass --overwrite to replace it."
-        raise FileExistsError(msg)
-
-
 def _definition(
     row: dict[str, Any],
     source_row: int,
@@ -289,16 +197,16 @@ def _definition(
     }:
         msg = "A Type C culvert must have line geometry; point-based Type C pit inlets are unsupported."
         raise ValueError(msg)
-    nominal_diameter = _first_float(row, DIAMETER_FIELDS)
-    length = _float(row, "Len_or_ANA")
+    nominal_diameter = parse_tuflow_number(row, DIAMETER_FIELDS)
+    length = parse_tuflow_number(row, "Len_or_ANA")
     if length is not None and length < 0.0:
         length = _geometry_length(row)
-    inlet = _float(row, "US_Invert")
-    outlet = _float(row, "DS_Invert")
+    inlet = parse_tuflow_number(row, "US_Invert")
+    outlet = parse_tuflow_number(row, "DS_Invert")
     if nominal_diameter is None or nominal_diameter <= 0.0:
         msg = f"Expected a positive diameter in one of: {', '.join(DIAMETER_FIELDS)}."
         raise ValueError(msg)
-    blockage_percent = _blockage_percent(row)
+    blockage_percent = parse_blockage_percent(row, categorical=row.get(BLOCKAGE_NUMERIC_KEY) is False)
     diameter = nominal_diameter * sqrt(1.0 - blockage_percent / 100.0)
     if length is None or length <= 0.0:
         msg = "Len_or_ANA must contain a positive culvert length."
@@ -312,7 +220,7 @@ def _definition(
             "resolve effective inverts from processed TUFLOW data before evaluation."
         )
         raise ValueError(msg)
-    roughness = _float(row, "n_nF_Cd")
+    roughness = parse_tuflow_number(row, "n_nF_Cd")
     if roughness is None or roughness <= 0.0:
         msg = "n_nF_Cd must contain a positive Manning roughness for a Type C culvert."
         raise ValueError(msg)
@@ -323,7 +231,7 @@ def _definition(
         inlet_override=inlet_override,
     )
     losses = resolve_tuflow_losses(row, attributes=attributes)
-    barrels = _int_first(row, BARREL_FIELDS)
+    barrels = parse_barrel_count(row, BARREL_FIELDS)
     name = _text(row, "ID")
     if not name:
         msg = f"ID is required for TUFLOW culvert source row {source_row}."
@@ -472,7 +380,7 @@ def run(args: argparse.Namespace) -> int:
         fallback_name = crossing or f"<source row {source_row}>"
         try:
             # Keep malformed lengths and CRS errors local to the affected feature.
-            source_length = _float(row, "Len_or_ANA")
+            source_length = parse_tuflow_number(row, "Len_or_ANA")
             if source_length is not None and source_length < 0.0:
                 _require_metric_projected_crs(getattr(frame, "crs", None))
             definition = _definition(

@@ -1,11 +1,10 @@
 # ryan_library/orchestrators/tuflow/asc2asc_stat_then_max_by_search.py
 """Create a temporal-pattern statistic, then its maximum across durations.
 
-The first stage calculates a configurable mean or ASC_to_ASC-compatible upper
-median for each duration. Mean workflows default to the ASC_to_ASC rule: write
-the arithmetic mean and select the lowest original value at or above it for
-source provenance. With source output enabled, the final source legend is
-flattened to identify the original temporal-pattern rasters directly.
+Explicit ensemble settings calculate a statistic and can select a representative
+at each cell. The second stage takes the duration maximum of the selected
+ranking quantity. Source legends can identify original temporal-pattern rasters.
+Legacy mean and median presets retain their value and source selection rules.
 """
 
 from __future__ import annotations
@@ -19,24 +18,29 @@ from typing import Literal, TypeAlias
 
 from loguru import logger
 
-from ryan_library.classes.tuflow_string_classes import TuflowStringParser
-from ryan_library.functions.tuflow.asc_to_asc_raster_operations import MeanValueMethod, NodataPolicy
-from ryan_library.functions.tuflow.asc_to_asc_runner import RasterOperationJob
-from ryan_library.functions.tuflow.tuflow_result_naming import (
+from ...classes.tuflow_string_classes import TuflowStringParser
+from ...functions import ensemble_settings as params
+from ...functions.tuflow.asc_to_asc_raster_operations import MeanValueMethod, NodataPolicy, source_output_paths
+from ...functions.tuflow.asc_to_asc_runner import RasterOperationJob
+from ...functions.tuflow.source_duration_style import write_source_duration_style
+from ...functions.tuflow.tuflow_result_naming import (
     replace_filename_component,
     require_component_text,
     result_type_from_parser,
 )
-from ryan_library.orchestrators.tuflow.asc_to_asc_batch import (
+from .asc_to_asc_batch import (
     DashboardOptions,
     StageExecutionSummary,
     run_raster_operation_stage,
 )
 
-from ...functions.tuflow.asc_to_asc_raster_operations import source_output_paths
-from ...functions.tuflow.source_duration_style import write_source_duration_style
-
-FirstStageStatistic: TypeAlias = Literal["mean", "median"]
+FirstStageStatistic: TypeAlias = Literal["mean", "median", "median_lower", "median_arithmetic"]
+_STATISTIC_NAME: dict[params.STAT, FirstStageStatistic] = {
+    params.STAT.MEAN: "mean",
+    params.STAT.MEDIAN: "median_arithmetic",
+    params.STAT.MEDIAN_LOWER: "median_lower",
+    params.STAT.MEDIAN_UPPER: "median",
+}
 
 
 @dataclass(slots=True, frozen=True)
@@ -101,8 +105,36 @@ def _statistic_settings(statistic: FirstStageStatistic) -> tuple[str, str, str, 
         return "-statMean", "TPMean", "means", "max_of_means"
     if statistic == "median":
         return "-statMedian", "TPMedian", "medians", "max_of_medians"
+    if statistic == "median_lower":
+        return "median_lower", "TPMedianLower", "lower_medians", "max_of_lower_medians"
+    if statistic == "median_arithmetic":
+        return "median_arithmetic", "TPMedianArithmetic", "arithmetic_medians", "max_of_arithmetic_medians"
     msg = f"Unsupported first-stage statistic: {statistic}"
     raise ValueError(msg)
+
+
+def _policy_output_root(output_root: Path, selection: params.Policy | None) -> Path:
+    if selection is None:
+        return output_root
+    return output_root / f"{selection.statistic}__{selection.representative}__rank_{selection.critical_ranking}"
+
+
+def _statistic_label(statistic: FirstStageStatistic) -> str:
+    return statistic.replace("median_lower", "lower median").replace("median_arithmetic", "arithmetic median")
+
+
+def _legacy_selection_defaults(
+    statistic: FirstStageStatistic, mean_value_method: MeanValueMethod
+) -> tuple[params.STAT, params.REP, params.RANK]:
+    if statistic == "mean":
+        representative = params.REP.AT_OR_ABOVE if mean_value_method == "asc_to_asc" else params.REP.NEAREST_UPPER
+        ranking = params.RANK.REPRESENTATIVE if mean_value_method == "closest_source" else params.RANK.STATISTIC
+        return params.STAT.MEAN, representative, ranking
+    if statistic == "median_lower":
+        return params.STAT.MEDIAN_LOWER, params.REP.LOWER_MIDDLE, params.RANK.STATISTIC
+    if statistic == "median_arithmetic":
+        return params.STAT.MEDIAN, params.REP.UPPER_MIDDLE, params.RANK.STATISTIC
+    return params.STAT.MEDIAN_UPPER, params.REP.UPPER_MIDDLE, params.RANK.STATISTIC
 
 
 def _nodata_policy_for_result_type(result_type: str) -> NodataPolicy:
@@ -207,8 +239,12 @@ def discover_stat_jobs(
     first_stage_statistic: FirstStageStatistic,
     mean_value_method: MeanValueMethod = "asc_to_asc",
     write_source: bool = False,
+    selection: params.Policy | None = None,
 ) -> tuple[list[FirstStageJobDetails], list[str]]:
     """Group the expected TPs and configure the first-stage value/source rule."""
+    output_root = _policy_output_root(output_root, selection)
+    if selection is not None and selection.representative is params.REP.NONE:
+        write_source = False
     groups: dict[tuple[Path, str, str, str, str], list[ParsedRaster]] = defaultdict(list)
     for raster in rasters:
         groups[
@@ -222,6 +258,7 @@ def discover_stat_jobs(
         ].append(raster)
 
     operation, _, statistic_directory, _ = _statistic_settings(first_stage_statistic)
+    statistic_label = _statistic_label(first_stage_statistic)
     jobs: list[FirstStageJobDetails] = []
     incomplete_groups: list[str] = []
     for group in groups.values():
@@ -244,25 +281,33 @@ def discover_stat_jobs(
             )
             continue
 
+        output_file = (
+            output_root
+            / statistic_directory
+            / representative.scenario
+            / representative.aep
+            / representative.statistic_name
+        )
+        representative_output_file = (
+            output_file.with_stem(f"{output_file.stem}_representative")
+            if selection is not None and selection.representative is not params.REP.NONE
+            else None
+        )
         jobs.append(
             FirstStageJobDetails(
                 job=RasterOperationJob(
                     label=(
-                        f"{first_stage_statistic} {representative.scenario} {representative.aep} "
+                        f"{statistic_label} {representative.scenario} {representative.aep} "
                         f"{representative.duration} {representative.result_type}"
                     ),
                     operation=operation,
                     input_files=tuple(raster.path for raster in group),
-                    output_file=(
-                        output_root
-                        / statistic_directory
-                        / representative.scenario
-                        / representative.aep
-                        / representative.statistic_name
-                    ),
+                    output_file=output_file,
                     nodata_policy=_nodata_policy_for_result_type(representative.result_type),
                     mean_value_method=mean_value_method,
                     write_source=write_source,
+                    selection=selection,
+                    representative_output_file=representative_output_file,
                 ),
                 grid_directory=representative.grid_directory,
                 scenario=representative.scenario,
@@ -304,31 +349,58 @@ def discover_max_jobs(
             raise ValueError(msg)
         statistic = representative.first_stage_statistic
         _, _, _, maximum_directory = _statistic_settings(statistic)
+        statistic_label = _statistic_label(statistic)
+        selections = {details.job.selection for details in group}
+        if len(selections) != 1:
+            msg = "Mixed ensemble selections in one maximum group"
+            raise ValueError(msg)
+        selection = representative.job.selection
+        has_representative = selection is None or selection.representative is not params.REP.NONE
+        writes_provenance = write_source and has_representative
+        statistic_inputs = tuple(details.job.output_file for details in group)
+        ranking_inputs = statistic_inputs
+        nested_source_files = None
+        if selection is not None and selection.critical_ranking is params.RANK.REPRESENTATIVE:
+            representative_inputs = tuple(
+                path for details in group if (path := details.job.representative_output_file) is not None
+            )
+            if len(representative_inputs) != len(group):
+                msg = "Representative ranking requires one representative raster per duration"
+                raise ValueError(msg)
+            ranking_inputs = representative_inputs
+            statistic_label = f"{statistic_label} representative"
+            if writes_provenance:
+                nested_source_files = tuple(source_output_paths(str(path))[0] for path in statistic_inputs)
         durations: list[str] = [details.duration for details in group]
         if len(durations) != len(set(durations)):
             msg = (
-                f"Duplicate {statistic} durations for {representative.scenario} {representative.aep} "
+                f"Duplicate {statistic_label} durations for {representative.scenario} {representative.aep} "
                 f"{representative.result_type}: {durations}"
             )
             raise ValueError(msg)
         jobs.append(
             (
                 RasterOperationJob(
-                    label=f"maximum {statistic} {representative.scenario} {representative.aep} {representative.result_type}",
+                    label=(
+                        f"maximum {statistic_label} {representative.scenario} {representative.aep} "
+                        f"{representative.result_type}"
+                    ),
                     operation="-statMax",
-                    input_files=tuple(details.job.output_file for details in group),
+                    input_files=ranking_inputs,
                     output_file=(
-                        output_root
+                        _policy_output_root(output_root, selection)
                         / maximum_directory
                         / representative.scenario
                         / representative.aep
                         / representative.maximum_name
                     ),
                     nodata_policy=_nodata_policy_for_result_type(representative.result_type),
-                    write_source=write_source,
+                    write_source=writes_provenance,
                     original_input_groups=(
-                        tuple(details.job.input_files for details in group) if write_source else None
+                        tuple(details.job.input_files for details in group) if writes_provenance else None
                     ),
+                    selection=selection,
+                    nested_source_files=nested_source_files,
                 ),
                 durations,
             )
@@ -338,7 +410,7 @@ def discover_max_jobs(
 
 def run_stat_then_max_workflow(
     *,
-    first_stage_statistic: FirstStageStatistic,
+    first_stage_statistic: FirstStageStatistic = "mean",
     search_root: Path,
     output_root: Path,
     input_glob: str,
@@ -346,6 +418,9 @@ def run_stat_then_max_workflow(
     scenarios: Sequence[str],
     result_types: Sequence[str],
     mean_value_method: MeanValueMethod = "asc_to_asc",
+    statistic: params.Statistic | None = None,
+    representative: params.Representative | None = None,
+    critical_ranking: params.CriticalRanking | None = None,
     workers: int | None = None,
     dry_run: bool = False,
     strict: bool = False,
@@ -359,17 +434,33 @@ def run_stat_then_max_workflow(
 ) -> int:
     """Validate and run the statistic-then-maximum workflow.
 
-    Mean workflows default to ASC_to_ASC value/source selection. The option is
-    accepted for median workflows for a uniform API but does not affect median
-    calculation.
+    Explicit choices override their corresponding legacy preset defaults.
+    Without explicit choices, the workflow retains the selected preset's file
+    names and value/source behavior.
     """
+    selection = None
     try:
         _statistic_settings(first_stage_statistic)
+        if mean_value_method not in {"closest_source", "arithmetic", "asc_to_asc"}:
+            msg = f"Unsupported mean value method: {mean_value_method}"
+            raise ValueError(msg)
+        if statistic is not None or representative is not None or critical_ranking is not None:
+            default_statistic, default_representative, default_ranking = _legacy_selection_defaults(
+                first_stage_statistic, mean_value_method
+            )
+            selection = params.policy(
+                statistic,
+                representative,
+                critical_ranking,
+                default_statistic=default_statistic,
+                default_representative=default_representative,
+                default_ranking=default_ranking,
+            )
+            first_stage_statistic = _STATISTIC_NAME[selection.statistic]
+            if selection.representative is params.REP.NONE:
+                write_source = False
     except ValueError as error:
         print(f"ERROR: {error}")
-        return 1
-    if mean_value_method not in {"closest_source", "arithmetic", "asc_to_asc"}:
-        print(f"ERROR: unsupported mean value method: {mean_value_method}")
         return 1
     if workers is not None and workers < 1:
         print("ERROR: worker count must be at least 1")
@@ -395,6 +486,7 @@ def run_stat_then_max_workflow(
             first_stage_statistic=first_stage_statistic,
             mean_value_method=mean_value_method,
             write_source=write_source,
+            selection=selection,
         )
         max_job_data: list[tuple[RasterOperationJob, list[str]]] = discover_max_jobs(
             stat_jobs=stat_jobs,
@@ -418,16 +510,27 @@ def run_stat_then_max_workflow(
             print(f"ERROR: existing QGIS style will not be replaced: {source_raster.with_suffix('.qml')}")
             return 1
 
+    statistic_label = _statistic_label(first_stage_statistic)
     incomplete_count = len(incomplete_groups)
     incomplete_text = f" (excluded {incomplete_count} incomplete groups)" if incomplete_count else ""
     print(f"Found {len(rasters)} supported input rasters.")
-    print(f"Validated {len(stat_jobs)} complete TP {first_stage_statistic} groups{incomplete_text}.")
-    print(f"Prepared {len(max_job_data)} maximum-of-{first_stage_statistic}s groups.")
-    if first_stage_statistic == "mean":
+    print(f"Validated {len(stat_jobs)} complete TP {statistic_label} groups{incomplete_text}.")
+    ranking_label = statistic_label
+    if selection is not None and selection.critical_ranking is params.RANK.REPRESENTATIVE:
+        ranking_label = f"{statistic_label} representative"
+    print(f"Prepared {len(max_job_data)} groups for the maximum of {ranking_label}s.")
+    if selection is not None:
+        print(f"Statistic: {selection.statistic}. Representative: {selection.representative}.")
+        print(f"Critical duration and final raster value: highest {selection.critical_ranking}.")
+        print(f"Outputs: {_policy_output_root(output_root, selection)}")
+    elif first_stage_statistic == "mean":
         print(f"Mean value method: {mean_value_method}.")
+    elif first_stage_statistic != "median_arithmetic":
+        median_rank = "lower_middle" if first_stage_statistic == "median_lower" else "upper_middle"
+        print(f"Median rank: {median_rank}.")
     print(f"Source rasters and original-input legends: {'enabled' if write_source else 'disabled'}.")
     for job, durations in max_job_data:
-        print(f"  {job.label}: {len(job.input_files)} duration {first_stage_statistic}s ({', '.join(durations)})")
+        print(f"  {job.label}: {len(job.input_files)} duration {ranking_label}s ({', '.join(durations)})")
     for incomplete in incomplete_groups:
         print(f"WARNING: excluded incomplete group: {incomplete}")
     if incomplete_groups and strict:
@@ -448,24 +551,24 @@ def run_stat_then_max_workflow(
     )
     statistic_summary: StageExecutionSummary = run_raster_operation_stage(
         jobs=[details.job for details in stat_jobs],
-        stage_name=f"temporal-pattern {first_stage_statistic}",
+        stage_name=f"temporal-pattern {statistic_label}",
         dashboard_title="Native Ensemble Raster Statistics",
         dashboard_subtitle=str(search_root),
         workers=workers,
         dashboard_options=dashboard_options,
     )
     print(
-        f"Finished {first_stage_statistic} stage: {statistic_summary.succeeded} succeeded; {statistic_summary.failed} failed."
+        f"Finished {statistic_label} stage: {statistic_summary.succeeded} succeeded; {statistic_summary.failed} failed."
     )
     if not statistic_summary.ok:
-        print(f"ERROR: {first_stage_statistic} stage failed; maximum stage was not started.")
+        print(f"ERROR: {statistic_label} stage failed; maximum stage was not started.")
         for label, error in statistic_summary.failed_jobs:
             print(f"  - {label} failed: {error}")
         return 1
 
     max_summary: StageExecutionSummary = run_raster_operation_stage(
         jobs=[job for job, _ in max_job_data],
-        stage_name=f"maximum of {first_stage_statistic}s",
+        stage_name=f"maximum of {ranking_label}s",
         dashboard_title="Native Ensemble Raster Statistics",
         dashboard_subtitle=str(search_root),
         workers=workers,
@@ -485,5 +588,5 @@ def run_stat_then_max_workflow(
         except (OSError, ValueError) as error:
             print(f"ERROR: could not style {source_raster}: {error}")
             return 1
-    print(f"Finished. Outputs are under {output_root}")
+    print(f"Finished. Outputs are under {_policy_output_root(output_root, selection)}")
     return 0

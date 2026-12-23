@@ -137,9 +137,11 @@ The QA stability heuristic counts significant changes over the whole
 record, not a rolling time interval.
 
 PO location selection avoids expanding unrequested source columns into long rows, but retains whole-source
-rejection counts and known location usability. The full input still has to be scanned and checked; this is
-not selected-only numeric ingestion. The PO peak/stability QA reader instead projects its selected
-measurement/location columns during CSV ingestion because that report diagnoses only the requested series;
+rejection counts and known location usability. With a location filter, `process_file` validates CSV
+widths and reads PO data in batches targeting 262,144 fields. It retains the complete selected series,
+including both structure levels when present. Direct `POProcessor.process()` calls retain the full diagnostic
+table by default. PO peak/stability QA and location-filtered Q stability QA project requested series at
+CSV ingestion. Q projection requires a single clock in the first or second column. In both QA paths,
 record width and clock validation still cover the source. See [#229's work record](../../../docs/work/2026-11-08-wp11-fixture-benchmarks.md).
 
 `processor.raw_df` may retain an intermediate input table for diagnostics; call `discard_raw_dataframe()` after it is
@@ -643,3 +645,117 @@ parallel reports and their output names/options are unchanged. Both bounded
 APIs are directly callable from Python; request a smaller location selection
 if a single source CSV is too large. The compact observations, summary and
 manifest still grow with the number of retained events.
+
+### Load once for multiple reports
+
+Use the public Python entry point to retain one native `ProcessorCollection`.
+Choose a trusted local cache outside the input tree for repeated analysis.
+
+```python
+from pathlib import Path
+from ryan_library.tuflow import load_results
+
+results = load_results(
+    [Path("results")], ["Cmx", "Nmx", "Chan", "EOF"],
+    cache_mode="auto", cache_directory=Path("analysis-cache"),
+)
+results.align_eof_channel_ids()
+maximums = results.combine_1d_maximums()
+raw = results.combine_raw()
+```
+
+The serial loader discovers inputs each time. It raises on failed parsing or corrupt
+snapshots. A valid empty discovery returns an empty collection. Location selection
+happens after loading, so changing the selection reuses complete source tables.
+
+| Mode | Behaviour |
+| --- | --- |
+| `off` (default) | Parse originals and leave the cache untouched. |
+| `auto` | Verify and reuse existing entries. Parse and save missing entries. |
+| `refresh` | Reprocess current files and publish new versions. |
+| `readonly` | Require verified snapshots for every current source. Never write. |
+
+The `tuflow-v1` folder stores one native bundle per input identity. Keys include
+the working directory, parser and registry versions, source path, size and nanosecond
+modification time, plus GeoPackage WAL metadata. Changes that preserve source
+metadata require `refresh`. Source files must remain available. Old snapshots are
+retained. Cache reads check member integrity and processing compatibility. Use
+the normal parallel workflows for large first-time imports. Measure end-to-end
+time on representative storage before enabling reuse in a production workflow.
+
+### Reuse PO waveform measurements
+
+Use a wave measurement when you need the source clock, signed sample values,
+and per-station waveform diagnostics for one named measurement. Load once to
+compare thresholds, references or rate flags against the same observations.
+
+```python
+from pathlib import Path
+from ryan_library.functions.tuflow.flood_wave import load_po_wave_measurement, review_loaded_po_wave
+
+observations = load_po_wave_measurement(
+    Path("results/Run_01p_00060m_TP01_PO.csv"), "Flow",
+    locations=["Gauge A", "Gauge B"], start_h=2, end_h=8,
+)
+for threshold in (10, 20):
+    report = review_loaded_po_wave(
+        observations, threshold=threshold, max_gap_h=0.1, rate_limit=15, reference="Gauge A",
+    )
+```
+
+Measurement spelling is case-insensitive after trimming. Requested station names
+match exactly after trimming, retain header order and must all exist. PO waveform
+loads validate all original row widths, the whole clock and the headers of the
+requested measurement, including ambiguous station names outside the selection.
+The inclusive hour window keeps observed samples and requires at least one sample.
+Review intervals that intersect the selected endpoints can be censored. The window
+has no added boundary samples. The CSV path projects the requested columns during
+parsing and slices the values before numeric conversion. It still reads the whole
+CSV. A cache hit validates and loads the complete measurement before slicing.
+
+### Compare cache policies and preview cleanup
+
+Both APIs start with caching disabled. For compatibility, passing `cache_dir`
+to a waveform call opts into `auto` unless `cache_mode` is supplied. Wave cache
+files and `tuflow-v1` native snapshots can share one trusted cache root.
+
+| Policy | PO waveform measurements | Native result collections |
+| --- | --- | --- |
+| Identity | SHA-256 of the complete CSV, normalized measurement and cache version | Path, size, nanosecond mtime, GeoPackage WAL metadata, working directory, registry and processing semantics |
+| `off` | Read projected CSV data | Parse complete native processors |
+| `auto` | Use verified entries, populate misses, and parse CSV when an existing entry is unusable | Use verified snapshots, populate misses, and raise on invalid snapshots |
+| `refresh` | Parse the CSV and retain an existing verified file for the same immutable identity | Reprocess originals and publish a new generation |
+| `readonly` | Require a verified hit for the current CSV content | Require verified snapshots for all current source identities |
+
+Wave entries retain the full source time axis and station series for one
+measurement. The native cache holds complete processor tables and input-health
+evidence. Their stored data remains separate. A same-size rewrite with preserved
+mtime changes the wave key. Use native `refresh` after that kind of rewrite.
+Wave analysis always runs against the current settings, including on hits.
+
+Call `inspect_tuflow_cache` to preview paths, sizes and source identities. When
+ready to clean up, close active readers and writers and pass only the selected
+preview entries to `remove_tuflow_cache_entries`. Use the original working
+directory to locate native entries, whose keys include that directory.
+The preview checks ownership metadata and layout. A normal cache read verifies
+payload integrity. Cleanup excludes linked paths, unrecognized files or layouts,
+and entries changed since preview. If damaged metadata makes ownership unknown,
+the entry is excluded.
+
+```python
+from pathlib import Path
+from ryan_library.tuflow_cache import inspect_tuflow_cache, remove_tuflow_cache_entries
+
+cache = Path("analysis-cache")
+preview = inspect_tuflow_cache(cache)
+for entry in preview:
+    print(entry.kind, entry.size_bytes, entry.path)
+
+# After reviewing the paths, pass only the entries you intend to remove.
+```
+
+[Cache regression tests](../../../tests/processors/tuflow/test_cache_reuse.py)
+cover the shared root, content and metadata invalidation, read-only failures,
+projection and cleanup. The [synthetic reuse benchmark](../../../repo-scripts/benchmarks/benchmark_tuflow_cache_reuse.py)
+compares result parity, wall time, sampled RSS and cache growth. Run it from
+the repository root with `python -m repo-scripts.benchmarks.benchmark_tuflow_cache_reuse`.

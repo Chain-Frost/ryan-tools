@@ -148,6 +148,16 @@ finite-value check; an explicitly masked numeric value is not data. An entirely
 dry area with NoData in *every* input cannot be distinguished from an
 outside-model cell using result rasters alone and remains NoData.
 
+For maximums, statistics, differences and wet/dry classifications, the value
+raster normally keeps the first input's finite NoData sentinel (or `-9999` when
+the input has no finite sentinel). The affected raster uses NaN for NoData if
+the output type cannot represent that sentinel or GDAL's NoData mask would
+classify a valid stored result as the sentinel. This preserves valid zeros,
+other sentinel-valued results and the associated source IDs. Rasterio
+and GDAL readers can use the reopened band mask or a NaN-aware NoData check.
+Each output makes this choice independently, including the separate wet/dry
+raster. Source-ID rasters always use ID `0` for NoData.
+
 ## Executable comparison
 
 `run_asc_to_asc_job()` requires an executable only for that explicit call. It
@@ -184,3 +194,22 @@ python -m pytest tests/functions/tuflow/test_asc_to_asc_executable_parity.py -m 
 
 The tests skip when `ASC_TO_ASC_EXE` is unset and the default executable is missing.
 An explicit override is always respected and fails clearly when it points to a missing file.
+
+## Publishing related raster outputs
+
+Use a separate output stem for each dataset. Projected ASCII grids include a
+same-stem `.prj`. Repeating a run can reuse a byte-identical projection for an
+existing grid. A conflicting projection stops publication, including when an
+unreferenced grid would inherit it. Choose a new stem in this case. GeoTIFF
+outputs leave same-stem projections alone.
+
+Each operation closes and stages its rasters and optional CSV legend before
+moving any outputs. The writer backs up prior files alongside the destinations,
+including masks, PAM metadata and overviews. A failed move triggers reverse-order
+rollback. If restoration fails, retain the hidden `.<filename>.<id>.old` files
+and inspect the reported paths before restoring them. Backup deletion errors
+after publication leave the new generation in place.
+
+Use one writer and wait for it to finish before opening any member of the set.
+The individual renames do not give atomic visibility across files or guarantee
+recovery after a process crash, power loss or disconnected network share.

@@ -1,6 +1,51 @@
 # RT2-G — Roadway closure and AATOC (#92, #249)
 
-## Current delivery status — 2026-12-20
+## RT7-B — Multiple road sites in one table (#249)
+
+**2026-12-22, in review.** The Python API accepts one event per wide, UTF-8
+tab-separated or comma-separated table with a common clock. Give each site
+its own hydraulic columns and reviewed criterion. The example uses invented
+values for testing, with minutes, discharge in m³/s, depth in m and velocity
+in m/s. Replace each threshold and description with the applicable project
+decision and its source.
+
+```python
+from pathlib import Path
+
+from ryan_library.functions.hydrology.closure_adapters import ClosureSite, assess_closure_table
+from ryan_library.functions.hydrology.closure_reporting import closure_summary_record
+from ryan_library.functions.hydrology.roadway_closure import TrafficabilityPolicy
+
+sites = {
+    "East": ClosureSite({"discharge": "Q"}, TrafficabilityPolicy("discharge", 5, "East test", magnitude=True)),
+    "West": ClosureSite(
+        {"depth": "H", "velocity": "V"},
+        TrafficabilityPolicy("depth_velocity", 0.5, "West test", magnitude=True),
+    ),
+}
+results = assess_closure_table(
+    Path("roads.tsv"), sites, time_column="min", time_to_hours=1 / 60,
+    delimiter="\t", max_gap_hours=0.5, no_data_values=(-999.0,),
+    scenario="Design", aep="01p", duration="0060m", tp="TP01",
+)
+for result in results.values():
+    print(closure_summary_record(result))
+```
+
+With samples at 0, 30 and 60 minutes, zero endpoints and middle values
+Q = −10, H = 1 and V = −2, linear interpolation gives East 0.5 h and
+West 0.75 h. Each site uses distinct columns. Only selected columns are
+parsed as numbers. A missing column, invalid observation or excessive gap
+rejects the whole assessment. Existing PO wrappers keep their defaults.
+
+The 55 focused closure and annualisation tests passed on Linux Python 3.12,
+along with Ruff, strict Pyright and a verified wheel build. Check actual site
+criteria and clock support against an approved project before adoption.
+Keep the independent [road review](https://github.com/phantom-branch/improvement-opportunities/pull/89)
+and [observed closure checks](https://github.com/phantom-branch/improvement-opportunities/pull/98)
+in Improvement Opportunities. Next review 2027-01-03 under #249.
+
+## Earlier delivery status — 2026-12-20
 
 **Status:** CSV and verified PO snapshot input merged. Site-specific adoption remains open.
 

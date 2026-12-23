@@ -10,8 +10,7 @@ import pandas as pd
 from loguru import logger
 from pandas import DataFrame
 
-from .associations import associate_batch_csvs
-from .readers import read_rorb_file
+from ._pyrorb import require_result_readers
 
 
 def find_batch_files(paths: Iterable[Path]) -> list[Path]:
@@ -29,6 +28,10 @@ def parse_batch_output(batchout_file: Path) -> pd.DataFrame:
     Missing or ambiguous associations remain null; downstream workflows must
     reject them. Absent and inapplicable parameters remain null, never zero.
     """
+    require_result_readers()
+    from .associations import associate_batch_csvs
+    from .readers import read_rorb_file
+
     document = read_rorb_file(batchout_file)
     if document.kind != "batch_output" or document.status == "invalid":
         msg = f"Invalid or unsupported RORB batch output: {batchout_file}; {document.diagnostics}"
@@ -60,6 +63,8 @@ def read_hydrograph_csv(filepath: Path) -> pd.DataFrame:
     The richer read_rorb_file API retains Inc, provenance and diagnostics.
     Malformed data raises ValueError rather than producing partial results.
     """
+    from .readers import read_rorb_file
+
     document = read_rorb_file(filepath)
     if document.kind != "hydrograph_csv" or document.status == "invalid":
         msg = f"Invalid or unsupported RORB hydrograph: {filepath}; {document.diagnostics}"

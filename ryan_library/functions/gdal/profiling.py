@@ -13,6 +13,7 @@ import rasterio
 import rasterio.windows
 from loguru import logger
 from numpy.typing import NDArray
+from rasterio.errors import WindowError
 from shapely.geometry import LineString
 
 FloatArray: TypeAlias = NDArray[np.float64]
@@ -220,11 +221,17 @@ def sample_raster_along_line(
                 .round_offsets()
                 .round_lengths()
             )
+            try:
+                window = window.intersection(rasterio.windows.Window(0, 0, source.width, source.height))
+            except WindowError:
+                return distances, np.full(distances.shape, np.nan, dtype=np.float64)
             window_transform = source.window_transform(window)
-            masked_band = source.read(1, window=window, boundless=True, masked=True)
+            masked_band = source.read(1, window=window, masked=True)
             band = np.asarray(np.ma.filled(masked_band.astype(np.float64), np.nan), dtype=np.float64)
+            band[~np.isfinite(band)] = np.nan
+            # An explicit GDAL mask can leave the declared NoData value unmasked.
             if source.nodata is not None:
-                band[np.isclose(band, float(source.nodata), atol=1e-5, rtol=1e-5)] = np.nan
+                band[band == source.nodata] = np.nan
 
             inverse_transform = ~window_transform
             pixel_coordinates = np.asarray(

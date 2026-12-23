@@ -208,3 +208,9 @@ and optional Pilbara RFFP diagnostics remain separate from the 32 local variants
 Existing held screening traces are not automatically converted into calculated
 flows: conflicting records fail closed. Until actual study-region polygon evidence
 is reviewed, no automatic geographic assignment from a centroid is performed.
+
+For a read-only diagnostic of candidate regional polygons, see the
+[candidate boundary review guide](methods/regional-boundary-review.md).
+It documents the independently pinned catalogue, overlap and trial-proximity
+audit, and the distinction between candidate evidence and reviewed method
+selection. Candidate polygons cannot activate or exclude calculation methods.

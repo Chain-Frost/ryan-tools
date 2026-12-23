@@ -244,13 +244,15 @@ def test_versioned_installed_scripts_keep_identity_after_renaming() -> None:
         if not versioned:
             continue
         banners = [
-            node
+            (node, "source" if node.func.id == "CombinationWrapper" else "wrapper_source")
             for node in ast.walk(tree)
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "print_wrapper_banner"
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in {"print_wrapper_banner", "CombinationWrapper"}
         ]
         assert banners, source
-        for banner in banners:
-            identities = [keyword.value for keyword in banner.keywords if keyword.arg == "wrapper_source"]
+        for banner, argument in banners:
+            identities = [keyword.value for keyword in banner.keywords if keyword.arg == argument]
             assert len(identities) == 1, source
             identity = identities[0]
             assert isinstance(identity, ast.Constant), source
@@ -280,3 +282,31 @@ def test_standalone_scripts_tolerate_an_older_installed_banner(source: str, monk
     script = Path(__file__).absolute().parents[2] / "ryan-scripts" / source
     namespace = runpy.run_path(str(script))
     assert namespace["print_wrapper_banner"] is None
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "TUFLOW-python/culvert_results/combine_culvert_maximums.py",
+        "TUFLOW-python/culvert_results/combine_culvert_timeseries.py",
+        "TUFLOW-python/po_and_timeseries/combine_po_results.py",
+        "TUFLOW-python/po_and_timeseries/combine_pomm_results.py",
+    ],
+)
+def test_renamed_combination_script_passes_original_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    import runpy
+
+    original = Path(__file__).absolute().parents[2] / "ryan-scripts" / source
+    copied = tmp_path / "renamed.py"
+    copied.write_bytes(original.read_bytes())
+    monkeypatch.setattr(sys, "argv", [str(copied), "--dry-run", "--no-pause"])
+    with patch("ryan_library.functions.tuflow.combination_wrapper.print_wrapper_banner") as banner:
+        with pytest.raises(SystemExit) as exit_info:
+            runpy.run_path(str(copied), run_name="__main__")
+    assert exit_info.value.code == 0
+    assert banner.call_count == 2
+    for call in banner.call_args_list:
+        assert call.kwargs["wrapper_source"] == source
+        assert call.kwargs["wrapper_file"] == copied

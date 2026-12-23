@@ -174,6 +174,9 @@ class ExcelExporter:
     DEFAULT_NARROW_WIDTH: float = 8.43  # ~64px (Excel default width)
     DEFAULT_NARROW_COLUMNS: tuple[str, ...] = ("file", "rel_directory", "rel_path", "directory_path", "path")
 
+    def __init__(self) -> None:
+        self.published_paths: tuple[Path, ...] = ()
+
     def export_dataframes(
         self,
         export_dict: dict[str, ExportContent],
@@ -262,6 +265,7 @@ class ExcelExporter:
             }
             ExcelExporter().export_dataframes(export_dict, output_directory=Path("exports"))
         """
+        self.published_paths = ()
         targets = self._plan_exports(
             export_dict,
             output_directory,
@@ -329,6 +333,8 @@ class ExcelExporter:
                 exc.add_note(detail)
                 logger.error("{}", detail)
             raise
+        finally:
+            self.published_paths = tuple(path.absolute() for path in published)
         if len(published) == 1:
             logger.success("Exported report to {}", published[0])
         elif published:

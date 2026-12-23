@@ -5,10 +5,32 @@
 | Status | Software validation in progress, synthetic evidence only |
 | Owner | Unassigned |
 | Created | 2026-12-20 |
-| Updated | 2026-12-21 |
+| Updated | 2026-12-22 |
 | Next review | 2026-12-27 |
 | Baseline | Ryan Tools main 57fd77d8, branch feat/ensemble-review-evidence |
 | Scope | Optional Python APIs. Existing defaults are unchanged. Planned delivery review is optional. |
+
+## Independent choices across reports — 2026-12-22
+
+Follow-up to #480 and #488. The nine scripts accept the same statistic, event and
+ranking choices. The [selection guide](../../ryan-scripts/TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic)
+and `tests/functions/tuflow/test_peak_selection_matrix.py` share a ten-member example with PyRORB.
+Test the calculated value and the real event separately, including an absent event and a reversal
+of the winning duration. Keep native RORB verification and calibration outside this change.
+The guide includes a four-duration worked example and an exclusive-create CSV comparison of four statistics.
+Check [#491](https://github.com/Chain-Frost/ryan-tools/pull/491) for installed-wheel evidence. Reconcile all three choices with #356 before integrating it.
+
+## Ensemble statistics — 2026-12-21
+
+The [calculation standard](../ENGINEERING_CALCULATION_STANDARD.md#ensemble-statistics-and-event-selection)
+records the scalar API, selection rules, population policies and existing reporting conventions.
+Branch `feat/ensemble-statistics` starts at `d0c1e3dd`. Review the Windows reports on the PR for
+the exact tested revision. The comparison tests cover reversed duration rankings, missing members,
+tie handling, zeroes, weights, report provenance and raster source selection. No calibration changes.
+#480 merged as `5669ce51`. The [wrapper options](../../ryan-scripts/TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic)
+and [RORB settings](../../ryan-scripts/RORB-python/README.md#peak-summaries-and-hydrographs) expose
+existing defaults and explicit alternatives. Test copied scripts against an installed wheel.
+Keep the GeoTIFF provenance call and both median ranks when reconciling the raster work in #356.
 
 ## Check a delivery before exporting results
 
@@ -82,6 +104,29 @@ batch. To diagnose a hold, use population_table on the unsummarised aggregate.
 No current-runner schema or inference from file timestamps is required. The caller
 must establish that the history is complete and applies to this revision.
 
+### Screen adjacent design peaks by percent AEP
+
+Use the [IMP10-D control](https://github.com/phantom-branch/improvement-opportunities/pull/98)
+with one scheduled peak per event. The caller must establish a common scenario,
+duration, variant, units and peak-selection rule. Use one location and one
+quantity per plan. Do not pass EY, ARI or the individual members of a TP ensemble.
+
+```python
+from ryan_library.functions.tuflow.population_review import event_order_table
+
+tables["Event order"] = event_order_table(
+    plan, raw, aep_percent={"A": 20, "B": 5, "C": 1},
+    scenario="Existing", duration_min=60, unit="m3/s",
+)
+```
+
+Use a matching three-run plan and raw rows here. The existing launch and receipt
+checks run before comparisons. A missing middle run stops the screen. Flow values
+10, 20 and 18 give an increase of 10 followed by a reversal of 2 (signed change
+−2). Investigate the pair using the population sheet and source evidence. An exact
+tie is reported separately. This diagnostic sets no tolerance and leaves peaks
+unchanged. The existing review workbook accepts both sheets together.
+
 ### Combine evidence in one workbook
 
 Build a dictionary of the tables below, then call `write_review_workbook(new_path, tables)`
@@ -115,6 +160,38 @@ expected filtered footprint. The check reports changes from the raw threshold
 without reproducing the sieve. Record omissions, settings and independent decisions
 under [the project follow-up](https://github.com/phantom-branch/improvement-opportunities/issues/76).
 
+
+### Compare terrain and flood extent revisions
+
+For aligned, single-band rasters, calculate terrain volumes and wet area
+transitions independently or together. The paired result can be added to
+the same review workbook as the separate extent and polygon checks.
+
+```python
+from pathlib import Path
+from ryan_library.functions.delivery_spatial import raster_change_table
+
+tables["Changes"] = raster_change_table(
+    terrain=(Path("ground_old.tif"), Path("ground_new.tif")),
+    depth=(Path("depth_old.tif"), Path("depth_new.tif")),
+    cutoff_m=0.125,
+)
+```
+
+Use north-up projected metre grids with unscaled band units of `m`. Supply
+a matching `vertical_datum` dataset tag on both terrain sources. Confirm
+the survey references, event, model inputs and threshold independently.
+The example threshold only illustrates the inclusive depth comparison.
+
+The output contains one row per observed combination across the grid.
+Area is the projected cell area times the count. A revised level 0.5 m
+lower over six 2 m × 3 m cells gives −18 m³ of signed cut. Sum signed
+volumes for net change over common terrain coverage. Missing elevations
+give blank volumes. Depth NoData and invalid masks give unknown transitions,
+with each side's wet or dry state retained where available. Equal wet area
+totals can hide wetting and drying in different places. Co-occurrence with
+earthworks does not establish causation. Omit `terrain` for depth alone,
+or omit both `depth` and `cutoff_m` for earthworks alone.
 
 ## Compare two revisions
 
@@ -335,6 +412,14 @@ prepared CSV extracts. See [model](../../tests/fixtures/report-reconciliation/mo
 and [report](../../tests/fixtures/report-reconciliation/report.csv) for the exact schema.
 The key is item. References remain side by side. There is no implied rounding tolerance.
 Word output requires python-docx, already in the development extra.
+The installed command prints all findings as JSON. Omit `--word` for a read-only comparison.
+
+```sh
+python -m ryan_library.cli.report_reconciliation model.csv report.csv --word comparison.docx
+```
+
+Exit 0 indicates agreement, 1 indicates differences and 2 indicates invalid input
+or an output error. Existing Word files are never replaced.
 
 ```python
 from ryan_library.functions.report_reconciliation import reconcile, write_review
@@ -353,7 +438,7 @@ Source candidates in improvement-opportunities are [#52](https://github.com/phan
 at e4c8cb09, [#51](https://github.com/phantom-branch/improvement-opportunities/pull/51)
 at 7d0396fa and [#50](https://github.com/phantom-branch/improvement-opportunities/pull/50)
 at 7f995bf4. All three merged before the combined assessment. Their implementation blobs match the reviewed revisions at incubation main a23010d3.
-The transfer omits the incubation CLI. The destination adds model adapters, paired
+The initial transfer omitted the incubation CLI. Its command now lives in Ryan Tools. The destination adds model adapters, paired
 ranking methods, review tables and shared verified Excel export.
 
 20 December 2026. Linux CPython 3.12.16, Ruff 0.16.6 and strict Pyright. The focused
@@ -379,3 +464,40 @@ python -m pytest -q tests/functions/test_assessment_workflow.py tests/functions/
    back to their model and report references. Inspect Excel and Word readability.
 4. Record redacted results, unresolved differences and scope in the PR. Keep private
    inputs outside GitHub. No live model run is needed if authoritative results exist.
+
+## Coincident depth and speed checks (IMP10-G)
+
+Use original depth in metres and speed magnitude in metres per second. Each
+single-band raster must have matching projected grid geometry, a common
+`event` and `instant` in the dataset tags, and a `units` tag of `m` or `m/s`
+respectively. Use an ISO instant with a UTC offset. Verify provenance before
+use. A pair of separately calculated maxima cannot establish coincidence.
+Keep display masking out of this check.
+
+The limit below is synthetic. Supply a reviewed rule identifier, edition,
+clause and limit for each project. Coordinates are zero-based row and column.
+
+```python
+from pathlib import Path
+from ryan_library.functions.delivery_spatial import assess_depth_speed
+from ryan_library.functions.engineering_review import criteria_table
+from ryan_library.functions.project_criteria import Criterion
+
+rule = Criterion(
+    rule_id="Example v2", asset="Crossing", metric="depth times speed",
+    unit="m2/s", operator="<=", limit=0.25, clause="Synthetic exercise",
+    cases=("North", "South"),
+)
+review = assess_depth_speed(
+    Path("depth.tif"), Path("speed.tif"), rule,
+    event="E", instant="2026-07-02T09:05:00+08:00",
+    cells={"North": (0, 1), "South": (0, 2)},
+)
+tables = {"Depth and speed": criteria_table([review])}
+```
+
+A depth of 0.5 m at 0.5 m/s meets this example limit exactly. A depth of
+0.025 m at 20 m/s exceeds it even if a display filter hides the shallow cell.
+NoData and masked cells remain unverified. Review the source paths, values
+and case status in the existing engineering workbook. This is a point check
+against one declared rule and cannot establish a complete hazard classification.

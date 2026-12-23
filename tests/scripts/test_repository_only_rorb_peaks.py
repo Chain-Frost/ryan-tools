@@ -43,7 +43,7 @@ def test_import_does_not_scan_change_cwd_or_overwrite_existing_report(tmp_path: 
     code = (
         "import os, runpy, sys; "
         "original = os.getcwd(); "
-        "runpy.run_path(sys.argv[1], run_name='rorb_import_only'); "
+        "runpy.run_path(sys.argv.pop(), run_name='rorb_import_only'); "
         "assert os.getcwd() == original"
     )
     result = subprocess.run(
@@ -94,6 +94,8 @@ def test_main_writes_upper_median_tpat_beside_script_without_chdir(tmp_path: Pat
     assert result.returncode == 0, result.stderr
     assert "Total files processed: 1" in result.stdout
     assert "Total files skipped: 1" in result.stdout
+    assert "upper-middle run" in result.stdout
+    assert "For ten runs this is the sixth value." in result.stdout
     report = script.parent / "processed_output.csv"
     assert report.is_file()
     with report.open(encoding="utf-8", newline="") as stream:
@@ -112,6 +114,15 @@ def test_main_writes_upper_median_tpat_beside_script_without_chdir(tmp_path: Pat
     assert float(row["Cont_loss_mm_per_h"]) == 2.0
     assert row["r0"] == "River"
     assert row["r1"] == "A"
+    result = _run(script, elsewhere, "--median-rank", "lower_middle")
+    assert result.returncode == 0, result.stderr
+    assert "fifth value" in result.stdout
+    with report.open(encoding="utf-8") as stream:
+        lower = next(csv.DictReader(stream))
+    assert (float(lower["Median_Peak_Flow"]), lower["Median_TPat_Peak_Flow"]) == (3.0, "TP02")
+    previous = report.read_bytes()
+    assert _run(script, elsewhere, "--median-rank", "midpoint").returncode == 2
+    assert report.read_bytes() == previous
     assert fixture.read_bytes() == payload.encode("latin1")
     assert not (elsewhere / "processed_output.csv").exists()
 
@@ -244,7 +255,7 @@ def test_pandas_only_copy_warns_before_legacy_batch_parsing(tmp_path: Path) -> N
         [
             sys.executable,
             "-c",
-            "import runpy, sys; sys.modules['pyrorb'] = None; runpy.run_path(sys.argv[1], run_name='__main__')",
+            "import runpy, sys; sys.modules['pyrorb'] = None; runpy.run_path(sys.argv.pop(), run_name='__main__')",
             str(script),
         ],
         cwd=tmp_path,
@@ -256,3 +267,26 @@ def test_pandas_only_copy_warns_before_legacy_batch_parsing(tmp_path: Path) -> N
     assert result.returncode == 0, result.stderr
     assert "unvalidated legacy parsing" in result.stderr
     assert "old.out,.,12 hour,1%,3.5,1,old" in (script.parent / "processed_output.csv").read_text(encoding="utf-8")
+
+
+def test_independent_peak_and_critical_duration_per_site(tmp_path: Path) -> None:
+    script = _copy_script(tmp_path)
+    rows = ["Run        Duration             AEP        TPat        Peak_A        Peak_B"]
+    for duration, values in [(60, [0, 1, 2, 3, 4, 8, 9, 10, 11, 32]), (120, [5] * 10)]:
+        for i, peak in enumerate(values, 1):
+            rows.append(f"run{i}        {duration}m        01.0p        TP{i:02}        {peak}        {180 - duration}")
+    (script.parent / "study.out").write_text("\n".join(rows), encoding="latin1")
+    report = script.parent / "processed_output.csv"
+    for rule, ranking, expected in [("nearest_lower", "representative", "120m"), ("none", "statistic", "60m")]:
+        run = _run(script, tmp_path, "--statistic", "median", "--representative", rule, "--critical-ranking", ranking)
+        assert run.returncode == 0, run.stderr
+        with report.open(encoding="utf-8") as stream:
+            records = {item["Duration"]: item for item in csv.DictReader(stream)}
+        assert float(records["60m"]["Calculated_Peak_A"]) == 6
+        assert records["60m"]["TPat_Peak_A"] == ("" if rule == "none" else "TP05")
+        assert [d for d, r in records.items() if r["Critical_Peak_A"] == "True"] == [expected]
+        assert records["60m"]["Critical_Peak_B"] == "True"
+    previous = report.read_bytes()
+    invalid = _run(script, tmp_path, "--representative", "none", "--critical-ranking", "representative")
+    assert invalid.returncode != 0
+    assert report.read_bytes() == previous
