@@ -12,11 +12,11 @@
 
 ## RT18-D evidence review, 2026-12-26
 
-[PR #533](https://github.com/Chain-Frost/ryan-tools/pull/533) against main `3f8f5745` addresses the regional workbook part of [#518](https://github.com/Chain-Frost/ryan-tools/issues/518).
+[PR #533](https://github.com/Chain-Frost/ryan-tools/pull/533) merged at `26172a46` and addresses the regional workbook part of [#518](https://github.com/Chain-Frost/ryan-tools/issues/518).
 
 - The existing TUFLOW processors retain source identity, run information and input health. Peak selection retains its policy and duration tables. No processor or persistence changes are needed for this report.
 - The batch workbook now carries `Comparison.source_locator` into References by catchment, method and native ARI. The regression reads the saved workbook for calculated and blocked rows. The compact CSV and comparison-only status are unchanged.
-- Culvert follow-up under #406. Review how verified scenario workbooks expose execution selections and alternative source notes from the effective project. Keep legacy standalone JSON readable and distinguish it from verified runs. Surface saved uncertainty percentiles with their metric population. Exact design checks and ranking values would need capture during assessment before reports can show them. Keep native Excel and SMB qualification separate.
+- Under #406, [culvert audit workbooks](../CULVERT_WORKFLOW.md) now expose verified scenario inputs and saved uncertainty percentiles with separate population counts. Design assessments retain check values and ranking keys at the point of use. Reports preserve legacy runs without reconstructing missing evidence. Desktop Excel and SMB qualification remain separate.
 
 ## Regional inputs and batch comparisons, 2026-12-23
 
