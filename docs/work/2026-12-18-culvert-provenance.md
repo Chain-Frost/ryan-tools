@@ -1,12 +1,14 @@
 # Culvert provenance and audit reporting
 
+<!-- check-work-register -->
+
 | Field | Value |
 | --- | --- |
-| Status | Active |
+| Status | Complete — scoped audit software merged |
 | Owner | ChatGPT |
 | Created | 2026-12-18 |
-| Updated | 2026-12-20 |
-| Next review | 2026-12-25 |
+| Updated | 2026-12-26 |
+| Next review | — |
 | Baseline | main `922927a26bad1272d7a008109c289f2b6e471f2f` |
 
 ## Outcome and scope
@@ -17,7 +19,20 @@ Match the engineering auditability of
 and [PR #40](https://github.com/phantom-branch/improvement-opportunities/pull/40)
 without duplicating hydraulic calculations or material tables.
 
-## Current state
+## 2026-12-26 — RT27-G reconciliation
+
+[#414](https://github.com/Chain-Frost/ryan-tools/pull/414) merged at
+`64a7c9355692ba085b791f2c41d5ebc5d287b137`. GitHub confirms successful
+[final-head CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/50627725859)
+at `b22d1be441c2c851633d7994c9ee6a705c75a3c4` and
+[main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/50632742929).
+#402 and #403 are closed completed; #405 and #418 are delivered in the stack.
+The original implementation and validation history below is retained. Further
+consumer evidence belongs to #406/#518, and representative Excel/share and
+physical hydraulic qualification remain separate. No desktop, share or solver
+acceptance was repeated here.
+
+## Historical implementation state
 
 Implemented in [PR #401](https://github.com/Chain-Frost/ryan-tools/pull/401): optional circular roughness with
 source/corrugation/fallback settings, per-candidate resolution, source references for explicit values in every
@@ -54,7 +69,7 @@ convention; the expanded culvert suite (all 15 test modules observed at the host
 passed 115 tests on the Linux overlay. Hosted Windows acceptance must be confirmed at the new head.
 Core #47 passed hosted CI at `16d520da1041b4e4abc6940512eadb0123978347` and is ready for review.
 
-## Next action
+## Historical next action
 
 #401 merged at `00b304bdbabb645e8ce0143e5d5b7302374054ff` with seven passing hosted jobs.
 #413 is reconciled against main at `1026d96da52ad3d5ac1ab7d859877defae4f9062` and awaits fresh CI/review.

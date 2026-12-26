@@ -10,6 +10,18 @@
 
 The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
 
+## Wrapper structure checkpoint — 2026-12-26
+
+[#500](https://github.com/Chain-Frost/ryan-tools/issues/500) moves typed AEP and
+duration loss schedules and the BoM preburst conversion into the existing
+screening library. Ten offline cases matched main’s exit codes, console reports
+apart from wrapper identity, and CSV bytes using a synthetic BoM CSV and cached
+ARR inputs. The cases cover both loss timings, mixed schedules, missing patterns,
+malformed schedules, and malformed rainfall sources. The wrapper owns
+editable settings, CLI precedence, offline admission, provider selection,
+and presentation. [#390](https://github.com/Chain-Frost/ryan-tools/pull/390)
+remains held for prepared-pattern acceptance under its own scope.
+
 ## Historical evidence (prior checkpoints)
 
 **Owner:** hydrology implementation

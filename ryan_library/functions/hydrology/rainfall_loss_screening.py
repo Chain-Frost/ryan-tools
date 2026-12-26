@@ -9,12 +9,14 @@ it is not a statement about routed model discharge or unexamined patterns.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from importlib import import_module
 from math import isclose, isfinite
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
+
+LossTiming = Literal["fractional", "full_increment"]
 
 
 class ScreeningStatus(StrEnum):
@@ -43,7 +45,7 @@ class LossSpec:
     initial_loss_mm: float
     continuing_loss_mm_per_hour: float | None = None
     runoff_coefficient: float | None = None
-    continuing_loss_timing: Literal["fractional", "full_increment"] = "fractional"
+    continuing_loss_timing: LossTiming = "fractional"
 
     def __post_init__(self) -> None:
         _nonnegative(self.initial_loss_mm, "initial loss")
@@ -60,6 +62,54 @@ class LossSpec:
         ):
             msg = "Runoff coefficient must be finite and between zero and one"
             raise ValueError(msg)
+
+
+def _loss_from_mapping(entry: object, *, loss_timing: LossTiming) -> LossSpec:
+    if not isinstance(entry, dict):
+        message = "Each loss entry must be an object, e.g. {'il_mm':30,'cl_mm_per_hour':5}."
+        raise ValueError(message)
+    values = cast("dict[str, object]", entry)
+    valid = {"il_mm", "cl_mm_per_hour", "runoff_coefficient"}
+    if not set(values) <= valid or "il_mm" not in values:
+        message = f"Loss entries require 'il_mm' and 'cl_mm_per_hour' or 'runoff_coefficient': {values}"
+        raise ValueError(message)
+    cl = values.get("cl_mm_per_hour")
+    coefficient = values.get("runoff_coefficient")
+    return LossSpec(
+        float(str(values["il_mm"])),
+        continuing_loss_mm_per_hour=float(str(cl)) if cl is not None else None,
+        runoff_coefficient=float(str(coefficient)) if coefficient is not None else None,
+        continuing_loss_timing=loss_timing,
+    )
+
+
+def parse_loss_schedules(
+    entries: Mapping[str, object], *, loss_timing: LossTiming = "fractional"
+) -> dict[str, LossSpec | dict[int, LossSpec]]:
+    """Parse source AEP loss overrides with optional exact-duration keys in minutes."""
+    schedules: dict[str, LossSpec | dict[int, LossSpec]] = {}
+    for aep, entry in entries.items():
+        if not aep.strip():
+            message = "Loss AEP keys must be nonempty source labels."
+            raise ValueError(message)
+        if not isinstance(entry, dict):
+            message = f"AEP {aep!r} must contain a loss object or duration-keyed loss objects."
+            raise ValueError(message)
+        data = cast("dict[str, object]", entry)
+        if "il_mm" in data:
+            schedules[aep] = _loss_from_mapping(data, loss_timing=loss_timing)
+        else:
+            durations: dict[int, LossSpec] = {}
+            for key, value in data.items():
+                if not key.isdecimal() or int(key) <= 0 or str(int(key)) != key:
+                    message = f"Invalid duration key {key!r} for {aep!r}; use e.g. '60' in minutes."
+                    raise ValueError(message)
+                durations[int(key)] = _loss_from_mapping(value, loss_timing=loss_timing)
+            if not durations:
+                message = f"No losses specified for {aep!r}."
+                raise ValueError(message)
+            schedules[aep] = durations
+    return schedules
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +189,31 @@ def reduced_burst_initial_loss(storm_initial_loss_mm: float, preburst_depth_mm: 
         msg = "Preburst exceeds storm initial loss; screen a complete storm instead"
         raise ValueError(msg)
     return initial - depth
+
+
+def reduce_burst_loss_schedules(
+    default: LossSpec | None,
+    schedules: Mapping[str, LossSpec | Mapping[int, LossSpec]],
+    preburst_depth_mm: float | None,
+) -> tuple[LossSpec | None, dict[str, LossSpec | dict[int, LossSpec]]]:
+    """Convert storm losses to burst losses by subtracting one supplied preburst depth.
+
+    An absent depth preserves loss values and copies the nested schedules.
+    An excessive depth fails through the scalar initial-loss policy.
+    """
+
+    def adjust(loss: LossSpec) -> LossSpec:
+        if preburst_depth_mm is None:
+            return loss
+        return replace(loss, initial_loss_mm=reduced_burst_initial_loss(loss.initial_loss_mm, preburst_depth_mm))
+
+    adjusted = {
+        aep: {duration: adjust(loss) for duration, loss in schedule.items()}
+        if isinstance(schedule, Mapping)
+        else adjust(schedule)
+        for aep, schedule in schedules.items()
+    }
+    return adjust(default) if default is not None else None, adjusted
 
 
 def _fractions(increments: Sequence[float], name: str) -> tuple[float, ...]:
@@ -420,7 +495,7 @@ def screen_arr_events(
     losses_by_aep: Mapping[str, LossSpec | Mapping[int, LossSpec]] | None = None,
     default_losses: LossSpec | None = None,
     losses_by_event: Mapping[tuple[str, int, str | None], LossSpec] | None = None,
-    continuing_loss_timing: Literal["fractional", "full_increment"] = "fractional",
+    continuing_loss_timing: LossTiming = "fractional",
     complete_storm: bool = False,
     source_preburst_ratios: Mapping[tuple[str, int, str | None], float | None] | None = None,
 ) -> tuple[PatternScreen, ...]:
