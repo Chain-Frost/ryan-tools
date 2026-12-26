@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Literal
 
 from culvert_solver import CrossingHydraulicResult, HydraulicResultStatus, ManningRoughnessSelection, RatingCurveResult
 
@@ -23,6 +24,34 @@ class DesignFailure:
     code: DesignFailureCode
     scenario_name: str
     message: str
+
+
+@dataclass(frozen=True, slots=True)
+class DesignCriterionCheck:
+    """One configured design check and the values used to evaluate it."""
+
+    scenario_name: str
+    criterion: str
+    measured_value: float | int | str | None
+    threshold: float | int | str
+    comparison: Literal["<=", ">=", "!="]
+    units: str | None = None
+    failure_reason: str | None = None
+
+    @property
+    def passed(self) -> bool:
+        """Return whether the result satisfied this criterion."""
+        return self.failure_reason is None
+
+
+@dataclass(frozen=True, order=True, slots=True)
+class DesignRankingKey:
+    """Ascending sort key used to rank design candidates."""
+
+    feasibility_priority: int
+    total_full_area_m2: float
+    total_barrels: int
+    candidate_name: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +119,8 @@ class CandidateAssessment:
     passed: bool
     failure_reasons: tuple[str, ...] = ()
     failures: tuple[DesignFailure, ...] = ()
+    criterion_checks: tuple[DesignCriterionCheck, ...] = ()
+    ranking_key: DesignRankingKey | None = None
 
     def __post_init__(self) -> None:
         if self.passed and self.failure_reasons:

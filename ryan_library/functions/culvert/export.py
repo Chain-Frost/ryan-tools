@@ -282,7 +282,8 @@ def scenario_result_record(result: ScenarioResult) -> dict[str, object]:
 
 
 def candidate_assessment_record(assessment: CandidateAssessment) -> dict[str, object]:
-    """Flatten one candidate assessment while retaining governing rejection reasons."""
+    """Serialize the candidate's checks, rejection reasons and retained sort key."""
+    ranking_key = assessment.ranking_key
     return {
         "candidate": assessment.candidate.name,
         "crossing_definition": crossing_definition_record(assessment.candidate.crossing),
@@ -297,6 +298,29 @@ def candidate_assessment_record(assessment: CandidateAssessment) -> dict[str, ob
             }
             for failure in assessment.failures
         ],
+        "criterion_checks": [
+            {
+                "scenario": check.scenario_name,
+                "criterion": check.criterion,
+                "measured_value": check.measured_value,
+                "threshold": check.threshold,
+                "comparison": check.comparison,
+                "units": check.units,
+                "passed": check.passed,
+                "failure_reason": check.failure_reason,
+            }
+            for check in assessment.criterion_checks
+        ],
+        "ranking_key": (
+            None
+            if ranking_key is None
+            else {
+                "feasibility_priority": ranking_key.feasibility_priority,
+                "total_full_area_m2": ranking_key.total_full_area_m2,
+                "total_barrels": ranking_key.total_barrels,
+                "candidate_name": ranking_key.candidate_name,
+            }
+        ),
         "scenario_results": [scenario_result_record(result) for result in assessment.scenario_results],
     }
 
