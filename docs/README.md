@@ -132,6 +132,9 @@ but they are not current architectural policy when they conflict with the canoni
 | [Raster source provenance and duration styles](work/2026-12-07-raster-provenance-qgis.md) | Optional source rasters, duration styles, validation and separate resource/repather handoff |
 | [Batch nested-frequency storms](work/2026-12-07-nested-storm-batch.md) | Unified wrapper's catchment-polygon mode, offline WA Datapack and point ARR cache, batch exports and QA; engineering gates tracked by #391/#394 |
 | [Nested frequency storms](work/2026-11-28-nested-frequency-storms.md) | Unified wrapper's normalized JSON mode, depth-curve API, ARF/preburst/climate-loss design and experimental TUFLOW CSV workflow |
+| [Raster ensemble performance](work/2026-11-18-raster-ensemble-performance.md) | Cache, block-aware reads, source-preserving statistics and provenance, concurrency, profiling and bounded performance acceptance |
+| [Raster source output and incomplete TP bins](work/2026-11-05-raster-source-pr207.md) | PR #207 historical validation and incomplete TP-bin controls |
+| [Raster processing integration](work/2026-11-29-raster-processing-integration.md) | WP-A integrated #207/#325, #333 row normalization, #343 direct maximum and separate acceptance gates |
 | [Spatial IFD rainfall grids](work/2026-11-28-spatial-ifd-grids.md) | Owner-accepted bounded native-grid/catchment delivery; 11,700 comparisons; provider and live-request follow-up #369 non-blocking |
 | [Rainfall-loss screening development](work/2026-11-16-rainfall-loss-screening.md) | Draft #317/#318 wrapper, BoM/ARR 2026 adapters, outstanding genuine-data and engine-acceptance gates |
 | [TUFLOW rainfall and loss audit development](work/2026-11-18-tuflow-rainfall-audit.md) | #323/#324 read-only BC/rainfall, material/soil loss and spatial grouping implementation; review and native qualification gates |

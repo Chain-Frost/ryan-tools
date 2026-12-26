@@ -5,6 +5,7 @@ Explicit ensemble settings calculate a statistic and can select a representative
 at each cell. The second stage takes the duration maximum of the selected
 ranking quantity. Source legends can identify original temporal-pattern rasters.
 Legacy mean and median presets retain their value and source selection rules.
+Missing TP bins require explicit opt-in to contribute to a maximum.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from ...classes.tuflow_string_classes import TuflowStringParser
 from ...functions import ensemble_settings as params
 from ...functions.tuflow.asc_to_asc_raster_operations import MeanValueMethod, NodataPolicy, source_output_paths
 from ...functions.tuflow.asc_to_asc_runner import RasterOperationJob
+from ...functions.tuflow.raster_performance import RasterExecutionOptions
 from ...functions.tuflow.source_duration_style import write_source_duration_style
 from ...functions.tuflow.tuflow_result_naming import (
     replace_filename_component,
@@ -31,6 +33,7 @@ from ...functions.tuflow.tuflow_result_naming import (
 from .asc_to_asc_batch import (
     DashboardOptions,
     StageExecutionSummary,
+    plan_raster_operation_stage,
     run_raster_operation_stage,
 )
 
@@ -239,9 +242,19 @@ def discover_stat_jobs(
     first_stage_statistic: FirstStageStatistic,
     mean_value_method: MeanValueMethod = "asc_to_asc",
     write_source: bool = False,
+    allow_incomplete_tp_bins: bool = False,
+    normalize_raster_row_direction: bool = False,
     selection: params.Policy | None = None,
 ) -> tuple[list[FirstStageJobDetails], list[str]]:
-    """Group the expected TPs and configure the first-stage value/source rule."""
+    """Prepare TP statistics, optionally admitting nonempty incomplete bins.
+
+    Zero-byte inputs count as missing contributors. Duplicate or unexpected TP
+    IDs remain errors, and no missing raster is substituted with a zero value.
+    The returned findings include admitted and wholly unusable bins.
+    """
+    if not expected_tps or any(tp < 1 for tp in expected_tps):
+        msg = "Expected temporal patterns must be a nonempty set of positive TP numbers"
+        raise ValueError(msg)
     output_root = _policy_output_root(output_root, selection)
     if selection is not None and selection.representative is params.REP.NONE:
         write_source = False
@@ -271,15 +284,38 @@ def discover_stat_jobs(
                 f"{representative.duration} {representative.result_type}: {found_tps}"
             )
             raise ValueError(msg)
+        unexpected = sorted(set(found_tps).difference(expected_tps))
+        if unexpected:
+            msg = (
+                f"Unexpected temporal patterns in {representative.scenario} {representative.aep} "
+                f"{representative.duration} {representative.result_type}: {unexpected}; "
+                "check EXPECTED_TPS and the input selection"
+            )
+            raise ValueError(msg)
+        empty_inputs: list[Path] = []
+        available: list[ParsedRaster] = []
+        for raster in group:
+            if raster.path.stat().st_size == 0:
+                empty_inputs.append(raster.path)
+            else:
+                available.append(raster)
+        found_tps = [raster.tp_number for raster in available]
         found_tp_set: frozenset[int] = frozenset(found_tps)
         if found_tp_set != expected_tps:
             missing: list[int] = sorted(expected_tps.difference(found_tp_set))
+            found_text = ", ".join(f"TP{tp:02d}" for tp in found_tps) or "none"
+            missing_text = ", ".join(f"TP{tp:02d}" for tp in missing)
+            empty_text = (
+                f"; ignored zero-byte inputs: {', '.join(str(path) for path in empty_inputs)}" if empty_inputs else ""
+            )
+            unavailable_text = "; no usable inputs, bin excluded" if not available else ""
             incomplete_groups.append(
                 f"{representative.scenario} {representative.aep} {representative.duration} "
-                f"{representative.result_type}: found TP{', TP'.join(f'{tp:02d}' for tp in found_tps)}; "
-                f"missing TP{', TP'.join(f'{tp:02d}' for tp in missing)}"
+                f"{representative.result_type} [{representative.trim_run_code}; {representative.grid_directory}]: "
+                f"found {found_text}; missing {missing_text}{empty_text}{unavailable_text}"
             )
-            continue
+            if not allow_incomplete_tp_bins or not available:
+                continue
 
         output_file = (
             output_root
@@ -301,11 +337,12 @@ def discover_stat_jobs(
                         f"{representative.duration} {representative.result_type}"
                     ),
                     operation=operation,
-                    input_files=tuple(raster.path for raster in group),
+                    input_files=tuple(raster.path for raster in available),
                     output_file=output_file,
                     nodata_policy=_nodata_policy_for_result_type(representative.result_type),
                     mean_value_method=mean_value_method,
                     write_source=write_source,
+                    normalize_raster_row_direction=normalize_raster_row_direction,
                     selection=selection,
                     representative_output_file=representative_output_file,
                 ),
@@ -324,20 +361,27 @@ def discover_stat_jobs(
     return jobs, sorted(incomplete_groups)
 
 
+def _maximum_group_key(details: ParsedRaster | FirstStageJobDetails) -> tuple[Path, str, str, str]:
+    """Identify independent maxima consistently before and after TP grouping."""
+    return (
+        details.grid_directory,
+        details.trim_run_code.casefold(),
+        details.aep.casefold(),
+        details.result_type.casefold(),
+    )
+
+
 def discover_max_jobs(
-    *, stat_jobs: Sequence[FirstStageJobDetails], output_root: Path, write_source: bool = False
+    *,
+    stat_jobs: Sequence[FirstStageJobDetails],
+    output_root: Path,
+    write_source: bool = False,
+    normalize_raster_row_direction: bool = False,
 ) -> list[tuple[RasterOperationJob, list[str]]]:
     """Group duration statistics by model, scenario, AEP, and result type."""
     groups: dict[tuple[Path, str, str, str], list[FirstStageJobDetails]] = defaultdict(list)
     for details in stat_jobs:
-        groups[
-            (
-                details.grid_directory,
-                details.trim_run_code.casefold(),
-                details.aep.casefold(),
-                details.result_type.casefold(),
-            )
-        ].append(details)
+        groups[_maximum_group_key(details)].append(details)
 
     jobs: list[tuple[RasterOperationJob, list[str]]] = []
     for group in groups.values():
@@ -399,6 +443,7 @@ def discover_max_jobs(
                     original_input_groups=(
                         tuple(details.job.input_files for details in group) if writes_provenance else None
                     ),
+                    normalize_raster_row_direction=normalize_raster_row_direction,
                     selection=selection,
                     nested_source_files=nested_source_files,
                 ),
@@ -424,7 +469,15 @@ def run_stat_then_max_workflow(
     workers: int | None = None,
     dry_run: bool = False,
     strict: bool = False,
+    allow_incomplete_tp_bins: bool = False,
+    normalize_raster_row_direction: bool = False,
     write_source: bool = False,
+    cache_mb: int = 128,
+    chunk_mb: int = 256,
+    memory_budget_mb: int | None = None,
+    gdal_threads: int | None = None,
+    vsi_cache_mb: int = 0,
+    report_phases: bool = True,
     style_source: bool = False,
     style_seed: int = 21304,
     use_live_dashboard: bool = True,
@@ -437,10 +490,23 @@ def run_stat_then_max_workflow(
     Explicit choices override their corresponding legacy preset defaults.
     Without explicit choices, the workflow retains the selected preset's file
     names and value/source behavior.
+
+    Without the incomplete-TP override, skipped bins withhold
+    their model/AEP/result maximum and cause a nonzero exit. Strict mode stops
+    before either stage and cannot be combined with the override.
     """
     selection = None
     try:
         _statistic_settings(first_stage_statistic)
+        RasterExecutionOptions(
+            cache_mb=cache_mb, chunk_mb=chunk_mb, threads=gdal_threads or 1, vsi_cache_mb=vsi_cache_mb
+        )
+        if gdal_threads is not None and gdal_threads < 1:
+            msg = "GDAL threads must be at least 1"
+            raise ValueError(msg)
+        if memory_budget_mb is not None and memory_budget_mb < 1:
+            msg = "Total raster memory budget MiB must be at least 1"
+            raise ValueError(msg)
         if mean_value_method not in {"closest_source", "arithmetic", "asc_to_asc"}:
             msg = f"Unsupported mean value method: {mean_value_method}"
             raise ValueError(msg)
@@ -468,6 +534,9 @@ def run_stat_then_max_workflow(
     if live_refresh_per_second <= 0 or live_max_rows < 1:
         print("ERROR: dashboard refresh and row values must be greater than zero")
         return 1
+    if strict and allow_incomplete_tp_bins:
+        print("ERROR: --strict cannot be combined with --allow-incomplete-tp-bins; disable one of these settings.")
+        return 1
     if style_source and not write_source:
         print("ERROR: duration styling requires source raster output")
         return 1
@@ -486,14 +555,37 @@ def run_stat_then_max_workflow(
             first_stage_statistic=first_stage_statistic,
             mean_value_method=mean_value_method,
             write_source=write_source,
+            allow_incomplete_tp_bins=allow_incomplete_tp_bins,
+            normalize_raster_row_direction=normalize_raster_row_direction,
             selection=selection,
         )
+        blocked_maximum_groups: set[tuple[Path, str, str, str]] = set()
+        if incomplete_groups and not allow_incomplete_tp_bins:
+            prepared_inputs = {path for details in stat_jobs for path in details.job.input_files}
+            blocked_maximum_groups = {
+                _maximum_group_key(raster) for raster in rasters if raster.path not in prepared_inputs
+            }
+        maximum_stat_jobs = [
+            details for details in stat_jobs if _maximum_group_key(details) not in blocked_maximum_groups
+        ]
         max_job_data: list[tuple[RasterOperationJob, list[str]]] = discover_max_jobs(
-            stat_jobs=stat_jobs,
+            stat_jobs=maximum_stat_jobs,
             output_root=output_root,
             write_source=write_source,
+            normalize_raster_row_direction=normalize_raster_row_direction,
         )
-    except (FileNotFoundError, ValueError) as error:
+        for stage_jobs in ([details.job for details in stat_jobs], [job for job, _ in max_job_data]):
+            if stage_jobs:
+                plan_raster_operation_stage(
+                    jobs=stage_jobs,
+                    workers=workers,
+                    cache_mb=cache_mb,
+                    chunk_mb=chunk_mb,
+                    memory_budget_mb=memory_budget_mb,
+                    gdal_threads=gdal_threads,
+                    vsi_cache_mb=vsi_cache_mb,
+                )
+    except (OSError, ValueError) as error:
         print(f"ERROR: {error}")
         return 1
 
@@ -512,9 +604,13 @@ def run_stat_then_max_workflow(
 
     statistic_label = _statistic_label(first_stage_statistic)
     incomplete_count = len(incomplete_groups)
-    incomplete_text = f" (excluded {incomplete_count} incomplete groups)" if incomplete_count else ""
+    admitted_count = sum(len(details.job.input_files) < len(expected_tps) for details in stat_jobs)
+    excluded_count = incomplete_count - admitted_count
     print(f"Found {len(rasters)} supported input rasters.")
-    print(f"Validated {len(stat_jobs)} complete TP {statistic_label} groups{incomplete_text}.")
+    print(
+        f"Prepared {len(stat_jobs)} TP {statistic_label} groups: "
+        f"{len(stat_jobs) - admitted_count} complete; {admitted_count} incomplete admitted; {excluded_count} excluded."
+    )
     ranking_label = statistic_label
     if selection is not None and selection.critical_ranking is params.RANK.REPRESENTATIVE:
         ranking_label = f"{statistic_label} representative"
@@ -529,19 +625,35 @@ def run_stat_then_max_workflow(
         median_rank = "lower_middle" if first_stage_statistic == "median_lower" else "upper_middle"
         print(f"Median rank: {median_rank}.")
     print(f"Source rasters and original-input legends: {'enabled' if write_source else 'disabled'}.")
+    print(f"Row-direction normalization: {'enabled' if normalize_raster_row_direction else 'disabled'}.")
+    print(f"Incomplete TP bin override: {'enabled' if allow_incomplete_tp_bins else 'disabled'}.")
     for job, durations in max_job_data:
         print(f"  {job.label}: {len(job.input_files)} duration {ranking_label}s ({', '.join(durations)})")
     for incomplete in incomplete_groups:
-        print(f"WARNING: excluded incomplete group: {incomplete}")
+        print(f"WARNING: incomplete TP bin: {incomplete}")
+    if incomplete_groups and allow_incomplete_tp_bins:
+        print(
+            "WARNING: proceeding with incomplete TP bins by explicit override. Statistics use only available "
+            "non-empty rasters; bins with no usable inputs are omitted. Outputs do not represent the full TP ensemble."
+        )
+    if blocked_maximum_groups:
+        print(
+            f"WARNING: withholding {len(blocked_maximum_groups)} affected maximum groups because TP bins are incomplete. "
+            "Regenerate the missing rasters, or explicitly enable --allow-incomplete-tp-bins."
+        )
+        for grid_directory, run_code, aep, result_type in sorted(blocked_maximum_groups):
+            print(f"  Withheld maximum: {run_code} {aep} {result_type} [{grid_directory}]")
+        print("WARNING: any existing affected maximum files are left unchanged and are not results of this run.")
     if incomplete_groups and strict:
         print(f"ERROR: {incomplete_count} incomplete groups found in strict mode.")
         return 1
+    if not stat_jobs:
+        print("ERROR: no usable statistic jobs were prepared")
+        return 1
+    incomplete_failure = bool(incomplete_groups) and not allow_incomplete_tp_bins
     if dry_run:
         print("Dry run complete; no rasters were created.")
-        return 0
-    if not stat_jobs or not max_job_data:
-        print("ERROR: no complete statistic jobs were prepared")
-        return 1
+        return 1 if incomplete_failure else 0
 
     dashboard_options = DashboardOptions(
         enabled=use_live_dashboard,
@@ -549,14 +661,24 @@ def run_stat_then_max_workflow(
         max_rows=live_max_rows,
         use_alternate_screen=live_use_alternate_screen,
     )
-    statistic_summary: StageExecutionSummary = run_raster_operation_stage(
-        jobs=[details.job for details in stat_jobs],
-        stage_name=f"temporal-pattern {statistic_label}",
-        dashboard_title="Native Ensemble Raster Statistics",
-        dashboard_subtitle=str(search_root),
-        workers=workers,
-        dashboard_options=dashboard_options,
-    )
+    try:
+        statistic_summary: StageExecutionSummary = run_raster_operation_stage(
+            jobs=[details.job for details in stat_jobs],
+            stage_name=f"temporal-pattern {statistic_label}",
+            dashboard_title="Native Ensemble Raster Statistics",
+            dashboard_subtitle=str(search_root),
+            workers=workers,
+            dashboard_options=dashboard_options,
+            cache_mb=cache_mb,
+            chunk_mb=chunk_mb,
+            memory_budget_mb=memory_budget_mb,
+            gdal_threads=gdal_threads,
+            vsi_cache_mb=vsi_cache_mb,
+            report_phases=report_phases,
+        )
+    except ValueError as error:
+        print(f"ERROR: {error}")
+        return 1
     print(
         f"Finished {statistic_label} stage: {statistic_summary.succeeded} succeeded; {statistic_summary.failed} failed."
     )
@@ -566,20 +688,31 @@ def run_stat_then_max_workflow(
             print(f"  - {label} failed: {error}")
         return 1
 
-    max_summary: StageExecutionSummary = run_raster_operation_stage(
-        jobs=[job for job, _ in max_job_data],
-        stage_name=f"maximum of {ranking_label}s",
-        dashboard_title="Native Ensemble Raster Statistics",
-        dashboard_subtitle=str(search_root),
-        workers=workers,
-        dashboard_options=dashboard_options,
-    )
-    print(f"Finished maximum stage: {max_summary.succeeded} succeeded; {max_summary.failed} failed.")
-    if not max_summary.ok:
-        print("ERROR: maximum stage completed with failures.")
-        for label, error in max_summary.failed_jobs:
-            print(f"  - {label} failed: {error}")
-        return 1
+    if max_job_data:
+        try:
+            max_summary: StageExecutionSummary = run_raster_operation_stage(
+                jobs=[job for job, _ in max_job_data],
+                stage_name=f"maximum of {ranking_label}s",
+                dashboard_title="Native Ensemble Raster Statistics",
+                dashboard_subtitle=str(search_root),
+                workers=workers,
+                dashboard_options=dashboard_options,
+                cache_mb=cache_mb,
+                chunk_mb=chunk_mb,
+                memory_budget_mb=memory_budget_mb,
+                gdal_threads=gdal_threads,
+                vsi_cache_mb=vsi_cache_mb,
+                report_phases=report_phases,
+            )
+        except ValueError as error:
+            print(f"ERROR: {error}")
+            return 1
+        print(f"Finished maximum stage: {max_summary.succeeded} succeeded; {max_summary.failed} failed.")
+        if not max_summary.ok:
+            print("ERROR: maximum stage completed with failures.")
+            for label, error in max_summary.failed_jobs:
+                print(f"  - {label} failed: {error}")
+            return 1
 
     for source_raster in source_rasters:
         try:
@@ -588,5 +721,15 @@ def run_stat_then_max_workflow(
         except (OSError, ValueError) as error:
             print(f"ERROR: could not style {source_raster}: {error}")
             return 1
+
+    if not max_job_data:
+        print("ERROR: maximum stage was not started because no complete maximum groups were prepared.")
+        return 1
+
+    if incomplete_failure:
+        print(f"ERROR: incomplete TP bins withheld affected maxima. Available outputs are under {output_root}")
+        return 1
+    if incomplete_groups:
+        print("WARNING: finished using incomplete TP bins; review the missing-TP findings before using these outputs.")
     print(f"Finished. Outputs are under {_policy_output_root(output_root, selection)}")
     return 0

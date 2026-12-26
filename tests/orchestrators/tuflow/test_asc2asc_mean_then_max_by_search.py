@@ -129,7 +129,9 @@ class TestDiscoverMeanJobs:
             discover_mean_jobs(rasters=[raster1, raster2], output_root=tmp_path, expected_tps=frozenset([1, 2]))
 
     def test_missing_tp(self, tmp_path: Path):
-        raster1 = ParsedRaster(Path("f1.asc"), tmp_path, "EXG", "1%", "2hr", 120.0, 1, "d", "model", "m.asc", "max.asc")
+        input_file = tmp_path / "f1.asc"
+        input_file.write_bytes(b"nonempty raster placeholder")
+        raster1 = ParsedRaster(input_file, tmp_path, "EXG", "1%", "2hr", 120.0, 1, "d", "model", "m.asc", "max.asc")
 
         jobs, incomplete = discover_mean_jobs(rasters=[raster1], output_root=tmp_path, expected_tps=frozenset([1, 2]))
         assert len(jobs) == 0
@@ -217,7 +219,7 @@ class TestWorkflow:
     def test_workflow_success(self, mock_stage, mock_max, mock_mean, mock_discover, tmp_path: Path):
         dummy_job = MagicMock()
         dummy_job.label = "lbl"
-        dummy_job.input_files = []
+        dummy_job.input_files = [tmp_path / "input.tif"]
 
         dummy_mean = MagicMock()
         dummy_mean.job = dummy_job
@@ -247,7 +249,7 @@ class TestWorkflow:
     def test_workflow_mean_failure(self, mock_stage, mock_max, mock_mean, mock_discover, tmp_path: Path):
         dummy_job = MagicMock()
         dummy_job.label = "lbl"
-        dummy_job.input_files = []
+        dummy_job.input_files = [tmp_path / "input.tif"]
 
         dummy_mean = MagicMock()
         dummy_mean.job = dummy_job

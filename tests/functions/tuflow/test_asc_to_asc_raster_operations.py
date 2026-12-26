@@ -671,8 +671,10 @@ def test_flattened_source_raster_uses_effective_lossless_compression(tmp_path: P
 
 
 def _parsed_raster(*, tmp_path: Path, result_type: str) -> ParsedRaster:
+    path = tmp_path / f"input_{result_type}.tif"
+    _write_raster(path, [1.0])
     return ParsedRaster(
-        path=tmp_path / f"input_{result_type}.tif",
+        path=path,
         grid_directory=tmp_path,
         scenario="EXG",
         aep="1%AEP",
@@ -750,6 +752,7 @@ def test_max_preserves_colliding_values_and_reencodes_earlier_windows(
     def one_row_windows(
         dataset: raster_operations._RasterDataset,  # pyright: ignore[reportPrivateUsage]
         num_datasets: int = 1,
+        **_options: int,
     ) -> Iterable[tuple[tuple[int, int], Window]]:
         return original_chunk_windows(dataset, num_datasets, memory_limit_mb=0)
 
