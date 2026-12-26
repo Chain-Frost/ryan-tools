@@ -92,8 +92,8 @@ jobs:
         run: |
           if [[ "$EVENT_NAME" == workflow_dispatch && "$ALL_VERSIONS" == true ]]; then
             echo 'versions=["3.11","3.12","3.13","3.14","3.15"]' >> "$GITHUB_OUTPUT"
-          elif [[ "$EVENT_NAME" != pull_request ]] || ! git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- .github/workflows/ci.yml pyproject.toml; then
-            # Qualify workflow and package metadata changes at both supported endpoints.
+          elif [[ "$EVENT_NAME" != pull_request ]] || ! git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- .github/workflows/ci.yml; then
+            # Exercise a changed CI workflow at both endpoints before main/release.
             echo 'versions=["3.11","3.15"]' >> "$GITHUB_OUTPUT"
           else
             echo 'versions=["3.11"]' >> "$GITHUB_OUTPUT"

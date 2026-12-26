@@ -18,7 +18,8 @@
 - Accept equivalent spellings automatically at regional screening and reporting boundaries. Retain explicit
   conversion for values requiring rescaling, preserving the original declaration. No result-class redesign.
 - Require Pint 0.25.2 or newer. Pip resolves a compatible version on Python 3.11 and newer interpreters.
-  Dependency changes now trigger endpoint runtime checks. #542 continues to track other unit import boundaries.
+  The Windows 3.15 dependency workflow now checks the installed units API and focused regressions.
+  #542 continues to track other unit import boundaries.
 
 ## Regional units review, 2026-12-26
 
