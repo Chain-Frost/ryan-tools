@@ -4,9 +4,12 @@
 objects, strip JavaScript actions, and remove /Widget annotations.
 
 Usage:
-  python3 ocg_clean_file.py input.pdf -o output.pdf
+  python3 ocg_clean_file.py input.pdf output.pdf
   or set the DEFAULT_INPUT_PDF
   python3 ocg_clean_file.py
+
+Outputs must use a new filename and a real directory.
+Keep _ocg_output.py beside this script.
 """
 
 # Standalone install: python -m pip install pypdf "cryptography>=3.1"
@@ -18,6 +21,7 @@ import sys
 from pathlib import Path
 from typing import Any, Protocol, cast
 
+from _ocg_output import preflight_outputs, publish_pdf
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, ContentStream, NameObject
 
@@ -454,6 +458,7 @@ def main() -> int:
         msg = "Set DEFAULT_INPUT_PDF or pass a PDF path on the command line."
         raise ValueError(msg)
 
+    preflight_outputs([(pdf_path, output_path)])
     reader = PdfReader(str(pdf_path))
     writer = PdfWriter()
 
@@ -540,8 +545,7 @@ def main() -> int:
     writer.clone_document_from_reader(reader, after_page_append=process_page_with_progress)
     doc_js_removed = _remove_doc_level_js(writer)
 
-    with output_path.open("wb") as handle:
-        writer.write(handle)
+    publish_pdf(writer, output_path)
 
     if page_notes:
         print("\nPer-page notes")
