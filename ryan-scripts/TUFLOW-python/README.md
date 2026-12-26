@@ -1505,6 +1505,8 @@ unreported negative minimum. Peak reports retain that measurement distinction;
 they must not be interpreted as proving the two input quantities have
 identical sampling semantics.
 
+The [native POMM/Cmx and UNC receipt](https://github.com/Chain-Frost/ryan-tools/pull/267#issuecomment-6711270903) and [RLL follow-up](https://github.com/Chain-Frost/ryan-tools/pull/267#issuecomment-6717348747) retain the accepted boundaries: real RLL hydraulic values were tested with synthetic TP/duration labels; authentic original RLL TP/duration provenance remained unverified and was accepted as a limitation, not as a passing native test.
+
 ### Finite TP populations, counts and source provenance
 
 POMM median and mean statistics rank only finite hydraulic values; valid zero

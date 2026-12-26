@@ -77,7 +77,7 @@ tests, adds CI-specific dependency profiles and the verified PyTuflow wheel, and
 was integrated into #272 at 08:33 UTC on 2026-11-08; #272 was merged to main at 08:51 UTC. Both PRs are closed.
 The selected follow-up starts from #251, which already contains current main and #292's script-inventory
 documentation preflight. No sync commit or duplicate backport is needed. It moves lightweight Windows helper tests
-ahead of expensive Hosted setup. The [dependency record](2026-11-08-ci-dependency-groups.md) records the minimal
+ahead of expensive Hosted setup. The [dependency record](https://github.com/Chain-Frost/ryan-tools/blob/83f5afd8f32512cbe2fb130d08d2038eda846b8c/docs/work/2026-11-08-ci-dependency-groups.md) records the minimal
 helper profile and the assessment that further runtime/Policy reductions are not yet justified.
 
 ## Early Windows checks: 2026-11-09 checkpoint
@@ -281,3 +281,21 @@ current-head CI, recorded in #278. Reuse the accepted projection-native evidence
 
 Several unrelated work-register rows already have overdue review dates. Their owners and histories are preserved;
 this CI task does not reopen or implement those work fronts.
+
+## Dependency profile and wheel acceptance boundary
+
+### Acceptance to preserve for any replacement
+
+- Verify wheel metadata, license notices, packaged resources, source provenance and SHA-256 before use.
+- Exercise missing/corrupt wheel, paths with spaces, execution outside the repository working directory,
+  same-version replacement, dependency resolution, dry runs, recovery and migration through focused installer tests.
+- Preserve and run the existing Windows capability/import and 161-TCF/174-context consumer acceptance on the actual
+  vendored artifact; confirm installed provenance and no new missing-dependency skips.
+- Keep the ryan-tools wheel free of an accidentally nested dependency wheel. No dependency declaration is removed.
+- Reuse accepted native/private engineering evidence for identical package bytes. Do not repeat the separate
+  Windows/QGIS/GDAL/UNC/SMB campaign or 40-run benchmark merely because the distribution path changed.
+- Measure preparation and full installation separately, then publish one checked batch. Several local commits may
+  share that push; do not rebuild or commit the same dependency wheel for every ryan-tools edit.
+
+
+The [completed dependency and wheel delivery record](https://github.com/Chain-Frost/ryan-tools/blob/83f5afd8f32512cbe2fb130d08d2038eda846b8c/docs/work/2026-11-08-ci-dependency-groups.md) retains exact source-bound wheel provenance and Windows evidence. #274/#272/#251 merged. #451 owns the remaining optional profile comparison; do not narrow the ordinary installer or runtime/MCP and typing coverage without parity and measured savings.

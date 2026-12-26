@@ -1,134 +1,52 @@
 # Tracking ongoing work
 
-This is the canonical status convention adopted by [AGENTS.md](../AGENTS.md) and the
-[development guide](DEVELOPMENT_GUIDE.md). Use it for substantial work spanning sessions, phases or dependencies,
-or leaving follow-up work. Small completed fixes need no separate project file.
-
-## Where information belongs
+Keep the smallest useful set of records. Do not duplicate issue and PR history in Markdown session logs.
 
 | Location | Responsibility |
 | --- | --- |
-| [Work register](work/README.md) | One row per work front: status, owner, dates, next action and link to its authoritative status record. |
-| `docs/work/YYYY-MM-DD-short-name.md` | Default living status record for a new project. Use its creation date and keep updating the same file when resuming. |
-| Existing local plan or roadmap | Can remain the authoritative status record. Add the fields below and register it; do not duplicate progress history. |
-| [Repository roadmap](REPOSITORY_IMPROVEMENT_ROADMAP.md) | Broad priorities, milestones and links to selected projects. Update for scope/milestone changes rather than each session. |
-| Nearest relevant README | Short ongoing-work pointer when useful for local discovery; no copied status table or session log. |
-| [Documentation index](README.md) | Direct links to every repository-owned Markdown status file, including completed records. |
-| `docs/audits/` | Dated investigation evidence and implementation plans. Preserve historical baselines; use a separate living record if updates would obscure original evidence. |
+| [GitHub issues](https://github.com/Chain-Frost/ryan-tools/issues) | Outstanding scope, acceptance gates, decisions needed, ownership and next action. |
+| Pull requests | Implementation, exact revision, review, validation and delivery history. |
+| [Active work register](work/README.md) | One short row per substantial ongoing front, linked to its owning issue or useful local handoff. Not an exhaustive issue inventory. |
+| Local work records | Optional reusable handoff, technical investigation or reproducible evidence that benefits from version control. |
+| Canonical/local documentation and tests | Lasting behaviour, engineering methodology, validation vectors and source provenance. |
+| [Documentation index](README.md) | Links to repository-owned Markdown that is still retained. |
 
-Do not create additional root task lists or rely on chat, agent memory or unlinked files as the only handoff.
-Git status is evidence of edits, not a list of authorized projects.
+## Starting, reviewing and handing off
 
-## Starting and resuming
+1. Consult the register, current issues/PRs and relevant local evidence. Recheck current branch, commit, validation
+   and ownership before acting on a previous handoff. A row is not authorization to start unrelated work.
+2. Use an existing issue or PR rather than creating a second status record. Register a substantial multi-session
+   or cross-project front when coordination needs it; small fixes need no register entry.
+3. Record actual delivery state, evidence (commands, environment, date, result and commit), remaining acceptance,
+   blocker and a concrete next action on the owning issue/PR. Separate synthetic, hosted, installed and native
+   application acceptance. A merged implementation does not close an outstanding engineering qualification.
+4. If a local handoff is genuinely useful, link it from the issue and documentation index. Keep it focused on
+   technical evidence, reproducibility and exact remaining procedure, not repeated session narration.
+5. Re-read shared register/index sections before editing and preserve concurrent updates or unrelated work.
 
-1. Read the register at the start of repository work and follow the relevant record before deep exploration.
-2. Reuse an existing work record where applicable. Independent projects get separate rows/files; link dependencies
-   and state what must happen before dependent work can resume.
-3. Compare recorded branch, commit, worktree and validation with the current checkout before following old next steps.
-4. Register a new substantial project and add a direct documentation-index link in the same change. Use the known
-   owner or `Unassigned`; do not imply someone accepted responsibility.
+Every active row has a status, owner (or Unassigned), Updated date, Next review date and next action. Use ISO dates;
+normally review planned, active or needs-review work within 14 days. Use a justified date or dependency trigger for
+blocked/deferred work. Mention due items without restarting them, and do not advance dates just because a file was read.
+An active row does not imply an agent is currently running. This is session-driven, not an automated reminder service.
 
-Reading the register does not authorize unrelated work. Mention due items briefly in the handoff and continue the
-user's selected scope unless directed otherwise.
+## Completion and retention
 
-## Status and review dates
+- When the scoped work and required validation are complete, record the closeout on its issue/PR, remove the active
+  row, and retire redundant local plans and progress logs. Do not maintain a permanent closed-work table.
+- Preserve unique engineering specifications, reference data, source provenance, validation evidence, recovery
+  procedures, scheduled compatibility notices and outstanding native handoffs in a suitable canonical document,
+  fixture or focused evidence record. Link replacements before deleting superseded files; use commit-pinned links
+  when an exact historical baseline is still relevant.
+- Git history and merged PRs retain the historical implementation. Routine completed planning material does not need
+  a second archive in the current tree. Do not treat deleting a progress record as passing a test, closing an issue,
+  removing a compatibility safeguard or authorizing deletion of external sources.
+- Separate outstanding acceptance into the owning issue or active row; avoid keeping completed software work open
+  solely because a different upstream project or optional future enhancement exists.
 
-| Status | Meaning |
-| --- | --- |
-| Planned | Identified work, implementation not started or not selected. |
-| Active | Work underway with a concrete next step; not a lock or a claim that an agent is currently running. |
-| Blocked | Cannot progress without a named dependency, decision or external change; identify who or what can unblock it. |
-| Deferred | Deliberately paused, with a reason and revisit date or trigger. |
-| Needs review | Imported or stale status not yet reconciled with current implementation and validation. |
-| Complete | Agreed scope and required validation complete, with evidence and separate follow-up links. |
-| Cancelled | Deliberately stopped; explain why and link any replacement. |
+## Validation
 
-Use ISO dates (`YYYY-MM-DD`, repository local time). Every open row needs `Updated` and `Next review`, including
-blocked/deferred work. Default to a review within 14 days for planned/active/needs-review work; use a justified date
-for external dependencies or scheduled removals. Complete/cancelled rows use `—` for next review.
-
-At session start and handoff, check for due review dates or planned/active/needs-review work without a substantive
-update for 14 days. Blocked/deferred work follows its explicit review date. Report due items; when actually reviewing
-one, reconcile evidence and update status, next action and date. Do not advance dates merely because a file was read.
-Silence does not mean completion, cancellation or permission to resume.
-
-This is a session-driven convention, not an automated reminder service. Nothing runs if no agent or maintainer reads
-the register. A maintainer can request a register review to examine all due work together.
-
-## Saving a handoff
-
-Update the authoritative record and register row before returning unfinished substantial work, at milestones, when
-scope or blockers change, and on completion. Keep the top summary current and append a concise dated progress entry.
-Record the outcome, remaining scope, decisions, blockers and one concrete next action. Include exact validation
-commands, environment, date and results; distinguish passed, failed, not run and historical evidence.
-
-Record paths, branch/commit and whether changes are untracked, unstaged, staged, committed or pushed. Separate parent
-and submodule state and identify unrelated changes to preserve. Scoped handoff updates may be staged, committed and pushed with the requested work; preserve unrelated changes.
-Keep completion criteria and a next review date while open. Avoid terminal transcripts, sensitive project data and
-vague next steps such as "continue cleanup". After an interrupted session, reconstruct status from current evidence.
-
-Each simultaneous work front owns its own file. Re-read shared register/index sections immediately before editing;
-change only relevant rows/links and preserve concurrent updates. Resolve duplicate records by choosing one
-authoritative record and leaving a pointer from the superseded one.
-
-Copy `Status`, `Updated` and `Next review` from the record's summary into its register row. For new records under
-`docs/work/`, retain the `<!-- check-work-register -->` marker from the template, use those three separate fields in
-the opening table, and link the record by its relative filename. Add the marker when normalising an existing record.
-The default documentation check runs this comparison in CI. Run `python repo-scripts/check_work_register.py`
-from the repository root to check only the register.
-It compares the three fields, checks the date format and requires `—` for closed reviews. Existing unmarked records
-and roadmap links keep their manual review workflow.
-
-On completion, record validation and delivery separately: complete implementation may be uncommitted when no commit
-was requested. If publishing is in scope, it must happen before completion. Move the row to the closed section and
-retain the indexed record. Put lasting behavioral guidance in canonical/local documentation; replace or remove local
-ongoing-work pointers. Separate optional future work into another row instead of keeping finished projects active.
-
-## Status record template
-
-Copy into a new dated file, replacing placeholders:
-
-```markdown
-# Short project name
-
-<!-- check-work-register -->
-
-| Field | Value |
-| --- | --- |
-| Status | Active |
-| Owner | Unassigned |
-| Created | YYYY-MM-DD |
-| Updated | YYYY-MM-DD |
-| Next review | YYYY-MM-DD |
-| Baseline | branch / commit; relevant worktree and submodule state |
-
-## Outcome and scope
-
-Requested result, boundaries and links to plans/dependencies.
-
-## Current state
-
-Implemented work, remaining work, decisions and blockers (or None).
-
-## Next action
-
-One concrete action, followed by ordered follow-ups if needed.
-
-## Completion criteria
-
-- Observable results and required validation/delivery conditions.
-
-## Validation and delivery
-
-Commands, environment, date and results; checks not run; edited/committed/pushed state.
-
-## Progress
-
-### YYYY-MM-DD
-
-What changed, why, evidence and remaining concerns.
-```
-
-After documentation edits run `python repo-scripts/check_documentation.py` and explicit `--links-only` checks for
-touched status/policy files. Default index coverage uses tracked Markdown; explicitly check new files and their
-index links without staging just for validation.
+Run `python repo-scripts/check_work_register.py` to validate all open-row dates and shape, and compare summaries of
+existing local records that opt in using `<!-- check-work-register -->`. New local evidence files do not need to
+duplicate status fields from the register. Existing opted-in records must agree until their duplicated summary is
+retired. Run `python repo-scripts/check_documentation.py` and explicit `--links-only` checks for touched documentation.
+The checks do not validate live issue state; reconcile that against GitHub when reviewing a front.

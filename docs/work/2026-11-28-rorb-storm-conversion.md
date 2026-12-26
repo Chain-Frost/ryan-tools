@@ -10,7 +10,7 @@
 
 ## 2026-12-21 · PyRORB time column
 
-[Issue #473](https://github.com/Chain-Frost/ryan-tools/issues/473) covers the CSV handoff from PyRORB.
+[Issue #473](https://github.com/Chain-Frost/ryan-tools/issues/473) closed completed for the CSV handoff from PyRORB. Native matched reference remains #349.
 The controlled example uses four 15-minute intervals with gross depths 0, 5, 0 and 3 mm. Check the
 entire sequence including the zero anchor and exporter tail. An 8 mm total alone cannot detect a timing shift.
 [Native comparison #349](https://github.com/Chain-Frost/ryan-tools/issues/349) still requires the matched project

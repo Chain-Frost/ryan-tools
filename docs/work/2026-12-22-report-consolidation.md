@@ -4,9 +4,9 @@
 | --- | --- |
 | Status | Incremental adoption, with separate validation for each pull request |
 | Owner | ChatGPT |
-| Updated | 2026-12-23 |
+| Updated | 2026-12-26 |
 | Next review | 2027-01-05 |
-| Next action | Track remaining engineering evidence in #406, workflow adoption and performance measurements in #518, and PDF destination handling in #517. |
+| Next action | #517 closed completed (#538 merged). Continue #406 evidence and #518 adoption; #229/#529 own representative cache measurement. |
 
 ## Report checks, 2026-12-23
 

@@ -10,7 +10,7 @@ The accepted `pytuflow-1.3.0-py3-none-any.whl` is 976,447 bytes and has
 SHA-256 `4bfcd24734349f9e0dcf60776ee06a2e17953ac342f40e3611b0e2aae33b30e3`.
 Three independent Windows/Python 3.14 jobs verified these same bytes.
 The sibling `provenance.json` records source, build tools and evidence.
-See [the CI dependency work record](../../../../docs/work/2026-11-08-ci-dependency-groups.md).
+See [the CI dependency work record](https://github.com/Chain-Frost/ryan-tools/blob/83f5afd8f32512cbe2fb130d08d2038eda846b8c/docs/work/2026-11-08-ci-dependency-groups.md).
 
 From the repository root, verify before any installation:
 
