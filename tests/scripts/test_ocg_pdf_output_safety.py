@@ -91,6 +91,29 @@ def test_refuses_linked_destination(alternative: ModuleType, tmp_path: Path, lin
     assert list(real_dir.iterdir()) == []
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows directory junctions")
+def test_refuses_junction_parent(alternative: ModuleType, tmp_path: Path) -> None:
+    source = tmp_path / "source.pdf"
+    original = _pdf(source)
+    real_dir = tmp_path / "real"
+    real_dir.mkdir()
+    junction = tmp_path / "junction"
+    command = Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe"
+    result = subprocess.run(
+        [str(command), "/d", "/c", "mklink", "/j", str(junction), str(real_dir)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    if result.returncode:
+        pytest.skip(f"Creating junctions is unavailable: {result.stderr.strip()}")
+    with pytest.raises(ValueError, match="linked output path"):
+        alternative.clean_pdf_file(source, junction / "out.pdf")
+    assert source.read_bytes() == original
+    assert list(real_dir.iterdir()) == []
+
+
 def test_refuses_existing_hard_link(alternative: ModuleType, tmp_path: Path) -> None:
     source = tmp_path / "source.pdf"
     original = _pdf(source)
@@ -143,7 +166,11 @@ def test_raced_in_file_is_not_replaced(
 
     if os.name == "nt":
         rename = Path.rename
-        monkeypatch.setattr(Path, "rename", lambda self, target: race(lambda: rename(self, target)))
+
+        def race_rename(staged: Path, target: Path) -> object:
+            return race(lambda: rename(staged, target))
+
+        monkeypatch.setattr(Path, "rename", race_rename)
     else:
         link = os.link
 
