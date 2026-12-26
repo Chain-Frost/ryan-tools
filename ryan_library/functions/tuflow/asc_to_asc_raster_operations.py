@@ -34,13 +34,14 @@ from affine import Affine
 from rasterio.enums import MaskFlags
 from rasterio.windows import Window
 
+from .. import ensemble_settings as params
 from ..gdal.raster_processing import geotiff_creation_options
 from .raster_performance import RasterExecutionOptions, RasterOperationTimings
 from .raster_publication import cleanup_temporary_raster, publish_rasters
 
 NodataPolicy: TypeAlias = Literal["require_all", "zero", "exclude"]
 MeanValueMethod: TypeAlias = Literal["closest_source", "arithmetic", "asc_to_asc"]
-StatisticType: TypeAlias = Literal["mean", "median", "median_lower", "min", "max"]
+StatisticType: TypeAlias = Literal["mean", "median", "median_lower", "median_arithmetic", "min", "max"]
 
 
 class _RasterDataset(Protocol):
@@ -961,6 +962,117 @@ def _extrema_window(
     return statistic, output_valid, source_ids
 
 
+def _midpoint(lower: npt.NDArray[np.float64], upper: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    # Preserve tiny values by adding first when the sum is representable.
+    with np.errstate(over="ignore", invalid="ignore"):
+        pair_sum = lower + upper
+        return np.where(np.isinf(pair_sum), lower * 0.5 + upper * 0.5, pair_sum * 0.5)
+
+
+def _pick_representative(
+    data: npt.NDArray[np.float64],
+    eligible: npt.NDArray[np.bool_],
+    statistic: npt.NDArray[np.float64],
+    rule: params.REP,
+    *,
+    explicit: bool,
+) -> npt.NDArray[np.intp]:
+    """Return first input positions for the selected value at each cell."""
+    if rule is params.REP.AT_OR_ABOVE:
+        return np.argmin(np.where(eligible & (data >= statistic), data, np.inf), axis=0)
+    if rule is params.REP.AT_OR_BELOW:
+        return np.argmax(np.where(eligible & (data <= statistic), data, -np.inf), axis=0)
+    if explicit:
+        below = np.argmax(np.where(eligible & (data <= statistic), data, -np.inf), axis=0)
+        above = np.argmin(np.where(eligible & (data >= statistic), data, np.inf), axis=0)
+        # An exact observation is both brackets. Otherwise test the same
+        # midpoint used by median to avoid subtracting already-rounded values.
+        midpoint = _midpoint(_take_window(data, below), _take_window(data, above))
+        choose_above = statistic >= midpoint if rule is params.REP.NEAREST_UPPER else statistic > midpoint
+        return np.where(choose_above, above, below)
+
+    distances = np.where(eligible, np.abs(data - statistic), np.inf)
+    closest = eligible & (distances == np.min(distances, axis=0))
+    return np.argmax(np.where(closest, data, -np.inf), axis=0)
+
+
+def _mean_window(
+    data: npt.NDArray[np.float64],
+    eligible: npt.NDArray[np.bool_],
+    valid: npt.NDArray[np.bool_],
+    count: npt.NDArray[np.intp],
+    *,
+    explicit: bool,
+) -> npt.NDArray[np.float64]:
+    contributors = np.where(eligible, data, 0.0)
+    with np.errstate(over="ignore", invalid="ignore"):
+        total = np.sum(contributors, axis=0, dtype=np.float64)
+    mean = np.zeros(total.shape, dtype=np.float64)
+    np.divide(total, count, out=mean, where=valid)
+    if not explicit:
+        return mean
+    overflow = valid & ~np.isfinite(mean)
+    if np.any(overflow):
+        # Rescale only cells whose finite contributors overflowed the sum.
+        scaled = contributors[:, overflow]
+        scale = np.max(np.abs(scaled), axis=0)
+        mean[overflow] = (np.sum(scaled / scale, axis=0) / count[overflow]) * scale
+    # Roundoff can put the mean one ulp outside a constant population.
+    minimum = np.min(data, axis=0, where=eligible, initial=np.inf)
+    maximum = np.max(data, axis=0, where=eligible, initial=-np.inf)
+    return np.clip(mean, minimum, maximum)
+
+
+def _take_window(data: npt.NDArray[np.float64], indexes: npt.NDArray[np.intp]) -> npt.NDArray[np.float64]:
+    return np.take_along_axis(data, indexes[np.newaxis, ...], axis=0)[0]
+
+
+def _ensemble_window(
+    data: npt.NDArray[np.float64],
+    eligible: npt.NDArray[np.bool_],
+    valid: npt.NDArray[np.bool_],
+    count: npt.NDArray[np.intp],
+    statistic: params.STAT,
+    representative: params.REP,
+    *,
+    explicit: bool,
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.intp] | None]:
+    """Compute a statistic and independently choose a contributor when requested."""
+    middle_rule = representative in {params.REP.LOWER_MIDDLE, params.REP.UPPER_MIDDLE}
+    if statistic is params.STAT.MEAN and not middle_rule:
+        values = _mean_window(data, eligible, valid, count, explicit=explicit)
+        indexes = (
+            None
+            if representative is params.REP.NONE
+            else _pick_representative(data, eligible, values, representative, explicit=explicit)
+        )
+        return values, indexes
+
+    sorted_indexes = np.argsort(np.where(eligible, data, np.inf), axis=0, kind="stable")
+    # Clamping keeps empty cells indexable. Their output remains masked.
+    lower_rank = np.maximum(count - 1, 0) // 2
+    upper_rank = count // 2
+    lower = np.take_along_axis(sorted_indexes, lower_rank[np.newaxis, ...], axis=0)[0]
+    upper = np.take_along_axis(sorted_indexes, upper_rank[np.newaxis, ...], axis=0)[0]
+
+    if statistic is params.STAT.MEAN:
+        values = _mean_window(data, eligible, valid, count, explicit=explicit)
+    elif statistic is params.STAT.MEDIAN_LOWER:
+        values = _take_window(data, lower)
+    elif statistic is params.STAT.MEDIAN_UPPER:
+        values = _take_window(data, upper)
+    else:
+        values = _midpoint(_take_window(data, lower), _take_window(data, upper))
+
+    if representative is params.REP.NONE:
+        return values, None
+    if representative is params.REP.LOWER_MIDDLE:
+        return values, lower
+    if representative is params.REP.UPPER_MIDDLE:
+        return values, upper
+    return values, _pick_representative(data, eligible, values, representative, explicit=explicit)
+
+
 def _write_statistic_tags(
     destination: _RasterDataset,
     profile: dict[str, object],
@@ -969,17 +1081,35 @@ def _write_statistic_tags(
     nodata_policy: NodataPolicy,
     mean_value_method: MeanValueMethod,
     write_source: bool,
+    selection: params.Policy | None,
+    raster_value: str,
 ) -> None:
     """Embed provenance only in TIFF profiles that store GDAL metadata internally."""
     if (
-        statistic not in {"mean", "median", "median_lower"}
-        or str(profile.get("driver", "")).casefold() != "gtiff"
+        str(profile.get("driver", "")).casefold() != "gtiff"
         or str(profile.get("profile", "GDALGeoTIFF")).casefold() != "gdalgeotiff"
     ):
         # Sidecars would have temporary names and are outside the output contract.
         return
 
-    if statistic in {"median", "median_lower"}:
+    if selection is not None:
+        destination.update_tags(
+            ns="ryan_tools",
+            statistic=selection.statistic.value,
+            representative=selection.representative.value,
+            critical_ranking=selection.critical_ranking.value,
+            raster_value=raster_value,
+            nodata_policy=nodata_policy,
+        )
+        return
+    if statistic not in {"mean", "median", "median_lower", "median_arithmetic"}:
+        return
+    if statistic == "median_arithmetic":
+        statistic_name = "arithmetic_median"
+        value_method = "central_value_average"
+        source_selection = "upper_middle_rank"
+        ties = "stable_input_order_at_selected_rank"
+    elif statistic in {"median", "median_lower"}:
         rank = "lower" if statistic == "median_lower" else "upper"
         statistic_name = f"{rank}_median"
         value_method = f"{rank}_middle_value"
@@ -1022,6 +1152,8 @@ def compute_stat(
     original_input_groups: list[list[str]] | None = None,
     normalize_raster_row_direction: bool = False,
     output_nodata_nan: bool = False,
+    selection: params.Policy | None = None,
+    representative_output_file: str | None = None,
 ) -> None:
     """Write a supported cell-wise ASC_to_ASC-style statistic.
 
@@ -1059,8 +1191,16 @@ def compute_stat(
     the ``ryan_tools`` metadata domain. Other formats receive no metadata sidecar
     from this operation.
 
-    Mean, both median ranks, minimum and maximum are supported. With
-    normalize_raster_row_direction=True, compatible south-up inputs are read
+    An explicit ensemble selection writes the calculated statistic while source
+    IDs identify the chosen representative. It can also write the selected
+    values to a companion raster for representative-based duration ranking.
+    The `none` representative disables source output. For a min/max operation,
+    selection supplies output metadata and the operation still computes the
+    min/max over the raster inputs.
+
+    Mean, arithmetic median, both median ranks, minimum and maximum are supported.
+
+    With normalize_raster_row_direction=True, compatible south-up inputs are read
     in north-up window order; masks and source IDs follow the same rows.
     The default requires identical input transforms. With output_nodata_nan,
     finite statistic values cannot collide with the output NoData sentinel.
@@ -1071,7 +1211,7 @@ def compute_stat(
     stored precision, but avoids a second complete source-raster rewrite.
     """
     normalized_stat: str = stat_type.lower().removeprefix("-stat")
-    if normalized_stat not in {"mean", "median", "median_lower", "min", "max"}:
+    if normalized_stat not in {"mean", "median", "median_lower", "median_arithmetic", "min", "max"}:
         msg = f"Unsupported stat_type: {stat_type}"
         raise ValueError(msg)
     if nodata_policy not in {"require_all", "zero", "exclude"}:
@@ -1079,6 +1219,17 @@ def compute_stat(
         raise ValueError(msg)
     if mean_value_method not in {"closest_source", "arithmetic", "asc_to_asc"}:
         msg = f"Unsupported mean_value_method: {mean_value_method}"
+        raise ValueError(msg)
+    is_extremum = normalized_stat in {"min", "max"}
+    if selection is not None and selection.representative is params.REP.NONE:
+        if selection.critical_ranking is params.RANK.REPRESENTATIVE:
+            msg = "Representative ranking requires a representative rule"
+            raise ValueError(msg)
+        write_source = False
+    if representative_output_file is not None and (
+        selection is None or selection.representative is params.REP.NONE or is_extremum
+    ):
+        msg = "A representative value raster requires an ensemble statistic and a representative rule"
         raise ValueError(msg)
     if not write_source and (source_output_file is not None or source_legend_file is not None):
         msg = "Source output paths cannot be supplied when write_source is False"
@@ -1100,6 +1251,17 @@ def compute_stat(
     temporary_path: Path = _temporary_output(output_path)
     source_path, legend_path = _source_output_paths(output_path, source_output_file, source_legend_file)
     temporary_source_path: Path = _temporary_output(source_path)
+    representative_path = Path(representative_output_file).absolute() if representative_output_file else None
+    temporary_representative_path = _temporary_output(representative_path) if representative_path is not None else None
+    if representative_path is not None:
+        other_paths = [output_path, source_path, legend_path, *(Path(item).absolute() for item in input_files)]
+        if any(
+            representative_path == other
+            or (representative_path.exists() and other.exists() and representative_path.samefile(other))
+            for other in other_paths
+        ):
+            msg = "Representative raster path must differ from all input and output paths"
+            raise ValueError(msg)
     input_paths: list[Path] = []
     try:
         with _raster_stack(options, measured) as stack:
@@ -1131,7 +1293,26 @@ def compute_stat(
                 nodata_policy=nodata_policy,
                 mean_value_method=mean_value_method,
                 write_source=write_source,
+                selection=selection,
+                raster_value=f"critical_{selection.critical_ranking}" if is_extremum and selection else "statistic",
             )
+            representative_destination = None
+            representative_dtype = dtype
+            representative_nodata = output_nodata
+            if temporary_representative_path is not None:
+                representative_destination, representative_dtype, representative_nodata = _open_value_output(
+                    stack, temporary_representative_path, profile, output_nodata
+                )
+                _write_statistic_tags(
+                    representative_destination,
+                    profile,
+                    statistic=normalized_stat,
+                    nodata_policy=nodata_policy,
+                    mean_value_method=mean_value_method,
+                    write_source=write_source,
+                    selection=selection,
+                    raster_value="representative",
+                )
             source_destination: _RasterDataset | None = None
             source_counts = np.zeros(len(legend_inputs) + 1, dtype=np.int64)
             if write_source:
@@ -1142,16 +1323,19 @@ def compute_stat(
                     closing(_open_raster(temporary_source_path, "w", source_profile))
                 )
             mask_reads = [_needs_independent_mask(dataset) for dataset in datasets]
-            pixel_bytes = (
-                96
-                if normalized_stat in {"max", "min"}
-                else 96 + len(datasets) * (17 if normalized_stat in {"median", "median_lower"} else 9)
-            )
+            ensemble = not is_extremum and (selection is not None or normalized_stat == "median_arithmetic")
+            if is_extremum:
+                pixel_bytes = 96
+            elif ensemble:
+                pixel_bytes = 160 + len(datasets) * 40
+            else:
+                pixel_bytes = 96 + len(datasets) * (17 if normalized_stat in {"median", "median_lower"} else 9)
             windows = partial(
                 _chunk_windows, datasets[0], memory_limit_mb=options.chunk_mb, bytes_per_pixel=pixel_bytes
             )
             for _, window in windows():
                 measured.windows += 1
+                representative_values = None
                 if normalized_stat in {"max", "min"}:
                     statistic, output_valid, source_ids = _extrema_window(
                         datasets,
@@ -1162,6 +1346,37 @@ def compute_stat(
                         write_source=write_source,
                         timings=measured,
                     )
+                elif ensemble:
+                    values, eligibility, output_valid, counts = _read_stat_values(
+                        datasets, mask_reads, window, nodata_policy, median=False, timings=measured
+                    )
+                    started = time.perf_counter()
+                    eligible = eligibility if eligibility is not None else np.ones(values.shape, dtype=np.bool_)
+                    count = np.full(output_valid.shape, counts, dtype=np.intp) if isinstance(counts, int) else counts
+                    statistic_method = selection.statistic if selection is not None else params.STAT.MEDIAN
+                    representative_method = (
+                        selection.representative if selection is not None else params.REP.UPPER_MIDDLE
+                    )
+                    statistic, source_indexes = _ensemble_window(
+                        values,
+                        eligible,
+                        output_valid,
+                        count,
+                        statistic_method,
+                        representative_method
+                        if write_source or representative_destination is not None
+                        else params.REP.NONE,
+                        explicit=selection is not None,
+                    )
+                    measured.calculate_seconds += time.perf_counter() - started
+                    started = time.perf_counter()
+                    source_ids = None
+                    if source_indexes is not None:
+                        if representative_destination is not None:
+                            representative_values = _take_window(values, source_indexes)
+                        if write_source:
+                            source_ids = np.asarray(source_indexes + 1, dtype=np.int32)
+                    measured.source_seconds += time.perf_counter() - started
                 else:
                     statistic, output_valid, source_ids = _mean_or_median_window(
                         datasets,
@@ -1177,6 +1392,16 @@ def compute_stat(
                 output_nodata = _write_value_window(
                     destination, dtype, window, statistic, output_valid, output_nodata, windows
                 )
+                if representative_destination is not None and representative_values is not None:
+                    representative_nodata = _write_value_window(
+                        representative_destination,
+                        representative_dtype,
+                        window,
+                        representative_values,
+                        output_valid,
+                        representative_nodata,
+                        windows,
+                    )
                 measured.write_seconds += time.perf_counter() - started
                 if source_destination is not None and source_ids is not None:
                     started = time.perf_counter()
@@ -1194,6 +1419,8 @@ def compute_stat(
                     measured.source_seconds += time.perf_counter() - started
         started = time.perf_counter()
         rasters = [(temporary_path, output_path)]
+        if representative_path is not None and temporary_representative_path is not None:
+            rasters.append((temporary_representative_path, representative_path))
         if write_source:
             rasters.append((temporary_source_path, source_path))
         _publish_outputs(rasters, profile, (legend_path, legend_inputs, source_counts) if write_source else None)
@@ -1201,4 +1428,6 @@ def compute_stat(
     finally:
         cleanup_temporary_raster(temporary_path)
         cleanup_temporary_raster(temporary_source_path)
+        if temporary_representative_path is not None:
+            cleanup_temporary_raster(temporary_representative_path)
         measured.total_seconds += time.perf_counter() - operation_started

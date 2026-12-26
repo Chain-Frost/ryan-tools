@@ -66,3 +66,10 @@ event manifest. Keep source files alongside the results.
 The bundle writer serialises this evidence under each event's curve. Ordinary curves without
 evidence keep the original manifest keys. A replayable input is still subject to the project's
 coverage, calibration and applicability checks.
+
+The offline review and Pilbara comparison workflows assemble their CSVs, retained trace and
+completion manifest in a sibling staging directory. A complete result is published to a new
+destination with an exclusive directory rename. A failed write leaves no partial result at
+the destination, and an existing destination is preserved. The manifests fingerprint the
+saved files. The CSV writers quote formula-like text as literal text, with signed decimal
+and scientific notation allowed in the regional flow interchange to preserve numeric input text.

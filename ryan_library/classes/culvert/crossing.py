@@ -2,11 +2,15 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import partial
 from itertools import pairwise
-from math import isfinite
 from typing import TypeAlias
 
 from culvert_solver import CspCorrugation, SourceReference
+
+from ...functions.numeric_validation import finite_float, positive_float
+
+_positive = partial(positive_float, requirement="finite and strictly positive")
 
 
 class CulvertMaterialName(StrEnum):
@@ -23,22 +27,6 @@ class RoadwaySurfaceName(StrEnum):
 
     PAVED = "paved"
     GRAVEL = "gravel"
-
-
-def _positive(value: float, name: str) -> float:
-    result = float(value)
-    if not isfinite(result) or result <= 0.0:
-        msg = f"{name} must be finite and strictly positive."
-        raise ValueError(msg)
-    return result
-
-
-def _finite(value: float, name: str) -> float:
-    result = float(value)
-    if not isfinite(result):
-        msg = f"{name} must be finite."
-        raise ValueError(msg)
-    return result
 
 
 def _nonempty(value: str, name: str) -> str:
@@ -70,8 +58,8 @@ class RectangularBarrelDefinition:
         object.__setattr__(self, "span_mm", _positive(self.span_mm, "span_mm"))
         object.__setattr__(self, "rise_mm", _positive(self.rise_mm, "rise_mm"))
         object.__setattr__(self, "length", _positive(self.length, "length"))
-        inlet = _finite(self.inlet_invert, "inlet_invert")
-        outlet = _finite(self.outlet_invert, "outlet_invert")
+        inlet = finite_float(self.inlet_invert, "inlet_invert")
+        outlet = finite_float(self.outlet_invert, "outlet_invert")
         if outlet > inlet:
             msg = "outlet_invert must not exceed inlet_invert."
             raise ValueError(msg)
@@ -106,8 +94,8 @@ class CircularBarrelDefinition:
             raise ValueError(msg)
         object.__setattr__(self, "diameter_mm", _positive(self.diameter_mm, "diameter_mm"))
         object.__setattr__(self, "length", _positive(self.length, "length"))
-        inlet = _finite(self.inlet_invert, "inlet_invert")
-        outlet = _finite(self.outlet_invert, "outlet_invert")
+        inlet = finite_float(self.inlet_invert, "inlet_invert")
+        outlet = finite_float(self.outlet_invert, "outlet_invert")
         if outlet > inlet:
             msg = "outlet_invert must not exceed inlet_invert."
             raise ValueError(msg)
@@ -156,8 +144,8 @@ class HorizontalEllipseBarrelDefinition:
         if self.span_mm <= self.rise_mm:
             msg = "Horizontal ellipses require span_mm > rise_mm; axes are never rotated."
             raise ValueError(msg)
-        inlet = _finite(self.inlet_invert, "inlet_invert")
-        outlet = _finite(self.outlet_invert, "outlet_invert")
+        inlet = finite_float(self.inlet_invert, "inlet_invert")
+        outlet = finite_float(self.outlet_invert, "outlet_invert")
         if outlet > inlet:
             msg = "outlet_invert must not exceed inlet_invert."
             raise ValueError(msg)
@@ -200,7 +188,7 @@ class RoadwayDefinition:
     surface: RoadwaySurfaceName | None = None
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "crest_elevation", _finite(self.crest_elevation, "crest_elevation"))
+        object.__setattr__(self, "crest_elevation", finite_float(self.crest_elevation, "crest_elevation"))
         object.__setattr__(self, "crest_length", _positive(self.crest_length, "crest_length"))
         object.__setattr__(
             self,
@@ -218,8 +206,8 @@ class RoadwayCrestPointDefinition:
     elevation: float
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "station", _finite(self.station, "station"))
-        object.__setattr__(self, "elevation", _finite(self.elevation, "elevation"))
+        object.__setattr__(self, "station", finite_float(self.station, "station"))
+        object.__setattr__(self, "elevation", finite_float(self.elevation, "elevation"))
 
 
 @dataclass(frozen=True, slots=True)

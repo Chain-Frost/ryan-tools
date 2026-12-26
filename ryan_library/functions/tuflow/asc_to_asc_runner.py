@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
 
+from .. import ensemble_settings as params
 from .asc_to_asc_raster_operations import (
     MeanValueMethod,
     NodataPolicy,
@@ -37,6 +38,9 @@ class RasterOperationJob:
     mean_value_method: MeanValueMethod = "closest_source"
     write_source: bool = False
     original_input_groups: tuple[tuple[Path, ...], ...] | None = None
+    selection: params.Policy | None = None
+    representative_output_file: Path | None = None
+    nested_source_files: tuple[Path, ...] | None = None
     normalize_raster_row_direction: bool = False
     output_nodata_nan: bool = False
 
@@ -67,21 +71,35 @@ def run_python_raster_job(
     """Execute one supported native raster operation.
 
     Supported operations are ``-max`` and the ``-statMean``, ``-statMedian``,
-    ``-statMin`` and ``-statMax`` subset, plus native ``median_lower``. Statistical jobs honour the job's
-    Python-specific NoData and mean-value policies and also write source rasters
-    and per-result source legends.
+    ``-statMin`` and ``-statMax`` subset, plus native lower and arithmetic medians.
+    Statistical jobs apply the job's NoData and ensemble policies and can write
+    representative values, source rasters and per-result source legends.
     """
     started = perf_counter()
     options = execution_options or RasterExecutionOptions()
     operation: str = job.operation.casefold()
-    if operation not in {"-max", "-statmean", "-statmedian", "median_lower", "-statmin", "-statmax"}:
+    if operation not in {
+        "-max",
+        "-statmean",
+        "-statmedian",
+        "median_lower",
+        "median_arithmetic",
+        "-statmin",
+        "-statmax",
+    }:
         msg = f"Unsupported native ASC_to_ASC operation: {job.operation}"
         raise RuntimeError(msg)
     job.output_file.parent.mkdir(parents=True, exist_ok=True)
     input_files: list[str] = [str(path) for path in job.input_files]
     fused_provenance = operation == "-statmax" and job.write_source and job.original_input_groups is not None
     nested_source_files = (
-        [str(source_output_paths(str(input_file))[0]) for input_file in job.input_files]
+        [
+            str(path)
+            for path in (
+                job.nested_source_files
+                or tuple(source_output_paths(str(input_file))[0] for input_file in job.input_files)
+            )
+        ]
         if job.write_source and job.original_input_groups is not None
         else None
     )
@@ -114,6 +132,10 @@ def run_python_raster_job(
                 original_input_groups=original_input_groups if fused_provenance else None,
                 normalize_raster_row_direction=job.normalize_raster_row_direction,
                 output_nodata_nan=job.output_nodata_nan,
+                selection=job.selection,
+                representative_output_file=(
+                    str(job.representative_output_file) if job.representative_output_file is not None else None
+                ),
             )
             if not fused_provenance and nested_source_files is not None and original_input_groups is not None:
                 provenance_started = perf_counter()
@@ -150,6 +172,9 @@ def run_asc_to_asc_job(*, executable: Path, job: RasterOperationJob, output_file
         raise ValueError(msg)
     if job.normalize_raster_row_direction or job.output_nodata_nan:
         msg = "Row-direction normalization and NaN output NoData are native-only options"
+        raise ValueError(msg)
+    if operation == "median_arithmetic" or job.selection is not None:
+        msg = "Explicit ensemble selection is available through the Python raster workflow"
         raise ValueError(msg)
     if not executable.is_file():
         msg = f"ASC_to_ASC executable does not exist: {executable}"

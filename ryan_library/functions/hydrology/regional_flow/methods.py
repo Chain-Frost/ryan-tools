@@ -6,7 +6,7 @@ from math import isfinite, log, sqrt
 from typing import Literal
 
 from ..event_frequency import aep_from_ari
-from ..regional_schema import CATCHMENT_FIELDS
+from ..regional_schema import CATCHMENT_FIELDS, geometry_hold_evidence
 
 Method = Literal["FLAVELL_PILBARA_2000", "FLAVELL_PILBARA_2006"]
 METHODS: tuple[Method, ...] = ("FLAVELL_PILBARA_2000", "FLAVELL_PILBARA_2006")
@@ -208,8 +208,8 @@ def frequency_factor(method: Method, ari: int, area_km2: float) -> tuple[float, 
 
 def require_reviewed_geometry(c: Catchment) -> None:
     """Respect the catchment handoff's engineering hold, even if fields are populated."""
-    evidence = " | ".join(c.values.get(key, "") for key in ("geometry_source", "slope_source"))
-    if "ENGINEERING HOLD" in evidence.upper():
+    evidence = geometry_hold_evidence(c.values.get("geometry_source", ""), c.values.get("slope_source", ""))
+    if evidence is not None:
         msg = "MISSING_INPUT"
         raise InputError(msg, f"Held geometry is not a reviewed input: {evidence}")
 

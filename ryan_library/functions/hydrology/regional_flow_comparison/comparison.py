@@ -1,8 +1,6 @@
 """Manifest-bound selection of existing results, without regression recalculation."""
 
-import csv
 import hashlib
-import io
 import json
 import re
 from collections import Counter
@@ -13,7 +11,11 @@ from math import expm1, isclose, isfinite
 from pathlib import Path
 from typing import cast
 
-from ..regional_schema import COMPARISON_FIELDS, FLOW_FIELDS
+from ...csv_safety import read_csv_structure, write_safe_csv
+from ...csv_safety import safe_cell as safe_cell  # noqa: PLC0414 - preserve the existing import
+from ...file_publication import staged_new_output
+from ...file_verification import sha256_file
+from ..regional_schema import COMPARISON_FIELDS, FLOW_FIELDS, geometry_hold_evidence
 
 METHODS: tuple[str, ...] = ("FLAVELL_PILBARA_2000", "FLAVELL_PILBARA_2006")
 ARIS: tuple[int, ...] = (2, 5, 10, 20, 50, 100)
@@ -55,23 +57,18 @@ def json_object(data: bytes, label: str) -> dict[str, object]:
     return object_dict(json.loads(data), label)
 
 
-def read_csv(data: bytes, *, fields: tuple[str, ...] | None = None) -> list[dict[str, str]]:
+def read_csv(
+    data: bytes, *, fields: tuple[str, ...] | None = None, source: str | Path = "Regional comparison input"
+) -> list[dict[str, str]]:
     """Read exact source headers and reject ragged rows."""
-    reader = csv.DictReader(io.StringIO(data.decode("utf-8-sig"), newline=""))
-    headers = reader.fieldnames or []
-    if len(headers) != len(set(headers)) or "catchment_id" not in headers:
-        msg = "missing or duplicate CSV headers"
+    headers, rows = read_csv_structure(data, source=source, strict=False)
+    if "catchment_id" not in headers:
+        msg = f"{source}: missing CSV header 'catchment_id'."
         raise ValueError(msg)
     if fields is not None and set(headers) != set(fields):
-        msg = "unsupported flow comparison CSV headers"
+        msg = f"{source}: unsupported flow comparison CSV headers. Expected {fields}."
         raise ValueError(msg)
-    rows: list[dict[str, str]] = []
-    for row in reader:
-        if None in row or any(value is None for value in row.values()):
-            msg = f"ragged CSV row at line {reader.line_num}"
-            raise ValueError(msg)
-        rows.append(row)
-    return rows
+    return [row for _, row in rows]
 
 
 def positive_number(value: str) -> float | None:
@@ -211,7 +208,7 @@ def load_source(source: Path) -> tuple[dict[str, object], str, dict[str, bytes]]
 def index_source(  # noqa: C901 - retain the benchmarked validation and calculation order
     manifest: Mapping[str, object], files: Mapping[str, bytes]
 ) -> tuple[list[str], dict[tuple[str, str, int], Child], set[str]]:
-    snapshots = read_csv(files["catchments.csv"])
+    snapshots = read_csv(files["catchments.csv"], source="catchments.csv")
     catchments = [row["catchment_id"] for row in snapshots]
     if (
         not catchments
@@ -226,8 +223,7 @@ def index_source(  # noqa: C901 - retain the benchmarked validation and calculat
     held = {
         cid
         for cid, snapshot in inputs.items()
-        if "ENGINEERING HOLD"
-        in (snapshot.get("geometry_source", "") + " | " + snapshot.get("slope_source", "")).upper()
+        if geometry_hold_evidence(snapshot.get("geometry_source", ""), snapshot.get("slope_source", "")) is not None
     }
     raw_traces: object = json.loads(files["calculation_records.json"])
     if not isinstance(raw_traces, list):
@@ -254,7 +250,7 @@ def index_source(  # noqa: C901 - retain the benchmarked validation and calculat
             msg = "calculation input differs from catchment snapshot"
             raise ValueError(msg)
         traces[cid, method] = trace
-    rows = read_csv(files["flow_comparison.csv"], fields=FLOW_FIELDS)
+    rows = read_csv(files["flow_comparison.csv"], fields=FLOW_FIELDS, source="flow_comparison.csv")
     if manifest.get("rows") != len(rows) or manifest.get("status_counts") != dict(Counter(r["status"] for r in rows)):
         msg = "manifest row/status count mismatch"
         raise ValueError(msg)
@@ -274,16 +270,9 @@ def index_source(  # noqa: C901 - retain the benchmarked validation and calculat
             msg = "duplicate source flow key"
             raise ValueError(msg)
         indexed[key] = Child(number, row, traces.get((cid, method)))
-        evidence = (row["reason"] + " | " + row["warnings"]).upper().replace("_", " ")
-        if "ENGINEERING HOLD" in evidence:
+        if geometry_hold_evidence(row["reason"], row["warnings"]) is not None:
             held.add(cid)
     return catchments, indexed, held
-
-
-def safe_cell(value: object) -> object:
-    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
-        return "'" + value
-    return value
 
 
 def run_comparison(source: Path, output: Path) -> dict[str, int]:
@@ -315,33 +304,31 @@ def run_comparison(source: Path, output: Path) -> dict[str, int]:
                 input_sha256=manifest["input_sha256"],
             )
         rows.extend(group)
-    # The manifest is written last; a failed write cannot look like a completed run.
-    output.mkdir(parents=True, exist_ok=False)
-    csv_path = output / "pilbara_rffp_comparison.csv"
-    with csv_path.open("x", encoding="utf-8-sig", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=OUTPUT_FIELDS)
-        writer.writeheader()
-        writer.writerows({k: safe_cell(v) for k, v in row.items()} for row in rows)
-    counts = dict(Counter(str(row["comparison_status"]) for row in rows))
-    metadata = {
-        "comparison_version": "0.1.0-review",
-        "comparison": COMPARISON,
-        "source_workflow_version": manifest["workflow_version"],
-        "source_manifest_sha256": manifest_hash,
-        "source_output_hashes": manifest["outputs"],
-        "source_input_sha256": manifest["input_sha256"],
-        "source_allow_extrapolation": manifest["allow_extrapolation"],
-        "source_reference": SOURCE,
-        "workbook_reference": WORKBOOK,
-        "engineering_status": QA,
-        "units": "m3/s",
-        "source_row_number_basis": "CSV data records, one-based, header excluded",
-        "source_trace_key": ["catchment_id", "method"],
-        "rows": len(rows),
-        "status_counts": counts,
-        "outputs": {csv_path.name: digest(csv_path.read_bytes())},
-    }
-    with (output / "comparison_manifest.json").open("x", encoding="utf-8") as stream:
-        json.dump(metadata, stream, indent=2, allow_nan=False)
-        stream.write("\n")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with staged_new_output(output) as staged:
+        staged.mkdir()
+        csv_path = staged / "pilbara_rffp_comparison.csv"
+        write_safe_csv(csv_path, OUTPUT_FIELDS, rows)
+        counts = dict(Counter(str(row["comparison_status"]) for row in rows))
+        metadata = {
+            "comparison_version": "0.1.0-review",
+            "comparison": COMPARISON,
+            "source_workflow_version": manifest["workflow_version"],
+            "source_manifest_sha256": manifest_hash,
+            "source_output_hashes": manifest["outputs"],
+            "source_input_sha256": manifest["input_sha256"],
+            "source_allow_extrapolation": manifest["allow_extrapolation"],
+            "source_reference": SOURCE,
+            "workbook_reference": WORKBOOK,
+            "engineering_status": QA,
+            "units": "m3/s",
+            "source_row_number_basis": "CSV data records, one-based, header excluded",
+            "source_trace_key": ["catchment_id", "method"],
+            "rows": len(rows),
+            "status_counts": counts,
+            "outputs": {csv_path.name: sha256_file(csv_path)},
+        }
+        with (staged / "comparison_manifest.json").open("x", encoding="utf-8") as stream:
+            json.dump(metadata, stream, indent=2, allow_nan=False)
+            stream.write("\n")
     return counts

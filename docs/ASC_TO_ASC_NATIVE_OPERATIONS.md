@@ -51,6 +51,16 @@ mean-then-maximum workflow defaults to `asc_to_asc` and exposes
 `MEAN_VALUE_METHOD` wrapper setting provides the same choice without CLI
 arguments.
 
+The mean and median wrappers also accept `--statistic`, `--representative`,
+and `--critical-ranking`. These settings choose the calculated value, the
+original input used for provenance, and the value ranked across durations.
+For example, `--statistic median --representative upper_middle
+--critical-ranking representative` writes the arithmetic median and an
+upper-middle companion for each duration, then takes the maximum of the
+companion rasters. Explicit policies write to their own policy-named
+directories. They support row normalization and the same incomplete-bin
+controls as the legacy presets.
+
 ## Incomplete temporal-pattern bins
 
 The mean-then-maximum and median-then-maximum wrappers require the configured
@@ -212,8 +222,8 @@ CSV legend point directly to the original temporal-pattern rasters rather than
 the generated mean or median files. It reads each selected duration's source
 IDs alongside its value window and writes the final original-input IDs
 directly. A separate full-raster source rewrite is no longer required. The
-stored mean/median values and their precision still determine the maximum;
-this optimisation does not bypass the intermediate value rasters.
+maximum ranks the stored intermediate statistic or representative values
+using their written precision.
 
 The median wrapper optionally writes QGIS duration styles with `--style-source`
 (or `STYLE_SOURCE_RASTERS = True`). Source output must remain enabled. Each

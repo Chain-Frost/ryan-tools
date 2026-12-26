@@ -438,13 +438,15 @@ class ProcessorCollection:
 
         return grouped_df
 
-    def combine_1d_maximums(self, reset_categoricals: bool = True) -> DataFrame:
+    def combine_1d_maximums(self, reset_categoricals: bool = True, *, keep_discharge_source: bool = False) -> DataFrame:
         """Combine DataFrames where dataformat is 'Maximums' or 'ccA'.
         Drop the 'Time' column.
         Group data based on 'internalName' and 'Chan ID'.
 
         Args:
             reset_categoricals: Whether to normalize categorical ordering before grouping.
+            keep_discharge_source: Include the file and full path of the contributing Q maximum.
+                Other grouped hydraulic maxima can come from different files.
 
         Returns:
             DataFrame: Combined and grouped DataFrame.
@@ -463,7 +465,10 @@ class ProcessorCollection:
 
         # Identify EOF processors for merging
         eof_processors: list[BaseProcessor] = [p for p in self.processors if p.dataformat.lower() == "eof"]
-        eof_map: dict[str, DataFrame] = {p.name_parser.raw_run_code: p.df for p in eof_processors}
+        eof_map: dict[str, DataFrame] = {
+            p.name_parser.raw_run_code: self._with_discharge_source(p) if keep_discharge_source else p.df
+            for p in eof_processors
+        }
         merged_run_codes: set[str] = set()
 
         columns_to_drop: list[str] = [
@@ -477,7 +482,7 @@ class ProcessorCollection:
         ]
         dfs_to_concat: list[DataFrame] = []
         for processor in maximums_processors:
-            df: DataFrame = processor.df
+            df = self._with_discharge_source(processor) if keep_discharge_source else processor.df
             if df.empty:
                 continue
 
@@ -530,7 +535,7 @@ class ProcessorCollection:
             logger.error(f"Missing group keys {missing_keys} in Maximums/ccA data.")
             return DataFrame()
 
-        grouped_df: DataFrame = combined_df.groupby(by=group_keys, observed=True).agg(func="max").reset_index()
+        grouped_df = self._group_maximums(combined_df, group_keys, keep_discharge_source=keep_discharge_source)
         grouped_df = self._calculate_hw_d_ratio(df=grouped_df)
         p1_col: list[str] = [
             "trim_runcode",
@@ -576,6 +581,34 @@ class ProcessorCollection:
         )
         logger.debug("Grouped {} Maximums/ccA DataFrame with {} rows.", len(maximums_processors), len(grouped_df))
         return grouped_df
+
+    @staticmethod
+    def _with_discharge_source(processor: BaseProcessor) -> DataFrame:
+        frame = processor.df
+        if "Q" not in frame.columns:
+            return frame
+        has_discharge = frame["Q"].notna()
+        return frame.assign(
+            discharge_file=Series(processor.file_name, index=frame.index, dtype="string").where(has_discharge),
+            discharge_path=Series(str(processor.resolved_file_path), index=frame.index, dtype="string").where(
+                has_discharge
+            ),
+        )
+
+    @staticmethod
+    def _group_maximums(combined: DataFrame, keys: list[str], *, keep_discharge_source: bool) -> DataFrame:
+        groups = combined.groupby(by=keys, observed=True)
+        if not keep_discharge_source or "discharge_path" not in combined.columns:
+            return groups.agg(func="max").reset_index()
+
+        source_columns = ["discharge_path", "discharge_file"]
+        values = [column for column in combined.columns if column not in keys and column not in source_columns]
+        maxima = groups[values].agg(func="max").reset_index()
+        has_source = combined["discharge_path"].notna()
+        at_maximum = combined["Q"].eq(groups["Q"].transform("max"))
+        sources = combined.loc[has_source & at_maximum, [*keys, *source_columns]]
+        chosen = sources.sort_values(source_columns, kind="stable").drop_duplicates(keys)
+        return maxima.merge(chosen, on=keys, how="left", validate="one_to_one")
 
     @staticmethod
     def _channel_match_key(value: object) -> str | None:

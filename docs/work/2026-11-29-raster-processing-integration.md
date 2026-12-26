@@ -5,8 +5,8 @@
 | Status | Implementation candidate; acceptance pending |
 | Owner | WP-A / integration coordinator |
 | Created | 2026-11-29 |
-| Updated | 2026-12-21 |
-| Next review | 2027-01-04 |
+| Updated | 2026-12-26 |
+| Next review | 2027-01-09 |
 | Baseline | main `500feb7eca4389b3a32cbfda1cf90a1029b70a5c` |
 | Integration branch | `integration/raster-processing-wp-a` |
 
@@ -26,6 +26,28 @@ Historical evidence: #325 143 focused tests, installed wheel, independent review
 The execution container could not resolve github.com for git access. The authenticated GitHub connector was used to create commits and advance the integration branch; no main merge or release is authorised. A standalone south-up COG fixture check using available Rasterio is not integrated numerical acceptance.
 
 ## Integrated CI progress
+
+### RT27-C reconciliation
+
+The reconciliation for [integration PR #356](https://github.com/Chain-Frost/ryan-tools/pull/356) retains
+prior head `3606dd6ad6551e6cf374a480f618e883106b86ef` and main
+`3f8f574519539f2ef0739888219de112d50d8abe` as parents. It combines main's explicit
+statistic, representative and duration-ranking policies with bounded windows, optional
+row normalization, incomplete-bin controls and the original-run maximum preset. When
+ranking by representative, the maximum uses the companion raster values and still
+resolves source IDs through the statistic's source raster to the original TP grids.
+The new cross-feature regression compares both intermediate rasters and the final
+values, masks, source IDs and legend counts on asymmetric mixed-orientation inputs.
+
+Linux Python 3.13 with Rasterio 1.5.2 and OSGeo GDAL 3.10.3 passed 428 focused
+tests. The no-bump wheel passed the copied mean, median and original-run
+maximum wrappers on synthetic GeoTIFFs, with read-only dry runs and unchanged
+input hashes. Ruff and the repository's strict Pyright profile with pinned
+NumPy 2.3.5 passed for all 23 changed Python files.
+
+Track fresh exact-head Windows CI and installed-wheel evidence in #356. Keep the
+[Windows project replay assignment](https://github.com/Chain-Frost/ryan-tools/issues/333#issuecomment-7908231425)
+open for the original #333 and #343 datasets and the #207 incomplete population.
 
 At `b4ce18b0`, [run 46275523772](https://github.com/Chain-Frost/ryan-tools/actions/runs/46275523772) passed
 Ruff, whitespace, POSIX wrapper security and the Windows package/isolated-wheel lane. Strict Pyright reported nine

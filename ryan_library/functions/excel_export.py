@@ -38,12 +38,14 @@ class RawTableExport:
     """An explicitly named CSV or Parquet table in the same batch as report exports.
 
     The filename is preserved exactly and Parquet uses the batch compression.
-    CSV omits the index; Parquet preserves pandas' default index representation.
+    CSV omits the index. Set parquet_index=False for index-free Parquet,
+    or leave it unset for pandas' default representation.
     """
 
     file_name: str
     dataframe: pd.DataFrame
     format: Literal["parquet", "csv"]
+    parquet_index: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -59,12 +61,15 @@ class WorkbookOptions:
     Each callback runs once per workbook. Neither may publish outputs.
 
     Supply registry with include_data_dictionary=True to use project definitions.
-    These options require an Excel target for every report.
+    These options require an Excel target for every report by default. Set
+    allow_oversize_fallback to retain standard Parquet and CSV fallback for
+    oversized workbooks. Workbook callbacks run only for Excel targets.
     """
 
     registry: ColumnMetadataRegistry | None = None
     customise: Callable[[Workbook], None] | None = None
     verify: Callable[[Path], None] | None = None
+    allow_oversize_fallback: bool = False
 
 
 @dataclass(frozen=True)
@@ -174,6 +179,9 @@ class ExcelExporter:
     DEFAULT_NARROW_WIDTH: float = 8.43  # ~64px (Excel default width)
     DEFAULT_NARROW_COLUMNS: tuple[str, ...] = ("file", "rel_directory", "rel_path", "directory_path", "path")
 
+    def __init__(self) -> None:
+        self.published_paths: tuple[Path, ...] = ()
+
     def export_dataframes(
         self,
         export_dict: dict[str, ExportContent],
@@ -186,6 +194,7 @@ class ExcelExporter:
         parquet_compression: ParquetCompression = "gzip",
         include_data_dictionary: bool = False,
         data_dictionary_metadata: Mapping[str, str] | None = None,
+        literal_text: bool = False,
         workbook_options: WorkbookOptions | None = None,
         raw_exports: Sequence[RawTableExport] = (),
     ) -> None:
@@ -233,10 +242,13 @@ class ExcelExporter:
             include_data_dictionary (bool, optional):
                 Add a ``data-dictionary`` worksheet describing every exported Excel
                 column. Parquet-only exports are unchanged. Defaults to ``False``.
+            literal_text (bool, optional):
+                Store formula-like and error-like strings as text in any Excel
+                outputs, including headers and metadata. Allows Parquet and fallback.
             workbook_options (WorkbookOptions | None, optional):
                 Request literal text, staged Excel publication and optional
-                customisation and verification. Incompatible with Parquet-only
-                output and automatic oversize fallback. Omit for legacy behaviour.
+                customisation and verification. Requires Excel or both mode.
+                Enable allow_oversize_fallback to retain standard fallback.
             data_dictionary_metadata (Mapping[str, str] | None, optional):
                 Additional metadata rows to place before the column definitions.
             raw_exports (Sequence[RawTableExport], optional):
@@ -262,6 +274,7 @@ class ExcelExporter:
             }
             ExcelExporter().export_dataframes(export_dict, output_directory=Path("exports"))
         """
+        self.published_paths = ()
         targets = self._plan_exports(
             export_dict,
             output_directory,
@@ -272,7 +285,14 @@ class ExcelExporter:
             raw_exports,
         )
         if workbook_options is not None:
-            if not export_dict or sum(target.kind == "excel" for target in targets) != len(export_dict):
+            if (
+                not export_dict
+                or export_mode.lower() == "parquet"
+                or (
+                    not workbook_options.allow_oversize_fallback
+                    and sum(target.kind == "excel" for target in targets) != len(export_dict)
+                )
+            ):
                 msg = "Workbook options require an Excel workbook for every report"
                 raise ValueError(msg)
             if workbook_options.registry is not None and not include_data_dictionary:
@@ -302,6 +322,7 @@ class ExcelExporter:
                         parquet_compression,
                         include_data_dictionary,
                         data_dictionary_metadata,
+                        literal_text=literal_text,
                         workbook_options=workbook_options,
                     )
                     if not _same_report_identity(temporary, identity) or not temporary.stat().st_size:
@@ -329,6 +350,8 @@ class ExcelExporter:
                 exc.add_note(detail)
                 logger.error("{}", detail)
             raise
+        finally:
+            self.published_paths = tuple(path.absolute() for path in published)
         if len(published) == 1:
             logger.success("Exported report to {}", published[0])
         elif published:
@@ -368,7 +391,7 @@ class ExcelExporter:
                     raw.format,
                     [raw.dataframe],
                     [],
-                    parquet_index=None,
+                    parquet_index=raw.parquet_index,
                 )
             )
         for key, content in export_dict.items():
@@ -460,6 +483,7 @@ class ExcelExporter:
         include_data_dictionary: bool,
         metadata: Mapping[str, str] | None,
         *,
+        literal_text: bool = False,
         workbook_options: WorkbookOptions | None = None,
     ) -> None:
         logger.debug("Staging {} report for {}", target.kind, target.path)
@@ -494,7 +518,7 @@ class ExcelExporter:
             for frame, sheet in zip(frames, sheets, strict=True):
                 frame.to_excel(excel_writer=writer, sheet_name=sheet, merge_cells=False, index=False)  # pyright: ignore[reportUnknownMemberType]
                 worksheet: Worksheet = writer.sheets[sheet]
-                if workbook_options is not None:
+                if literal_text or workbook_options is not None:
                     # pandas has already assigned cell types. Change only strings
                     # inferred as formulae or errors, including header labels.
                     for row in worksheet.iter_rows():
@@ -573,6 +597,7 @@ class ExcelExporter:
         parquet_compression: ParquetCompression = "gzip",
         include_data_dictionary: bool = False,
         data_dictionary_metadata: Mapping[str, str] | None = None,
+        literal_text: bool = False,
         workbook_options: WorkbookOptions | None = None,
     ) -> None:
         """Export a single DataFrame to an Excel file with a single sheet and optional column widths.
@@ -603,10 +628,13 @@ class ExcelExporter:
                 ``"gzip"``.
             include_data_dictionary (bool, optional):
                 Add a ``data-dictionary`` worksheet to Excel output.
+            literal_text (bool, optional):
+                Store formula-like and error-like strings as text in any Excel
+                outputs, including headers and metadata. Allows Parquet and fallback.
             workbook_options (WorkbookOptions | None, optional):
                 Request literal text, staged Excel publication and optional
-                customisation and verification. Incompatible with Parquet-only
-                output and automatic oversize fallback. Omit for legacy behaviour.
+                customisation and verification. Requires Excel or both mode.
+                Enable allow_oversize_fallback to retain standard fallback.
             data_dictionary_metadata (Mapping[str, str] | None, optional):
                 Additional metadata rows for the data dictionary.
         """
@@ -627,6 +655,7 @@ class ExcelExporter:
             parquet_compression=parquet_compression,
             include_data_dictionary=include_data_dictionary,
             data_dictionary_metadata=data_dictionary_metadata,
+            literal_text=literal_text,
             workbook_options=workbook_options,
         )
 

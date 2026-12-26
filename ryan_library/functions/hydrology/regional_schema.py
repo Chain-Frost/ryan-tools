@@ -65,3 +65,9 @@ COMPARISON_FIELDS: tuple[str, ...] = (
     "source_flow_csv_sha256",
     "input_sha256",
 )
+
+
+def geometry_hold_evidence(*sources: str) -> str | None:
+    """Recognize legacy geometry hold text and retain the original evidence."""
+    evidence = " | ".join(sources)
+    return evidence if "engineering hold" in evidence.casefold().replace("_", " ") else None

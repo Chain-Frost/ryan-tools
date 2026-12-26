@@ -1,4 +1,4 @@
-"""Extract ranked median peak-flow records from RORB .out files.
+"""Extract per-duration peak statistics and optional representative events from RORB .out files.
 
 Run this repository-only script in its own folder to scan *.out files
 recursively beneath that folder. It writes processed_output.csv beside
@@ -16,10 +16,13 @@ import argparse
 import re
 import sys
 from codecs import BOM_UTF8
+from dataclasses import dataclass
 from enum import StrEnum
 from functools import reduce
 from importlib.util import find_spec
+from math import isfinite
 from pathlib import Path
+from statistics import fmean, median, median_high, median_low
 from typing import Literal
 
 import pandas as pd
@@ -31,6 +34,38 @@ class MIDDLE(StrEnum):
     LOWER_MIDDLE = "lower_middle"
     UPPER_MIDDLE = "upper_middle"
 
+
+class STAT(StrEnum):
+    MEAN = "mean"
+    MEDIAN = "median"
+    MEDIAN_LOWER = "median_lower"
+    MEDIAN_UPPER = "median_upper"
+
+
+class REP(StrEnum):
+    NONE = "none"
+    NEAREST_LOWER = "nearest_lower"
+    NEAREST_UPPER = "nearest_upper"
+    AT_OR_BELOW = "at_or_below"
+    AT_OR_ABOVE = "at_or_above"
+    LOWER_MIDDLE = "lower_middle"
+    UPPER_MIDDLE = "upper_middle"
+
+
+class RANK(StrEnum):
+    STATISTIC = "statistic"
+    REPRESENTATIVE = "representative"
+
+
+# None keeps the legacy preset. Set e.g. STAT.MEAN or "mean", REP.AT_OR_ABOVE or
+# "at_or_above", RANK.STATISTIC or "statistic". Use "none" for no selected run.
+# Explicit options add calculated, observed, TPat and critical-duration fields per site.
+# Calculate one peak across the TPs for each duration (e.g. "median" averages the middle pair).
+STATISTIC: STAT | str | None = None
+# Choose an actual run for its peak and associated results. "none" leaves event fields blank.
+REPRESENTATIVE: REP | str | None = None
+# Pick the duration with the largest calculated peak ("statistic") or adopted peak ("representative").
+CRITICAL_RANKING: RANK | str | None = None
 
 # Choose a real run so the peak and TPat stay together. For ten ascending peaks
 # use MIDDLE.LOWER_MIDDLE (fifth) or MIDDLE.UPPER_MIDDLE (sixth, original default).
@@ -161,8 +196,72 @@ def _build_median_frame(df: pd.DataFrame, peak_columns: list[str], median_rank: 
     return reduce(lambda left, right: left.merge(right, on=["Duration", "AEP"], how="outer"), median_data)
 
 
+@dataclass(frozen=True)
+class Selection:
+    """Keep the standalone script usable without Ryan Tools or PyRORB."""
+
+    statistic: STAT
+    representative: REP
+    ranking: RANK
+
+    def __post_init__(self) -> None:
+        if self.ranking == RANK.REPRESENTATIVE and self.representative == REP.NONE:
+            msg = "Ranking by representative requires an event. Use --critical-ranking statistic."
+            raise ValueError(msg)
+
+    def summarise(self, values: list[float]) -> tuple[float, int | None]:
+        """Use ascending, finite peaks. Keep source order among exact ties."""
+        measure = {STAT.MEAN: fmean, STAT.MEDIAN: median, STAT.MEDIAN_LOWER: median_low, STAT.MEDIAN_UPPER: median_high}
+        value = min(values[-1], max(values[0], float(measure[self.statistic](values))))
+        rule = self.representative
+        if rule == REP.NONE:
+            return value, None
+        if rule == REP.LOWER_MIDDLE:
+            return value, (len(values) - 1) // 2
+        if rule == REP.UPPER_MIDDLE:
+            return value, len(values) // 2
+        if rule == REP.AT_OR_ABOVE:
+            peak = min(x for x in values if x >= value)
+        elif rule == REP.AT_OR_BELOW:
+            peak = max(x for x in values if x <= value)
+        elif self.statistic == STAT.MEDIAN:
+            peak = median_low(values) if rule == REP.NEAREST_LOWER else median_high(values)
+        else:
+            peak = min(values, key=lambda x: (abs(x - value), -x if rule == REP.NEAREST_UPPER else x))
+        return value, values.index(peak)
+
+
+def _selection_frame(df: pd.DataFrame, peaks: list[str], selection: Selection) -> pd.DataFrame:
+    """Rank each site's durations within one file and printed frequency. Retain all tied maxima."""
+    records: list[dict[str, object]] = []
+    for _, group in df.groupby(["Duration", "AEP"]):
+        row: dict[str, object] = {
+            "Duration": group["Duration"].iloc[0],
+            "AEP": group["AEP"].iloc[0],
+            "Statistic": selection.statistic.value,
+            "Representative": selection.representative.value,
+            "Critical_Ranking": selection.ranking.value,
+        }
+        for peak in peaks:
+            ordered = group.loc[group[peak].map(isfinite)].sort_values(peak, kind="stable")
+            row[f"Count_{peak}"] = len(ordered)
+            row[f"Excluded_{peak}"] = len(group) - len(ordered)
+            value, index = selection.summarise(ordered[peak].tolist()) if len(ordered) else (None, None)
+            adopted = ordered[peak].iloc[index] if index is not None else None
+            row[f"Calculated_{peak}"] = value
+            row[f"Adopted_{peak}"] = adopted
+            row[f"TPat_{peak}"] = ordered["TPat"].iloc[index] if index is not None else None
+            row[f"Ranking_{peak}"] = value if selection.ranking == RANK.STATISTIC else adopted
+        records.append(row)
+    result = pd.DataFrame(records)
+    for peak in peaks:
+        metric = result[f"Ranking_{peak}"]
+        result[f"Critical_{peak}"] = metric.notna() & metric.eq(metric.groupby(result["AEP"]).transform("max"))
+    return result
+
+
 def _process_out_file(
-    file_path: Path, script_dir: Path, median_rank: MIDDLE = MIDDLE.UPPER_MIDDLE
+    file_path: Path, script_dir: Path, median_rank: MIDDLE = MIDDLE.UPPER_MIDDLE, selection: Selection | None = None
 ) -> pd.DataFrame | None:
     """Return one parsed RORB summary or None for a skipped file."""
     try:
@@ -193,7 +292,12 @@ def _process_out_file(
     if not peak_columns:
         return None
 
-    final_median_df = _build_median_frame(df, peak_columns, median_rank)
+    final_median_df = (
+        _build_median_frame(df, peak_columns, median_rank)
+        if selection is None
+        else _selection_frame(df, peak_columns, selection)
+    )
+    result_columns = [key for key in final_median_df.columns if key not in ("Duration", "AEP")]
     for key, value in parameters.items():
         final_median_df[key] = value
 
@@ -208,7 +312,6 @@ def _process_out_file(
         relative_path = "."
     final_median_df["Relative_Path"] = relative_path
 
-    median_columns = [col for col in final_median_df.columns if col.startswith("Median_")]
     parameter_columns = list(parameters.keys())
     r_columns = [col for col in final_median_df.columns if col.startswith("r")]
     final_columns_order = [
@@ -216,16 +319,30 @@ def _process_out_file(
         "Relative_Path",
         "Duration",
         "AEP",
-        *median_columns,
+        *result_columns,
         *parameter_columns,
         *r_columns,
     ]
     return final_median_df[final_columns_order]
 
 
-def main(median_rank: str = MEDIAN_RANK) -> None:
+def main(
+    median_rank: str = MEDIAN_RANK,
+    *,
+    statistic: str | None = STATISTIC,
+    representative: str | None = REPRESENTATIVE,
+    critical_ranking: str | None = CRITICAL_RANKING,
+) -> None:
     """Process files beside this script; do not mutate the caller's cwd."""
     rank = MIDDLE(median_rank.strip().lower())
+    selection = None
+    if statistic is not None or representative is not None or critical_ranking is not None:
+        preset = STAT.MEDIAN_LOWER if rank == MIDDLE.LOWER_MIDDLE else STAT.MEDIAN_UPPER
+        selection = Selection(
+            preset if statistic is None else STAT(statistic.strip().lower()),
+            REP(rank.value) if representative is None else REP(representative.strip().lower()),
+            RANK.STATISTIC if critical_ranking is None else RANK(critical_ranking.strip().lower()),
+        )
     script_dir = Path(__file__).absolute().parent
     out_files = list(script_dir.rglob("*.out"))
     if not out_files:
@@ -236,7 +353,7 @@ def main(median_rank: str = MEDIAN_RANK) -> None:
     processed_count = 0
     skipped_count = 0
     for file_path in out_files:
-        result = _process_out_file(file_path, script_dir, rank)
+        result = _process_out_file(file_path, script_dir, rank, selection)
         if result is None:
             skipped_count += 1
             continue
@@ -255,6 +372,10 @@ def main(median_rank: str = MEDIAN_RANK) -> None:
     print("\nProcessing Summary:")
     print(f"Total files processed: {processed_count}")
     print(f"Total files skipped: {skipped_count}")
+    if selection is not None:
+        print(f"{selection}. Finite peaks only. All tied critical durations are flagged per site, file and AEP or EY.")
+        print(f"Results have been saved to '{output_path}'.")
+        return
     middle, ordinal = ("upper", "sixth") if rank == MIDDLE.UPPER_MIDDLE else ("lower", "fifth")
     print(
         f"Each Median_Peak and its Median_TPat come from the {middle}-middle run after sorting that peak "
@@ -274,4 +395,31 @@ if __name__ == "__main__":
         default=MEDIAN_RANK,
         help=f"Choose the fifth (lower_middle) or sixth (upper_middle) of ten ascending peaks. Odd groups use the same middle run. Default {MEDIAN_RANK}.",
     )
-    main(parser.parse_args().median_rank)
+    parser.add_argument(
+        "--statistic",
+        choices=list(STAT),
+        type=str.lower,
+        default=STATISTIC,
+        help="Calculate a mean, midpoint median, or lower/upper middle peak for each duration.",
+    )
+    parser.add_argument(
+        "--representative",
+        choices=list(REP),
+        type=str.lower,
+        default=REPRESENTATIVE,
+        help="Nearest breaks equal distances down/up. At or below/above stays on that side. Middle selects a rank. none leaves TPat blank.",
+    )
+    parser.add_argument(
+        "--critical-ranking",
+        choices=list(RANK),
+        type=str.lower,
+        default=CRITICAL_RANKING,
+        help="Flag durations with the highest calculated statistic or representative peak per site.",
+    )
+    args = parser.parse_args()
+    main(
+        args.median_rank,
+        statistic=args.statistic,
+        representative=args.representative,
+        critical_ranking=args.critical_ranking,
+    )

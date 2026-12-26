@@ -280,8 +280,8 @@ def geometry_holds(path: Path) -> dict[str, str]:
             msg = "Missing or duplicate catchment ID"
             raise ValueError(msg)
         seen.add(cid.casefold())
-        evidence = row["geometry_source"] + " | " + row["slope_source"]
-        if "ENGINEERING HOLD" in evidence:
+        evidence = regional_schema.geometry_hold_evidence(row["geometry_source"], row["slope_source"])
+        if evidence is not None:
             if any(row[key].strip() for key in INPUT_FIELDS - {"catchment_id", "geometry_source", "slope_source"}):
                 msg = f"Held geometry enriched: {cid}"
                 raise ValueError(msg)

@@ -94,4 +94,4 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify installed reader provenance, compatibility and representative 6.45/6.52 files
-        run: python -m pytest -q -rs --noconftest tests/functions/RORB/test_reader_compatibility.py tests/functions/RORB/test_original_645_readers.py tests/functions/RORB/test_original_652_readers.py
+        run: python -m pytest -q -rs tests/functions/RORB/test_reader_compatibility.py tests/functions/RORB/test_original_645_readers.py tests/functions/RORB/test_original_652_readers.py

@@ -11,7 +11,6 @@ __lazy_modules__: list[str] = ["pandas"]
 
 import concurrent.futures as cf
 import json
-from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Literal
@@ -22,19 +21,22 @@ from pandas import DataFrame
 
 from ryan_library.functions.dashboard_workflow import await_future_with_dashboard_refresh
 from ryan_library.functions.excel_export import ExcelExporter
-from ryan_library.functions.live_dashboard import LiveWorkflowDashboard, WorkflowColumn, WorkflowStatus
+from ryan_library.functions.live_dashboard import LiveWorkflowDashboard
 from ryan_library.functions.loguru_helpers import LogQueue, setup_logger, worker_initializer
 from ryan_library.functions.tuflow.po_timeseries_checks import (
-    MALFORMED_INPUT_STATUSES,
     PeakCheckConfig,
     PeakCheckResult,
     add_missing_po_locations,
     analyze_peak_csv,
     collect_po_csv_files,
-    describe_invalid_input,
     flatten_peak_results,
     order_dataframe_columns,
 )
+
+from ...functions.tuflow.tuflow_common import CombinationRun, FileBatchProgress
+from ._timeseries_outcomes import QA_DASHBOARD_COLUMNS as _QA_DASHBOARD_COLUMNS
+from ._timeseries_outcomes import file_detail
+from ._timeseries_outcomes import file_outcome as _file_outcome
 
 
 class _PeakWorkerError(RuntimeError):
@@ -61,30 +63,6 @@ def _analyze_peak_worker(path_str: str, config: PeakCheckConfig) -> list[dict[st
         raise _PeakWorkerError(path_str, f"{type(exc).__name__}: {exc}") from exc
 
 
-_NO_DATA_STATUSES: frozenset[str] = frozenset({"NO_DATA"})
-
-
-_QA_DASHBOARD_COLUMNS: tuple[WorkflowColumn, ...] = (
-    WorkflowColumn(header="#", source="index", justify="right", no_wrap=True),
-    WorkflowColumn(header="State", source="status", no_wrap=True),
-    WorkflowColumn(header="Duration", source="duration", no_wrap=True),
-    WorkflowColumn(header="CSV file", source="label", no_wrap=True, overflow="ellipsis"),
-    WorkflowColumn(header="Detail", source="detail", no_wrap=True, overflow="ellipsis"),
-)
-
-
-def _file_detail(*, rows: list[dict[str, object]], file_path: Path, status: WorkflowStatus) -> str:
-    """Format file-level dashboard detail and log the full path on failure."""
-    if status == "FAIL":
-        reason = describe_invalid_input(rows)
-        if any(row.get("status") == "MISSING_LOCATION" for row in rows):
-            logger.error("Incomplete PO coverage {}: {}", file_path, reason)
-        else:
-            logger.error("Malformed CSV input {}: {}", file_path, reason)
-        return f"Invalid: {reason}"
-    return f"{len(rows)} diagnostic/result row(s)"
-
-
 def _append_failure_record(
     *,
     record_path: Path | None,
@@ -107,20 +85,6 @@ def _append_failure_record(
     return record_path
 
 
-def _file_outcome(rows: list[dict[str, object]]) -> WorkflowStatus:
-    """Separate parser failures from successful QA findings and valid empty inputs."""
-    if not rows:
-        return "SKIP"
-    if any(row.get("input_health") == "INVALID" for row in rows):
-        return "FAIL"
-    statuses = {str(row.get("status", "")) for row in rows}
-    if statuses & MALFORMED_INPUT_STATUSES:
-        return "FAIL"
-    if statuses <= _NO_DATA_STATUSES:
-        return "SKIP"
-    return "OK"
-
-
 def _process_files(
     *,
     files: Sequence[Path],
@@ -132,10 +96,10 @@ def _process_files(
     live_refresh_per_second: float,
     record_failure: Callable[[Path, str, int | None], None],
     required_po_locations: Sequence[str],
-) -> tuple[list[dict[str, object]], Counter[WorkflowStatus]]:
+    progress: FileBatchProgress,
+) -> list[dict[str, object]]:
     """Collect ordered results and persist failures in the coordinator."""
     all_rows: list[dict[str, object]] = []
-    status_counts: Counter[WorkflowStatus] = Counter()
     # Keep ProcessPoolExecutor.map's ordered/chunked output contract,
     # but wait on its blocking iterator in one helper thread so this
     # coordinator can refresh Rich while a slow CSV is still running.
@@ -168,6 +132,7 @@ def _process_files(
             except _PeakWorkerError as exc:
                 failed_path = Path(exc.path)
                 failed_index = next((i for i, path in enumerate(files, 1) if path == failed_path), None)
+                progress.observe("FAIL")
                 record_failure(failed_path, exc.reason, failed_index)
                 if failed_index is not None:
                     dashboard.mark_finished(index=failed_index, status="FAIL", detail=exc.reason)
@@ -179,13 +144,13 @@ def _process_files(
                 case_sensitive=config.location_case_sensitive,
             )
             status = _file_outcome(rows)
-            status_counts[status] += 1
-            detail = _file_detail(rows=rows, file_path=files[index - 1], status=status)
+            progress.observe(status)
+            detail = file_detail(rows=rows, file_path=files[index - 1], status=status)
             if status == "FAIL":
                 record_failure(files[index - 1], detail, index)
             dashboard.mark_finished(index=index, status=status, detail=detail)
             all_rows.extend(rows)
-    return all_rows, status_counts
+    return all_rows
 
 
 def _failure_summary(detail: str, failure_record: Path | None) -> str:
@@ -202,7 +167,7 @@ def _log_workflow_failure(failure_record: Path | None) -> None:
         logger.exception("PO peak-check workflow failed. Full failure record: {}", failure_record)
 
 
-def main_processing(
+def check_po_timeseries_peaks(  # noqa: C901 - dashboard handles each terminal outcome
     *,
     paths_to_process: Sequence[Path],
     csv_glob: str = "**/*_PO.csv",
@@ -223,6 +188,8 @@ def main_processing(
     use_live_dashboard: bool = True,
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
+    dry_run: bool = False,
+    run_details: CombinationRun | None = None,
 ) -> bool:
     """Run peak checks for PO timeseries CSV files and export a summary.
 
@@ -265,10 +232,23 @@ def main_processing(
         columns=_QA_DASHBOARD_COLUMNS,
         clear_before_exit=True,
     )
+
+    def discover() -> list[Path]:
+        files: list[Path] = collect_po_csv_files(paths_to_process=paths_to_process, csv_glob=csv_glob)
+        return files
+
+    if dry_run:
+        files = discover()
+        if run_details is not None:
+            run_details.discovered = len(files)
+        return not required_po_locations or bool(files)
+
     failure_record: Path | None = None
 
     def record_failure(file_path: Path, reason: str, index: int | None) -> None:
         nonlocal failure_record
+        if run_details is not None:
+            run_details.progress.failed_inputs.append((file_path, reason))
         first_failure = failure_record is None
         failure_record = _append_failure_record(
             record_path=failure_record,
@@ -283,12 +263,14 @@ def main_processing(
 
     with setup_logger(
         console_log_level=console_log_level,
-        console_in_parent=use_live_dashboard and dashboard.console.is_terminal,
+        console_in_parent=run_details is not None or (use_live_dashboard and dashboard.console.is_terminal),
     ) as log_queue:
         with dashboard, log_queue.drain_console_on_exit():
             try:
                 dashboard.set_phase("Discovering")
-                files: list[Path] = collect_po_csv_files(paths_to_process=paths_to_process, csv_glob=csv_glob)
+                files = discover()
+                if run_details is not None:
+                    run_details.discovered = len(files)
                 dashboard.set_tasks(labels=[file.name for file in files], files=files)
                 if not files:
                     detail = (
@@ -302,7 +284,10 @@ def main_processing(
 
                 logger.info("Processing {} PO CSV file(s) for peak checks.", len(files))
                 dashboard.set_phase("Processing")
-                all_rows, status_counts = _process_files(
+                progress = run_details.progress if run_details is not None else FileBatchProgress()
+                progress.reset(len(files))
+                all_rows = _process_files(
+                    progress=progress,
                     files=files,
                     config=config,
                     max_workers=max_workers,
@@ -350,34 +335,40 @@ def main_processing(
                 out_df: DataFrame = order_dataframe_columns(df=out_df, first_cols=first_cols)
 
                 dashboard.set_phase("Exporting")
-                ExcelExporter().save_to_excel(
-                    data_frame=out_df,
-                    file_name_prefix="peaks_summary",
-                    sheet_name="Summary",
-                    output_directory=output_dir,
-                    export_mode=export_mode,
-                    parquet_compression="gzip",
-                    include_data_dictionary=True,
-                    data_dictionary_metadata={"Workflow": "Timeseries peak checks"},
-                )
+                exporter = ExcelExporter()
+                try:
+                    exporter.save_to_excel(
+                        data_frame=out_df,
+                        file_name_prefix="peaks_summary",
+                        sheet_name="Summary",
+                        output_directory=output_dir,
+                        export_mode=export_mode,
+                        parquet_compression="gzip",
+                        literal_text=True,
+                        include_data_dictionary=True,
+                        data_dictionary_metadata={"Workflow": "Timeseries peak checks"},
+                    )
+                finally:
+                    if run_details is not None:
+                        run_details.outputs = exporter.published_paths
                 logger.info("Peak summary export complete.")
 
-                if status_counts["FAIL"]:
+                if progress.failed:
                     logger.error(
                         "{} input file(s) failed validation; diagnostic rows were retained in the report. "
                         "Full failure record: {}",
-                        status_counts["FAIL"],
+                        progress.failed,
                         failure_record,
                     )
                     dashboard.finish(
                         outcome="FAILED",
                         detail=(
-                            f"{status_counts['FAIL']} failed file(s); partial report exported; "
+                            f"{progress.failed} failed file(s); partial report exported; "
                             f"full failure record: {failure_record}"
                         ),
                     )
                     return False
-                if not status_counts["OK"]:
+                if not progress.succeeded:
                     dashboard.finish(outcome="SKIPPED", detail="diagnostic-only report exported")
                     return True
 
@@ -395,3 +386,7 @@ def main_processing(
                 _log_workflow_failure(failure_record)
                 dashboard.finish(outcome="FAILED", detail=detail)
                 raise
+
+
+# Preserve imports in existing project scripts.
+main_processing = check_po_timeseries_peaks

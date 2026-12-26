@@ -1,7 +1,6 @@
 """Export optional storm and project checks without changing existing model reports."""
 
 from collections.abc import Mapping, Sequence
-from importlib import import_module
 from itertools import chain
 from math import isclose
 from pathlib import Path
@@ -14,8 +13,17 @@ from .dependency_revisions import RevisionReview as DependencyReview
 from .excel_export import ExcelExporter, WorkbookOptions
 from .project_criteria import Assessment
 from .result_revisions import RevisionReview as ResultReview
+from .workbook_verification import read_saved_workbook, verify_saved_rows
 
 _FIELDS = {
+    "frequent_run": "Run with the larger AEP in an adjacent pair.",
+    "rare_run": "Run with the smaller AEP in an adjacent pair.",
+    "frequent_aep_pct": "More frequent annual exceedance probability in percent.",
+    "rare_aep_pct": "Rarer annual exceedance probability in percent.",
+    "frequent_peak": "AbsMax for the more frequent run, in result units.",
+    "rare_peak": "AbsMax for the rarer run, in result units.",
+    "peak_change": "Rarer minus more frequent AbsMax, in result units.",
+    "event_order": "Increase, exact tie or reversal. Investigate reversals before adoption.",
     "exit_code": "Exit status recorded for the selected launch.",
     "expected_sha256": "SHA-256 from the independent production receipt.",
     "plan_ref": "Approved plan identifier covering model revision, run IDs and scope.",
@@ -58,6 +66,20 @@ _FIELDS = {
     "transition": "Sampled validity code. Blank means NoData.",
     "mask_file": "Binary extent raster.",
     "polygon_file": "Corresponding extent polygon dataset.",
+    "base_terrain": "Base terrain grid with elevations in metres.",
+    "revised_terrain": "Revised terrain grid with elevations in metres.",
+    "base_depth": "Base raw depth grid in metres.",
+    "revised_depth": "Revised raw depth grid in metres.",
+    "horizontal_crs": "Common projected coordinate system.",
+    "vertical_datum": "Shared terrain datum declared by the datasets.",
+    "cell_area_m2": "Projected area of one cell in square metres.",
+    "terrain_change": "Cut, unchanged, fill or the available terrain coverage.",
+    "base_state": "Base depth state at the stated cutoff.",
+    "revised_state": "Revised depth state at the stated cutoff.",
+    "extent_change": "Paired raw depth transition. Either depth missing gives unknown.",
+    "cell_count": "Number of cells in the observed class combination.",
+    "area_m2": "Projected area of this class combination in square metres.",
+    "signed_volume_m3": "Revised minus base elevation times cell area, summed over paired cells. Negative is cut.",
     "cutoff_m": "Inclusive depth threshold in metres.",
     "sieved": "Whether the reviewer specified a filtered mask.",
     "raw_cells": "Valid cells meeting the depth threshold.",
@@ -199,17 +221,12 @@ def _matches(actual: object, expected: object) -> bool:
 
 
 def _verify(path: Path, tables: Mapping[str, DataFrame]) -> None:
-    book = import_module("openpyxl").load_workbook(path, read_only=True, data_only=False)
-    try:
+    with read_saved_workbook(path) as book:
         for name, frame in tables.items():
             records = chain([tuple(frame.columns)], frame.itertuples(index=False, name=None))
-            for saved, expected in zip(book[name].iter_rows(), records, strict=True):
-                for cell, value in zip(saved, expected, strict=True):
-                    if cell.data_type in ("e", "f") or not _matches(cell.value, value):
-                        msg = f"Workbook differs from source in {name}"
-                        raise ValueError(msg)
-    finally:
-        book.close()
+            verify_saved_rows(
+                book[name].iter_rows(), records, matches=_matches, mismatch=f"Workbook differs from source in {name}"
+            )
 
 
 def _format(book: Any) -> None:

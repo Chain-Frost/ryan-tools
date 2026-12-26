@@ -10,6 +10,36 @@
 
 The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
 
+## RT7-F dependency inventory · 2026-12-22
+
+Before comparing two revisions, inspect each project's layer IDs and shared files.
+This extends the read-only checks under [#169](https://github.com/Chain-Frost/ryan-tools/issues/169).
+The inventory is a Python API. The existing comparison CLI keeps its output contract.
+
+```python
+import json
+from dataclasses import asdict
+from pathlib import Path
+
+from ryan_library.functions.qgis_project_comparison import project_dependencies
+
+rows = project_dependencies(Path("Model.qgz"))
+print(json.dumps([asdict(row) for row in rows], indent=2))
+```
+
+Each row keeps its XML index even if the ID is missing or duplicated.
+A count of two can mean two different tables in the same GeoPackage.
+The count uses normalised paths, with optional drive mappings. It does not
+establish physical file identity. Keep local paths and layer labels private.
+
+Set `check_files=True` only for trusted projects. It checks existence once per
+recognised path and may access network shares. A null availability means no
+check was made, including services, unknown providers and unresolved GDAL or
+OGR sources. A positive result does not establish that a table still exists,
+that a provider loads or that the map renders. Use the scheduled GIS delivery
+checks and native QGIS for those questions. Layout attachments are a separate
+check in the [source audit](../../ryan-scripts/README.md#qgis-project-source-audit-read-only).
+
 ## Historical evidence (prior checkpoints)
 
 | Field | Value |

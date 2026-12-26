@@ -5,6 +5,7 @@ These tests verify the public API of the orchestrator module. The underlying
 the suite does not require real GDAL rasters.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -12,6 +13,7 @@ import pytest
 
 from ryan_library.orchestrators.gdal.gdal_flood_extent import (
     format_cutoff_value,
+    generate_flood_extents,
     main_processing,
     process_file,
 )
@@ -112,17 +114,12 @@ class TestMainProcessing:
 class TestIntegration:
     """Integration tests running against actual GDAL bindings and test files."""
 
-    def test_gdal_flood_extent_integration(self, tmp_path: Path) -> None:
+    def test_gdal_flood_extent_integration(self, tmp_path: Path, project_test_data: Callable[[str], Path]) -> None:
         """Run the full flood extent process on a real raster without mocks."""
         import shutil
 
-        # Use surface.flt and surface.hdr from the test data
-        test_data_dir = Path("tests/test_data/raster/conversion")
-        if not test_data_dir.exists():
-            pytest.skip("Raster test data not found.")
-
-        src_flt = test_data_dir / "surface.flt"
-        src_hdr = test_data_dir / "surface.hdr"
+        src_flt = project_test_data("raster/conversion/surface.flt")
+        src_hdr = project_test_data("raster/conversion/surface.hdr")
 
         # Copy to tmp_path to avoid modifying the test_data directory
         target_flt = tmp_path / "test_d_HR_Max.flt"
@@ -208,7 +205,7 @@ def test_flood_extent_rerun_settings_and_missing_mask(tmp_path: Path) -> None:
 
     # The old input timestamp is unchanged when an external validity mask appears.
     with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=False), rasterio.open(source, "r+") as dataset:
-        dataset.write_mask(np.where(depth > 0, 255, 0).astype("uint8"))
+        dataset.write_mask((depth > 0).astype("uint8") * 255)
     assert source.with_suffix(".tif.msk").exists()
     run(band=2)
     with rasterio.open(raster) as dataset:
@@ -238,3 +235,7 @@ def test_unknown_outputs_are_protected(tmp_path: Path) -> None:
     with pytest.raises(FileExistsError, match="overwrite"):
         process_file(source)
     assert previous.read_bytes() == b"prior mask"
+
+
+def test_copied_wrapper_entry_point_is_preserved() -> None:
+    assert main_processing is generate_flood_extents

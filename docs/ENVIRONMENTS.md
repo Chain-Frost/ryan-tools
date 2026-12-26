@@ -250,20 +250,24 @@ time before adopting a split. Pip caches store downloaded packages, not a ready-
 ### Hosted test and package boundaries
 
 For code changes, Ubuntu preflight compiles the library and runs the portable GIS bootstrap and PyTuflow
-wheel tests with pytest before Windows setup. These tests remain in Windows coverage as well.
+wheel tests with pytest before Windows setup. For installer, packaging, repository helper or main CI workflow
+changes, preflight also runs both installer suites, including the offline pip replacement exercise. The same
+additional checks run on main, manual dispatch and unavailable comparisons. A first PR attempt stops at
+the first failure. Reruns collect all failures in the selected preflight suite. Windows coverage stays unchanged.
 
 For each selected Python version, three Windows jobs start after preflight. Routing tests exercise real Git
 comparisons in parallel with the two hosted jobs. Reproduce routing with the helper profile and
-`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`. The command excludes the parent test-data hook.
+`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`. This command works in a source-only checkout.
 
 ```powershell
 python -m pytest -q tests/repo_scripts/test_ci_scope.py `
-  --confcutdir=tests/repo_scripts -rs `
+  -rs `
   --junitxml=ci-scope.xml
 ```
 
 Each hosted job checks out only the required submodules (`qgis-resources` and `tests/test_data`), installs the
-full hosted profile after GIS bootstrap and checks Windows MCP exports before the main tests. The TUFLOW job
+full hosted profile after GIS bootstrap and checks Windows MCP exports before the main tests. The hosted test
+command uses `--require-test-data` to check the fixture submodule before collection. The TUFLOW job
 runs the `tuflow` subdirectories of functions, processors, orchestrators and scripts plus `tests/culvert`.
 The general job runs all other hosted tests, including newly added directories, and checks MCP profiling.
 The TUFLOW job runs the additional pandas 2.3.3 checks after the default environment where supported.
@@ -273,7 +277,7 @@ routing or hosted matrices and requires MCP evidence.
 Reproduce both hosted selections together with `MPLBACKEND=Agg` after creating `test-results` using the following commands.
 
 ```powershell
-python -m pytest tests `
+python -m pytest tests --require-test-data `
   --ignore=tests/repo_scripts/test_ci_scope.py `
   --ignore=tests/functions/gdal `
   --ignore=tests/orchestrators/gdal `
@@ -316,7 +320,10 @@ application-specific GDAL workflow is supported. Historical independent-workflow
 
 [`tuflow-input-validation.yml`](../.github/workflows/tuflow-input-validation.yml) keeps its targeted PR paths and
 manual trigger. The full 161-TCF regression starts only after the public-API and incompatible-parser rejection
-checks pass. Each dependency profile has a distinct pip-cache hash; lightweight jobs cannot freeze the native GIS
+checks pass. The jobs import the checkout directly. They install the approved parser together with the
+Windows h5py requirements from project metadata. The native job also checks that GDAL and h5py import
+in the same process. Python CI exercises installed and editable Ryan Tools packages separately.
+Each dependency profile has a distinct pip-cache hash; lightweight jobs cannot freeze the native GIS
 profile's cache before its wheels are downloaded. Superseded PR runs are cancelled. All model reports remain
 available, with seven-day artifact retention; this exhaustive regression does not stop at the first finding.
 
@@ -361,8 +368,9 @@ specific workbook task needs it. For source-only automation, set `GIT_LFS_SKIP_S
 and restore the prior environment setting afterwards. Fetch a needed LFS asset explicitly, for example
 `git -C excel-resources lfs pull --include="*.xlsx"`; do not download every reference binary for routine CI.
 
-`tests/test_data` is required for the broad hosted suite. Tests do not automatically download unavailable proprietary
-data, and new committed fixtures should be synthetic unless sharing the source data is permitted.
+`tests/test_data` is required for the broad hosted suite. Fixture-dependent tests fail if their required inputs
+are missing. Source-only tests can use the normal pytest configuration with no submodules. Tests do not automatically
+download fixture data, and new committed fixtures should be synthetic unless sharing the source data is permitted.
 
 Never initialise, inspect or validate the `unsorted` submodule. Recursive submodule checkout is prohibited because it
 would include that excluded repository.
@@ -392,7 +400,9 @@ Python 3.11–3.15 is the supported runtime target; Python 3.14 remains preferre
 The routine hosted test matrix runs Python 3.11 for ordinary PRs, and Python 3.11 and 3.15 on changes to the main
 CI workflow and on every main push. Manual Python CI dispatch defaults to the endpoints; select `all_versions`
 to test all supported minor versions (3.11–3.15). Dependency-related PRs also run the focused Windows Python 3.15
-dependency workflow. The pandas 2.3.3 compatibility regression runs on the compatible older lanes, not on 3.15,
+dependency workflow. On ordinary PRs that touch PO measurement caching, its reader, shared publication or
+file identity, the Windows routing job also runs the focused PO cache suite on 3.15. The full endpoints
+already cover it on main and workflow changes. The pandas 2.3.3 compatibility regression runs on the compatible older lanes, not on 3.15,
 because that release has no 3.15 wheel. The required Hosted tests aggregate fails if any matrix lane or its MCP
 contracts fail. The release builder uses Python 3.15; publication controls are unchanged. Native application
 qualification remains separate.

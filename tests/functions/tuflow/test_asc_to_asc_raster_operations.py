@@ -15,6 +15,7 @@ import rasterio
 from rasterio.transform import from_origin
 from rasterio.windows import Window
 
+from ryan_library.functions import ensemble_settings as params
 from ryan_library.functions.tuflow import asc_to_asc_raster_operations as raster_operations
 from ryan_library.functions.tuflow.asc_to_asc_raster_operations import compute_stat, flatten_nested_source_provenance
 from ryan_library.functions.tuflow.asc_to_asc_runner import RasterOperationJob, run_python_raster_job
@@ -903,3 +904,85 @@ def test_companion_sidecar_directory_preserves_previous_outputs(tmp_path: Path, 
     assert (output.read_bytes(), companion.read_bytes()) == before
     assert not (tmp_path / "result_src_legend.csv").exists()
     assert not list(tmp_path.glob(".*.tmp.tif*"))
+
+
+@pytest.mark.parametrize("statistic", list(params.STAT))
+@pytest.mark.parametrize("representative", list(params.REP))
+@pytest.mark.parametrize("nodata_policy", ["zero", "exclude"])
+def test_independent_raster_choices_match_scalar_selection(
+    tmp_path: Path,
+    statistic: params.STAT,
+    representative: params.REP,
+    nodata_policy: raster_operations.NodataPolicy,
+) -> None:
+    # Columns exercise middle and distance ties, duplicate values, empty cells,
+    # and policy-dependent populations with both missing and genuine zeroes.
+    contributors = [
+        [0.0, 10.0, NODATA, NODATA, NODATA, 3.0],
+        [4.0, 10.0, 0.0, NODATA, 0.1, 3.0],
+        [8.0, 11.0, 0.0, NODATA, 0.1, 6.0],
+        [12.0, 11.0, 8.0, NODATA, 0.1, NODATA],
+    ]
+    inputs = [tmp_path / f"input_{index}.tif" for index in range(len(contributors))]
+    for path, values in zip(inputs, contributors, strict=True):
+        _write_raster(path, values, dtype="float64")
+    output = tmp_path / "statistic.tif"
+    representative_output = tmp_path / "representative.tif"
+    selection = params.Policy(statistic, representative, params.RANK.STATISTIC)
+    compute_stat(
+        "mean",
+        [str(path) for path in inputs],
+        str(output),
+        nodata_policy=nodata_policy,
+        write_source=True,
+        selection=selection,
+        representative_output_file=str(representative_output) if representative is not params.REP.NONE else None,
+    )
+    expected_statistics: list[float] = []
+    expected_representatives: list[float] = []
+    expected_source_ids: list[int] = []
+    for column in zip(*contributors, strict=True):
+        if all(value == NODATA for value in column):
+            expected_statistics.append(NODATA)
+            expected_representatives.append(NODATA)
+            expected_source_ids.append(0)
+            continue
+        eligible = [
+            (source_id, 0.0 if value == NODATA else value)
+            for source_id, value in enumerate(column, 1)
+            if value != NODATA or nodata_policy == "zero"
+        ]
+        summary = selection.summarise([value for _, value in eligible])
+        expected_statistics.append(summary.value)
+        expected_representatives.append(NODATA if summary.selected_value is None else summary.selected_value)
+        expected_source_ids.append(0 if summary.index is None else eligible[summary.index][0])
+
+    np.testing.assert_allclose(_read_raster(output)[0], expected_statistics, rtol=1e-14)
+    source_path, legend_path = raster_operations.source_output_paths(str(output))
+    if representative is params.REP.NONE:
+        assert not source_path.exists()
+        assert not legend_path.exists()
+        assert not representative_output.exists()
+    else:
+        np.testing.assert_array_equal(_read_raster(representative_output)[0], expected_representatives)
+        np.testing.assert_array_equal(_read_raster(source_path)[0], expected_source_ids)
+        assert legend_path.is_file()
+
+
+@pytest.mark.parametrize(("rule", "expected"), [(params.REP.NEAREST_LOWER, 0.1), (params.REP.NEAREST_UPPER, 0.2)])
+def test_explicit_raster_nearest_breaks_rounded_midpoint_ties_and_prefers_exact_value(
+    tmp_path: Path, rule: params.REP, expected: float
+) -> None:
+    inputs = [tmp_path / f"input_{position}.tif" for position in range(3)]
+    for path, values in zip(inputs, ([0.1, 0.1], [0.2, 0.2], [NODATA, 0.3]), strict=True):
+        _write_raster(path, values, dtype="float64")
+    representative_output = tmp_path / "representative.tif"
+    compute_stat(
+        "median",
+        [str(path) for path in inputs],
+        str(tmp_path / "median.tif"),
+        nodata_policy="exclude",
+        selection=params.Policy(params.STAT.MEDIAN, rule, params.RANK.REPRESENTATIVE),
+        representative_output_file=str(representative_output),
+    )
+    np.testing.assert_array_equal(_read_raster(representative_output)[0], [expected, 0.2])

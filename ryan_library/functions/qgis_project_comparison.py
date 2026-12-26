@@ -7,12 +7,20 @@ represent accessible local files; unknown providers remain explicitly unknown.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, TypeAlias
 from xml.etree import ElementTree as ET
 
-from .qgis_project import read_project_xml
+from .qgis_project import (
+    QgisDriveMappings,
+    local_source_path,
+    probe_local_file,
+    project_layer_sources,
+    read_project_xml,
+    validate_drive_mappings,
+)
 
 QgisProviderCategory: TypeAlias = Literal["file-capable", "service", "non-file", "unknown"]
 QgisLayerChangeKind: TypeAlias = Literal["added", "removed", "modified"]
@@ -141,3 +149,63 @@ def compare_qgis_projects(original_project: Path, updated_project: Path) -> Qgis
         updated_crs=updated_crs,
         layer_changes=tuple(changes),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class QgisDependency:
+    """One XML layer occurrence. Unresolved and non-file sources have no local path."""
+
+    index: int
+    layer_id: str
+    name: str
+    provider: str
+    category: QgisProviderCategory
+    id_issue: str | None
+    local_path: str | None
+    reference_count: int | None
+    available: bool | None
+
+
+def project_dependencies(
+    project: Path, *, check_files: bool = False, drive_mappings: QgisDriveMappings = ()
+) -> list[QgisDependency]:
+    """Inventory sources without opening datasets or emitting service connection strings.
+
+    Keep missing and repeated IDs so users can diagnose an unsafe comparison.
+    Count references to the same lexical file, including separate GeoPackage tables.
+    Optional existence checks can access mapped drives or network shares.
+    """
+    validate_drive_mappings(drive_mappings)
+    layers = project_layer_sources(project)
+    ids = Counter(layer.layer_id for layer in layers)
+    paths: dict[int, Path] = {}
+    for layer in layers:
+        if _provider_category(layer.provider) != "file-capable":
+            continue
+        path = local_source_path(project, layer.uri, provider=layer.provider, drive_mappings=drive_mappings)
+        if path is not None:
+            paths[layer.index] = path
+    counts = Counter(paths.values())
+    available = {path: probe_local_file(path)[0] for path in counts} if check_files else {}
+    rows: list[QgisDependency] = []
+    for layer in layers:
+        source = paths.get(layer.index)
+        issue = None
+        if not layer.layer_id.strip():
+            issue = "Missing ID"
+        elif ids[layer.layer_id] > 1:
+            issue = "Duplicate ID"
+        rows.append(
+            QgisDependency(
+                index=layer.index,
+                layer_id=layer.layer_id,
+                name=layer.name,
+                provider=layer.provider,
+                category=_provider_category(layer.provider),
+                id_issue=issue,
+                local_path=str(source) if source else None,
+                reference_count=counts[source] if source else None,
+                available=available.get(source) if source else None,
+            )
+        )
+    return rows

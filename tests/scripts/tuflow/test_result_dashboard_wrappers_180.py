@@ -20,12 +20,12 @@ from ryan_library.orchestrators.tuflow import tuflow_culverts_mean
 
 ROOT = Path(__file__).absolute().parents[3] / "ryan-scripts" / "TUFLOW-python"
 WRAPPERS = (
-    ("culvert_results/combine_culvert_maximums.py", "main_processing", "merge"),
-    ("culvert_results/combine_culvert_timeseries.py", "main_processing", "merge"),
+    ("culvert_results/combine_culvert_maximums.py", "combine_culvert_maximums", "merge"),
+    ("culvert_results/combine_culvert_timeseries.py", "combine_culvert_timeseries", "merge"),
     ("culvert_results/create_mean_culvert_peak_report.py", "run_culvert_mean_report", "mean"),
     ("culvert_results/create_median_culvert_peak_report.py", "run_culvert_median_report", "mean"),
-    ("po_and_timeseries/combine_po_results.py", "main_processing", "po"),
-    ("po_and_timeseries/combine_pomm_results.py", "main_processing", "po"),
+    ("po_and_timeseries/combine_po_results.py", "combine_po_results", "po"),
+    ("po_and_timeseries/combine_pomm_results.py", "combine_pomm_results", "po"),
 )
 
 
@@ -238,8 +238,8 @@ def test_result_wrapper_configuration_error_does_not_change_directory(
 @pytest.mark.parametrize(
     ("path", "entry", "paths_key"),
     [
-        ("po_and_timeseries/check_po_timeseries_peaks.py", "main_processing", "paths_to_process"),
-        ("po_and_timeseries/check_timeseries_stability.py", "main_processing", "paths_to_process"),
+        ("po_and_timeseries/check_po_timeseries_peaks.py", "check_po_timeseries_peaks", "paths_to_process"),
+        ("po_and_timeseries/check_timeseries_stability.py", "check_timeseries_stability", "paths_to_process"),
         ("po_and_timeseries/calculate_po_closure_durations.py", "run_closure_durations", "paths"),
     ],
 )
@@ -274,7 +274,7 @@ def test_log_summary_expands_home_for_working_directory_and_log(
     change_directory = Mock(return_value=True)
     worker = Mock(return_value=True)
     monkeypatch.setattr(module, "change_working_directory", change_directory)
-    monkeypatch.setattr(module, "main_processing", worker)
+    monkeypatch.setattr(module, "create_log_summary_report", worker)
     main = cast("Callable[..., int]", module.main)
     assert main(working_directory=Path("~/job"), log_file=Path("~/detail.log")) == 0
     change_directory.assert_called_once_with(target_dir=tmp_path / "job")

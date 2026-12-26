@@ -1,16 +1,14 @@
 """Typed design criteria for culvert candidate assessment."""
 
 from dataclasses import dataclass
-from math import isfinite
+
+from ...functions.numeric_validation import finite_float
 
 
 def _optional_limit(value: float | None, name: str, *, nonnegative: bool = False) -> float | None:
     if value is None:
         return None
-    result = float(value)
-    if not isfinite(result):
-        msg = f"{name} must be finite when supplied."
-        raise ValueError(msg)
+    result = finite_float(value, name, requirement="finite when supplied")
     if nonnegative and result < 0.0:
         msg = f"{name} must be nonnegative when supplied."
         raise ValueError(msg)

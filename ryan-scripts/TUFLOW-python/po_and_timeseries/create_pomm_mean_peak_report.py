@@ -13,21 +13,48 @@ Outputs:
 Examples:
     python create_pomm_mean_peak_report.py --critical-ranking statistic --mean-representative at_or_above --no-pause
     python create_pomm_mean_peak_report.py --working-directory E:\TUFLOW\Results --locations PO_01 PO_02
+
+The script name describes the default. To override it, try
+``--statistic median --representative nearest_lower --critical-ranking statistic``.
+Custom selections use a selection workbook with separate calculated and
+adopted peaks. Use ``--representative none`` to leave adopted fields blank.
+
+Repeat ``--selection NAME STATISTIC REPRESENTATIVE RANKING`` for one workbook
+comparing multiple named selections on the same inputs. For example, use
+``--selection midpoint median none statistic --selection upper median_upper upper_middle representative``.
+The workbook lists each policy, all duration results and each selection's critical durations.
 """
 
 from pathlib import Path
 
 from ryan_library.functions import ensemble_settings as params
 
-WRAPPER_VERSION = "2026-12-21.1"
+WRAPPER_VERSION = "2026-12-23.1"
 
+# Check each duration against the study's TP IDs, e.g. ["TP01", "TP02", "TP03"].
+# None still flags duplicates. A supplied list also checks for missing and unexpected IDs.
+EXPECTED_TPS: list[str] | None = None
+
+# Optional comparison. Each row contains a name, statistic, representative rule and ranking.
+# Example: ("midpoint", "median", "none", "statistic").
+# Leave empty for a single report. CLI --selection entries replace this list.
+PEAK_SELECTIONS: list[tuple[str, str, str, str]] = []
+
+# None inherits the preset below. Use --help for all choices.
+# Example: params.STAT.MEDIAN (midpoint), params.REP.AT_OR_ABOVE and params.RANK.STATISTIC.
+#
+# Calculate one peak across the TPs for each duration (e.g. "median" averages the middle pair).
+STATISTIC: params.Statistic | None = None
+# Choose an actual run for its peak and associated results. "none" leaves event fields blank.
+REPRESENTATIVE: params.Representative | None = None
+# Pick the duration with the largest calculated peak ("statistic") or adopted peak ("representative").
+CRITICAL_RANKING: params.CriticalRanking | None = None  # Defaults to representative with an event.
+
+# Legacy preset
 # Choose a real TP relative to the inclusive arithmetic mean. For [0, 8], the mean is 4.
 # NEAREST_LOWER selects 0 and NEAREST_UPPER selects 8. AT_OR_BELOW and AT_OR_ABOVE
 # always choose a value on the specified side. Equivalent text includes "nearest_lower".
 MEAN_REPRESENTATIVE: params.MeanRepresentative = params.MEAN.NEAREST_LOWER
-# REPRESENTATIVE ranks durations by the selected TP peak (the existing default).
-# STATISTIC ranks durations by the calculated inclusive mean. Equivalent text is "statistic".
-CRITICAL_RANKING: params.CriticalRanking = params.RANK.REPRESENTATIVE
 
 EXPECTED_TP_COUNT: int = 10
 # Check missing durations only within each group's sampled range.
@@ -78,6 +105,7 @@ PATHS_TO_PROCESS: list[Path] = []
 # WORKING_DIR: Path = Path(r"E:\path\to\custom\directory")
 
 import argparse  # noqa: I001, RUF100
+from collections.abc import Sequence
 
 from loguru import logger
 
@@ -102,6 +130,10 @@ def main(
     use_live_dashboard: bool | None = None,
     live_refresh_per_second: float | None = None,
     live_max_rows: int | None = None,
+    selections: Sequence[Sequence[str]] | None = None,
+    expected_tps: list[str] | None = None,
+    statistic: params.Statistic | None = None,
+    representative: params.Representative | None = None,
     mean_representative: params.MeanRepresentative | None = None,
     critical_ranking: params.CriticalRanking | None = None,
 ) -> int:
@@ -125,8 +157,35 @@ def main(
         wrapper_version=WRAPPER_VERSION,
     )
     try:
-        representative = params.MEAN(MEAN_REPRESENTATIVE if mean_representative is None else mean_representative)
-        ranking = params.RANK(CRITICAL_RANKING if critical_ranking is None else critical_ranking)
+        comparison = params.comparison_policies(
+            PEAK_SELECTIONS,
+            selections,
+            single_override=any(
+                value is not None for value in (statistic, representative, mean_representative, critical_ranking)
+            ),
+        )
+        effective_representative = params.MEAN(
+            MEAN_REPRESENTATIVE if mean_representative is None else mean_representative
+        )
+        ranking = params.RANK(
+            critical_ranking
+            if critical_ranking is not None
+            else (CRITICAL_RANKING if CRITICAL_RANKING is not None else params.RANK.REPRESENTATIVE)
+        )
+        chosen_stat = STATISTIC if statistic is None else statistic
+        chosen_rep = REPRESENTATIVE if representative is None else representative
+        if mean_representative is not None and representative is None:
+            chosen_rep = None
+        selection = None
+        if not comparison and (chosen_stat is not None or chosen_rep is not None):
+            selection = params.policy(
+                chosen_stat,
+                chosen_rep,
+                CRITICAL_RANKING if critical_ranking is None else critical_ranking,
+                default_statistic="mean",
+                default_representative=effective_representative,
+                default_ranking=params.RANK.REPRESENTATIVE,
+            )
     except ValueError as exc:
         logger.error("Invalid POMM mean setting. {} {} {}", exc, params.MEAN_HELP, params.RANK_HELP)
         return 1
@@ -158,7 +217,10 @@ def main(
             live_max_rows=LIVE_MAX_ROWS if live_max_rows is None else live_max_rows,
             standard_durations=STANDARD_DURATIONS_MINUTES,
             expected_tp_count=EXPECTED_TP_COUNT,
-            mean_representative=representative,
+            expected_tps=EXPECTED_TPS if expected_tps is None else expected_tps,
+            selection=selection,
+            selections=comparison or None,
+            mean_representative=effective_representative,
             critical_ranking=ranking,
         )
     except KeyboardInterrupt:
@@ -184,7 +246,11 @@ def _parse_cli_arguments() -> tuple[CommonWrapperOptions, argparse.Namespace]:
     )
     add_common_cli_arguments(parser=parser)
     parser.add_argument("--mean-representative", type=params.MEAN, choices=list(params.MEAN), help=params.MEAN_HELP)
-    parser.add_argument("--critical-ranking", type=params.RANK, choices=list(params.RANK), help=params.RANK_HELP)
+    parser.add_argument(
+        "--expected-tps", nargs="+", metavar="TP", help="Expected IDs in each duration, e.g. TP01 TP02 TP03."
+    )
+    params.add_selection_arguments(parser)
+    params.add_comparison_argument(parser)
     args: argparse.Namespace = parser.parse_args()
     return parse_common_cli_arguments(args=args), args
 
@@ -199,6 +265,10 @@ if __name__ == "__main__":
         use_live_dashboard=common_options.use_live_dashboard,
         live_refresh_per_second=common_options.live_refresh_per_second,
         live_max_rows=common_options.live_max_rows,
+        selections=cli.selection,
+        expected_tps=cli.expected_tps,
+        statistic=cli.statistic,
+        representative=cli.representative,
         mean_representative=cli.mean_representative,
         critical_ranking=cli.critical_ranking,
     )

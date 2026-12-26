@@ -283,9 +283,12 @@ def test_qa_hold_warning_preserved(source: Path, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("field", ["geometry_source", "slope_source"])
-def test_declared_snapshot_hold_blocks_stale_calculated_rows(source: Path, tmp_path: Path, field: str) -> None:
+@pytest.mark.parametrize("marker", ["Engineering Hold;", "engineering hold", "ENGINEERING_HOLD:"])
+def test_declared_snapshot_hold_blocks_stale_calculated_rows(
+    source: Path, tmp_path: Path, field: str, marker: str
+) -> None:
     inputs = csv_read(source / "catchments.csv")
-    inputs[0][field] = "Engineering Hold; synthetic stale calculated data"
+    inputs[0][field] = f"{marker} synthetic stale calculated data"
     csv_write(source / "catchments.csv", inputs, tuple(inputs[0]))
     records: list[dict[str, object]] = json.loads((source / "calculation_records.json").read_text(encoding="utf-8"))
     for record in records:
@@ -299,3 +302,19 @@ def test_declared_snapshot_hold_blocks_stale_calculated_rows(source: Path, tmp_p
         assert row["flow_2000_m3s"] == row["flow_2006_m3s"] == ""
         assert "ENGINEERING_HOLD" in row["reason"]
         assert row["status_2000"] == row["status_2006"] == "CALCULATED_REVIEW"
+
+
+def test_failed_manifest_write_leaves_no_partial_comparison(
+    source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "nested" / "comparison"
+
+    def failed_write(*_args: object, **_kwargs: object) -> None:
+        msg = "manifest write failed"
+        raise OSError(msg)
+
+    monkeypatch.setattr(json, "dump", failed_write)
+    with pytest.raises(OSError, match="manifest write failed"):
+        run_comparison(source, output)
+    assert not output.exists()
+    assert list(output.parent.iterdir()) == []

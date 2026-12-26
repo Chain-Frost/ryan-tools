@@ -13,7 +13,8 @@ from ...functions.hydrology.regional_methods import (
     Mode,
     Outcome,
     Region,
-    compare_methods,
+    _compare_methods,  # pyright: ignore[reportPrivateUsage]
+    _PilbaraRuns,  # pyright: ignore[reportPrivateUsage]
     suggest_methods,
     validate_selection,
 )
@@ -252,14 +253,21 @@ def compare_catchments(  # noqa: C901 - retain the benchmarked workflow order
                 continue
         else:
             keys = tuple(methods)
+        pilbara_runs: _PilbaraRuns = {}
         for y in aris:
             if not keys:
                 rows.append(BatchRow(cid, y, "", None, "No candidates in requested geographic scope"))
             for key in keys:
                 try:
                     inputs = _for_event(site, key, y)
-                    (outcome,) = compare_methods(
-                        inputs, site.regions, y, nearby_km=nearby_km, methods=(key,), mode=mode
+                    (outcome,) = _compare_methods(
+                        inputs,
+                        site.regions,
+                        y,
+                        nearby_km=nearby_km,
+                        methods=(key,),
+                        mode=mode,
+                        pilbara_runs=pilbara_runs,
                     )
                 except Exception as exc:  # noqa: BLE001 - isolate failures by site, method and event
                     # One method at one site and ARI is the recovery boundary.

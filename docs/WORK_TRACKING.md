@@ -71,6 +71,14 @@ Each simultaneous work front owns its own file. Re-read shared register/index se
 change only relevant rows/links and preserve concurrent updates. Resolve duplicate records by choosing one
 authoritative record and leaving a pointer from the superseded one.
 
+Copy `Status`, `Updated` and `Next review` from the record's summary into its register row. For new records under
+`docs/work/`, retain the `<!-- check-work-register -->` marker from the template, use those three separate fields in
+the opening table, and link the record by its relative filename. Add the marker when normalising an existing record.
+The default documentation check runs this comparison in CI. Run `python repo-scripts/check_work_register.py`
+from the repository root to check only the register.
+It compares the three fields, checks the date format and requires `—` for closed reviews. Existing unmarked records
+and roadmap links keep their manual review workflow.
+
 On completion, record validation and delivery separately: complete implementation may be uncommitted when no commit
 was requested. If publishing is in scope, it must happen before completion. Move the row to the closed section and
 retain the indexed record. Put lasting behavioral guidance in canonical/local documentation; replace or remove local
@@ -82,6 +90,8 @@ Copy into a new dated file, replacing placeholders:
 
 ```markdown
 # Short project name
+
+<!-- check-work-register -->
 
 | Field | Value |
 | --- | --- |

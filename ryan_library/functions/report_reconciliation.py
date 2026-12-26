@@ -39,7 +39,8 @@ _HEADER = tuple(field.name for field in fields(Entry))
 _KINDS = {"peak": "Peak flows", "parameter": "Adopted parameters"}
 
 
-def _number(raw: str) -> float:
+def fixed_point_number(raw: str) -> float:
+    """Validate a bounded fixed-point field from a reviewed engineering extract."""
     # Bound fixed-point inputs so distinct supported values cannot collapse to the same float.
     if not re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", raw) or len(raw.replace(".", "").removeprefix("-")) > 15:
         msg = f"expected a fixed-point number with at most 15 digits, got {raw!r}"
@@ -67,8 +68,8 @@ def _read(path: Path) -> dict[str, Entry]:
                 msg = f"{where}: expected peak or parameter"
                 raise ValueError(msg)
             try:
-                _number(entry.value)
-                if (entry.kind == "peak" or entry.aep_pct) and not 0 < _number(entry.aep_pct) <= 100:
+                fixed_point_number(entry.value)
+                if (entry.kind == "peak" or entry.aep_pct) and not 0 < fixed_point_number(entry.aep_pct) <= 100:
                     msg = "expected AEP in (0, 100]"
                     raise ValueError(msg)
             except ValueError as error:
@@ -90,7 +91,7 @@ def _differences(model: Entry | None, report: Entry | None) -> tuple[str, ...]:
     for name in ("kind", "location", "scenario", "run_id", "quantity", "aep_pct", "value", "unit"):
         left: str = getattr(model, name)
         right: str = getattr(report, name)
-        if name in {"aep_pct", "value"} and left and right and _number(left) == _number(right):
+        if name in {"aep_pct", "value"} and left and right and fixed_point_number(left) == fixed_point_number(right):
             continue
         if left != right:
             changed.append(name)

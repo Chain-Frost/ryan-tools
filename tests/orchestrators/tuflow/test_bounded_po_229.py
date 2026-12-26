@@ -175,3 +175,37 @@ def test_irregular_po_does_not_publish_a_dry_or_complete_duration(tmp_path: Path
     assert raw["Event_Status"].tolist() == ["UNUSABLE"]
     assert raw["Duration_Exceeding"].isna().all()
     assert summary["tp_population_status"].tolist() == ["UNUSABLE"]
+
+
+@pytest.mark.parametrize("locations", [{"Bridge"}, {"Absent"}, {"A", "Bridge", "Z"}])
+def test_selected_po_batch_parity(tmp_path: Path, locations: set[str]) -> None:
+    """Discarded columns still contribute to health, dtypes and row offsets."""
+    source = tmp_path / "Model_01p_00060m_TP01_PO.csv"
+    source.write_text(
+        "Dummy,Time,Q,U/S Structure Water Level,D/S Structure Water Level,Q,Q\n"
+        "Dummy,Time,Z,Bridge,Bridge,A,A\n"
+        "row,0,1,-99999,-99999,3,5\nrow,1,2,2,1,4,6\n"
+        "row,2,1.25,3,2,**********,oops\nrow,3,1.5,4,3,,8\n",
+        encoding="utf-8",
+    )
+    full = BaseProcessor.from_file(source, entity_filter=locations)
+    full.process()
+    full.discard_raw_dataframe()
+    with patch("ryan_library.processors.tuflow.other_processors.POProcessor.POProcessor._BATCH_CELLS", 14):
+        selected = process_file(source, entity_filters=locations)
+    assert selected is not None
+    pd.testing.assert_frame_equal(selected.df, full.df, check_exact=True)
+    assert selected.rejection_reasons == full.rejection_reasons
+    assert selected.source_entity_presence == full.source_entity_presence
+    assert selected.input_health == full.input_health
+    assert selected.filtered_empty == full.filtered_empty
+    assert selected.raw_df.empty
+
+
+@pytest.mark.parametrize("late", ["row,1,3,4", "row,2,3", "row,2,3,4,5", "row,bad,3,4"])
+def test_selected_po_never_skips_late_bad_rows(tmp_path: Path, late: str) -> None:
+    source = tmp_path / "Model_01p_00060m_TP01_PO.csv"
+    source.write_text(f"Dummy,Time,Q,Q\nDummy,Time,A,B\nrow,0,1,2\nrow,1,2,3\n{late}\n", encoding="utf-8")
+    with patch("ryan_library.processors.tuflow.other_processors.POProcessor.POProcessor._BATCH_CELLS", 8):
+        for location in ("A", "Absent"):
+            assert process_file(source, entity_filters={location}) is None

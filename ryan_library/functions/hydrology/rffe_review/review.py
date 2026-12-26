@@ -1,8 +1,6 @@
 """Validate Ryan Tools interchange, preserve evidence and create unapproved comparison candidates."""
 
-import csv
 import hashlib
-import io
 import json
 import re
 from dataclasses import dataclass
@@ -12,6 +10,11 @@ from math import isfinite
 from pathlib import Path
 from typing import Protocol, cast
 
+from ...csv_safety import read_csv_structure
+from ...csv_safety import safe_cell as safe_cell  # noqa: PLC0414 - preserve the existing import
+from ...csv_safety import write_safe_csv as write_csv
+from ...file_publication import staged_new_output
+from ...file_verification import sha256_file
 from ...versioning import get_tools_version
 from ..rffe import parse_response, rffe_2016_aep_percent
 
@@ -89,23 +92,18 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def csv_rows(data: bytes, fields: tuple[str, ...], *, subset: bool = False) -> list[dict[str, str]]:
+def csv_rows(
+    data: bytes, fields: tuple[str, ...], *, subset: bool = False, source: str | Path = "RFFE input"
+) -> list[dict[str, str]]:
     """Read one byte snapshot, rejecting duplicate headers and ragged rows."""
-    reader = csv.DictReader(io.StringIO(data.decode("utf-8-sig"), newline=""), strict=True)
-    headers = reader.fieldnames or []
-    if len(headers) != len(set(headers)) or not set(fields) <= set(headers):
-        msg = f"Missing or duplicate headers; expected {fields}"
+    headers, rows = read_csv_structure(data, source=source)
+    if not set(fields) <= set(headers):
+        msg = f"{source}: missing CSV headers. Expected {fields}."
         raise ValueError(msg)
     if not subset and set(headers) != set(fields):
-        msg = f"Unexpected headers; expected {fields}"
+        msg = f"{source}: unexpected CSV headers. Expected {fields}."
         raise ValueError(msg)
-    rows: list[dict[str, str]] = []
-    for row in reader:
-        if None in row or any(v is None for v in row.values()):
-            msg = f"Wrong column count at line {reader.line_num}"
-            raise ValueError(msg)
-        rows.append({k: v.strip() for k, v in row.items()})
-    return rows
+    return [{key: value.strip() for key, value in row.items()} for _, row in rows]
 
 
 def safe_id(value: str) -> str:
@@ -180,9 +178,17 @@ def payload_digest(payload: dict[str, str]) -> str:
 
 def load_handoff(snapshots: dict[str, bytes]) -> tuple[dict[str, Request], dict[str, dict[str, str]]]:  # noqa: C901 - retain the benchmarked validation and calculation order
     """Cross-check effective input, PR #5 manifest and original geometry provenance."""
-    manifest = keyed(csv_rows(snapshots["rffe_request_manifest.csv"], MANIFEST_FIELDS), "catchment_id")
-    geometry = keyed(csv_rows(snapshots["catchments.csv"], GEOMETRY_FIELDS, subset=True), "catchment_id")
-    request_rows = keyed(csv_rows(snapshots["input_catchments.csv"], REQUEST_FIELDS), "Catchment")
+    manifest = keyed(
+        csv_rows(snapshots["rffe_request_manifest.csv"], MANIFEST_FIELDS, source="rffe_request_manifest.csv"),
+        "catchment_id",
+    )
+    geometry = keyed(
+        csv_rows(snapshots["catchments.csv"], GEOMETRY_FIELDS, subset=True, source="catchments.csv"),
+        "catchment_id",
+    )
+    request_rows = keyed(
+        csv_rows(snapshots["input_catchments.csv"], REQUEST_FIELDS, source="input_catchments.csv"), "Catchment"
+    )
     if not manifest or set(manifest) != set(geometry):
         msg = "Missing or mismatched manifest/geometry IDs"
         raise ValueError(msg)
@@ -260,8 +266,8 @@ def parse_events(rows: list[dict[str, str]], schema: dict[str, str]) -> list[Eve
     return ordered
 
 
-def read_schema(data: bytes) -> tuple[dict[str, str], tuple[str, ...]]:
-    rows = csv_rows(data, SCHEMA_FIELDS)
+def read_schema(data: bytes, *, source: str | Path = "response_schema.csv") -> tuple[dict[str, str], tuple[str, ...]]:
+    rows = csv_rows(data, SCHEMA_FIELDS, source=source)
     if len(rows) != 1:
         msg = "Exactly one response schema row required"
         raise ValueError(msg)
@@ -382,20 +388,6 @@ def verify_receipt(req: Request, receipt: dict[str, str], input_sha: str, native
             raise ValueError(msg)
 
 
-def safe_cell(value: object) -> object:
-    """Keep analyst-opened CSV text from executing as formulas."""
-    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
-        return "'" + value
-    return value
-
-
-def write_csv(path: Path, fields: tuple[str, ...], rows: list[dict[str, object]]) -> None:
-    with path.open("x", encoding="utf-8-sig", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(fields))
-        writer.writeheader()
-        writer.writerows({k: safe_cell(v) for k, v in row.items()} for row in rows)
-
-
 class NativeTable(Protocol):
     def to_dict(self, *, orient: str) -> object: ...
 
@@ -447,7 +439,10 @@ def run_review(handoff: Path, capture: Path, output: Path, *, replay_raw: bool =
         if path.is_file():
             evidence[f"capture/{name}"] = path.read_bytes()
     receipts = (
-        keyed(csv_rows(evidence["capture/capture_receipts.csv"], RECEIPT_FIELDS), "catchment_id")
+        keyed(
+            csv_rows(evidence["capture/capture_receipts.csv"], RECEIPT_FIELDS, source=capture / "capture_receipts.csv"),
+            "catchment_id",
+        )
         if "capture/capture_receipts.csv" in evidence
         else {}
     )
@@ -464,15 +459,15 @@ def run_review(handoff: Path, capture: Path, output: Path, *, replay_raw: bool =
         if schema_data is None:
             msg = "Response schema mapping absent"
             raise ValueError(msg)
-        schema, headers = read_schema(schema_data)
+        schema, headers = read_schema(schema_data, source=capture / "response_schema.csv")
         if native is not None:
-            for row in csv_rows(native, headers):
+            for row in csv_rows(native, headers, source=capture / "rffe_results.csv"):
                 key = row[schema["id_column"]]
                 if key not in requests:
                     msg = "Native results contain unknown catchment ID"
                     raise ValueError(msg)
                 grouped[key].append(row)
-    except (ValueError, csv.Error) as exc:
+    except ValueError as exc:
         schema_error = str(exc)
 
     statuses: list[dict[str, object]] = []
@@ -592,30 +587,31 @@ def run_review(handoff: Path, capture: Path, output: Path, *, replay_raw: bool =
         )
         counts[status] = counts.get(status, 0) + 1
 
-    # All data is read and validated before publication; a lost/partial directory has no completion marker.
-    output.mkdir(parents=True, exist_ok=False)
-    for name, data in evidence.items():
-        destination = output / name
-        destination.parent.mkdir(exist_ok=True)
-        with destination.open("xb") as stream:
-            stream.write(data)
-    write_csv(output / "catchment_status.csv", STATUS_FIELDS, statuses)
-    write_csv(output / "rffe_review_candidate.csv", REVIEW_FIELDS, candidates)
-    completion = {
-        "version": VERSION,
-        "utc": datetime.now(UTC).isoformat(),
-        "engineering_status": "unapproved offline candidates; not authenticated service results",
-        "ryan_source_commit": RYAN_COMMIT,
-        "ryan_replay_version": get_tools_version() if replay is not None else None,
-        "counts": counts,
-        "candidate_rows": len(candidates),
-        "outputs": {
-            p.relative_to(output).as_posix(): digest(p.read_bytes()) for p in sorted(output.rglob("*")) if p.is_file()
-        },
-    }
-    with (output / "review_manifest.json").open("x", encoding="utf-8") as stream:
-        json.dump(completion, stream, indent=2, allow_nan=False)
-        stream.write("\n")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with staged_new_output(output) as staged:
+        staged.mkdir()
+        for name, data in evidence.items():
+            destination = staged / name
+            destination.parent.mkdir(exist_ok=True)
+            with destination.open("xb") as stream:
+                stream.write(data)
+        write_csv(staged / "catchment_status.csv", STATUS_FIELDS, statuses)
+        write_csv(staged / "rffe_review_candidate.csv", REVIEW_FIELDS, candidates)
+        completion = {
+            "version": VERSION,
+            "utc": datetime.now(UTC).isoformat(),
+            "engineering_status": "unapproved offline candidates; not authenticated service results",
+            "ryan_source_commit": RYAN_COMMIT,
+            "ryan_replay_version": get_tools_version() if replay is not None else None,
+            "counts": counts,
+            "candidate_rows": len(candidates),
+            "outputs": {
+                p.relative_to(staged).as_posix(): sha256_file(p) for p in sorted(staged.rglob("*")) if p.is_file()
+            },
+        }
+        with (staged / "review_manifest.json").open("x", encoding="utf-8") as stream:
+            json.dump(completion, stream, indent=2, allow_nan=False)
+            stream.write("\n")
     return counts
 
 

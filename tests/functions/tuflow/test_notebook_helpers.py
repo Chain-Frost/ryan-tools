@@ -190,8 +190,8 @@ def test_run_culvert_timeseries(mock_load: MagicMock) -> None:
 
 
 @patch("ryan_library.functions.tuflow.notebook_helpers.load_tuflow_data")
-@patch("ryan_library.orchestrators.tuflow.tuflow_culverts_mean.find_culvert_aep_mean_max")
-@patch("ryan_library.orchestrators.tuflow.tuflow_culverts_mean.find_culvert_aep_dur_mean")
+@patch("ryan_library.functions.tuflow.culvert_peaks.find_culvert_aep_mean_max")
+@patch("ryan_library.functions.tuflow.culvert_peaks.find_culvert_aep_dur_mean")
 def test_run_culvert_mean_peaks(mock_find_mean: MagicMock, mock_find_max: MagicMock, mock_load: MagicMock) -> None:
     mock_collection = MagicMock()
     mock_collection.processors = [MagicMock()]
@@ -205,6 +205,7 @@ def test_run_culvert_mean_peaks(mock_find_mean: MagicMock, mock_find_max: MagicM
     mock_load.assert_called_once()
     mock_find_mean.assert_called_once()
     mock_find_max.assert_called_once()
+    assert mock_find_max.call_args.kwargs["aep_dur_mean"] is df1
     assert not df1.empty
     assert not df2.empty
 
@@ -241,11 +242,13 @@ def test_run_closure_durations(
     mock_calc.return_value = pd.DataFrame({"B": [2]})
     mock_summarise.return_value = pd.DataFrame({"C": [3]})
 
-    df1, df2 = run_closure_durations(["path"])
+    df1, df2 = run_closure_durations(["path"], statistic="median", representative="none")
     mock_load.assert_called_once()
     mock_collect.assert_called_once_with(collection=mock_collection)
     mock_calc.assert_called_once()
-    mock_summarise.assert_called_once()
+    mock_summarise.assert_called_once_with(
+        df=mock_calc.return_value, statistic="median", representative="none", critical_ranking="statistic"
+    )
     assert not df1.empty
     assert not df2.empty
 

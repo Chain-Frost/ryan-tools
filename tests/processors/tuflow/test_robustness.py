@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -15,15 +16,9 @@ from tests.processors.tuflow.fixture_contract_assertions import assert_declared_
 
 
 @pytest.fixture(scope="module")
-def tuflow_test_data() -> Path:
+def tuflow_test_data(project_test_data: Callable[[str], Path]) -> Path:
     """Return the path to the TUFLOW Example Model Dataset."""
-    # Relative path from this test file to the test data directory
-    # This file is in tests/processors/tuflow/
-    # Test data is in tests/test_data/tuflow/TUFLOW_Example_Model_Dataset
-    base_path = Path(__file__).parents[2] / "test_data" / "tuflow" / "TUFLOW_Example_Model_Dataset"
-    if not base_path.exists():
-        pytest.skip(f"Test data not found at {base_path}")
-    return base_path
+    return project_test_data("tuflow/TUFLOW_Example_Model_Dataset")
 
 
 def get_processable_files(root_dir: Path) -> list[Path]:
@@ -202,26 +197,12 @@ def test_integration_collection_timeseries(tuflow_test_data: Path) -> None:
     assert found_cols, "None of the expected value columns found in combined DataFrame"
 
 
-def test_integration_collection_maximums(tuflow_test_data: Path) -> None:
+def test_integration_collection_maximums(project_test_data: Callable[[str], Path]) -> None:
     """Integration test: Combine maximums files for a specific run."""
-    # Target EG11_001 run
-    run_id = "EG11_001"
-    search_dir = tuflow_test_data / "EG11"
-
-    # Find specific maximums files
-    # _1d_Cmx.csv (Conduits Max), _1d_Nmx.csv (Nodes Max)
-    patterns = [f"{run_id}*_1d_Cmx.csv", f"{run_id}*_1d_Nmx.csv"]
-    files: list[Path] = []
-    for pattern in patterns:
-        files.extend(list(search_dir.rglob(pattern)))
-
-    # Note: The test data might not have these exact files if they weren't generated.
-    # Let's check what we found.
-    if not files:
-        pytest.skip(f"No maximums files (Cmx/Nmx) found for {run_id}")
-
+    base = "tuflow/TUFLOW_Example_Model_Dataset/EG11/plot/csv"
     collection = ProcessorCollection()
-    for file_path in files:
+    for filename in ("EG11_001_1d_Cmx.csv", "EG11_001_1d_Nmx.csv"):
+        file_path = project_test_data(f"{base}/{filename}")
         processor = BaseProcessor.from_file(file_path)
         processor.process()
         collection.add_processor(processor)

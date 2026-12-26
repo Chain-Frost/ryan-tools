@@ -6,8 +6,10 @@ from __future__ import annotations
 __lazy_modules__ = ["numpy", "pandas"]
 
 import csv
-from collections.abc import Sequence
+from bisect import bisect_left, bisect_right
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
+from math import isfinite
 from pathlib import Path
 from typing import Any, cast
 
@@ -281,7 +283,10 @@ def _rejection_summary(reasons: dict[str, int]) -> str:
 
 
 def _parse_po_csv(
-    path: Path, config: PeakCheckConfig | StabilityCheckConfig | None = None
+    path: Path,
+    config: PeakCheckConfig | StabilityCheckConfig | None = None,
+    *,
+    columns: list[int] | None = None,
 ) -> tuple[PoCsvData | None, str | None, bool]:
     try:
         if path.stat().st_size == 0:
@@ -292,7 +297,7 @@ def _parse_po_csv(
     try:
         if _has_malformed_width(path):
             return None, "MALFORMED_ROW", True
-        if config is None:
+        if config is None and columns is None:
             df: DataFrame = pd.read_csv(
                 filepath_or_buffer=path,
                 header=[0, 1],
@@ -308,19 +313,9 @@ def _parse_po_csv(
             header = pd.read_csv(path, header=[0, 1], nrows=0, dtype=str, engine="c")
             if not isinstance(header.columns, pd.MultiIndex):
                 return None, "BAD_HEADER", True
-            dtype_include = _normalize_filter(config.datatype_include, config.datatype_case_sensitive)
-            loc_include = _normalize_filter(config.location_include, config.location_case_sensitive)
-            loc_exclude = _normalize_filter(config.location_exclude, config.location_case_sensitive)
             # Retain descriptor and time even when there are no matching
             # measurements, so malformed clocks cannot become normal skips.
-            positions = list(range(min(2, len(header.columns))))
-            for j, (dtype_name, loc_name) in enumerate(header.columns[2:], start=2):
-                dtype_str = "" if pd.isna(dtype_name) else str(dtype_name).strip()
-                loc_str = "" if pd.isna(loc_name) else str(loc_name).strip()
-                if _datatype_allowed(dtype_str, dtype_include, config.datatype_case_sensitive) and _location_allowed(
-                    loc_str, loc_include, loc_exclude, config.location_case_sensitive
-                ):
-                    positions.append(j)
+            positions = columns if columns is not None else _qa_po_columns(header.columns, config)
             # Read the original two header records as ordinary rows. Dropping
             # those records rather than using physical-line skiprows preserves
             # quoted multiline fields and the parser's blank-line handling.
@@ -364,7 +359,51 @@ def _parse_po_csv(
     return PoCsvData(df=df, time_hours=time_hours, end_row_idx=end_row_idx, end_hours=end_hours), None, False
 
 
-def _parse_q_csv(path: Path) -> tuple[QCsvData | None, str | None, bool]:
+def _qa_po_columns(header: pd.MultiIndex, config: PeakCheckConfig | StabilityCheckConfig | None) -> list[int]:
+    if config is None:
+        return list(range(len(header)))
+    dtype_include = _normalize_filter(config.datatype_include, config.datatype_case_sensitive)
+    loc_include = _normalize_filter(config.location_include, config.location_case_sensitive)
+    loc_exclude = _normalize_filter(config.location_exclude, config.location_case_sensitive)
+    positions = list(range(min(2, len(header))))
+    for j, (dtype_name, loc_name) in enumerate(header[2:], start=2):
+        dtype_str = "" if pd.isna(dtype_name) else str(dtype_name).strip()
+        loc_str = "" if pd.isna(loc_name) else str(loc_name).strip()
+        if _datatype_allowed(dtype_str, dtype_include, config.datatype_case_sensitive) and _location_allowed(
+            loc_str, loc_include, loc_exclude, config.location_case_sensitive
+        ):
+            positions.append(j)
+    return positions
+
+
+def _q_location(column: str) -> str:
+    label = column.strip()
+    if label.startswith("Q "):
+        label = label[2:].strip()
+    if "[" in label and "]" in label:
+        label = label.split("[", maxsplit=1)[0].strip()
+    return label
+
+
+def _q_positions(path: Path, config: StabilityCheckConfig) -> list[int] | None:
+    """Project Q stability columns only where the source clock is unambiguous."""
+    include = _normalize_filter(config.location_include, config.location_case_sensitive)
+    exclude = _normalize_filter(config.location_exclude, config.location_case_sensitive)
+    if not include and not exclude:
+        return None
+    header = pd.read_csv(path, nrows=0, skipinitialspace=True, encoding="utf-8", engine="c")
+    labels = [str(label) for label in header.columns]
+    clocks = [i for i, label in enumerate(labels) if label.strip() in {"Time", "Time (h)", "Time(h)"}]
+    if clocks not in ([0], [1]):
+        return None
+    return [
+        i
+        for i, label in enumerate(labels)
+        if i <= clocks[0] or _location_allowed(_q_location(label), include, exclude, config.location_case_sensitive)
+    ]
+
+
+def _parse_q_csv(path: Path, config: StabilityCheckConfig | None = None) -> tuple[QCsvData | None, str | None, bool]:
     try:
         if path.stat().st_size == 0:
             return None, "EMPTY_FILE", True
@@ -376,6 +415,7 @@ def _parse_q_csv(path: Path) -> tuple[QCsvData | None, str | None, bool]:
             return None, "MALFORMED_ROW", True
         df: DataFrame = pd.read_csv(
             filepath_or_buffer=path,
+            usecols=_q_positions(path, config) if config is not None else None,
             header=0,
             low_memory=False,
             dtype=str,
@@ -412,18 +452,7 @@ def _parse_q_csv(path: Path) -> tuple[QCsvData | None, str | None, bool]:
     if "Time" not in df.columns:
         return None, "TIME_PARSE_FAIL", True
 
-    cleaned_columns: list[str] = []
-    for column in df.columns:
-        column_text: str = str(column).strip()
-        if column_text == "Time":
-            cleaned_columns.append("Time")
-            continue
-        if column_text.startswith("Q "):
-            column_text = column_text[2:].strip()
-        if "[" in column_text and "]" in column_text:
-            column_text = column_text.split("[", maxsplit=1)[0].strip()
-        cleaned_columns.append(column_text)
-    df.columns = cleaned_columns
+    df.columns = [_q_location(str(column)) for column in df.columns]
 
     time_hours: Series = pd.to_numeric(df["Time"], errors="coerce")
     if time_hours.dropna().empty:
@@ -865,7 +894,7 @@ def analyze_stability_q_csv(path: Path, config: StabilityCheckConfig) -> list[St
     run_meta: dict[str, str] = parse_run_meta_from_filename(path)
     run_code: str = run_meta.get("trim_run_code", path.stem)
 
-    parsed, parse_status, emit_row = _parse_q_csv(path=path)
+    parsed, parse_status, emit_row = _parse_q_csv(path=path, config=config)
     if parsed is None:
         if parse_status is not None and emit_row:
             results.append(
@@ -1018,3 +1047,91 @@ def order_dataframe_columns(df: pd.DataFrame, first_cols: list[str]) -> pd.DataF
         return df
     ordered: list[str] = [c for c in first_cols if c in df.columns] + [c for c in df.columns if c not in first_cols]
     return df.reindex(columns=ordered)
+
+
+def _wave_po_columns(path: Path, measurement: str) -> dict[str, tuple[int, str]]:
+    try:
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            rows = (
+                row for row in csv.reader(stream, strict=True) if row and not (len(row) == 1 and not row[0].strip())
+            )
+            kinds, names = next(rows, list[str]()), next(rows, list[str]())
+    except (OSError, UnicodeError, csv.Error) as exc:
+        msg = "CSV_PARSE_FAIL"
+        raise ValueError(msg) from exc
+    if len(names) < 3 or len(kinds) != len(names) or names[1].strip().casefold() != "time":
+        msg = "Expected two PO headers with Time in the second column"
+        raise ValueError(msg)
+    result: dict[str, tuple[int, str]] = {}
+    seen: set[str] = set()
+    for index, kind in enumerate(kinds[2:], start=2):
+        if kind.strip().casefold() != measurement.strip().casefold():
+            continue
+        name = names[index].strip()
+        if not name or name.casefold() in seen:
+            msg = f"Blank or duplicate PO location for {measurement}: {name!r}"
+            raise ValueError(msg)
+        seen.add(name.casefold())
+        result[name] = index, kind
+    if not result:
+        msg = f"No PO locations for {measurement!r}"
+        raise ValueError(msg)
+    return result
+
+
+def select_po_locations(available: Iterable[str], requested: Iterable[str] | None) -> tuple[str, ...]:
+    """Return requested exact labels in source order and reject missing locations."""
+    labels = tuple(available)
+    if requested is None:
+        return labels
+    if isinstance(requested, str):
+        msg = "Pass PO locations as a collection of labels"
+        raise TypeError(msg)
+    wanted = {label.strip() for label in requested}
+    if not wanted or not wanted <= set(labels):
+        msg = f"Missing or empty PO location selection: {sorted(wanted - set(labels))}"
+        raise ValueError(msg)
+    return tuple(label for label in labels if label in wanted)
+
+
+def po_time_slice(hours: Sequence[float], start_h: float | None, end_h: float | None) -> slice:
+    """Locate an inclusive model-hour window on an already validated source clock."""
+    if any(value is not None and not isfinite(value) for value in (start_h, end_h)) or (
+        start_h is not None and end_h is not None and start_h > end_h
+    ):
+        msg = "Supply finite PO window bounds in ascending order"
+        raise ValueError(msg)
+    left = 0 if start_h is None else bisect_left(hours, start_h)
+    right = len(hours) if end_h is None else bisect_right(hours, end_h)
+    if right <= left:
+        msg = "No PO observations in the selected time window"
+        raise ValueError(msg)
+    return slice(left, right)
+
+
+def read_po_measurement(
+    path: Path,
+    measurement: str,
+    *,
+    locations: Iterable[str] | None = None,
+    start_h: float | None = None,
+    end_h: float | None = None,
+) -> tuple[list[float], dict[str, list[float]]]:
+    """Project one measurement and optional locations before materializing CSV columns.
+
+    The complete source clock, row widths and measurement labels are checked.
+    Window bounds are inclusive model hours. Keep rejected ordinates as NaN.
+    """
+    available = _wave_po_columns(path, measurement)
+    names = select_po_locations(available, locations)
+    columns = [0, 1, *(available[name][0] for name in names)]
+    data, reason, _ = _parse_po_csv(path, columns=columns)
+    if data is None:
+        raise ValueError(reason or "Missing PO data")
+    hours: list[float] = data.time_hours.to_numpy(dtype="float64").tolist()
+    window = po_time_slice(hours, start_h, end_h)
+    result: dict[str, list[float]] = {}
+    for index, name in enumerate(names, start=1):
+        values, _ = clean_hydraulic_samples(data.df.iloc[window, index], measurement=available[name][1])
+        result[name] = values.to_numpy(dtype="float64", na_value=np.nan).tolist()
+    return hours[window], result

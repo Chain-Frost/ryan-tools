@@ -12,7 +12,6 @@ import ctypes
 import errno
 import hashlib
 import json
-import math
 import os
 import re
 import shutil
@@ -22,14 +21,17 @@ import tempfile
 import uuid
 from collections.abc import Collection, Generator, Iterable
 from contextlib import ExitStack, contextmanager, suppress
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, BinaryIO, Protocol, cast
 
 import pandas as pd
-from pandas import DataFrame, MultiIndex
+import pyarrow.parquet as pq
+from pandas import DataFrame
 
+from ...functions.file_publication import publish_new_path
 from ...functions.file_verification import is_junction
+from ._parquet_frames import frame_contract, portable_frame, rehydrate_categories
 from .base_processor import BaseProcessor
 from .source_fingerprint import source_signature as _source_signature
 
@@ -79,206 +81,9 @@ def _semantics_digest() -> str:
     return digest.hexdigest()
 
 
-def _portable_frame(frame: DataFrame) -> DataFrame:
-    """Make NumPy scalar column-axis labels compatible with Arrow pandas metadata."""
-    portable = frame.copy(deep=False)
-    if isinstance(portable.columns, MultiIndex):
-        axis_names = cast("list[object]", portable.columns.names)
-        names: list[str | None] = [str(name) if name is not None else None for name in axis_names]
-        portable.columns = portable.columns.set_names(names)
-    else:
-        column_name: object = portable.columns.name
-        if column_name is not None:
-            # Assign a new axis; shallow copies may share the original Index.
-            portable.columns = portable.columns.set_names([str(column_name)])
-    return portable
-
-
-def _encode_category(value: object) -> dict[str, object]:  # noqa: C901
-    """JSON-safe, explicitly typed category scalar; reject unsupported lossy values."""
-    if isinstance(value, bool):
-        return {"type": "bool", "value": value}
-    if isinstance(value, str):
-        return {"type": "str", "value": value}
-    if isinstance(value, int):
-        return {"type": "int", "value": value}
-    if isinstance(value, float):
-        if not math.isfinite(value):
-            message = "Non-finite categorical values are unsupported"
-            raise ValueError(message)
-        return {"type": "float", "value": value}
-    if isinstance(value, pd.Timestamp):
-        return {"type": "timestamp", "value": value.isoformat()}
-    if isinstance(value, pd.Timedelta):
-        return {"type": "timedelta", "value": value.isoformat()}
-    if isinstance(value, datetime):
-        return {"type": "datetime", "value": value.isoformat()}
-    if isinstance(value, date):
-        return {"type": "date", "value": value.isoformat()}
-    if isinstance(value, Path):
-        return {"type": "path", "value": str(value)}
-    message = f"Unsupported categorical scalar for Parquet directory: {type(value).__name__}"
-    raise ValueError(message)
-
-
-def _decode_category(raw: object) -> object:  # noqa: C901
-    if not isinstance(raw, dict):
-        message = "Invalid Parquet directory categorical scalar"
-        raise ValueError(message)
-    value = cast("dict[str, object]", raw)
-    kind = value.get("type")
-    payload = value.get("value")
-    if kind == "bool" and isinstance(payload, bool):
-        return payload
-    if kind == "str" and isinstance(payload, str):
-        return payload
-    if kind == "int" and type(payload) is int:
-        return payload
-    if kind == "float" and type(payload) in {float, int} and math.isfinite(cast("float", payload)):
-        return float(cast("float | int", payload))
-    if not isinstance(payload, str):
-        message = "Invalid Parquet directory categorical scalar value"
-        raise ValueError(message)
-    if kind == "timestamp":
-        return pd.Timestamp(payload)
-    if kind == "timedelta":
-        return pd.Timedelta(payload)
-    if kind == "datetime":
-        return datetime.fromisoformat(payload)
-    if kind == "date":
-        return date.fromisoformat(payload)
-    if kind == "path":
-        return Path(payload)
-    message = f"Unsupported Parquet directory categorical scalar kind: {kind!r}"
-    raise ValueError(message)
-
-
-def _category_contract(dtype: object) -> dict[str, object] | None:
-    if not isinstance(dtype, pd.CategoricalDtype):
-        return None
-    categories: pd.Index[Any] | None = cast("pd.Index[Any] | None", dtype.categories)
-    if categories is None:
-        message = "Categorical dtype has no categories"
-        raise ValueError(message)
-    values = cast("list[object]", categories.tolist())
-    return {
-        "index_dtype": str(categories.dtype),
-        "values": [_encode_category(value) for value in values],
-    }
-
-
-def _restore_path_scalar(item: object) -> object:
-    return Path(item) if isinstance(item, str) else item
-
-
-def _rehydrate_categories(frame: DataFrame, contract: object) -> DataFrame:  # noqa: C901
-    """Reinstate categorical dtype and unused categories lost by Arrow conversions."""
-    if not isinstance(contract, dict):
-        message = "Invalid Parquet directory DataFrame contract"
-        raise ValueError(message)
-    metadata = cast("dict[str, object]", contract)
-    categories_raw = metadata.get("categories")
-    ordered_raw = metadata.get("categorical_ordered")
-    if not isinstance(categories_raw, list) or not isinstance(ordered_raw, list):
-        message = "Missing Parquet directory categorical metadata"
-        raise ValueError(message)
-    categories_list = cast("list[object]", categories_raw)
-    ordered_list = cast("list[object]", ordered_raw)
-    if len(frame.columns) != len(categories_list) or len(ordered_list) != len(categories_list):
-        message = "Parquet directory categorical column inventory mismatch"
-        raise ValueError(message)
-    for name, raw, ordered in zip(frame.columns, categories_list, ordered_list, strict=True):
-        if raw is None:
-            if ordered is not None:
-                message = "Invalid Parquet directory non-categorical ordered field"
-                raise ValueError(message)
-            continue
-        if not isinstance(raw, dict) or not isinstance(ordered, bool):
-            message = "Invalid Parquet directory categorical field"
-            raise ValueError(message)
-        spec = cast("dict[str, object]", raw)
-        dtype_string: object = spec.get("index_dtype")
-        values_raw: object = spec.get("values")
-        if not isinstance(dtype_string, str) or not isinstance(values_raw, list):
-            message = "Invalid Parquet directory categorical category specification"
-            raise ValueError(message)
-        categories = [_decode_category(item) for item in cast("list[object]", values_raw)]
-        category_index = pd.Index(categories, dtype=dtype_string)
-        category_dtype = pd.CategoricalDtype(categories=category_index, ordered=ordered)
-        source = frame[name]
-        if any(isinstance(item, Path) for item in categories):
-            source = source.map(_restore_path_scalar)
-        before = int(source.notna().sum())
-        restored = source.astype(category_dtype)
-        if int(restored.notna().sum()) != before:
-            message = f"Parquet category restoration would lose values in column {name!r}"
-            raise ValueError(message)
-        frame[name] = restored
-    names = metadata.get("column_names")
-    if not isinstance(names, list) or len(cast("list[object]", names)) != frame.columns.nlevels:
-        message = "Invalid Parquet column-axis names"
-        raise ValueError(message)
-    decoded_names = [None if name is None else _decode_category(name) for name in cast("list[object]", names)]
-    frame.columns = frame.columns.set_names(decoded_names)
-    nulls = metadata.get("object_na_positions")
-    if not isinstance(nulls, list) or len(cast("list[object]", nulls)) != len(frame.columns):
-        message = "Invalid Parquet object null metadata"
-        raise ValueError(message)
-    for column, positions in enumerate(cast("list[object]", nulls)):
-        if not isinstance(positions, list):
-            message = "Invalid Parquet object null positions"
-            raise ValueError(message)
-        missing = frame.iloc[:, column].isna()
-        for row in cast("list[object]", positions):
-            if (
-                type(row) is not int
-                or not 0 <= row < len(frame)
-                or not pd.api.types.is_object_dtype(frame.dtypes.iloc[column])
-            ):
-                message = "Invalid Parquet object null position"
-                raise ValueError(message)
-            if not missing.iloc[row]:
-                message = "Parquet object null metadata would replace a value"
-                raise ValueError(message)
-            frame.iloc[row, column] = pd.NA
-    return frame
-
-
-def _axis_name(value: object) -> dict[str, object] | None:
-    if value is None:
-        return None
-    # Native pandas axis names may be NumPy integer scalars.
-    if hasattr(value, "item"):
-        value = cast("Any", value).item()
-    return _encode_category(value)
-
-
-def _frame_contract(frame: DataFrame) -> dict[str, object]:
-    index_dtypes = (
-        [str(level.dtype) for level in frame.index.levels]
-        if isinstance(frame.index, MultiIndex)
-        else [str(frame.index.dtype)]
-    )
-    return {
-        "column_names": [_axis_name(name) for name in frame.columns.names],
-        "object_na_positions": [
-            [i for i, value in enumerate(frame.iloc[:, column]) if value is pd.NA]
-            if pd.api.types.is_object_dtype(dtype)
-            else []
-            for column, dtype in enumerate(frame.dtypes)
-        ],
-        "columns": [str(column) for column in frame.columns],
-        "dtypes": [str(dtype) for dtype in frame.dtypes],
-        "categorical_ordered": [
-            dtype.ordered if isinstance(dtype, pd.CategoricalDtype) else None for dtype in frame.dtypes
-        ],
-        "categories": [_category_contract(dtype) for dtype in frame.dtypes],
-        "non_nulls": [int(value) for value in frame.notna().sum(axis=0).tolist()],
-        "index_kind": type(frame.index).__name__,
-        "index_names": [str(name) if name is not None else None for name in frame.index.names],
-        "index_dtypes": index_dtypes,
-        "rows": len(frame),
-    }
+def processing_identity() -> str:
+    """Identify the snapshot format, data-type registry and installed processing code."""
+    return f"{_FORMAT_VERSION}:{_registry_digest()}:{_semantics_digest()}"
 
 
 def _run_components(processor: BaseProcessor) -> dict[str, str | None]:
@@ -396,6 +201,12 @@ def _source_entry(processor: BaseProcessor, index: int) -> dict[str, Any]:
         raise ValueError(message)
     source_entities, frame_entities = _entity_evidence(processor)
     rejections: dict[str, int] = processor.rejection_reasons.copy()
+    # Arrow pandas metadata describes both nullable string backends as "string".
+    storage = None
+    if processor.data_type == "PO" and "Location" in processor.df:
+        dtype = processor.df["Location"].dtype
+        if str(dtype) == "string":
+            storage = getattr(dtype, "storage", None)
     return {
         "member": f"processors/{index:06d}.parquet",
         "source": dict(captured),  # Never substitute a newer export-time fingerprint.
@@ -412,7 +223,8 @@ def _source_entry(processor: BaseProcessor, index: int) -> dict[str, Any]:
         "source_entities": source_entities,
         "frame_entities": frame_entities,
         "native_inventories": _native_inventories(processor),
-        "frame": _frame_contract(processor.df),
+        "frame": frame_contract(processor.df),
+        "po_location_storage": storage,
         "health": {
             "input_health": str(getattr(processor, "input_health", "OK")),
             "rejected_samples": int(getattr(processor, "rejected_samples", 0)),
@@ -485,7 +297,7 @@ def _validate_destination(processors: Iterable[BaseProcessor], destination: Path
 
 def _stage_processor(stage: Path, entry: dict[str, Any], processor: BaseProcessor) -> None:
     table = stage / cast("str", entry["member"])
-    _portable_frame(processor.df).to_parquet(table, engine="pyarrow", compression="zstd", index=None)
+    portable_frame(processor.df).to_parquet(table, engine="pyarrow", compression="zstd", index=None)
     entry.update(_sha_file(table))
 
 
@@ -497,22 +309,28 @@ def _stage_tables(collection: ProcessorCollection, stage: Path, entries: list[di
     if collection.basic_info_lookup is None:
         return None
     lookup_path = stage / _LOOKUP
-    _portable_frame(collection.basic_info_lookup).to_parquet(
+    portable_frame(collection.basic_info_lookup).to_parquet(
         lookup_path, engine="pyarrow", compression="zstd", index=None
     )
-    return {"member": _LOOKUP, **_sha_file(lookup_path), "frame": _frame_contract(collection.basic_info_lookup)}
+    return {"member": _LOOKUP, **_sha_file(lookup_path), "frame": frame_contract(collection.basic_info_lookup)}
 
 
 def _manifest_bytes(
-    entries: list[dict[str, Any]], lookup: dict[str, Any] | None, generation: str, *, verified: bool
+    entries: list[dict[str, Any]],
+    lookup: dict[str, Any] | None,
+    generation: str,
+    *,
+    verified: bool,
+    identity: str | None,
 ) -> bytes:
+    _, registry, semantics = (identity if identity is not None else processing_identity()).split(":")
     manifest: dict[str, Any] = {
         "format": _FORMAT,
         "version": _FORMAT_VERSION,
         "created_at_utc": datetime.now(UTC).isoformat(),
         "active_generation": generation,
-        "processor_registry_sha256": _registry_digest(),
-        "processing_semantics_sha256": _semantics_digest(),
+        "processor_registry_sha256": registry,
+        "processing_semantics_sha256": semantics,
         "sources_verified_at_export": verified,
         "processors": entries,
         "basic_info_lookup": lookup,
@@ -533,20 +351,9 @@ def _write_durable(path: Path, contents: bytes) -> None:
 
 def _publish_new_directory(stage: Path, destination: Path) -> None:
     """Atomic directory no-clobber; fail closed where no such OS primitive exists."""
-    if os.name == "nt":
-        stage.rename(destination)  # Windows MoveFile cannot replace an existing directory.
-        return
-    if sys.platform == "linux":
-        renameat2: Any = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
-        if renameat2 is None:
-            raise OSError(errno.ENOTSUP, "Atomic no-clobber directory rename is unavailable")
-        renameat2.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-        renameat2.restype = ctypes.c_int
-        if renameat2(-100, os.fsencode(stage), -100, os.fsencode(destination), 1) != 0:
-            error = ctypes.get_errno()
-            raise OSError(error, os.strerror(error), str(destination))
-        return
-    raise OSError(errno.ENOTSUP, "Atomic no-clobber directory rename is unavailable on this OS")
+    if os.name != "nt" and sys.platform != "linux":
+        raise OSError(errno.ENOTSUP, "Atomic no-clobber directory rename is unavailable on this OS")
+    publish_new_path(stage, destination)
 
 
 def _unsafe_link(path: Path) -> bool:
@@ -574,16 +381,21 @@ def _checked_members(directory: Path, entries: list[dict[str, Any]], lookup: dic
 
 def _validate_inventory(  # noqa: C901
     payload: dict[str, Any],
+    *,
+    verify_processing: bool,
+    identity: str | None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None, str]:
     if payload.get("format") != _FORMAT or payload.get("version") != _FORMAT_VERSION:
         message = "Unsupported Parquet directory format or version"
         raise ValueError(message)
-    if payload.get("processor_registry_sha256") != _registry_digest():
-        message = "Parquet directory registry differs from installed processor registry"
-        raise ValueError(message)
-    if payload.get("processing_semantics_sha256") != _semantics_digest():
-        message = "Parquet directory processing semantics have changed"
-        raise ValueError(message)
+    if verify_processing:
+        _, registry, semantics = (identity if identity is not None else processing_identity()).split(":")
+        if payload.get("processor_registry_sha256") != registry:
+            message = "Parquet directory registry differs from installed processor registry"
+            raise ValueError(message)
+        if payload.get("processing_semantics_sha256") != semantics:
+            message = "Parquet directory processing semantics have changed"
+            raise ValueError(message)
     generation = payload.get("active_generation")
     if not isinstance(generation, str) or (generation != "." and not _GENERATION_RE.fullmatch(generation)):
         message = "Invalid Parquet directory generation path"
@@ -619,6 +431,9 @@ def _validate_inventory(  # noqa: C901
 
 def _checked_manifest(  # noqa: C901
     path: Path,
+    *,
+    verify_processing: bool = True,
+    identity: str | None = None,
 ) -> tuple[dict[str, Any], Path, list[dict[str, Any]], dict[str, Any] | None]:
     if not path.is_dir() or _unsafe_link(path):
         message = f"Parquet collection path must be a real directory: {path}"
@@ -639,7 +454,7 @@ def _checked_manifest(  # noqa: C901
         message = "Parquet directory manifest must be an object"
         raise ValueError(message)
     manifest = cast("dict[str, Any]", payload)
-    entries, lookup, generation = _validate_inventory(manifest)
+    entries, lookup, generation = _validate_inventory(manifest, verify_processing=verify_processing, identity=identity)
     if generation == ".":
         allowed = {_MANIFEST, "processors", _LOOKUP, _VERSIONS, ".publish.lock"}
         for child in path.iterdir():
@@ -673,6 +488,28 @@ def _checked_manifest(  # noqa: C901
     return manifest, directory, entries, lookup
 
 
+def collection_cache_identity(path: Path) -> tuple[str, dict[str, object]] | None:
+    """Read ownership metadata even for a snapshot from older processing code."""
+    manifest, _active, entries, lookup = _checked_manifest(path, verify_processing=False)
+    if len(entries) != 1 or lookup is not None or manifest.get("sources_verified_at_export") is not True:
+        return None
+    entry = entries[0]
+    registry: object = manifest.get("processor_registry_sha256")
+    semantics: object = manifest.get("processing_semantics_sha256")
+    source: object = entry.get("source")
+    if (
+        not isinstance(registry, str)
+        or not isinstance(semantics, str)
+        or re.fullmatch(r"[0-9a-f]{64}", registry) is None
+        or re.fullmatch(r"[0-9a-f]{64}", semantics) is None
+        or not isinstance(source, dict)
+        or entry.get("include_path_columns") is not True
+        or any(entry.get(key) != [] for key in ("entity_filter", "applied_location_filter", "applied_entity_filter"))
+    ):
+        return None
+    return f"{_FORMAT_VERSION}:{registry}:{semantics}", cast("dict[str, object]", source)
+
+
 def _member_path(directory: Path, entry: dict[str, Any]) -> Path:
     member = directory / cast("str", entry["member"])
     if _unsafe_link(member) or not member.is_file():
@@ -687,6 +524,40 @@ def _verify_member(directory: Path, entry: dict[str, Any]) -> Path:
         message = f"Parquet directory member checksum mismatch: {entry['member']}"
         raise ValueError(message)
     return member
+
+
+class _PandasTable(Protocol):
+    """The conversion used here, independent of Arrow's optional categories typing."""
+
+    def to_pandas(self, *, use_threads: bool) -> DataFrame: ...
+
+
+def _decode_frame(snapshot: BinaryIO, *, entry: dict[str, Any]) -> DataFrame:
+    """Limit Arrow worker allocations for long PO frames without changing global thread settings."""
+    if entry.get("data_type") != "PO":
+        return pd.read_parquet(snapshot, engine="pyarrow")
+    with pq.ParquetFile(snapshot) as reader:
+        table = reader.read(use_threads=False, use_pandas_metadata=True)
+    frame = cast("_PandasTable", table).to_pandas(use_threads=False)
+    metadata = table.schema.metadata
+    if metadata and b"PANDAS_ATTRS" in metadata:
+        frame.attrs = json.loads(metadata[b"PANDAS_ATTRS"])
+    # Python StringArray can materialise a separate string per row. Reuse
+    # the distinct station labels while retaining the original nullable dtype.
+    if "Location" in frame:
+        locations = frame["Location"]
+        storage = entry.get("po_location_storage")
+        if storage is not None:
+            if storage not in ("python", "pyarrow") or str(locations.dtype) != "string":
+                msg = "Invalid nullable PO location storage"
+                raise ValueError(msg)
+            if getattr(locations.dtype, "storage", None) != storage:
+                frame["Location"] = locations.astype(pd.StringDtype(storage=storage))
+                locations = frame["Location"]
+        if getattr(locations.dtype, "storage", None) == "python":
+            codes, labels = locations.array.factorize(use_na_sentinel=False)
+            frame["Location"] = labels.take(codes)
+    return frame
 
 
 def _read_verified_frame(directory: Path, entry: dict[str, Any]) -> DataFrame:
@@ -713,7 +584,7 @@ def _read_verified_frame(directory: Path, entry: dict[str, Any]) -> DataFrame:
             message = f"Parquet directory member checksum mismatch: {entry['member']}"
             raise ValueError(message)
         snapshot.seek(0)
-        return pd.read_parquet(snapshot, engine="pyarrow")
+        return _decode_frame(cast("BinaryIO", snapshot), entry=entry)
 
 
 def _string_list(value: object, label: str) -> list[str]:
@@ -743,7 +614,7 @@ def _entity_index(entry: dict[str, Any], key: str) -> dict[str, list[str]]:
 
 
 def _check_frame(frame: DataFrame, entry: dict[str, Any]) -> None:
-    actual = _frame_contract(frame)
+    actual = frame_contract(frame)
     expected: object = entry.get("frame")
     health_raw: object = entry.get("health")
     health = cast("dict[str, object]", health_raw) if isinstance(health_raw, dict) else {}
@@ -787,7 +658,7 @@ def _restore_processor(directory: Path, entry: dict[str, Any], *, verify_sources
     ):
         message = f"Parquet directory trusted processor factory mismatch: {source_path}"
         raise ValueError(message)
-    processor.df = _rehydrate_categories(_read_verified_frame(directory, entry), entry.get("frame"))
+    processor.df = rehydrate_categories(_read_verified_frame(directory, entry), entry.get("frame"))
     _check_frame(processor.df, entry)
     processor.applied_location_filter = frozenset(
         _string_list(entry.get("applied_location_filter"), "applied_location_filter")
@@ -966,6 +837,7 @@ def _overwrite_collection(  # noqa: C901
     entries: list[dict[str, Any]],
     lookup: dict[str, Any] | None,
     verify_sources: bool,
+    identity: str | None,
 ) -> None:
     """Publish a new immutable generation; always release lock and owned temporaries."""
     lock_path = destination / ".publish.lock"
@@ -983,7 +855,7 @@ def _overwrite_collection(  # noqa: C901
             locked = True
             os.close(lock_fd)
             _assert_pinned_directory(destination, directory_fd)
-            _checked_manifest(destination)
+            _checked_manifest(destination, identity=identity)
             _assert_pinned_directory(destination, directory_fd)
             if directory_fd is not None:
                 with suppress(FileExistsError):
@@ -998,7 +870,7 @@ def _overwrite_collection(  # noqa: C901
                 versions_guard.enter_context(_guard_publication_directory(versions))
             token = uuid.uuid4().hex
             generation = f"{_VERSIONS}/{token}"
-            encoded = _manifest_bytes(entries, lookup, generation, verified=verify_sources)
+            encoded = _manifest_bytes(entries, lookup, generation, verified=verify_sources, identity=identity)
             _assert_pinned_directory(destination, directory_fd)
             if directory_fd is not None:
                 if versions_fd is None:
@@ -1057,12 +929,42 @@ def _recheck_staged(stage: Path, entries: list[dict[str, Any]], lookup: dict[str
         _verify_member(stage, entry)
 
 
+@contextmanager
+def _staging_directory(destination: Path) -> Generator[Path]:
+    """Keep temporary files on the destination volume and clean up interrupted writes."""
+    stage = Path(tempfile.mkdtemp(prefix=f".{destination.name}.", suffix=".staging", dir=destination.parent))
+    published = False
+    try:
+        yield stage
+        published = True
+    finally:
+        if not published:
+            shutil.rmtree(stage, ignore_errors=True)
+
+
+def _publish_fresh(
+    destination: Path,
+    stage: Path,
+    entries: list[dict[str, Any]],
+    lookup: dict[str, Any] | None,
+    *,
+    verify_sources: bool,
+    identity: str | None = None,
+) -> None:
+    encoded = _manifest_bytes(entries, lookup, ".", verified=verify_sources, identity=identity)
+    _write_durable(stage / _MANIFEST, encoded)
+    if verify_sources:
+        _all_sources_unchanged(entries)
+    _publish_new_directory(stage, destination)
+
+
 def write_collection_bundle(
     collection: ProcessorCollection,
     directory: Path | str,
     *,
     overwrite: bool = False,
     verify_sources: bool = True,
+    _processing_identity: str | None = None,
 ) -> None:
     """Write a complete Parquet dataset directory, preserving the previous snapshot."""
     destination = Path(directory).absolute()
@@ -1071,19 +973,15 @@ def write_collection_bundle(
     entries = [_source_entry(processor, index) for index, processor in enumerate(collection.processors)]
     if verify_sources:
         _all_sources_unchanged(entries)
-    stage = Path(tempfile.mkdtemp(prefix=f".{destination.name}.", suffix=".staging", dir=destination.parent))
-    published = False
-    try:
+    with _staging_directory(destination) as stage:
         lookup = _stage_tables(collection, stage, entries)
         _recheck_staged(stage, entries, lookup)
         if verify_sources:
             _all_sources_unchanged(entries)
         if not destination.exists():
-            encoded = _manifest_bytes(entries, lookup, ".", verified=verify_sources)
-            _write_durable(stage / _MANIFEST, encoded)
-            if verify_sources:
-                _all_sources_unchanged(entries)
-            _publish_new_directory(stage, destination)  # Atomic no-clobber, even if another writer races.
+            _publish_fresh(
+                destination, stage, entries, lookup, verify_sources=verify_sources, identity=_processing_identity
+            )
         else:
             if not overwrite:
                 message = f"Parquet directory already exists (set overwrite=True): {destination}"
@@ -1094,11 +992,8 @@ def write_collection_bundle(
                 entries=entries,
                 lookup=lookup,
                 verify_sources=verify_sources,
+                identity=_processing_identity,
             )
-        published = True
-    finally:
-        if not published:
-            shutil.rmtree(stage, ignore_errors=True)
 
 
 def write_processor_stream(
@@ -1115,10 +1010,8 @@ def write_processor_stream(
     destination = Path(directory).absolute()
     _validate_destination((), destination, overwrite=False)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    stage = Path(tempfile.mkdtemp(prefix=f".{destination.name}.", suffix=".staging", dir=destination.parent))
     entries: list[dict[str, Any]] = []
-    published = False
-    try:
+    with _staging_directory(destination) as stage:
         (stage / "processors").mkdir()
         for processor in processors:
             _validate_destination((processor,), destination, overwrite=False)
@@ -1132,14 +1025,8 @@ def write_processor_stream(
             raise ValueError(message)
         _recheck_staged(stage, entries, None)
         _all_sources_unchanged(entries)
-        _write_durable(stage / _MANIFEST, _manifest_bytes(entries, None, ".", verified=True))
-        _all_sources_unchanged(entries)
-        _publish_new_directory(stage, destination)
-        published = True
-        return len(entries)
-    finally:
-        if not published:
-            shutil.rmtree(stage, ignore_errors=True)
+        _publish_fresh(destination, stage, entries, None, verify_sources=True)
+    return len(entries)
 
 
 def _missing_saved_rows_status(entry: dict[str, Any], present_requested: frozenset[str]) -> str:
@@ -1172,6 +1059,7 @@ def read_collection_bundle(  # noqa: C901
     *,
     data_types: Collection[str] | None = None,
     verify_sources: bool = True,
+    _processing_identity: str | None = None,
 ) -> ProcessorCollection:
     """Restore selected trusted native processors without reading unrelated Parquet tables.
 
@@ -1184,7 +1072,7 @@ def read_collection_bundle(  # noqa: C901
     if path.suffix.casefold() in {".parquet", ".rtparquet"}:
         message = "ProcessorCollection.from_parquet requires a dataset directory, not a Parquet file"
         raise ValueError(message)
-    _manifest, active, entries, lookup = _checked_manifest(path)
+    _manifest, active, entries, lookup = _checked_manifest(path, identity=_processing_identity)
     desired_types = set(data_types) if data_types is not None else None
     desired_locations = BaseProcessor.normalize_locations(locations)
     # EOF aliases must be resolved against ALL original full channel IDs,
@@ -1237,8 +1125,8 @@ def read_collection_bundle(  # noqa: C901
             collection.add_processor(restored)
         selected.append((entry, restored, source_hit))
     if lookup is not None:
-        result = _rehydrate_categories(_read_verified_frame(active, lookup), lookup.get("frame"))
-        if _frame_contract(result) != lookup.get("frame"):
+        result = rehydrate_categories(_read_verified_frame(active, lookup), lookup.get("frame"))
+        if frame_contract(result) != lookup.get("frame"):
             message = "Parquet directory basic-info lookup schema mismatch"
             raise ValueError(message)
         collection.basic_info_lookup = result

@@ -25,6 +25,7 @@ from ...classes.culvert.crossing import (
     RoadwayProfileDefinition,
 )
 from ...classes.culvert.results import CandidateAssessment, CrossingRatingResult, DesignResult, ScenarioResult
+from .config import design_criteria_record as design_criteria_record  # noqa: PLC0414 - preserve the export API
 
 
 def _source_record(source: SourceReference | None) -> dict[str, object] | None:
@@ -183,21 +184,6 @@ def crossing_definition_record(crossing: CrossingDefinition) -> dict[str, object
                 ),
             }
         ),
-    }
-
-
-def design_criteria_record(criteria: DesignCriteria) -> dict[str, object]:
-    """Serialize the exact constraints used for a design search."""
-    return {
-        "maximum_headwater_elevation_m": criteria.maximum_headwater_elevation,
-        "maximum_headwater_depth_m": criteria.maximum_headwater_depth,
-        "maximum_headwater_ratio": criteria.maximum_headwater_ratio,
-        "minimum_freeboard_m": criteria.minimum_freeboard,
-        "maximum_outlet_velocity_ms": criteria.maximum_outlet_velocity,
-        "maximum_roadway_discharge_m3s": criteria.maximum_roadway_discharge,
-        "maximum_barrel_count": criteria.maximum_barrel_count,
-        "maximum_total_structure_width_m": criteria.maximum_total_structure_width,
-        "require_resolved_result": criteria.require_resolved_result,
     }
 
 

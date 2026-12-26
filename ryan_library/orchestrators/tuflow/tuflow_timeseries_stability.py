@@ -9,7 +9,6 @@ from __future__ import annotations
 __lazy_modules__: list[str] = ["pandas"]
 
 import concurrent.futures as cf
-from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
@@ -19,20 +18,22 @@ from pandas import DataFrame
 
 from ryan_library.functions.dashboard_workflow import await_future_with_dashboard_refresh
 from ryan_library.functions.excel_export import ExcelExporter
-from ryan_library.functions.live_dashboard import LiveWorkflowDashboard, WorkflowColumn, WorkflowStatus
+from ryan_library.functions.live_dashboard import LiveWorkflowDashboard
 from ryan_library.functions.loguru_helpers import setup_logger, worker_initializer
 from ryan_library.functions.tuflow.po_timeseries_checks import (
-    MALFORMED_INPUT_STATUSES,
     StabilityCheckConfig,
     StabilityCheckResult,
     add_missing_po_locations,
     analyze_stability_csv,
     analyze_stability_q_csv,
     collect_timeseries_files,
-    describe_invalid_input,
     flatten_stability_results,
     normalize_result_types,
 )
+
+from ...functions.tuflow.tuflow_common import CombinationRun, FileBatchProgress
+from ._timeseries_outcomes import QA_DASHBOARD_COLUMNS, file_detail
+from ._timeseries_outcomes import file_outcome as _file_outcome
 
 DEFAULT_RESULT_TYPES: tuple[str, ...] = ("PO",)
 ACCEPTED_RESULT_TYPES: tuple[str, ...] = ("PO", "Q")
@@ -56,45 +57,7 @@ def _analyze_stability_worker(path_str: str, result_type: str, config: Stability
         raise
 
 
-_NO_DATA_STATUSES: frozenset[str] = frozenset({"NO_DATA"})
-
-
-_QA_DASHBOARD_COLUMNS: tuple[WorkflowColumn, ...] = (
-    WorkflowColumn(header="#", source="index", justify="right", no_wrap=True),
-    WorkflowColumn(header="State", source="status", no_wrap=True),
-    WorkflowColumn(header="Duration", source="duration", no_wrap=True),
-    WorkflowColumn(header="CSV file", source="label", no_wrap=True, overflow="ellipsis"),
-    WorkflowColumn(header="Detail", source="detail", no_wrap=True, overflow="ellipsis"),
-)
-
-
-def _file_detail(*, rows: list[dict[str, object]], file_path: Path, status: WorkflowStatus) -> str:
-    """Format file-level dashboard detail and log the full path on failure."""
-    if status == "FAIL":
-        reason = describe_invalid_input(rows)
-        if any(row.get("status") == "MISSING_LOCATION" for row in rows):
-            logger.error("Incomplete PO coverage {}: {}", file_path, reason)
-        else:
-            logger.error("Malformed CSV input {}: {}", file_path, reason)
-        return f"Invalid: {reason}"
-    return f"{len(rows)} diagnostic/result row(s)"
-
-
-def _file_outcome(rows: list[dict[str, object]]) -> WorkflowStatus:
-    """Separate parser failures from successful QA findings and valid empty inputs."""
-    if not rows:
-        return "SKIP"
-    if any(row.get("input_health") == "INVALID" for row in rows):
-        return "FAIL"
-    statuses = {str(row.get("status", "")) for row in rows}
-    if statuses & MALFORMED_INPUT_STATUSES:
-        return "FAIL"
-    if statuses <= _NO_DATA_STATUSES:
-        return "SKIP"
-    return "OK"
-
-
-def main_processing(
+def check_timeseries_stability(  # noqa: C901 - dashboard handles each terminal outcome
     *,
     paths_to_process: Sequence[Path],
     csv_glob: str = "**/*_PO.csv",
@@ -118,6 +81,8 @@ def main_processing(
     use_live_dashboard: bool = True,
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
+    dry_run: bool = False,
+    run_details: CombinationRun | None = None,
 ) -> bool:
     """Run stability checks for selected TUFLOW timeseries CSV files and export a summary.
 
@@ -162,28 +127,41 @@ def main_processing(
         enabled=use_live_dashboard,
         refresh_per_second=live_refresh_per_second,
         max_rows=live_max_rows,
-        columns=_QA_DASHBOARD_COLUMNS,
+        columns=QA_DASHBOARD_COLUMNS,
         clear_before_exit=True,
     )
+
+    def discover() -> tuple[list[tuple[Path, str]], tuple[str, ...]]:
+        effective_result_types: tuple[str, ...] = normalize_result_types(
+            result_types=result_types,
+            accepted=ACCEPTED_RESULT_TYPES,
+            default=DEFAULT_RESULT_TYPES,
+            strict=True,
+        )
+        result_type_globs: dict[str, str] = {**RESULT_TYPE_GLOBS, "PO": csv_glob}
+        files: list[tuple[Path, str]] = collect_timeseries_files(
+            paths_to_process=paths_to_process,
+            result_types=effective_result_types,
+            result_type_globs=result_type_globs,
+        )
+        return files, effective_result_types
+
+    if dry_run:
+        files, _ = discover()
+        if run_details is not None:
+            run_details.discovered = len(files)
+        return not required_po_locations or any(kind == "PO" for _, kind in files)
+
     with setup_logger(
         console_log_level=console_log_level,
-        console_in_parent=use_live_dashboard and dashboard.console.is_terminal,
+        console_in_parent=run_details is not None or (use_live_dashboard and dashboard.console.is_terminal),
     ) as log_queue:
         with dashboard, log_queue.drain_console_on_exit():
             try:
                 dashboard.set_phase("Discovering")
-                effective_result_types: tuple[str, ...] = normalize_result_types(
-                    result_types=result_types,
-                    accepted=ACCEPTED_RESULT_TYPES,
-                    default=DEFAULT_RESULT_TYPES,
-                    strict=True,
-                )
-                result_type_globs: dict[str, str] = {**RESULT_TYPE_GLOBS, "PO": csv_glob}
-                files: list[tuple[Path, str]] = collect_timeseries_files(
-                    paths_to_process=paths_to_process,
-                    result_types=effective_result_types,
-                    result_type_globs=result_type_globs,
-                )
+                files, effective_result_types = discover()
+                if run_details is not None:
+                    run_details.discovered = len(files)
                 dashboard.set_tasks(
                     labels=[f"{result_type}: {path.name}" for path, result_type in files],
                     files=[path for path, _ in files],
@@ -205,7 +183,8 @@ def main_processing(
                 )
                 dashboard.set_phase("Processing")
                 all_rows: list[dict[str, object]] = []
-                status_counts: Counter[WorkflowStatus] = Counter()
+                progress = run_details.progress if run_details is not None else FileBatchProgress()
+                progress.reset(len(files))
                 # Preserve ordered/chunked pool results while a single helper
                 # thread waits on each blocking iterator result. The coordinator
                 # can then refresh the dashboard throughout slow-file processing.
@@ -241,8 +220,10 @@ def main_processing(
                                 rows, path=path, required=required_po_locations, case_sensitive=location_case_sensitive
                             )
                         status = _file_outcome(rows)
-                        status_counts[status] += 1
-                        detail = _file_detail(rows=rows, file_path=path, status=status)
+                        progress.observe(status)
+                        detail = file_detail(rows=rows, file_path=path, status=status)
+                        if status == "FAIL":
+                            progress.failed_inputs.append((path, detail))
                         dashboard.mark_finished(index=index, status=status, detail=detail)
                         if rows:
                             all_rows.extend(rows)
@@ -290,28 +271,34 @@ def main_processing(
                 out_df: DataFrame = out_df.reindex(columns=ordered)
 
                 dashboard.set_phase("Exporting")
-                ExcelExporter().save_to_excel(
-                    data_frame=out_df,
-                    file_name_prefix="timeseries_stability",
-                    sheet_name="Summary",
-                    output_directory=output_dir,
-                    export_mode=export_mode,
-                    parquet_compression="gzip",
-                    include_data_dictionary=True,
-                    data_dictionary_metadata={"Workflow": "Timeseries stability"},
-                )
+                exporter = ExcelExporter()
+                try:
+                    exporter.save_to_excel(
+                        data_frame=out_df,
+                        file_name_prefix="timeseries_stability",
+                        sheet_name="Summary",
+                        output_directory=output_dir,
+                        export_mode=export_mode,
+                        parquet_compression="gzip",
+                        literal_text=True,
+                        include_data_dictionary=True,
+                        data_dictionary_metadata={"Workflow": "Timeseries stability"},
+                    )
+                finally:
+                    if run_details is not None:
+                        run_details.outputs = exporter.published_paths
                 logger.info("Timeseries stability export complete.")
 
-                if status_counts["FAIL"]:
+                if progress.failed:
                     logger.error(
                         "{} input file(s) failed validation; diagnostic rows were retained in the report.",
-                        status_counts["FAIL"],
+                        progress.failed,
                     )
                     dashboard.finish(
-                        outcome="FAILED", detail=f"{status_counts['FAIL']} failed file(s); partial report exported"
+                        outcome="FAILED", detail=f"{progress.failed} failed file(s); partial report exported"
                     )
                     return False
-                if not status_counts["OK"]:
+                if not progress.succeeded:
                     dashboard.finish(outcome="SKIPPED", detail="diagnostic-only report exported")
                     return True
 
@@ -324,3 +311,7 @@ def main_processing(
                 logger.exception("Timeseries stability workflow failed.")
                 dashboard.finish(outcome="FAILED", detail="processing or export failed")
                 raise
+
+
+# Preserve imports in existing project scripts.
+main_processing = check_timeseries_stability

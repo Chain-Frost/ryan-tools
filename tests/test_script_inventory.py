@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+from collections.abc import Mapping
 from pathlib import Path
-from types import ModuleType
+from types import MappingProxyType, ModuleType
+from typing import Any, cast
+
+import pytest
 
 ROOT = Path(__file__).absolute().parents[1]
 
@@ -22,6 +26,20 @@ def _load_inventory() -> ModuleType:
 
 
 inventory = _load_inventory()
+
+
+def _freeze(value: object) -> object:
+    if isinstance(value, dict):
+        return MappingProxyType({key: _freeze(item) for key, item in cast("dict[str, object]", value).items()})
+    if isinstance(value, list):
+        return tuple(_freeze(item) for item in cast("list[object]", value))
+    return value
+
+
+@pytest.fixture(scope="module")
+def inventory_report() -> Mapping[str, Any]:
+    """Share the repository audit without allowing tests to mutate its records."""
+    return cast("Mapping[str, Any]", _freeze(inventory.audit_repository(ROOT)))
 
 
 def test_static_audit_records_syntax_signals_without_importing() -> None:
@@ -63,11 +81,11 @@ def test_static_audit_reports_syntax_errors_without_execution() -> None:
     assert "line" in record["parse_error"]
 
 
-def test_manifest_catalogue_and_tracked_sources_remain_accounted_for() -> None:
-    report = inventory.audit_repository(ROOT)
+def test_manifest_catalogue_and_tracked_sources_remain_accounted_for(inventory_report: Mapping[str, Any]) -> None:
+    report = inventory_report
     assert report["schema_version"] == 1
-    assert report["missing_selected"] == []
-    assert report["mcp_targets_not_selected"] == []
+    assert not report["missing_selected"]
+    assert not report["mcp_targets_not_selected"]
     assert report["tracked_file_count"] >= report["selected_file_count"]
     assert report["mcp_script_target_count"] > 0
     records = report["files"]
@@ -111,10 +129,10 @@ def test_import_time_mutation_detection_does_not_execute_script() -> None:
     assert safe["main_guard"] is True
 
 
-def test_selected_installed_python_has_guard_and_no_import_time_mutation() -> None:
+def test_selected_installed_python_has_guard_and_no_import_time_mutation(inventory_report: Mapping[str, Any]) -> None:
     """Assess every packaged Python file, not just representative wrappers."""
-    report = inventory.audit_repository(ROOT)
-    assert report["unsafe_selected"] == []
+    report = inventory_report
+    assert not report["unsafe_selected"]
     records = report["files"]
     installed = [r for r in records if r["in_wheel"] and r["path"].endswith(".py")]
     assert installed
@@ -125,9 +143,9 @@ def test_selected_installed_python_has_guard_and_no_import_time_mutation() -> No
         assert not record["import_time_mutation_risk"], record["path"]
 
 
-def test_import_executing_network_copy_scripts_are_repository_only() -> None:
+def test_import_executing_network_copy_scripts_are_repository_only(inventory_report: Mapping[str, Any]) -> None:
     """Keep original editable scripts while excluding unsafe import side effects."""
-    report = inventory.audit_repository(ROOT)
+    report = inventory_report
     for filename in ("file-management-python/copy_file.py", "file-management-python/copy_folder.py"):
         row = next(item for item in report["files"] if item["path"] == filename)
         assert not row["in_wheel"]
@@ -136,9 +154,11 @@ def test_import_executing_network_copy_scripts_are_repository_only() -> None:
         assert row["import_time_mutation_risk"] is True
 
 
-def test_markdown_audit_lists_every_tracked_source_and_protects_status_words() -> None:
+def test_markdown_audit_lists_every_tracked_source_and_protects_status_words(
+    inventory_report: Mapping[str, Any],
+) -> None:
     """Reviewable evidence must cover every file, including non-Python resources."""
-    report = inventory.audit_repository(ROOT)
+    report = inventory_report
     markdown = inventory.render_markdown(report)
     rows = [line for line in markdown.splitlines() if line.startswith("| `")]
     assert len(rows) == report["tracked_file_count"]
@@ -240,9 +260,9 @@ def test_class_definition_time_mutations_are_flagged_without_execution() -> None
     assert safe["import_time_mutation_risk"] is False
 
 
-def test_documentation_indexes_track_live_inventory_counts() -> None:
+def test_documentation_indexes_track_live_inventory_counts(inventory_report: Mapping[str, Any]) -> None:
     """Prevent stale 146-file documentation when scripts are added or removed."""
-    report = inventory.audit_repository(ROOT)
+    report = inventory_report
     tracked = report["tracked_file_count"]
     selected = report["selected_file_count"]
     excluded = tracked - selected
@@ -400,9 +420,9 @@ def test_class_alias_scope_does_not_corrupt_module_bindings() -> None:
     assert class_body["import_time_mutation_calls"] == ["copy2"]
 
 
-def test_individual_lifecycle_ledger_tracks_manifest_and_mcp_targets() -> None:
+def test_individual_lifecycle_ledger_tracks_manifest_and_mcp_targets(inventory_report: Mapping[str, Any]) -> None:
     """No tracked source may silently vanish or be mislabeled when manifests change."""
-    report = inventory.audit_repository(ROOT)
+    report = inventory_report
     ledger = (ROOT / "docs" / "audits" / "2026-10-19-installed-scripts-inventory.md").read_text(encoding="utf-8")
     parsed: dict[str, list[str]] = {}
     for line in ledger.splitlines():

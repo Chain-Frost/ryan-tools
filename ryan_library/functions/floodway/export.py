@@ -23,6 +23,23 @@ from .mrwa_protection import (
 )
 
 
+def _method_evidence_record(
+    result: (
+        FloodwayZoneDemand
+        | MrwaSurfaceVelocityResult
+        | MrwaSubmergedPavementVelocityResult
+        | MrwaRockSlopeProtectionResult
+        | Hec23OvertoppingRiprapResult
+    ),
+) -> dict[str, str]:
+    """Pair method-specific SI fields with the reported applicability and source."""
+    return {
+        "applicability": result.applicability.value,
+        "assessment_layer": result.layer.value,
+        "source_id": result.source_id,
+    }
+
+
 def floodway_zone_demand_record(demand: FloodwayZoneDemand) -> dict[str, object]:
     """Serialize one zone demand without recalculating any engineering quantity."""
     return {
@@ -35,9 +52,7 @@ def floodway_zone_demand_record(demand: FloodwayZoneDemand) -> dict[str, object]
         "velocity_head_m": demand.velocity_head_m,
         "depth_m": demand.depth_m,
         "froude_number": demand.froude_number,
-        "applicability": demand.applicability.value,
-        "assessment_layer": demand.layer.value,
-        "source_id": demand.source_id,
+        **_method_evidence_record(demand),
     }
 
 
@@ -75,18 +90,14 @@ def floodway_velocity_result_record(
             "adopted_velocity_ms": result.adopted_velocity,
             "figure_4_6_k": result.coefficient_k,
             "total_head_m": result.total_head,
-            "applicability": result.applicability.value,
-            "assessment_layer": result.layer.value,
-            "source_id": result.source_id,
+            **_method_evidence_record(result),
         }
     return {
         "method": "mrwa_submerged_pavement_q_over_d",
         "unit_discharge_m2s": result.unit_discharge,
         "downstream_depth_m": result.downstream_depth,
         "velocity_ms": result.velocity,
-        "applicability": result.applicability.value,
-        "assessment_layer": result.layer.value,
-        "source_id": result.source_id,
+        **_method_evidence_record(result),
     }
 
 
@@ -99,9 +110,7 @@ def mrwa_rock_protection_record(result: MrwaRockSlopeProtectionResult) -> dict[s
         "nominal_class_tonnes": result.nominal_class_tonnes,
         "no_rock_required": result.no_rock_required,
         "requires_special_design": result.requires_special_design,
-        "applicability": result.applicability.value,
-        "assessment_layer": result.layer.value,
-        "source_id": result.source_id,
+        **_method_evidence_record(result),
     }
 
     band = result.velocity_band
@@ -136,9 +145,7 @@ def hec23_protection_record(result: Hec23OvertoppingRiprapResult) -> dict[str, o
         "recommended_thickness_m": result.recommended_thickness_m,
         "requires_larger_gradation": result.requires_larger_gradation,
         "is_sufficient": result.is_sufficient,
-        "applicability": result.applicability.value,
-        "assessment_layer": result.layer.value,
-        "source_id": result.source_id,
+        **_method_evidence_record(result),
     }
 
 

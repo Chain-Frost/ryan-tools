@@ -13,14 +13,34 @@ Outputs:
 Examples:
     python create_pomm_median_peak_report.py --median-rank lower_middle --no-pause
     python create_pomm_median_peak_report.py --working-directory E:\TUFLOW\Results --locations PO_01 PO_02
+
+The script name describes the default. To override it, try
+``--statistic median --representative nearest_lower --critical-ranking statistic``.
+Custom selections use a selection workbook with separate calculated and
+adopted peaks. Use ``--representative none`` to leave adopted fields blank.
 """
 
 from pathlib import Path
 
 from ryan_library.functions import ensemble_settings as params
 
-WRAPPER_VERSION = "2026-12-21.1"
+WRAPPER_VERSION = "2026-12-23.1"
 
+# Check each duration against the study's TP IDs, e.g. ["TP01", "TP02", "TP03"].
+# None still flags duplicates. A supplied list also checks for missing and unexpected IDs.
+EXPECTED_TPS: list[str] | None = None
+
+# None inherits the preset below. Use --help for all choices.
+# Example: params.STAT.MEDIAN (midpoint), params.REP.AT_OR_ABOVE and params.RANK.STATISTIC.
+#
+# Calculate one peak across the TPs for each duration (e.g. "median" averages the middle pair).
+STATISTIC: params.Statistic | None = None
+# Choose an actual run for its peak and associated results. "none" leaves event fields blank.
+REPRESENTATIVE: params.Representative | None = None
+# Pick the duration with the largest calculated peak ("statistic") or adopted peak ("representative").
+CRITICAL_RANKING: params.CriticalRanking | None = None
+
+# Legacy preset
 # Sort finite peaks from smallest to largest. UPPER_MIDDLE selects the sixth of ten peaks.
 # LOWER_MIDDLE selects the fifth. Both choose the single middle peak for odd counts.
 # Equivalent text includes "upper_middle". The report retains the selected run.
@@ -70,6 +90,10 @@ def main(
     use_live_dashboard: bool | None = None,
     live_refresh_per_second: float | None = None,
     live_max_rows: int | None = None,
+    expected_tps: list[str] | None = None,
+    statistic: params.Statistic | None = None,
+    representative: params.Representative | None = None,
+    critical_ranking: params.CriticalRanking | None = None,
     median_rank: params.MedianRank | None = None,
 ) -> int:
     """Main entry point for median peak reporting.
@@ -92,6 +116,20 @@ def main(
     )
     try:
         rank = params.MIDDLE(MEDIAN_RANK if median_rank is None else median_rank)
+        chosen_stat = STATISTIC if statistic is None else statistic
+        chosen_rep = REPRESENTATIVE if representative is None else representative
+        if median_rank is not None:
+            chosen_stat, chosen_rep = statistic, representative
+        chosen_ranking = CRITICAL_RANKING if critical_ranking is None else critical_ranking
+        selection = None
+        if chosen_stat is not None or chosen_rep is not None or chosen_ranking is not None:
+            selection = params.policy(
+                chosen_stat,
+                chosen_rep,
+                chosen_ranking,
+                default_statistic="median_lower" if rank == params.MIDDLE.LOWER_MIDDLE else "median_upper",
+                default_representative=rank,
+            )
     except ValueError as exc:
         logger.error("Invalid POMM median setting. {} {}", exc, params.MIDDLE_HELP)
         return 1
@@ -121,6 +159,8 @@ def main(
                 LIVE_REFRESH_PER_SECOND if live_refresh_per_second is None else live_refresh_per_second
             ),
             live_max_rows=LIVE_MAX_ROWS if live_max_rows is None else live_max_rows,
+            expected_tps=EXPECTED_TPS if expected_tps is None else expected_tps,
+            selection=selection,
             median_rank=rank,
         )
     except KeyboardInterrupt:
@@ -145,6 +185,10 @@ def _parse_cli_arguments() -> tuple[CommonWrapperOptions, argparse.Namespace]:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     add_common_cli_arguments(parser=parser)
+    parser.add_argument(
+        "--expected-tps", nargs="+", metavar="TP", help="Expected IDs in each duration, e.g. TP01 TP02 TP03."
+    )
+    params.add_selection_arguments(parser)
     parser.add_argument("--median-rank", type=params.MIDDLE, choices=list(params.MIDDLE), help=params.MIDDLE_HELP)
     args: argparse.Namespace = parser.parse_args()
     return parse_common_cli_arguments(args=args), args
@@ -160,6 +204,10 @@ if __name__ == "__main__":
         use_live_dashboard=common_options.use_live_dashboard,
         live_refresh_per_second=common_options.live_refresh_per_second,
         live_max_rows=common_options.live_max_rows,
+        expected_tps=cli.expected_tps,
+        statistic=cli.statistic,
+        representative=cli.representative,
+        critical_ranking=cli.critical_ranking,
         median_rank=cli.median_rank,
     )
     print_wrapper_banner(

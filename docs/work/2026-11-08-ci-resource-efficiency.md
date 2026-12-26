@@ -1,6 +1,35 @@
 # CI resource efficiency and Windows acceptance
 
-## Current delivery status — 2026-12-20
+## RT7-G delivery status — 2026-12-22
+
+**In review** on `ci/rt7-installer-preflight` for [#451](https://github.com/Chain-Frost/ryan-tools/issues/451).
+Review Windows endpoints and installer preflight by 2026-12-29. [#453](https://github.com/Chain-Frost/ryan-tools/pull/453)
+merged the optional mesh split. Full installations still include PyVista. The preflight change retains
+the existing Windows test selection and moves detection of installer regressions ahead of hosted setup
+on relevant PRs. Other PRs avoid the extra offline pip exercise. Linux Python 3.12.16 ran all 75 preflight
+cases locally in 4.23 s, of which the offline pip case used 2.82 s.
+
+### Hosted timing sample
+
+The Windows jobs in [the baseline](https://github.com/Chain-Frost/ryan-tools/actions/runs/50640277841)
+and [the mesh change](https://github.com/Chain-Frost/ryan-tools/actions/runs/50649182071)
+both reported restored caches. Values below are elapsed seconds between timestamped step starts.
+The runtime step starts after GIS setup and ends when parser verification begins. The hosted interval
+ends at the report step, including the 3.11 TUFLOW pandas compatibility check where applicable.
+
+| Lane | Runtime before | Runtime after | Hosted before | Hosted after |
+| --- | ---: | ---: | ---: | ---: |
+| 3.11 general | 62.5 | 53.9 | 254.1 | 209.7 |
+| 3.11 TUFLOW | 55.0 | 63.6 | 238.8 | 287.9 |
+| 3.15 general | 64.8 | 58.4 | 235.7 | 200.4 |
+| 3.15 TUFLOW | 57.8 | 61.7 | 206.1 | 251.5 |
+
+Runtime installation summed to 240.1 and 237.6 runner-seconds respectively. Hosted tests used
+934.7 and 949.5 runner-seconds. The two historical runs had different revisions and runner conditions.
+No wall-time saving is established. Compare repeated clean and warm runs before narrowing profiles
+further. Review the existing slow-test reports first, particularly TUFLOW.
+
+## Previous delivery status — 2026-12-20
 
 **Status** — #450 merged at `5ad6d093`. The Windows comparison matched all 5,043 JUnit cases per endpoint.
 The [merged workflow](https://github.com/Chain-Frost/ryan-tools/actions/runs/50642529176) passed.

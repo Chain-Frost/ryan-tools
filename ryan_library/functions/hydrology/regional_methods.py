@@ -222,7 +222,29 @@ class Outcome:
     reason: str = ""
 
 
-def _evaluate(site: Inputs, item: Suggestion, ari: int) -> Comparison:  # noqa: C901 - retain the benchmarked validation and calculation order
+_PilbaraRuns = dict[tuple[pilbara.Method, str], pilbara.MethodRun | Exception]
+
+
+def _pilbara_run(
+    site: pilbara.Catchment, method: pilbara.Method, fringe: str, runs: _PilbaraRuns | None
+) -> pilbara.MethodRun:
+    if runs is None:
+        return pilbara.calculate(site, method, fringe_reference=fringe)
+    key = method, fringe
+    if key not in runs:
+        try:
+            runs[key] = pilbara.calculate(site, method, fringe_reference=fringe)
+        except Exception as exc:  # noqa: BLE001 - retain a whole-series failure for each requested ARI
+            runs[key] = exc
+    run = runs[key]
+    if isinstance(run, Exception):
+        raise run.with_traceback(None)
+    return run
+
+
+def _evaluate(  # noqa: C901 - retain the benchmarked validation and calculation order
+    site: Inputs, item: Suggestion, ari: int, pilbara_runs: _PilbaraRuns | None
+) -> Comparison:
     method = item.method
     region = item.region
     fringe = "" if region.covers_catchment else f"{region.name}, {region.distance_km:g} km, {region.source}"
@@ -250,7 +272,7 @@ def _evaluate(site: Inputs, item: Suggestion, ari: int) -> Comparison:  # noqa: 
         return flavell.wheatbelt(site.wheatbelt, ari, growth=site.growth if ari > 20 else None, fringe_reference=fringe)
     if region.name == "flavell_pilbara" and site.pilbara_site is not None:
         nominated: pilbara.Method = pilbara.METHODS[0] if method == pilbara.METHODS[0] else pilbara.METHODS[1]
-        run = pilbara.calculate(site.pilbara_site, nominated, fringe_reference=fringe)
+        run = _pilbara_run(site.pilbara_site, nominated, fringe, pilbara_runs)
         if ari not in run.flows:
             raise ValueError(run.reason or run.blocked.get(ari, "Missing Pilbara result"))
         trace = [(key, float(v)) for key, v in run.trace.items() if isinstance(v, (float, int))]
@@ -351,9 +373,15 @@ def _check_geometry(site: Inputs) -> None:
                 values.append(quantities[key].value)
         if site.leinster is not None:
             values.append(getattr(site.leinster, key))
-        if site.pilbara_site and site.pilbara_site.values.get(key, "").strip():
-            values.append(site.pilbara_site.number(key))
-        numbers = {v for v in values if isinstance(v, (float, int)) and not isinstance(v, bool)}
+        if site.pilbara_site is not None:
+            try:
+                values.append(pilbara.positive(site.pilbara_site, key))
+            except pilbara.InputError:
+                # Method validation handles missing or invalid fields, including optional 2006 length.
+                pass
+        numbers = {
+            v for v in values if isinstance(v, (float, int)) and not isinstance(v, bool) and 0 < v < float("inf")
+        }
         if len(numbers) > 1:
             msg = f"Conflicting catchment input {key}"
             raise ValueError(msg)
@@ -418,7 +446,7 @@ def validate_selection(methods: Sequence[str] | None) -> None:
         raise ValueError(msg)
 
 
-def compare_methods(  # noqa: C901 - retain the benchmarked validation and calculation order
+def compare_methods(
     site: Inputs,
     regions: Sequence[Region],
     ari: int,
@@ -463,6 +491,20 @@ def compare_methods(  # noqa: C901 - retain the benchmarked validation and calcu
     --------
     compare_methods(site, regions, 20, nearby_km=5, methods=["ARR1987_PILBARA_IFM"])
     """
+    return _compare_methods(site, regions, ari, nearby_km=nearby_km, mode=mode, methods=methods)
+
+
+def _compare_methods(  # noqa: C901 - retain the benchmarked validation and calculation order
+    site: Inputs,
+    regions: Sequence[Region],
+    ari: int,
+    *,
+    nearby_km: float,
+    mode: Mode | None,
+    methods: Sequence[str] | None,
+    pilbara_runs: _PilbaraRuns | None = None,
+) -> tuple[Outcome, ...]:
+    """Compare one event, optionally reusing Pilbara series from the same site."""
     validate_selection(methods)
     if mode is None:
         mode = "suggest" if methods is None else "both"
@@ -495,7 +537,7 @@ def compare_methods(  # noqa: C901 - retain the benchmarked validation and calcu
             rows.append(Outcome(item, "blocked" if reason else "suggested", reason=reason))
         elif mode in ("both", item.category):
             try:
-                result = _evaluate(site, item, ari)
+                result = _evaluate(site, item, ari, pilbara_runs)
             except (ValueError, OSError, OverflowError) as exc:
                 rows.append(Outcome(item, "blocked", reason=str(exc)))
             else:

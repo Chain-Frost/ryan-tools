@@ -54,8 +54,8 @@ temporary single-consumer SQLite file per queue.
 
 Each JSON line shows post-recovery feeder thread and open descriptor counts (descriptors are null outside
 Linux procfs), recovery wall times including setup, worker startup, shutdown and file verification, and
-the time spent submitting messages to the failed listener. Native submission buffers records asynchronously.
-SQLite submission waits for an insert per message and includes opening and closing each connection.
+the time spent submitting messages to the failed listener. Originally, native submission buffered records asynchronously.
+SQLite submission waited for an insert per message and included opening and closing each connection.
 These are different durability and latency tradeoffs. Do not infer steady-state throughput from these times.
 
 In a Linux Python 3.12.16 / Loguru 0.8.0 / SQLite 3.55.0 run on local temporary storage at `89b27cf2`,
@@ -63,6 +63,12 @@ native counts grew from one feeder and nine descriptors to four and fifteen in e
 prototype stayed at zero and seven. Median recovery times (four cycles, direct / relay) were 0.274 / 0.253 s
 for native and 0.441 / 0.425 s for SQLite. Median submission times for 100 records were 3.78 / 2.39 ms
 and 14.38 / 24.31 ms respectively. Host scheduling and filesystem caching were uncontrolled.
+
+The RT7-E sender separates the parent pipe from worker queue writes. On Linux Python 3.12.16 with
+Loguru 0.8.0, the native setup retained zero feeders and seven descriptors after every direct and
+relayed cycle, with all 400 distinct DEBUG records in each recovery. The benchmark now substitutes
+SQLite for worker and relay queues only. Both variants use the parent pipe, so submission to a
+failed listener no longer measures SQLite latency. The previous timings above are historical.
 
 Keep the native default. The prototype adds synchronous disk writes and temporary copies of log data.
 Production use would require failure handling for storage limits, lock contention, interrupted writes,

@@ -208,6 +208,13 @@ are preserved. This does not replace the separate source audit or path repair.
 [`other/audit_qgis_projects.py`](other/audit_qgis_projects.py) checks QGS/QGZ
 data-source references without loading QGIS or opening raster/vector datasets
 in its default mode. **This script cannot repair, remap or write projects.**
+For a single project, set `DEFAULT_REQUIRED_ATTACHMENTS` or repeat
+`--require-attachment` with exact, case-sensitive ZIP member names. For example,
+`--project Model.qgs --require-attachment logo.svg --require-attachment images/key.png`
+checks the directory of `Model_attachments.zip`. For QGZ it checks the project
+archive itself. Missing or duplicate entries fail the audit. This optional
+check does not extract files, validate their contents or infer layout references.
+
 It supports two editable/CLI audit modes:
 
 - `DEFAULT_AUDIT_MODE = "existence"` (default): use filesystem metadata to
@@ -339,10 +346,19 @@ until individually reviewed. Only catalogued workflows are exposed through MCP.
 After installing `ryan-tools`, use the copyable wrapper helper from any directory:
 
 ```powershell
+ryan-tools list --domain tuflow
+ryan-tools search culvert maximums
+ryan-tools describe tuflow_culvert_maximums --json
 ryan-scripts list
 ryan-scripts copy file-management-python/archive_compress_folder.py . --dry-run
 ryan-scripts copy file-management-python/archive_compress_folder.py .
 ```
+
+The read-only `ryan-tools` catalogue uses the same workflows and visibility profile as MCP.
+Search matches every supplied word. Use the ID in the first column with `describe` to
+inspect prerequisites, commands and output effects. All three actions support `--json`.
+An available entry point can still require external software. Use `ryan-scripts list`
+for exact copy paths, including selected scripts outside the workflow catalogue.
 
 The destination must already exist. An existing file is protected unless `--overwrite` is explicitly provided.
 Replacement uses an atomic destination-directory staging file so a symlink swapped into the

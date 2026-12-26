@@ -31,6 +31,7 @@ jobs:
       has_types: ${{ steps.scope.outputs.type_files != '[]' }}
       nested_storm_compatibility: ${{ steps.nested-storm-scope.outputs.run }}
       runtime_versions: ${{ steps.runtime-matrix.outputs.versions }}
+      cache_smoke: ${{ steps.runtime-matrix.outputs.cache_smoke }}
     steps:
       - name: Checkout repository with comparison history
         uses: actions/checkout@v6
@@ -96,6 +97,13 @@ jobs:
             echo 'versions=["3.11","3.15"]' >> "$GITHUB_OUTPUT"
           else
             echo 'versions=["3.11"]' >> "$GITHUB_OUTPUT"
+            # Include the latest runtime for changes to PO cache identity without duplicating the full matrix.
+            if ! git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- \
+              ryan_library/functions/file_verification.py ryan_library/functions/file_publication.py \
+              ryan_library/functions/tuflow/{_cache_policy,po_measurement_cache,po_timeseries_checks}.py \
+              tests/functions/tuflow/test_po_measurement_cache.py; then
+              echo 'cache_smoke=true' >> "$GITHUB_OUTPUT"
+            fi
           fi
 
       - name: Check patch whitespace
@@ -131,14 +139,26 @@ jobs:
           python -m ruff format --check -- $pythonFiles
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Fail early on syntax, GIS bootstrap and wheel regressions
+      - name: Fail early on syntax, GIS bootstrap, wheel and installer regressions
         if: steps.scope.outputs.full != 'false'
+        shell: bash
         env:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+          PYTEST_ADDOPTS: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 && '--maxfail=1' || '' }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || format('{0}^', github.sha) }}
+          COMPARISON_AVAILABLE: ${{ steps.scope.outputs.comparison_available }}
         run: |
           python -m compileall -q ryan_library
           python -m pip install -r repo-scripts/ci-helper-requirements.txt
-          python -m pytest -qx --confcutdir=tests/repo_scripts tests/repo_scripts/test_ci_gis_bootstrap.py tests/repo_scripts/test_vendor_pytuflow_wheel.py
+          checks=(tests/repo_scripts/test_ci_gis_bootstrap.py tests/repo_scripts/test_vendor_pytuflow_wheel.py)
+          # Include the offline pip exercise only for installer-related PRs or an unknown comparison.
+          if [[ "$GITHUB_EVENT_NAME" != pull_request || "$COMPARISON_AVAILABLE" != true ]] ||
+             ! git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- \
+               .github/workflows/ci.yml pyproject.toml requirements.txt 'install*.bat' \
+               repo-scripts tests/repo_scripts; then
+            checks+=(tests/repo_scripts/test_install_from_pypi.py tests/repo_scripts/test_install_latest_wheel.py)
+          fi
+          python -m pytest -q "${checks[@]}"
 
       - name: Check GitHub Actions workflows
         shell: bash
@@ -206,13 +226,13 @@ jobs:
 
       - name: Test CAD SQLite publication on POSIX
         # These tests exercise real SQLite locks/journals without GDAL or fixtures.
-        run: python -m pytest -q tests/test_cad_to_gpkg.py -k overwrite --noconftest
+        run: python -m pytest -q tests/test_cad_to_gpkg.py -k overwrite
 
       - name: Test descriptor-based staging and cleanup
         # The regular hosted suite runs on Windows, where these POSIX-only
         # regression tests would otherwise be skipped. These tests need no
         # GIS dependencies or large test-data submodules.
-        run: python -m pytest -q tests/mcp/test_installed_scripts.py --confcutdir=tests/mcp
+        run: python -m pytest -q tests/mcp/test_installed_scripts.py
 
   policy:
     needs: [fast-checks]
@@ -350,7 +370,7 @@ jobs:
       - name: Exercise real Git comparisons without GIS or fixture dependencies
         env:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
-        run: python -m pytest -q tests/repo_scripts/test_ci_scope.py --confcutdir=tests/repo_scripts -rs --junitxml=ci-scope.xml
+        run: python -m pytest -q tests/repo_scripts/test_ci_scope.py -rs --junitxml=ci-scope.xml
 
       - name: Preserve routing results
         if: always()
@@ -359,6 +379,21 @@ jobs:
           name: ci-scope-${{ matrix.python-version }}
           retention-days: 7
           path: ci-scope.xml
+
+      - name: Set up Windows Python 3.15 for PO cache changes
+        if: needs.fast-checks.outputs.cache_smoke == 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.15'
+
+      - name: Check PO cache identity and concurrent publication
+        if: needs.fast-checks.outputs.cache_smoke == 'true'
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: |
+          python -m pip install --only-binary=:all: pytest loguru numpy pandas pyarrow
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pytest -q tests/functions/tuflow/test_po_measurement_cache.py
 
   hosted-test-versions:
     needs: [fast-checks]
@@ -464,7 +499,7 @@ jobs:
           if ('${{ matrix.suite }}' -eq 'general') {
             $selection = @('tests') + @($domains | ForEach-Object { "--ignore=$_" })
           }
-          python -m pytest @selection `
+          python -m pytest @selection --require-test-data `
             --ignore=tests/repo_scripts/test_ci_scope.py `
             --ignore=tests/functions/gdal `
             --ignore=tests/orchestrators/gdal `

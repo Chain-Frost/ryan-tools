@@ -196,8 +196,9 @@ simple hydraulic-size ranking, not a cost or constructability optimisation.
 ## Imported events
 
 `load_event_csv` imports externally supplied event rows with a name, AEP, or both. Each row must contain exactly one
-of `discharge_m3s` or `target_headwater_elevation_m` and may override `tailwater_elevation_m`. The equivalent Python/list
-API is a `Sequence[EventDefinition]` passed directly to `materialize_event_scenarios`; no CSV round trip is required.
+of `discharge_m3s` or `target_headwater_elevation_m` and may override `tailwater_elevation_m`. Use unique column headers
+and supply one cell per column in every record, leaving optional cells empty when needed. The equivalent Python/list API
+is a `Sequence[EventDefinition]` passed directly to `materialize_event_scenarios`.
 
 `materialize_event_scenarios` passes supplied discharges through unchanged and resolves headwater targets with the
 public `culvert_solver.solve_crossing_discharge_for_headwater` API. Source, notes, AEP, target headwater, resolved
@@ -218,10 +219,12 @@ reference register with result/field links, run metadata and a data dictionary. 
 `solve`, `analyse` and `compare` write `scenario_manifest.json`; design, rating and uncertainty write
 `design_manifest.json`, `rating_manifest.json` and `uncertainty_manifest.json`, respectively. Each manifest
 contains the effective parsed project (including materialised events), its canonical JSON SHA-256,
-the execution selections, package/interpreter versions and exact output digests. The original project and optional
-event CSV are read once, recording their paths, SHA-256 and byte counts for the exact bytes parsed.
+the execution selections, package/interpreter versions and streamed SHA-256 fingerprints of the completed outputs.
+The original project and optional event CSV are read once, recording their paths, SHA-256 and byte counts for the
+exact bytes parsed.
 The effective project digest is distinct from the original file digests. The audit workbook validates its source
 JSON against the scenario manifest when present and includes the original input receipts.
+The effective project and design export use the same criteria fields and units, including null limits.
 Run Metadata shows supplied project source and notes. Inputs includes crossing and event notes,
 discharge, target and override information. Adopted Parameters lists effective Manning roughness,
 selection basis and supplied references. Notes are optional and do not affect hydraulic calculations.

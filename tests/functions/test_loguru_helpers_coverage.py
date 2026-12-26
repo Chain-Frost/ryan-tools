@@ -167,16 +167,31 @@ def test_spawn_failed_listener_shutdown_is_bounded_and_recoverable(tmp_path: Pat
     assert result.stdout.count("SHUTDOWN_RECOVERED") == 1
 
 
+@pytest.mark.parametrize("relay", ["direct", "relay"])
+def test_repeated_failures_release_feeders_and_handles(tmp_path: Path, relay: str) -> None:
+    result = _shutdown_harness("repeat", tmp_path / "unused.log", relay)
+    assert result.stderr.count("Logging listener did not stop cleanly") == 4
+    assert result.stdout.count("SHUTDOWN_RECOVERED") == 4
+
+
+@pytest.mark.parametrize("relay", ["direct", "relay"])
+def test_listener_startup_failure_releases_context(tmp_path: Path, relay: str) -> None:
+    result = _shutdown_harness("startup", tmp_path / "unused.log", relay)
+    assert result.stdout.count("STARTUP_RECOVERED") == 2
+
+
 def _shutdown_harness(mode: str, path: Path, relay: str) -> subprocess.CompletedProcess[str]:
     root = Path(__file__).resolve().parents[2]
     env = os.environ.copy()
     env["PYTHONPATH"] = str(root)
-    return subprocess.run(
+    result = subprocess.run(
         [sys.executable, str(root / "tests/support/logging_shutdown_harness.py"), mode, str(path), relay],
         cwd=root,
         env=env,
         capture_output=True,
         text=True,
-        timeout=20,
-        check=True,
+        timeout=60 if mode == "repeat" else 20,
+        check=False,
     )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result

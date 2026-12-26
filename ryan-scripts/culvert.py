@@ -50,9 +50,9 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import TypeVar, cast
+from typing import cast
 
-WRAPPER_VERSION = "2026-12-20.2"
+WRAPPER_VERSION = "2026-12-23.1"
 
 WORKING_DIR: Path = Path(__file__).absolute().parent
 DEFAULT_PROJECT_FILE = Path("culvert_project.json")
@@ -68,7 +68,7 @@ UNCERTAINTY_MARKDOWN_FILENAME = "uncertainty_results.md"
 CONSOLE_LOG_LEVEL = "INFO"
 
 import argparse
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 
 from culvert_solver import generate_discharge_range
 from loguru import logger
@@ -114,7 +114,12 @@ from ryan_library.functions.culvert.uncertainty_export import (
     export_uncertainty_summary_csv,
 )
 from ryan_library.functions.loguru_helpers import normalize_log_level, setup_logger
-from ryan_library.functions.wrapper_utils import change_working_directory, pause_console, print_wrapper_banner
+from ryan_library.functions.wrapper_utils import (
+    change_working_directory,
+    pause_console,
+    print_wrapper_banner,
+    select_named,
+)
 from ryan_library.orchestrators.culvert.analyse import analyse_project
 from ryan_library.orchestrators.culvert.design import design_crossing
 from ryan_library.orchestrators.culvert.events import materialize_event_scenarios
@@ -127,24 +132,6 @@ from ryan_library.orchestrators.culvert.report import (
 from ryan_library.orchestrators.culvert.solve import solve_crossing_scenario
 from ryan_library.orchestrators.culvert.uncertainty import run_uncertainty_study, select_uncertainty_targets
 from ryan_library.orchestrators.culvert.uncertainty_report import render_uncertainty_markdown
-
-_SELECT_NAMED_T = TypeVar("_SELECT_NAMED_T")
-
-
-def _select_named(
-    items: Sequence[_SELECT_NAMED_T], name: str | None, *, get_name: Callable[[_SELECT_NAMED_T], str]
-) -> _SELECT_NAMED_T:
-    if not items:
-        msg = "No selectable items are available."
-        raise ValueError(msg)
-    if name is None:
-        return items[0]
-    for item in items:
-        if get_name(item) == name:
-            return item
-    available = ", ".join(get_name(item) for item in items)
-    msg = f"Unknown name {name!r}. Available: {available}"
-    raise ValueError(msg)
 
 
 def _output_path(base: Path, configured: Path | None) -> Path:
@@ -333,7 +320,7 @@ def _run_uncertainty(
     output_directory: Path,
     input_artifacts: Sequence[InputArtifact] = (),
 ) -> int:
-    study: UncertaintyStudy = _select_named(
+    study: UncertaintyStudy = select_named(
         project.uncertainty_studies, study_name or DEFAULT_UNCERTAINTY_STUDY, get_name=lambda item: item.name
     )
     result = run_uncertainty_study(project, study)
@@ -397,7 +384,7 @@ def _run_uncertainty_command(
     if crossing_name is not None or scenario_name is not None:
         msg = "uncertainty selections belong in the study crossing_names/scenario_names fields."
         raise ValueError(msg)
-    study: UncertaintyStudy = _select_named(
+    study: UncertaintyStudy = select_named(
         project.uncertainty_studies,
         study_name or DEFAULT_UNCERTAINTY_STUDY,
         get_name=lambda item: item.name,
@@ -406,7 +393,7 @@ def _run_uncertainty_command(
         event_path = event_file if event_file.is_absolute() else working_directory / event_file
         event_raw, event_artifact = capture_input(event_path, "events")
         input_artifacts.append(event_artifact)
-        events = parse_event_csv_bytes(event_raw)
+        events = parse_event_csv_bytes(event_raw, source=event_path)
         event_crossing = _uncertainty_event_reference_crossing(project, study, events)
         project = replace(
             project,
@@ -481,7 +468,7 @@ def main(
                 logger.success("Culvert workflow completed; outputs: {}", resolved_output)
                 return result
 
-            crossing: CrossingDefinition = _select_named(
+            crossing: CrossingDefinition = select_named(
                 project.crossings,
                 crossing_name,
                 get_name=lambda item: item.name,
@@ -490,7 +477,7 @@ def main(
                 event_path = event_file if event_file.is_absolute() else target_directory / event_file
                 event_raw, event_artifact = capture_input(event_path, "events")
                 input_artifacts.append(event_artifact)
-                events = parse_event_csv_bytes(event_raw)
+                events = parse_event_csv_bytes(event_raw, source=event_path)
                 project = replace(
                     project,
                     scenarios=materialize_event_scenarios(
@@ -499,7 +486,7 @@ def main(
                         default_tailwater=project.scenarios[0].tailwater,
                     ),
                 )
-            scenario: Scenario = _select_named(
+            scenario: Scenario = select_named(
                 project.scenarios,
                 scenario_name,
                 get_name=lambda item: item.name,

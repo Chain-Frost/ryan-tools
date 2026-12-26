@@ -10,6 +10,8 @@ from math import isfinite, sqrt
 from pathlib import Path
 from typing import cast
 
+from .regional_schema import geometry_hold_evidence
+
 METHOD = "FLAVELL_WHEATBELT_2012"
 ARIS = (2, 5, 10, 20, 50, 100)
 GEOMETRY = (
@@ -193,13 +195,13 @@ def _rainfall_snapshot(rain: Rainfall) -> dict[str, object]:
     }
 
 
-def _input_snapshot(review: Review) -> str:
+def _input_snapshot(review: Review, *, held: bool) -> str:
     # A held geometry must not be enriched, even in the local diagnostic trace.
-    geometry = {} if review.geometry_held else {k: _quantity_snapshot(q) for k, q in review.geometry.items()}
-    rainfall = [] if review.geometry_held else [_rainfall_snapshot(r) for r in review.rainfall]
+    geometry = {} if held else {k: _quantity_snapshot(q) for k, q in review.geometry.items()}
+    rainfall = [] if held else [_rainfall_snapshot(r) for r in review.rainfall]
     payload: dict[str, object] = {
         "catchment_id": review.catchment_id,
-        "geometry_held": review.geometry_held,
+        "geometry_held": held,
         "geometry_reference": review.geometry_reference,
         "slope_reference": review.slope_reference,
         "slope_method": review.slope_method,
@@ -291,7 +293,8 @@ def screen(review: Review, method: str, frequency: int, frequency_kind: str = "A
         add("MISSING_INPUT", "Catchment ID, reviewed geometry reference and coordinate datum required.")
     if review.datum not in GEOGRAPHIC_CRSS:
         add("INVALID_GEOMETRY", "Use an explicit supported geographic CRS, not an unreviewed datum alias.")
-    if review.geometry_held:
+    held = review.geometry_held or geometry_hold_evidence(review.geometry_reference, review.slope_reference) is not None
+    if held:
         add("GEOMETRY_HELD", "Upstream geometry held; do not enrich it with candidate geometry or rainfall.")
     if review.slope_method != "equal_area_mainstream":
         add("INVALID_GEOMETRY", "Require equal-area mainstream slope.")
@@ -320,7 +323,7 @@ def screen(review: Review, method: str, frequency: int, frequency_kind: str = "A
                 add("CLEARING_REVIEW", "Unclassified land straddles the source threshold.")
 
     for name, unit, lo, hi in GEOMETRY:
-        q = None if review.geometry_held else review.geometry.get(name)
+        q = None if held else review.geometry.get(name)
         v = _number(q.value) if q is not None and q.unit == unit else None
         if v is None or (name == "latitude_deg" and not -90 <= v < 0) or (name != "latitude_deg" and v <= 0):
             add("INVALID_GEOMETRY", f"{name}: require finite valid {unit}.")
@@ -351,7 +354,7 @@ def screen(review: Review, method: str, frequency: int, frequency_kind: str = "A
     hashes: list[str] = []
     references = [review.geometry_reference, review.slope_reference, review.physical_reference]
     accepted: list[Rainfall] = []
-    if method == METHOD and event is not None and not review.geometry_held:
+    if method == METHOD and event is not None and not held:
         required = required_rainfall_events(frequency, frequency_kind)
         for duration, ari in required:
             matches = [r for r in review.rainfall if r.duration_min == duration and r.ari_years == ari]
@@ -415,7 +418,7 @@ def screen(review: Review, method: str, frequency: int, frequency_kind: str = "A
         tuple(hashes),
         frequency,
         frequency_kind,
-        _input_snapshot(review),
+        _input_snapshot(review, held=held),
         tuple(accepted),
     )
 

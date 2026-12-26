@@ -28,7 +28,7 @@ from ryan_library.functions.gdal.raster_processing import (
 from ryan_library.functions.loguru_helpers import setup_logger
 
 
-def main_processing(
+def generate_flood_extents(
     paths_to_process: list[Path],
     console_log_level: str = "INFO",
     qgis_path: Path | None = None,
@@ -280,3 +280,7 @@ def format_cutoff_value(value: float) -> str:
     """Format a cutoff for filenames, e.g. ``0.05`` -> ``005``."""
     formatted: str = f"{value:g}"
     return formatted.replace("-", "neg").replace(".", "")
+
+
+# Compatibility with previously copied flood extent wrappers.
+main_processing = generate_flood_extents

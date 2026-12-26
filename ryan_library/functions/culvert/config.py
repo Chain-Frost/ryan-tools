@@ -39,64 +39,19 @@ from ...classes.culvert.crossing import (
 from ...classes.culvert.project import CulvertProject
 from ...classes.culvert.scenario import Scenario
 from ...classes.culvert.uncertainty import UncertaintyParameterSpec, UncertaintySamplingMode, UncertaintyStudy
+from ..configuration_fields import optional_number as _optional_number
+from ..configuration_fields import reject_unknown as _reject_unknown
+from ..configuration_fields import require_array as _list
+from ..configuration_fields import require_integer as _integer
+from ..configuration_fields import require_mapping as _mapping
+from ..configuration_fields import require_number as _number
+from ..configuration_fields import require_text as _text
 
 SCHEMA_VERSION = 1
 
 
-def _mapping(value: object, name: str) -> dict[str, object]:
-    if not isinstance(value, dict):
-        msg = f"{name} must be an object/table."
-        raise ValueError(msg)
-    raw = cast("dict[object, object]", value)
-    if not all(isinstance(key, str) for key in raw):
-        msg = f"{name} must contain only string keys."
-        raise ValueError(msg)
-    return cast("dict[str, object]", raw)
-
-
-def _reject_unknown(data: dict[str, object], allowed: set[str], name: str) -> None:
-    if unknown := sorted(data.keys() - allowed):
-        msg = f"{name} contains unknown field(s): {', '.join(unknown)}."
-        raise ValueError(msg)
-
-
-def _list(value: object, name: str) -> list[object]:
-    if not isinstance(value, list):
-        msg = f"{name} must be an array."
-        raise ValueError(msg)
-    return cast("list[object]", value)
-
-
-def _text(data: dict[str, object], key: str) -> str:
-    value = data.get(key)
-    if not isinstance(value, str) or not value.strip():
-        msg = f"{key} must be nonempty text."
-        raise ValueError(msg)
-    return value.strip()
-
-
 def _optional_text(data: dict[str, object], key: str) -> str | None:
     return None if data.get(key) is None else _text(data, key)
-
-
-def _number(data: dict[str, object], key: str) -> float:
-    value = data.get(key)
-    if isinstance(value, bool) or not isinstance(value, (float, int)):
-        msg = f"{key} must be numeric."
-        raise ValueError(msg)
-    return float(value)
-
-
-def _integer(data: dict[str, object], key: str, default: int | None = None) -> int:
-    value = data.get(key, default)
-    if isinstance(value, bool) or not isinstance(value, int):
-        msg = f"{key} must be an integer."
-        raise ValueError(msg)
-    return value
-
-
-def _optional_number(data: dict[str, object], key: str) -> float | None:
-    return None if data.get(key) is None else _number(data, key)
 
 
 def _metadata(data: dict[str, object]) -> tuple[str | None, str]:
@@ -765,7 +720,8 @@ def _alternative_record(alternative: Alternative) -> dict[str, object]:
     return item
 
 
-def _criteria_record(criteria: DesignCriteria) -> dict[str, object]:
+def design_criteria_record(criteria: DesignCriteria) -> dict[str, object]:
+    """Serialize the exact hydraulic constraints using canonical field names and units."""
     return {
         "maximum_headwater_elevation_m": criteria.maximum_headwater_elevation,
         "maximum_headwater_depth_m": criteria.maximum_headwater_depth,
@@ -791,7 +747,7 @@ def project_record(project: CulvertProject) -> dict[str, object]:
     if project.uncertainty_studies:
         result["uncertainty_studies"] = [uncertainty_study_record(study) for study in project.uncertainty_studies]
     if project.design_criteria is not None:
-        result["design_criteria"] = _criteria_record(project.design_criteria)
+        result["design_criteria"] = design_criteria_record(project.design_criteria)
     if project.source is not None:
         result["source"] = project.source
     if project.notes:

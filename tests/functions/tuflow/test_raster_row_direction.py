@@ -11,6 +11,7 @@ import rasterio
 from affine import Affine
 from rasterio.shutil import copy as copy_raster
 
+from ryan_library.functions import ensemble_settings as params
 from ryan_library.functions.tuflow.asc_to_asc_raster_operations import (
     compute_diff,
     compute_max,
@@ -144,7 +145,7 @@ def test_row_direction_rejects_incompatible_grids(tmp_path: Path, mismatch: str)
     assert not output.exists()
 
 
-@pytest.mark.parametrize("statistic", ["mean", "median"])
+@pytest.mark.parametrize("statistic", ["mean", "median", "median_arithmetic"])
 def test_normalized_ensemble_stages(tmp_path: Path, statistic: FirstStageStatistic) -> None:
     grids = tmp_path / "results" / "grids"
     grids.mkdir(parents=True)
@@ -170,6 +171,7 @@ def test_normalized_ensemble_stages(tmp_path: Path, statistic: FirstStageStatist
         paths.append(path)
     before = {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
 
+    explicit = statistic == "median_arithmetic"
     assert (
         run_stat_then_max_workflow(
             first_stage_statistic=statistic,
@@ -179,6 +181,9 @@ def test_normalized_ensemble_stages(tmp_path: Path, statistic: FirstStageStatist
             expected_tps=frozenset({1, 2}),
             scenarios=("EXG",),
             result_types=("V_Max",),
+            statistic=params.STAT.MEDIAN if explicit else None,
+            representative=params.REP.UPPER_MIDDLE if explicit else None,
+            critical_ranking=params.RANK.REPRESENTATIVE if explicit else None,
             normalize_raster_row_direction=True,
             write_source=True,
             workers=2,
@@ -191,6 +196,9 @@ def test_normalized_ensemble_stages(tmp_path: Path, statistic: FirstStageStatist
         == 0
     )
 
+    if explicit:
+        output_root /= "median__upper_middle__rank_representative"
+    directory = "arithmetic_medians" if explicit else f"{statistic}s"
     stage_values: list[npt.NDArray[np.float64]] = []
     stage_ids: list[npt.NDArray[np.int64]] = []
     stage_valid: list[npt.NDArray[np.bool_]] = []
@@ -198,23 +206,30 @@ def test_normalized_ensemble_stages(tmp_path: Path, statistic: FirstStageStatist
         valid = (masks[start] != 0) | (masks[start + 1] != 0)
         left = np.where(masks[start] != 0, values[start], 0).astype(np.float64)
         right = np.where(masks[start + 1] != 0, values[start + 1], 0).astype(np.float64)
-        expected = (left + right) / 2 if statistic == "mean" else np.maximum(left, right)
+        selected = np.maximum(left, right)
+        expected = selected.copy() if statistic == "median" else (left + right) / 2
         ids = np.where(right >= left, start + 2, start + 1).astype(np.int64)
         ids[~valid] = 0
         expected[~valid] = NODATA
-        stage_values.append(expected)
+        selected[~valid] = NODATA
+        stage_values.append(selected if explicit else expected)
         stage_ids.append(ids)
         stage_valid.append(valid)
         duration = 60 if start == 0 else 120
         intermediate = next(
             path
-            for path in (output_root / f"{statistic}s").rglob(f"*_{duration:05d}m_*.tif")
-            if not path.stem.endswith("_src")
+            for path in (output_root / directory).rglob(f"*_{duration:05d}m_*.tif")
+            if not path.stem.endswith(("_src", "_representative"))
         )
         with rasterio.open(intermediate) as dataset:
             assert dataset.transform == NORTH
             np.testing.assert_array_equal(dataset.read(1), expected)
             np.testing.assert_array_equal(dataset.read_masks(1) != 0, valid)
+        if explicit:
+            with rasterio.open(intermediate.with_stem(f"{intermediate.stem}_representative")) as dataset:
+                assert dataset.transform == NORTH
+                np.testing.assert_array_equal(dataset.read(1), selected)
+                np.testing.assert_array_equal(dataset.read_masks(1) != 0, valid)
 
     any_valid = stage_valid[0] | stage_valid[1]
     second_wins = stage_valid[1] & (~stage_valid[0] | (stage_values[1] > stage_values[0]))
@@ -223,7 +238,7 @@ def test_normalized_ensemble_stages(tmp_path: Path, statistic: FirstStageStatist
     expected_max[~any_valid] = NODATA
     expected_ids[~any_valid] = 0
     final = next(
-        path for path in (output_root / f"max_of_{statistic}s").rglob("*.tif") if not path.stem.endswith("_src")
+        path for path in (output_root / f"max_of_{directory}").rglob("*.tif") if not path.stem.endswith("_src")
     )
     with rasterio.open(final) as dataset:
         assert dataset.transform == NORTH

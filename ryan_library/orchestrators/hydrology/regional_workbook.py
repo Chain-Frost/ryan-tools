@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, replace
 from importlib import import_module
-from itertools import groupby
+from itertools import chain, groupby
 from math import isfinite, sqrt
 from pathlib import Path
 from typing import Any, cast
@@ -14,9 +14,10 @@ from ...functions.excel_export import ExcelExporter, WorkbookOptions
 from ...functions.hydrology.event_frequency import Basis, aep_from_ari
 from ...functions.hydrology.method_reference import MethodInfo
 from ...functions.hydrology.regional_flow_reporting.dictionary import dictionary_sheet
-from ...functions.hydrology.regional_flow_reporting.excel import dependencies, literal, put, same
+from ...functions.hydrology.regional_flow_reporting.excel import literal, put, same
 from ...functions.hydrology.regional_flow_reporting.report import Cell, Sheet
 from ...functions.hydrology.regional_methods import Inputs, method_catalogue, method_info
+from ...functions.workbook_verification import read_saved_workbook, verify_saved_rows
 from .regional_batch import AnnualPoint, BatchRow, BatchSite
 
 Point = tuple[str, str, float, float]
@@ -289,17 +290,15 @@ def _charts(book: Any, points: tuple[Record, ...]) -> None:
 
 def _verify_tables(path: Path, sheets: tuple[Sheet, ...]) -> None:
     """Check saved identifiers, blanks, values and literal types against the source records."""
-    book = dependencies().load_workbook(path, read_only=True, data_only=False)
-    try:
+    with read_saved_workbook(path) as book:
         for sheet in sheets:
-            records = (sheet.columns, *sheet.rows)
-            for row, expected in zip(book[sheet.name].iter_rows(), records, strict=True):
-                for cell, value in zip(row, expected, strict=True):
-                    if cell.data_type in ("f", "e") or not same(cell.value, value):
-                        msg = f"Saved cell differs from comparison records in {sheet.name}"
-                        raise ValueError(msg)
-    finally:
-        book.close()
+            records = chain([sheet.columns], sheet.rows)
+            verify_saved_rows(
+                book[sheet.name].iter_rows(),
+                records,
+                matches=lambda actual, expected: same(cast(Cell, actual), expected),
+                mismatch=f"Saved cell differs from comparison records in {sheet.name}",
+            )
 
 
 def write_comparisons(
