@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol, TypeAlias, cast
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeAlias, cast
 
 from ...functions.hydrology.arr_user_climate_losses import ArrEventKey, ArrUserLossAdjustment
 from ...functions.hydrology.rainfall_loss_screening import (
@@ -22,8 +23,111 @@ from ...functions.hydrology.rainfall_loss_screening import (
     screen_bom_ifd,
 )
 
+if TYPE_CHECKING:
+    import pandas as pd
+    from pyrorb.arr_patterns import PatternSet
+
 RainfallRecord: TypeAlias = tuple[float, float, float, float | None, str]
 RainfallRecordKey: TypeAlias = tuple[str, int, str | None]
+
+
+def _pytuflow_input_table(source: PatternSet) -> pd.DataFrame:
+    """Adapt parsed rows to PyTUFLOW's documented constructor input.
+
+    TP ordinal numbering follows its CSV parser's source-order convention;
+    duration, area and AEP selection remain exclusively in PyTUFLOW.
+    """
+    import pandas as pd
+
+    rows: list[dict[str, object]] = []
+    counts: dict[tuple[int, str] | tuple[int, int, str], int] = {}
+    for pattern in source.patterns:
+        row: dict[str, object] = {
+            "event_id": int(pattern.event_id),
+            "duration": pattern.duration_min,
+            "timestep": float(pattern.timestep_min),
+            "region": pattern.region,
+            "increments": [float(value) for value in pattern.increments_percent],
+        }
+        if source.kind == "point":
+            if pattern.aep_band is None:
+                msg = "Point TP input has no AEP band"
+                raise ValueError(msg)
+            row["aep_band"] = pattern.aep_band
+            key: tuple[int, str] | tuple[int, int, str] = (pattern.duration_min, pattern.aep_band)
+        else:
+            if pattern.area_bin is None or pattern.aep_band is not None:
+                msg = "Prepared areal TP input must be unbanded with a numeric area bin"
+                raise ValueError(msg)
+            area = int(pattern.area_bin)
+            row["area"] = area
+            key = (pattern.duration_min, area, pattern.region)
+        counts[key] = counts.get(key, 0) + 1
+        row["tp_number"] = (counts[key] - 1) % 10 + 1
+        rows.append(row)
+    return pd.DataFrame.from_records(rows)
+
+
+def build_screening_temporal_patterns(point: PatternSet, areal: PatternSet | None, *, area_km2: float) -> Any:
+    """Use PyTUFLOW's in-memory TP input without replacing its selector."""
+    from pytuflow.arr.temporal_patterns import TemporalPatternSet
+
+    if point.kind != "point" or (areal is not None and areal.kind != "areal"):
+        msg = "Explicit point and areal TP source families do not match"
+        raise ValueError(msg)
+    return TemporalPatternSet(
+        _pytuflow_input_table(point),
+        _pytuflow_input_table(areal) if areal is not None else None,
+        catchment_area=area_km2,
+    )
+
+
+def load_prepared_bom_patterns(
+    point_path: Path, areal_path: Path | None, *, area_km2: float
+) -> tuple[Any, tuple[dict[str, object], ...]]:
+    """Read explicit prepared resources once via PyRORB and retain audit pins.
+
+    The existing screening CSV path accepts a single source component per
+    family. Keep that boundary for prepared input, including components
+    explicitly chosen from a combined archive. No provider downloads.
+    """
+    from pyrorb.arr_patterns import read_pattern_file
+
+    if point_path.suffix.lower() != ".json" or (areal_path is not None and areal_path.suffix.lower() != ".json"):
+        msg = "Prepared TP screening requires explicit JSON references for both supplied families"
+        raise ValueError(msg)
+    point = read_pattern_file(point_path, kind="point")
+    areal = read_pattern_file(areal_path, kind="areal") if areal_path is not None else None
+    audits: list[dict[str, object]] = []
+    identities: set[tuple[str, str, str, str, str]] = set()
+    for source in (point, areal):
+        if source is None:
+            continue
+        # Older published PyRORB releases do not expose this optional route.
+        provenance = getattr(source, "prepared", None)
+        if provenance is None:
+            msg = "Prepared TP screening requires a PyRORB build with verified-resource support"
+            raise ValueError(msg)
+        reference = provenance.reference
+        if len(reference.components) != 1:
+            msg = "Select exactly one original component per family for BoM screening"
+            raise ValueError(msg)
+        identities.add(
+            (
+                reference.pack_version,
+                reference.profile,
+                reference.manifest_sha256,
+                reference.trusted_index_sha256,
+                reference.archive_code,
+            )
+        )
+        audits.append({"family": source.kind, "reference_sha256": source.source_sha256, "reference": reference.audit()})
+    if len(identities) != 1 or (
+        areal is not None and {p.region for p in areal.patterns} - {p.region for p in point.patterns}
+    ):
+        msg = "Prepared point and areal TP selections must share the pack, archive and component region"
+        raise ValueError(msg)
+    return build_screening_temporal_patterns(point, areal, area_km2=area_km2), tuple(audits)
 
 
 def _empty_arr_loss_audit() -> dict[ArrEventKey, ArrUserLossAdjustment]:
