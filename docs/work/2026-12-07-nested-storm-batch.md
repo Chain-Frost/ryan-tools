@@ -1,4 +1,4 @@
-# Batch nested-frequency storms from active TUFLOW polygons
+# Nested-frequency storms: event JSON and catchment batch
 
 **Status:** #393 merged; catchment mode consolidated into the experimental nested storm wrapper; engineering gates retained. Issue [#391](https://github.com/Chain-Frost/ryan-tools/issues/391).
 **Owner:** contributor / maintainer.
@@ -9,7 +9,7 @@ Historical feature delivery merged at `611f3eb779b5835a9e34994e898ca1bcfb766661`
 
 ## Scope and methodology
 
-The [original #350 storm engine](2026-11-28-nested-frequency-storms.md) is unchanged.
+The [original #350 storm engine](https://github.com/Chain-Frost/ryan-tools/pull/350) is unchanged.
 Both catchment and normalized event JSON modes now use the single repository-only `generate_nested_storms.py` entry point and the same curve, loading-order, loss and ARR adapters. The numerical workflows retain their distinct input/output contracts.
 This workflow uses **one nominated active footprint per catchment** with ARR centroid rainfall by default or an explicitly selected WA grid extraction.
 The batch defaults to **ARF = 1.0 at every duration**. Use `--apply-arf` or set `APPLY_ARF = True` to calculate
@@ -67,7 +67,7 @@ project folder. Install the matching candidate package and the repository-approv
 [environments](../ENVIRONMENTS.md)). This wrapper is maintained as a review candidate, repository-only until the
 acceptance gates below are satisfied. Run it with ordinary Python; no QGIS or TUFLOW process is started.
 
-Select the batch mode with `--catchment-files`, `--catchment-json` or `--search-directories`, or edit the catchment settings in the copied wrapper. Do not combine these selectors with `--config` (the [normalized event JSON mode](2026-11-28-nested-frequency-storms.md)). Batch writes default to a new `nested_storms` directory; JSON writes require explicit `--output`. The following project values are illustrative, **not recommended design losses or storm selections**.
+Select the batch mode with `--catchment-files`, `--catchment-json` or `--search-directories`, or edit the catchment settings in the copied wrapper. Do not combine these selectors with `--config` (the [normalized event JSON mode](#experimental-cli--normalized-json-mode)). Batch writes default to a new `nested_storms` directory; JSON writes require explicit `--output`. The following project values are illustrative, **not recommended design losses or storm selections**.
 
 ```python
 CATCHMENT_FILES = [
@@ -297,3 +297,65 @@ used its staged QGIS styles. Hosted source validation remains separate.
 Keep [#394](https://github.com/Chain-Frost/ryan-tools/issues/394) open for the authorised 15-catchment
 Windows comparison. Record only public-safe counts and residuals. Preserve the outstanding owner approval,
 native solver, mapped-drive and live-provider gates above. No live requests or project inputs were used.
+
+## Outcome and scope
+
+Implement the user-selected [v2 workbook](https://github.com/Chain-Frost/excel-resources/blob/6cb86e7c4bece209099891ab7004d074bd02598b/workbooks/TUFLOW/TUFLOW%20Nested%20Frequency%20Storms%20v2.xlsx) as reusable Python hydrology code and an offline experimental CLI. No RORB storm export or model execution. The attached workbook has SHA-256 3b7fd4066d209dca109db239d27f78efda72cff77e070d087b820617aad59959 (39,427,881 bytes). Credit the workbook's original author, Krey Price / Surface Water Solutions. Instructions!A7/D7 links directly to [the original frequency storm calculator](https://surfacewater.biz/frequency/), which now points to [HydroSchool](https://www.hydroschool.org/frequency/). Instructions!A9 credits its creator. [Australian Water School](https://awschool.com.au/) is a possible distribution channel recalled by the owner, not verified for this v2 adaptation. The original public page links V1.0 and describes a conservative sensitivity/screening storm, not a probability-equivalent ARR ensemble. Do not commit the original workbook or cached site data.
+
+The nested algorithm follows the workbook's piecewise-linear depth-duration calculation and FL/ML/BL order, not arbitrary intensity sorting. The ML one-minute conventions for 360/1440/4320 minutes rotate the sequence by one. The known Calculations!B1837 band transition at 30 h is not reproduced: conserve the intended design depth. Record discrepancies against the workbook rather than regenerate golden values. Other timesteps are an explicit extension, not Excel parity. Exact target anchor and source coverage at/below timestep are mandatory; interpolation is linear between adjusted depth anchors, with zero origin. Missing 1-minute ARR IFD data must not be silently extrapolated: choose a timestep supported by the input.
+
+## API and adjustments
+
+Use `ryan_library.functions.hydrology.nested_storms`. `RainfallCurve` is one site/source, exact AEP label, scenario and increasing `DepthAnchor` records. Each anchor stores point depth, ARF and rainfall factor separately. Compute scenario point depth then apply ARF at EVERY anchor, not just the target duration. An explicit `arf_override=1.0` disables reduction across all anchors. Do not treat adjusted areal rainfall as point rainfall. A falling adjusted depth curve is invalid; rolling maximum checks expose any departures from the input nested depths (not all curves are concave). Report aligned durations only.
+
+- `curve_from_bom` accepts the existing parsed BoM IFD object; the maintained reader lives in `runoff_routing.bom_ifd` and is already used by rainfall-loss screening. No RORB conversion is included. Factors may be provided by duration; no implicit missing-factor fallback.
+- `curves_from_arr` consumes the public PyTUFLOW ARR `EventResult` fields, groups by AEP/scenario and checks point x ARF against areal depth. Scenario point rainfall is already climate adjusted, so leave the additional rainfall factor at unity. It requires a single site's events and adequate source IFD anchor coverage. Do not infer absent short-duration anchors from available ARR temporal patterns. A saved-response depth-only adapter now supplies exact IFD rows independently of TP selection; see the [original qualification record](https://github.com/Chain-Frost/ryan-tools/blob/83f5afd8f32512cbe2fb130d08d2038eda846b8c/docs/work/2026-11-28-nested-frequency-storms.md).
+- Reuse the existing [rainfall-loss screening](../RAIN_LOSS_SCREENING.md) IL/CL and IL/coefficient calculation. Each requested target event receives its own `EventLosses`, including separate initial/continuing loss multipliers and crossing-bin convention. Apply loss multipliers before preburst reduction. No default site losses are invented.
+- `burst`: supply already adjusted burst IL; do not subtract preburst again. `burst_losses_from_arr` reuses a burst-only upstream event's IL/CL without reapplying its factors.
+- `storm_reduce`: supply storm IL plus an explicit scenario preburst depth, or an ARR-style preburst ratio multiplied by the adjusted POINT depth at the target duration. The adopted burst IL is adjusted storm IL minus PB. If PB exceeds storm IL, reject and require complete storm; no clipping.
+- `complete`: supply a deliberate preburst hyetograph in mm at the chosen nested timestep, with full storm IL and no additional PB subtraction. Prefix is already scenario-adjusted. An upstream per-TP preburst pattern is not automatically assigned to the synthetic nested storm.
+- For climate change, distinguish already adjusted upstream events from baseline user loss values requiring multipliers. Scaling an already reduced burst IL and recomputing from adjusted storm IL minus PB are DIFFERENT conventions. No second adjustment to upstream ARR outputs.
+- For gross rainfall export, apply the corresponding loss basis in the hydraulic model. For excess rainfall, do not apply the same losses again. Complete storm includes preburst; reduced-burst output omits it by design. CL units mm/h.
+
+The original workbook applies proportional loss before IL/CL (Enter Losses!B5:B6 and 1-hr FL!C5, AQ5, BK5). The optional proportional_loss_fraction now scales rainfall before the shared loss kernel; gross remains unmodified. For storm_reduce, subtract PB after proportional loss, consistently with complete-storm accounting. The shared IL + coefficient mode applies the coefficient AFTER IL and is not equivalent; combining it with nonzero proportional loss is rejected. The workbook subtracts full CL capacity per minute; select full_increment to reproduce that convention. Its IL formula references the previous post-IL cell (including a header at the first interval) rather than persistently tracking remaining IL; this can mis-handle first-bin exhaustion or a dry gap. The shared kernel deliberately tracks remaining IL instead. Synthetic tests cover nonzero proportional loss, PB reduction and dry gaps. Cached workbook loss settings are all zero; nonzero formula comparison/acceptance remains outstanding. No implicit claim of ARR AEP-equivalent runoff or native TUFLOW loss equivalence.
+
+## Experimental CLI — normalized JSON mode
+
+The repository-only script `ryan-scripts/hydrology-python/generate_nested_storms.py` supports both normalized event JSON and a catchment-polygon batch mode described above. Select event JSON with `--config`; do not combine it with `--catchment-files`, `--catchment-json` or `--search-directories`. The batch mode defaults to a `nested_storms` output directory; JSON writes require an explicit `--output` path. JSON mode accepts explicit per-event options. It reads either normalized rainfall curves or saved BoM/ARR inputs, using the existing readers and public ARF and climate factor interfaces. Saved inputs remain the default; point retrieval requires explicit network opt-in. See the source settings below. Example synthetic config:
+
+```json
+[
+  {
+    "name": "1pct_60min_baseline",
+    "curve": {
+      "aep": "1%",
+      "source": "synthetic",
+      "anchors": [
+        {"duration_min": 1, "point_depth_mm": 4, "arf": 0.95},
+        {"duration_min": 60, "point_depth_mm": 60, "arf": 0.85}
+      ]
+    },
+    "duration_min": 60,
+    "options": {
+      "loading": "ML",
+      "arf_override": 1.0,
+      "losses": {
+        "spec": {"initial_loss_mm": 30, "continuing_loss_mm_per_hour": 3},
+        "mode": "storm_reduce",
+        "preburst_ratio": 0.1,
+        "initial_loss_factor": 1.0,
+        "continuing_loss_factor": 1.0
+      }
+    }
+  }
+]
+```
+
+Preview: `python ryan-scripts/hydrology-python/generate_nested_storms.py --config events.json`.
+
+Write a NEW file (explicit `--output` is required with `--config --write`): `python ryan-scripts/hydrology-python/generate_nested_storms.py --config events.json --output gross.csv --kind gross --write`. Use `--kind excess` only when losses are provided for every event. Separate gross and excess outputs. CSV uses hours, mm per interval, leading/trailing zero, blanks after shorter columns. The candidate bundle exporter also writes BC database, TEF and event loss variable controls; native TUFLOW ingestion and loss timing remain unqualified. CLI is experimental and not yet an installed/MCP-discoverable supported wrapper.
+
+
+### Original workbook and native qualification
+
+The [original #350 qualification and source record](https://github.com/Chain-Frost/ryan-tools/blob/83f5afd8f32512cbe2fb130d08d2038eda846b8c/docs/work/2026-11-28-nested-frequency-storms.md) preserves the independent workbook comparisons, native Global Rainfall runs and exact tested scope. The generic manifest remains `native_qualified=false`; do not generalise the bounded native evidence or infer AEP-equivalent runoff. #391/#394 retain the batch and provider acceptance; #319 retains loss timing.

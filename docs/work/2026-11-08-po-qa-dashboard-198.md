@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Phase 2 merged. Required PO locations in review under #460. Representative acceptance remains open. |
+| Status | Phase 2 merged; #460 closed completed. #198 representative project/Office-lock/native terminal acceptance remains open. |
 | Owner | WP08 integration |
 | Created / updated | 2026-11-08 / 2026-12-21 |
 | Next review | 2026-12-27 |

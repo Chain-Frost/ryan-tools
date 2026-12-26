@@ -21,7 +21,7 @@ covering 161 TCFs and 174 contexts. Its three advisory CRS findings belong to th
 [#289](https://github.com/Chain-Frost/ryan-tools/pull/289) later integrated the corrected tutorial metadata
 through #251. Its [Windows replay](https://github.com/Chain-Frost/ryan-tools/actions/runs/42487898427) had
 zero warnings or blocking findings. The current dependency and installed origin are tracked in the
-[PyTuflow 1.3.1 record](2026-11-15-pytuflow-pr17-131.md).
+[PyTuflow 1.3.1 record](https://github.com/Chain-Frost/ryan-tools/blob/83f5afd8f32512cbe2fb130d08d2038eda846b8c/docs/work/2026-11-15-pytuflow-pr17-131.md).
 
 The [runner CLI work record](2026-12-20-tuflow-runner-cli.md) and
 [#482](https://github.com/Chain-Frost/ryan-tools/issues/482) retain physical GPU assignment, licensed solver
@@ -240,7 +240,7 @@ it; no package release is authorised by this PR.
 
 Scopes 01-04 are integrated together in #159. The earlier component PRs and
 interim benchmark records do not define the current implementation. The
-[scope index](2026-10-31-tuflow-integration-scopes/00_scope_index.md) records the
+[scope index](https://github.com/Chain-Frost/ryan-tools/blob/83f5afd8f32512cbe2fb130d08d2038eda846b8c/docs/work/2026-10-31-tuflow-integration-scopes/00_scope_index.md) records the
 shared contracts; the owner's later decisions below take precedence.
 
 - Consume the accepted public PyTUFLOW API from immutable

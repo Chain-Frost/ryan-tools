@@ -6,7 +6,7 @@
 | --- | --- |
 | Status | Active — initialiser integration and engineering acceptance |
 | Owner | Unassigned |
-| Updated | 2026-12-23 |
+| Updated | 2026-12-26 |
 | Next review | 2027-01-06 |
 | Delivery | #246 integrated into #204; #204, #275, #307 and #313 merged into `main`; #247 closed completed |
 
@@ -616,3 +616,9 @@ The initialiser now uses the same strict Pyright configuration and shared depend
 stubs as the rest of the repository. The former separate project configuration
 and duplicate stub tree are retired. Earlier split-profile results above remain
 historical evidence; they do not define a different maintained-code standard.
+
+## Terrain crop integration boundary
+
+[PR #204](https://github.com/Chain-Frost/ryan-tools/pull/204) is merged, and [#478](https://github.com/Chain-Frost/ryan-tools/issues/478) closed completed. The [bounded crop delivery and native fixture record](https://github.com/Chain-Frost/ryan-tools/blob/83f5afd8f32512cbe2fb130d08d2038eda846b8c/docs/work/2026-11-04-tgc-terrain-crop.md) retains exact accepted source/grid evidence, five resolved review threads and final head `18c61e45`. The tool is plan-only by default; writing needs explicit selection. It handles matching-CRS, single-band north-up rasters with declared NoData, preserves original rasters, and refuses publication on lost required coverage or terrain commands in Read File includes.
+
+Continue #242 with model-footprint plus outer margin (distinct from seam allowance), using the existing engine. #244 retains original/prepared DEM_Z, void/seam and performance evidence; #266 owns mixed CRS. The accepted bounded native runs do not establish complete model equivalence or scale performance. #247 is complete; #314 still requires independent preservation and explicit decision before source deletion.

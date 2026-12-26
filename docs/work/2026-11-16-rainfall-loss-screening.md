@@ -12,7 +12,7 @@ The record below preserves the original implementation, testing and review histo
 
 ## Wrapper structure checkpoint — 2026-12-26
 
-[#500](https://github.com/Chain-Frost/ryan-tools/issues/500) moves typed AEP and
+[#500](https://github.com/Chain-Frost/ryan-tools/issues/500) closed completed; the delivered change moves typed AEP and
 duration loss schedules and the BoM preburst conversion into the existing
 screening library. Ten offline cases matched main’s exit codes, console reports
 apart from wrapper identity, and CSV bytes using a synthetic BoM CSV and cached

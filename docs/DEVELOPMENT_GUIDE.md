@@ -262,11 +262,11 @@ Multiple local commits do not require multiple pushes. See the
 
 ## Ongoing work and status records
 
-Use [work tracking](WORK_TRACKING.md) as the canonical convention for concurrent projects, resumable handoffs and
-review dates. Read the [work register](work/README.md) before starting repository work. Substantial work has one linked
-status record with an actionable next step, validation evidence and delivery state; update it before handing work back.
-The register exposes due reviews without authorizing unrelated implementation. Keep architectural policy here and
-project progress in its status record; a proposed design is not adopted policy merely because it is registered.
+Use [work tracking](WORK_TRACKING.md) for ongoing coordination. GitHub issues own outstanding scope and acceptance;
+pull requests own implementation and validation history. The [active work register](work/README.md) links ongoing
+fronts and review dates without authorizing unrelated implementation. Retain local records only for useful
+version-controlled handoffs, decisions or evidence; retire temporary records when the scope closes. Keep architectural
+policy here rather than in a historical plan.
 
 ## Sources of truth
 

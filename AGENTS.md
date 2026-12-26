@@ -230,15 +230,14 @@ nearest local README or workflow document when it defines a more specific contra
 
 ## Ongoing work and handoffs
 
-- At the start of repository work, read [`docs/work/README.md`](docs/work/README.md) and the relevant linked status
-  record. Check due review dates; report neglected work without starting unrelated tasks.
-- Follow [`docs/WORK_TRACKING.md`](docs/WORK_TRACKING.md) for substantial work spanning sessions, phases or dependencies.
-  Keep one authoritative status record per work front, normally a dated file under `docs/work/`, and register it.
-- Before handing back unfinished work, and at milestones, blockers or completion, update the record and register row
-  with current status, next action, validation evidence, Git delivery state and next review date. Preserve unrelated
-  records and staged changes. Scoped staging and commits may include handoff updates; preserve unrelated work.
-- Link new records directly from [`docs/README.md`](docs/README.md). Local READMEs and the repository roadmap should
-  point to the record where useful, rather than duplicate its session history. Small completed fixes need no new file.
+- Consult [the active work register](docs/work/README.md) and the relevant GitHub issues before starting substantial
+  work. Check due reviews without starting unrelated tasks.
+- Follow [work tracking](docs/WORK_TRACKING.md). Issues own outstanding scope and acceptance; PRs own implementation
+  and validation history. Keep a local work record only when detailed reproducible evidence or a handoff benefits from
+  version control. Do not duplicate status or session logs across all three.
+- Update the owning issue or PR with delivery state, validation, blockers and next action before handing back work.
+  Keep the register concise and preserve concurrent updates. On completion remove the row and retire redundant
+  temporary records after preserving necessary engineering evidence and updating references.
 
 ## Documentation routing
 

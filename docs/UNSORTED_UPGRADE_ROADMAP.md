@@ -11,7 +11,7 @@
 | Baseline for registration | Historical migration record; migration remains incomplete but is not being actively progressed |
 
 This migration remains incomplete but is deliberately deferred and is not being actively progressed.
-It remains discoverable in the [work register](work/README.md) without being treated as a current implementation task.
+It retains its own deferred review date and is not an active implementation task.
 The `unsorted` submodule is excluded from all automated work unconditionally: agents must not initialise, inspect,
 traverse, search, lint, test, validate or otherwise check that submodule, including if this migration is later resumed.
 Unchecked and in-progress items below remain valid migration candidates, but any resumed work must respect that
