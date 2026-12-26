@@ -39,7 +39,11 @@ resolves source IDs through the statistic's source raster to the original TP gri
 The new cross-feature regression compares both intermediate rasters and the final
 values, masks, source IDs and legend counts on asymmetric mixed-orientation inputs.
 
-Linux Python 3.13 with Rasterio 1.5.2 and OSGeo GDAL 3.10.3 passed 428 focused
+The Float64 review reproduced an explicit-mean difference at a one-cell tile
+edge. Explicit mean now uses the established reduction order for the original
+window geometry, preserving the mean and selected representative across tiles.
+
+Linux Python 3.13 with Rasterio 1.5.2 and OSGeo GDAL 3.10.3 passed 429 focused
 tests. The no-bump wheel passed the copied mean, median and original-run
 maximum wrappers on synthetic GeoTIFFs, with read-only dry runs and unchanged
 input hashes. Ruff and the repository's strict Pyright profile with pinned

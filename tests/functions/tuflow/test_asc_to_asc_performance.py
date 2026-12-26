@@ -14,6 +14,7 @@ from rasterio.env import get_gdal_config
 from rasterio.transform import from_origin
 from rasterio.windows import Window
 
+from ryan_library.functions import ensemble_settings as params
 from ryan_library.functions.tuflow import asc_to_asc_raster_operations as operations
 from ryan_library.functions.tuflow.asc_to_asc_raster_operations import MeanValueMethod, NodataPolicy, StatisticType
 from ryan_library.functions.tuflow.asc_to_asc_runner import RasterOperationJob, run_python_raster_job
@@ -228,10 +229,11 @@ def test_float64_mean_retains_existing_numpy_reduction_order(tmp_path: Path, wid
     np.testing.assert_array_equal(_read_raster(_source_path(output)), np.full((1, width), 2, dtype=np.uint8))
 
 
+@pytest.mark.parametrize("explicit_selection", [False, True])
 def test_single_pixel_tile_edge_keeps_legacy_multicell_mean_order(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, explicit_selection: bool
 ) -> None:
-    values = [1e16, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, -1e16, 1.0, 1.0]
+    values = [1e16, 0.4, 1.0, 1.0, 1.0, 1.0, 1.0, -1e16, 1.0, 1.0]
     inputs = [tmp_path / f"tp_{index}.tif" for index in range(len(values))]
     for path, value in zip(inputs, values, strict=True):
         _write_raster(path, np.full((33, 33), value), dtype="float64", tiled=True)
@@ -243,14 +245,26 @@ def test_single_pixel_tile_edge_keeps_legacy_multicell_mean_order(
 
     monkeypatch.setattr(operations, "_chunk_windows", tile_windows)
     output = tmp_path / "mean.tif"
+    representative = tmp_path / "representative.tif"
+    selection = (
+        params.Policy(params.STAT.MEAN, params.REP.AT_OR_ABOVE, params.RANK.STATISTIC) if explicit_selection else None
+    )
     operations.compute_stat(
-        "mean", [str(path) for path in inputs], str(output), mean_value_method="asc_to_asc", write_source=True
+        "mean",
+        [str(path) for path in inputs],
+        str(output),
+        mean_value_method="asc_to_asc",
+        write_source=True,
+        selection=selection,
+        representative_output_file=str(representative) if explicit_selection else None,
     )
 
     # The original full-width reduction gives 0.2 everywhere. The new 1x1
-    # bottom-right window must not switch that cell to NumPy's 0.6 pairwise sum.
+    # bottom-right window must keep the 0.4 source selected by that mean.
     assert _read_raster(output).tobytes() == np.full((33, 33), 0.2, dtype=np.float64).tobytes()
     np.testing.assert_array_equal(_read_raster(_source_path(output)), np.full((33, 33), 2, dtype=np.uint8))
+    if explicit_selection:
+        np.testing.assert_array_equal(_read_raster(representative), np.full((33, 33), 0.4, dtype=np.float64))
 
 
 def test_closest_mean_keeps_last_equal_zero_value_and_first_source(tmp_path: Path) -> None:

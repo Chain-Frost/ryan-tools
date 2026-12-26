@@ -1001,12 +1001,14 @@ def _mean_window(
     eligible: npt.NDArray[np.bool_],
     valid: npt.NDArray[np.bool_],
     count: npt.NDArray[np.intp],
+    reference: _RasterDataset,
+    window: object,
     *,
     explicit: bool,
 ) -> npt.NDArray[np.float64]:
-    contributors = np.where(eligible, data, 0.0)
+    # The window reader has already replaced ineligible cells with zero.
     with np.errstate(over="ignore", invalid="ignore"):
-        total = np.sum(contributors, axis=0, dtype=np.float64)
+        total = _sum_mean_values(data, reference, window)
     mean = np.zeros(total.shape, dtype=np.float64)
     np.divide(total, count, out=mean, where=valid)
     if not explicit:
@@ -1014,7 +1016,7 @@ def _mean_window(
     overflow = valid & ~np.isfinite(mean)
     if np.any(overflow):
         # Rescale only cells whose finite contributors overflowed the sum.
-        scaled = contributors[:, overflow]
+        scaled = data[:, overflow]
         scale = np.max(np.abs(scaled), axis=0)
         mean[overflow] = (np.sum(scaled / scale, axis=0) / count[overflow]) * scale
     # Roundoff can put the mean one ulp outside a constant population.
@@ -1034,13 +1036,15 @@ def _ensemble_window(
     count: npt.NDArray[np.intp],
     statistic: params.STAT,
     representative: params.REP,
+    reference: _RasterDataset,
+    window: object,
     *,
     explicit: bool,
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.intp] | None]:
     """Compute a statistic and independently choose a contributor when requested."""
     middle_rule = representative in {params.REP.LOWER_MIDDLE, params.REP.UPPER_MIDDLE}
     if statistic is params.STAT.MEAN and not middle_rule:
-        values = _mean_window(data, eligible, valid, count, explicit=explicit)
+        values = _mean_window(data, eligible, valid, count, reference, window, explicit=explicit)
         indexes = (
             None
             if representative is params.REP.NONE
@@ -1056,7 +1060,7 @@ def _ensemble_window(
     upper = np.take_along_axis(sorted_indexes, upper_rank[np.newaxis, ...], axis=0)[0]
 
     if statistic is params.STAT.MEAN:
-        values = _mean_window(data, eligible, valid, count, explicit=explicit)
+        values = _mean_window(data, eligible, valid, count, reference, window, explicit=explicit)
     elif statistic is params.STAT.MEDIAN_LOWER:
         values = _take_window(data, lower)
     elif statistic is params.STAT.MEDIAN_UPPER:
@@ -1366,6 +1370,8 @@ def compute_stat(
                         representative_method
                         if write_source or representative_destination is not None
                         else params.REP.NONE,
+                        datasets[0],
+                        window,
                         explicit=selection is not None,
                     )
                     measured.calculate_seconds += time.perf_counter() - started
