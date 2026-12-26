@@ -1,11 +1,34 @@
 # Culvert workflow implementation
 
+<!-- check-work-register -->
+
+| Field | Value |
+| --- | --- |
+| Status | Complete — scoped software merged |
+| Owner | ChatGPT |
+| Created | 2026-09-13 |
+| Updated | 2026-12-26 |
+| Next review | — |
+| Delivery | [#86](https://github.com/Chain-Frost/ryan-tools/pull/86) merged to main at `1d8aa177be7b074003e0e355b5db56f4cd764e99` |
+
+## 2026-12-26 — RT27-G reconciliation
+
+GitHub confirms #80–#85 closed completed and #86 merged. The final historical
+validation rerun for that old head could not be independently recovered from
+Actions; do not represent its unverified checklist as a new pass. Subsequent
+culvert provenance and publication work was merged and verified separately
+(see [culvert provenance](2026-12-18-culvert-provenance.md)). Native HY-8 and
+blockage evidence remains in [WP15](2026-11-08-wp15-culvert-engineering-evidence.md);
+GUI #89 remains aspirational. Do not resurrect the old PR or repeat its
+pre-merge checklist. The dated record below is historical, including paths
+and commands from the original checkout.
+
 ## Scope
 
 Implement GitHub issues #80 through #85 as one cohesive CulvertMaster-style workflow in `ryan-tools`, delivered through
 PR #86 and powered exclusively by the public `culvert_solver` API.
 
-## Status
+## Historical status
 
 Implementation complete and pushed to PR #86. The combined #80 through #85 workflow passed the recorded validation
 matrix before the final provenance/export follow-up on 2026-09-14. That follow-up was committed through the GitHub
@@ -24,13 +47,13 @@ work front.
 
 No culvert hydraulic equations are to be duplicated in `ryan-tools`; all hydraulic calculations must delegate to `culvert_solver`.
 
-## Current milestone
+## Historical milestone
 
 The combined implementation includes the versioned project contract, expanded design criteria and typed rejection
 evidence, distinct compare/report commands, result-driven plotting, imported discharge/headwater event targets, explicit
 event tailwater-override provenance, inverse-target residual reporting and richer solver-detail JSON export.
 
-## Validation required before merge
+## Historical validation required before merge
 
 A Windows batch runner now captures the final PR validation matrix. From the repository root, run:
 
@@ -53,7 +76,7 @@ the package artifact. If Ruff, Pyright, pytest or build is unavailable, install 
 freshly verified wheel of the same declared version; inspect the final `git status --short` output before committing any
 artifact change.
 
-## Delivery state
+## Historical delivery state
 
 Branch: `feature/culvert-workflow-80`
 
@@ -63,12 +86,12 @@ The last follow-up was intentionally limited to auditability and reporting: impo
 retained explicitly, target-headwater scenarios expose the forward-check residual, and detailed JSON retains additional
 public `culvert_solver` result/provenance fields. No new hydraulic equations were introduced.
 
-## Next action
+## Historical next action
 
 Run `repo-scripts\validate_culvert_pr.bat` in a normal Windows checkout, resolve any reported lint/type/test/build
 findings, update the PR validation summary, then merge #86 if review is satisfactory.
 
-## Next review
+## Historical next review
 
 2026-09-15 or immediately after the final validation rerun.
 
