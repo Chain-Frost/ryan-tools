@@ -109,7 +109,7 @@ def test_all_release_workflows_are_merge_only() -> None:
     ("case", "plan", "outcome"),
     [
         ("superseded", "skipped-superseded", "skipped-superseded"),
-        ("current", "publish", "published"),
+        ("first-eligible-after-rollout", "publish", "published"),
         ("opt-out", "skipped-opt-out", "skipped-opt-out"),
         ("rerun", "already-published", "already-published"),
     ],
@@ -212,6 +212,7 @@ run().catch(error => { console.error(error); process.exitCode = 1; });
         ("published", "existing-mismatch", "never overwrite an existing artifact", 0),
         ("published", "tag-moved", "lightweight tag for publisher source", 0),
         ("published", "wrong-source", "does not match workflow source SHA", 0),
+        ("published", "missing-receipt", "pypi-publication.json", 0),
         ("unknown", "", "Unrecognized PyPI publication outcome", 0),
     ],
 )
@@ -229,10 +230,11 @@ def test_asset_sync_requires_explicit_outcome_and_verified_wheel(
     monkeypatch.setenv("TRIGGER_SHA", "merge")
     publication = tmp_path / "publication"
     publication.mkdir()
-    (publication / "pypi-publication.json").write_text(
-        json.dumps({"source_sha": "other" if case == "wrong-source" else "merge", "tag": tag, "outcome": outcome}),
-        encoding="utf-8",
-    )
+    if case != "missing-receipt":
+        (publication / "pypi-publication.json").write_text(
+            json.dumps({"source_sha": "other" if case == "wrong-source" else "merge", "tag": tag, "outcome": outcome}),
+            encoding="utf-8",
+        )
     gh_calls: list[list[str]] = []
     url_calls: list[str] = []
 
@@ -282,12 +284,13 @@ def test_asset_sync_requires_explicit_outcome_and_verified_wheel(
     script = textwrap.dedent(assets.split("          python - <<'PY'\n", 1)[1].rsplit("          PY", 1)[0])
     compiled = compile(script, "sync-release-assets.yml", "exec")
     if error:
-        with pytest.raises(ValueError, match=error):
+        error_type = FileNotFoundError if case == "missing-receipt" else ValueError
+        with pytest.raises(error_type, match=error):
             exec(compiled, {})  # noqa: S102
     else:
         exec(compiled, {})  # noqa: S102
 
     assert sum(args[:3] == ["gh", "release", "upload"] for args in gh_calls) == uploads
     assert not Path(name).exists()
-    if outcome.startswith("skipped-") or case == "wrong-source":
+    if outcome.startswith("skipped-") or case in {"wrong-source", "missing-receipt"}:
         assert gh_calls == url_calls == []
