@@ -6,8 +6,9 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import cast
 
+from ..units import Quantity
 from .catalogue import VERSION
-from .screening import Quantity, Review, screen
+from .screening import Review, screen
 
 
 def object_fields(value: object, label: str) -> dict[str, object]:
@@ -93,6 +94,11 @@ def reject_constant(token: str) -> object:
     raise ValueError(msg)
 
 
+def _record_fields(fields: list[tuple[str, object]]) -> dict[str, object]:
+    """Keep the original sidecar shape for unconverted quantities."""
+    return {name: value for name, value in fields if name != "supplied" or value is not None}
+
+
 def screen_file(source: Path, output: Path) -> None:
     """Read once; validate before exclusive publication. No source overwrite."""
     raw = source.read_bytes()
@@ -121,7 +127,7 @@ def screen_file(source: Path, output: Path) -> None:
             raise ValueError(msg)
         keys.add(key)
         record = screen(review, method, frequency, kind)
-        records.append(asdict(record))
+        records.append(asdict(record, dict_factory=_record_fields))
         comparison.append(record.comparison_row())
     data = (
         json.dumps(

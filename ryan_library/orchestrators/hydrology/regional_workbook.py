@@ -11,19 +11,165 @@ from typing import Any, cast
 import pandas as pd
 
 from ...functions.excel_export import ExcelExporter, WorkbookOptions
+from ...functions.hydrology import kimberley_screening, wheatbelt_screening
+from ...functions.hydrology.arr1987.screening import UNITS as ARR_UNITS
 from ...functions.hydrology.event_frequency import Basis, aep_from_ari
 from ...functions.hydrology.method_reference import MethodInfo
+from ...functions.hydrology.regional_comparison import FLOW_UNIT
+from ...functions.hydrology.regional_flow.methods import Catchment
 from ...functions.hydrology.regional_flow_reporting.dictionary import dictionary_sheet
 from ...functions.hydrology.regional_flow_reporting.excel import literal, put, same
 from ...functions.hydrology.regional_flow_reporting.report import Cell, Sheet
 from ...functions.hydrology.regional_methods import Inputs, method_catalogue, method_info
+from ...functions.hydrology.regional_schema import CATCHMENT_INPUT_UNITS, InputConversion
+from ...functions.hydrology.units import Quantity
 from ...functions.workbook_verification import read_saved_workbook, verify_saved_rows
-from .regional_batch import AnnualPoint, BatchRow, BatchSite
+from .regional_batch import AnnualPoint, BatchRow, BatchSite, _for_event  # pyright: ignore[reportPrivateUsage]
 
 Point = tuple[str, str, float, float]
 Record = tuple[Cell, ...]
 IDENTITY = ("catchment_id", "method", "ari_years")
 LIMIT = ("field", "unit", "kind", "minimum", "lower_operator", "maximum")
+INPUT = (
+    "field",
+    "supplied_value",
+    "supplied_unit",
+    "effective_value",
+    "effective_unit",
+    "input_source",
+    "source_header",
+)
+
+
+def _conversion_record(field: str, conversion: InputConversion) -> Record:
+    return (
+        field,
+        conversion.supplied_value,
+        conversion.supplied_unit,
+        conversion.effective_value,
+        conversion.effective_unit,
+        conversion.source or None,
+        conversion.source_header,
+    )
+
+
+def _supplied_cell(value: object) -> Cell:
+    if isinstance(value, (str, bool)) or value is None:
+        return value
+    if isinstance(value, (float, int)):
+        try:
+            return value if isfinite(value) else str(value)
+        except OverflowError:
+            return str(value)
+    return None
+
+
+def _quantity_record(field: str, quantity: Quantity, unit: str, source: str) -> Record:
+    supplied = quantity.supplied or quantity
+    return field, _supplied_cell(supplied.value), supplied.unit, quantity.value_in(unit), unit, source or None, None
+
+
+def _pilbara_inputs(site: Catchment) -> list[Record]:
+    sources = {
+        "area_km2": "geometry_source",
+        "mainstream_length_km": "geometry_source",
+        "eas_m_per_km": "slope_source",
+        "centroid_lat_deg": "geometry_source",
+        "centroid_lon_deg": "geometry_source",
+    }
+    source_fields = site.values  # noqa: PD011 - Catchment fields are a dict of source tokens.
+    units = {**CATCHMENT_INPUT_UNITS, "centroid_lat_deg": "degree", "centroid_lon_deg": "degree"}
+    records: list[Record] = []
+    for field, unit in units.items():
+        if conversion := site.input_conversions.get(field):
+            records.append(_conversion_record(field, conversion))
+        elif (raw := source_fields.get(field, "")).strip():
+            try:
+                effective = site.number(field)
+            except ValueError:
+                effective = None
+            source = source_fields.get(sources.get(field, "rainfall_source")) or None
+            records.append((field, raw, unit, effective, unit, source, field))
+    return records
+
+
+def _input_records(case: BatchSite, method: MethodInfo, event: int) -> list[Record]:  # noqa: C901 - preserve source schemas
+    try:
+        site = _for_event(case, method.identifier, event)
+    except ValueError:
+        # Preserve the review and its existing local failure if no unique receipt was selected.
+        site = case.inputs
+    if method.region == "flavell_pilbara" and site.pilbara_site:
+        return _pilbara_inputs(site.pilbara_site)
+    if method.region == "leinster" and site.leinster:
+        review = site.leinster
+        records: list[Record] = []
+        for field in ("area_km2", "mainstream_length_km", "eas_m_per_km"):
+            if conversion := review.input_conversions.get(field):
+                records.append(_conversion_record(field, conversion))
+            elif (value := getattr(review, field)) is not None:
+                source = review.slope_reference if field == "eas_m_per_km" else review.geometry_reference
+                unit = CATCHMENT_INPUT_UNITS[field]
+                records.append(_quantity_record(field, Quantity(value, unit), unit, source))
+        return records
+    if method.region == "flavell_kimberley" and site.kimberley:
+        review = site.kimberley
+        records = [
+            _quantity_record(
+                key,
+                review.quantities[key],
+                unit,
+                review.slope_reference if key == "eas_m_per_km" else review.geometry_reference,
+            )
+            for key, unit in kimberley_screening.UNITS.items()
+            if key in review.quantities
+        ]
+        if review.rainfall:
+            rain = review.rainfall
+            records.append(_quantity_record("declared_rainfall_depth_mm", rain.depth, "mm", rain.review_reference))
+        return records
+    if method.region == "flavell_wheatbelt" and site.wheatbelt:
+        review = site.wheatbelt
+        records = [
+            _quantity_record(
+                key,
+                review.geometry[key],
+                unit,
+                review.slope_reference if key == "eas_m_per_km" else review.geometry_reference,
+            )
+            for key, unit, *_ in wheatbelt_screening.GEOMETRY
+            if key in review.geometry
+        ]
+        records.extend(
+            _quantity_record(key, quantity, "%", review.physical_reference)
+            for key, quantity in zip(
+                ("clearing_min_percent", "clearing_other_percent", "clearing_unknown_percent"),
+                review.clearing,
+                strict=False,
+            )
+        )
+        required = wheatbelt_screening.required_rainfall_events(event)
+        records.extend(
+            _quantity_record(
+                f"rain_{rain.duration_min}min_{rain.ari_years}ari_mm", rain.depth, "mm", rain.review_reference
+            )
+            for rain in review.rainfall
+            if (rain.duration_min, rain.ari_years) in required
+        )
+        return records
+    if method.family != "Flavell" and site.arr1987:
+        review = site.arr1987
+        sources = {
+            "eas_m_per_km": review.slope_source,
+            "mar_mm": review.mar_source,
+            "clearing_percent": review.physical_evidence,
+        }
+        return [
+            _quantity_record(key, review.quantities[key], unit, sources.get(key, review.geometry_source))
+            for key, unit in ARR_UNITS.items()
+            if key in review.quantities
+        ]
+    return []
 
 
 def _actuals(site: Inputs, m: MethodInfo) -> dict[str, float]:  # noqa: C901 - retain the benchmarked workflow order
@@ -92,11 +238,12 @@ def _tables(  # noqa: C901 - retain the benchmarked workflow order
     if any(key not in catalogue or value not in ("partial", "annual") for key, value in basis.items()):
         msg = "Invalid method frequency convention"
         raise ValueError(msg)
-    sites = {c.inputs.catchment_id: c.inputs for c in cases}
+    sites = {c.inputs.catchment_id: c for c in cases}
     results: list[Record] = []
     checks: list[Record] = []
     bounds: list[Record] = []
     trace: list[Record] = []
+    inputs: list[Record] = []
     refs: list[Record] = []
     methods: list[Record] = []
     points: list[Point] = []
@@ -121,6 +268,7 @@ def _tables(  # noqa: C901 - retain the benchmarked workflow order
     for row in rows:
         cid, key, y = row.catchment_id, row.method, row.ari_years
         identity = (cid, key, y)
+        result = row.outcome.result if row.outcome else None
         summary = row.summary()
         m = catalogue.get(key)
         source: Basis | None = basis.get(key)
@@ -146,22 +294,31 @@ def _tables(  # noqa: C901 - retain the benchmarked workflow order
                         "warnings",
                     )
                 ),
+                result.flow_unit if result else FLOW_UNIT,
             )
         )
         if x is not None and row.flow_m3s is not None:
             points.append((cid, key, x, row.flow_m3s))
         if not m:
             continue
-        result = row.outcome.result if row.outcome else None
+        case = sites[cid]
         try:
-            values = _actuals(sites[cid], m)
+            inputs.extend((*identity, *item) for item in _input_records(case, m, y))
+        except (ValueError, ArithmeticError, TypeError, AttributeError):
+            if result:
+                raise
+        try:
+            values = _actuals(case.inputs, m)
         except (ValueError, ArithmeticError, TypeError, AttributeError):
             values = {}
         if result:
             values.update(result.inputs)
-            trace.extend((*identity, name, value) for name, value in result.inputs)
+            trace.extend((*identity, name, value, result.trace_unit(name)) for name, value in result.inputs)
             if result.factor:
-                trace.extend((*identity, "factor." + name, value) for name, value in asdict(result.factor).items())
+                for name, value in asdict(result.factor).items():
+                    if name != "axis_unit":
+                        key_name = "factor." + name
+                        trace.append((*identity, key_name, value, result.trace_unit(key_name)))
             refs.extend((*identity, ref) for ref in result.references)
             if result.source_locator and result.source_locator not in result.references:
                 refs.append((*identity, result.source_locator))
@@ -218,6 +375,7 @@ def _tables(  # noqa: C901 - retain the benchmarked workflow order
                 None,
                 "COMPARISON_ONLY",
                 None,
+                FLOW_UNIT,
             )
         )
         refs.append((cid, key, None, pt.reference))
@@ -239,6 +397,7 @@ def _tables(  # noqa: C901 - retain the benchmarked workflow order
                 "reason",
                 "status",
                 "warnings",
+                "flow_unit",
             ),
             tuple(results),
         ),
@@ -251,8 +410,9 @@ def _tables(  # noqa: C901 - retain the benchmarked workflow order
         ),
         Sheet("Method Bounds", "", ("method", "event_years", *LIMIT), tuple(bounds)),
         Sheet("Applicability Checks", "", (*IDENTITY, *LIMIT, "actual", "check"), tuple(checks)),
-        Sheet("Calculation Trace", "", (*IDENTITY, "field", "trace_value"), tuple(trace)),
+        Sheet("Calculation Trace", "", (*IDENTITY, "field", "trace_value", "trace_unit"), tuple(trace)),
         Sheet("References", "", (*IDENTITY, "reference"), tuple(refs)),
+        Sheet("Inputs", "", (*IDENTITY, *INPUT), tuple(inputs)),
     )
     return (*sheets, replace(dictionary_sheet(sheets, str), name="Data Dictionary"))
 
@@ -273,7 +433,7 @@ def _charts(book: Any, points: tuple[Record, ...]) -> None:
         plot.x_axis.scaling.logBase = 10
         plot.x_axis.scaling.orientation = "maxMin"
         plot.x_axis.scaling.max = 100
-        plot.y_axis.title = "Peak flow (m³/s)"
+        plot.y_axis.title = f"Peak flow ({FLOW_UNIT})"
         plot.y_axis.scaling.min = 0
         plot.y_axis.crosses = "max"
         plot.legend.position = "b"

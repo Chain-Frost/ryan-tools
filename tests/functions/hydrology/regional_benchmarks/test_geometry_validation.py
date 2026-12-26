@@ -118,3 +118,46 @@ def test_conflicting_valid_length_still_blocks_shared_geometry() -> None:
     inputs = replace(site.inputs, arr1987=arr)
     with pytest.raises(ValueError, match="Conflicting catchment input mainstream_length_km"):
         regional.compare_methods(inputs, site.regions, 20, nearby_km=0, methods=pilbara.METHODS)
+
+
+def test_converted_inputs_reproduce_published_unit_arithmetic() -> None:
+    review = scenario(ARR87_METHOD)
+    converted = replace(
+        review,
+        quantities={
+            **review.quantities,
+            "area_km2": Quantity(10_000, "ha").to("km²"),
+            "mainstream_length_km": Quantity(20_000, "m").to("km"),
+            "eas_m_per_km": Quantity(0.3, "%").to("m/km"),
+            "mar_mm": Quantity(0.3, "m/year").to("mm/year"),
+        },
+    )
+    result = index_flood(converted, ARR87_METHOD, 20)
+    # Independent Pilbara reference in test_pilbara_ifm_benchmarks, A=100 km² and P=300 mm/year.
+    assert result.flow_m3s == pytest.approx(326.30079895603944, rel=1e-12)
+    assert result.flow_in("L/s") == pytest.approx(326300.79895603944, rel=1e-12)
+    with pytest.raises(ValueError, match="Incompatible units"):
+        result.flow_in("mm/h")
+    with pytest.raises(ValueError, match="Invalid numerical result"):
+        replace(result, flow_m3s=True)
+    assert result.inputs == index_flood(review, ARR87_METHOD, 20).inputs
+
+
+def test_invalid_area_unit_is_local_to_the_declaring_method() -> None:
+    site = pilbara_sites(SOURCE)[0]
+    arr = scenario(ARR87_METHOD)
+    arr = replace(
+        arr,
+        catchment_id=site.inputs.catchment_id,
+        quantities={
+            **arr.quantities,
+            "area_km2": Quantity(100_000, "ha"),
+            "eas_m_per_km": Quantity(2, "m/km"),
+            "mainstream_length_km": Quantity(50, "km"),
+        },
+    )
+    inputs = replace(site.inputs, arr1987=arr)
+    rows = compare_catchments([replace(site, inputs=inputs)], [20], methods=pilbara.METHODS)
+    assert all(row.flow_m3s is not None for row in rows)
+    with pytest.raises(ValueError, match="km²"):
+        index_flood(arr, ARR87_METHOD, 20)

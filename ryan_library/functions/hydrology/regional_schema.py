@@ -1,5 +1,7 @@
 """Version-one regional artifact field contracts, independent of producers and consumers."""
 
+from dataclasses import dataclass
+
 CATCHMENT_FIELDS: tuple[str, ...] = (
     "catchment_id",
     "region",
@@ -20,6 +22,29 @@ CATCHMENT_FIELDS: tuple[str, ...] = (
     "rain_24h_50ari_mm",
     "rainfall_source",
 )
+
+CATCHMENT_INPUT_UNITS: dict[str, str] = {
+    "area_km2": "km²",
+    "mainstream_length_km": "km",
+    "eas_m_per_km": "m/km",
+    "mar_mm": "mm/year",
+    "rain_12h_50ari_mm": "mm",
+    "rain_24h_50ari_mm": "mm",
+}
+
+
+@dataclass(frozen=True)
+class InputConversion:
+    """Source quantity and reference paired with a converted value or failure."""
+
+    supplied_value: float | str
+    supplied_unit: str
+    effective_value: float | None
+    effective_unit: str
+    source: str
+    source_header: str | None = None
+    error: str = ""
+
 
 FLOW_FIELDS: tuple[str, ...] = (
     "catchment_id",

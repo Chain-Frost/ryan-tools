@@ -5,7 +5,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from itertools import pairwise
 from math import isfinite
@@ -30,7 +30,8 @@ from ...functions.hydrology.regional_flow.methods import (
     positive,
     require_reviewed_geometry,
 )
-from ...functions.hydrology.regional_schema import FLOW_FIELDS
+from ...functions.hydrology.regional_schema import CATCHMENT_INPUT_UNITS, FLOW_FIELDS, InputConversion
+from ...functions.hydrology.units import convert_value
 
 RFFE_FIELDS = ("Catchment", "AreaKm2", "OutletX", "OutletY", "CentroidX", "CentroidY")
 RFFE_REVIEW_FIELDS = (
@@ -56,6 +57,15 @@ class RffeReview:
     request_id: str
 
 
+@dataclass(frozen=True)
+class CatchmentColumn:
+    """An alternate CSV column, its explicit unit and the reference establishing it."""
+
+    header: str
+    unit: str
+    source: str
+
+
 def read_rows(path: Path, fields: tuple[str, ...]) -> list[dict[str, str]]:
     """Require exact column names; missing cell values are allowed, missing columns are not."""
     with path.open(encoding="utf-8-sig", newline="") as stream:
@@ -73,8 +83,81 @@ def read_rows(path: Path, fields: tuple[str, ...]) -> list[dict[str, str]]:
     return rows
 
 
-def read_catchments(path: Path) -> list[Catchment]:
-    rows = read_rows(path, INPUT_FIELDS)
+def _catchment_headers(columns: Mapping[str, CatchmentColumn]) -> tuple[str, ...]:
+    for field, column in columns.items():
+        if field not in CATCHMENT_INPUT_UNITS:
+            msg = f"{field}: no alternate input column is supported for this field"
+            raise ValueError(msg)
+        if not column.header.strip() or column.header in INPUT_FIELDS or not column.source.strip():
+            msg = f"{field}: an alternate header and source reference are required"
+            raise ValueError(msg)
+        try:
+            convert_value(0, column.unit, CATCHMENT_INPUT_UNITS[field])
+        except ValueError as exc:
+            msg = f"{field}: invalid unit declaration for {column.header}: {exc}"
+            raise ValueError(msg) from exc
+    headers = tuple(columns[field].header if field in columns else field for field in INPUT_FIELDS)
+    if len(headers) != len(set(headers)):
+        msg = "Alternate catchment headers must be unique"
+        raise ValueError(msg)
+    return headers
+
+
+def _normalise_catchment(row: dict[str, str], columns: Mapping[str, CatchmentColumn]) -> Catchment:
+    conversions: dict[str, InputConversion] = {}
+    for field, column in columns.items():
+        supplied = row.pop(column.header)
+        row[field] = supplied
+        if supplied:
+            target = CATCHMENT_INPUT_UNITS[field]
+            effective = None
+            error = ""
+            try:
+                if not re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", supplied):
+                    msg = "expected a single decimal number"
+                    raise ValueError(msg)
+                number = float(supplied)
+                mantissa = supplied.lower().partition("e")[0]
+                if number == 0 and any(digit in mantissa for digit in "123456789"):
+                    msg = "supplied value is out of range"
+                    raise ValueError(msg)
+                effective = convert_value(number, column.unit, target)
+            except ValueError as exc:
+                error = f"{field}: invalid {column.header} ({column.unit}): {exc}"
+            row[field] = "" if effective is None else str(effective)
+            conversions[field] = InputConversion(
+                supplied, column.unit, effective, target, column.source, column.header, error
+            )
+    return Catchment(row, conversions)
+
+
+def read_catchments(path: Path, *, columns: Mapping[str, CatchmentColumn] | None = None) -> list[Catchment]:
+    """Read reviewed catchments into canonical calculation units.
+
+    Parameters
+    ----------
+    path : Path
+        Reviewed catchment CSV, using canonical headers by default.
+    columns : mapping of str to CatchmentColumn, optional
+        Explicit alternate headers keyed by canonical field, e.g.
+        `{"area_km2": CatchmentColumn("area_ha", "ha", "survey data dictionary")}`.
+        Replace each declared canonical header with its alternate in the CSV.
+        A declaration applies to every row, and blank cells stay blank.
+
+    Returns
+    -------
+    list of Catchment
+        Canonical values and supplied-to-effective records for declared values.
+        Invalid alternate cells carry a local input failure in these records.
+
+    Raises
+    ------
+    ValueError
+        Missing, extra or ambiguous headers, invalid unit declaration, or
+        invalid catchment identity.
+    """
+    declared = dict(columns or {})
+    rows = read_rows(path, _catchment_headers(declared))
     if not rows:
         msg = "No catchment rows"
         raise ValueError(msg)
@@ -92,7 +175,7 @@ def read_catchments(path: Path) -> list[Catchment]:
             msg = f"Duplicate catchment_id: {key}"
             raise ValueError(msg)
         seen.add(key.casefold())
-    return [Catchment(row) for row in rows]
+    return [_normalise_catchment(row, declared) for row in rows]
 
 
 def rffe_request(c: Catchment) -> tuple[dict[str, str | float], str]:
@@ -193,9 +276,10 @@ def run_workflow(  # noqa: C901 - retain the benchmarked workflow order
     *,
     rffe_results: Path | None = None,
     allow_extrapolation: bool = False,
+    columns: Mapping[str, CatchmentColumn] | None = None,
 ) -> dict[str, int]:
     """Create only a new output folder; never modify source CSV or contact a service."""
-    catchments = read_catchments(inputs)
+    catchments = read_catchments(inputs, columns=columns)
     input_hash = digest(inputs)
     requests: list[dict[str, str | float]] = []
     request_ids: dict[str, str] = {}
@@ -218,6 +302,11 @@ def run_workflow(  # noqa: C901 - retain the benchmarked workflow order
                     "catchment_id": c.identifier,
                     "method": method,
                     "input": c.values,
+                    **(
+                        {"input_conversions": {key: asdict(record) for key, record in c.input_conversions.items()}}
+                        if c.input_conversions
+                        else {}
+                    ),
                     "status": result.status,
                     "reason": result.reason,
                     "warnings": result.warnings,
