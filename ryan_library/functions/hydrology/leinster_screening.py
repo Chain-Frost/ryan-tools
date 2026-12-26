@@ -1,9 +1,12 @@
 """Flavell 2012 §7.4 Table 11 and §7.5. Review inputs only, never approve a flow."""
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from math import isfinite, sqrt
+from typing import Self
 
-from .regional_schema import geometry_hold_evidence
+from .regional_schema import CATCHMENT_INPUT_UNITS, InputConversion, geometry_hold_evidence
+from .units import Quantity
 
 SLOPE = "GF-L12-S"
 NO_SLOPE = "GF-L12-N"
@@ -31,6 +34,70 @@ class Review:
     slope_reference: str = ""
     missing_slope_reason: str = ""
     geometry_held: bool = False
+    input_conversions: Mapping[str, InputConversion] = field(default_factory=dict[str, InputConversion])
+
+    @classmethod
+    def from_quantities(
+        cls,
+        catchment_id: str,
+        *,
+        area: Quantity,
+        mainstream_length: Quantity,
+        geometry_reference: str,
+        region: str,
+        physical_class: str,
+        physical_reference: str,
+        eas: Quantity | None = None,
+        slope_method: str = "",
+        slope_reference: str = "",
+        missing_slope_reason: str = "",
+        geometry_held: bool = False,
+    ) -> Self:
+        """Build a Leinster screening input from explicitly labelled quantities.
+
+        Area and mainstream length use the geometry reference. If supplied,
+        equal-area slope uses the slope reference. Values convert to km², km
+        and m/km before screening, with supplied values retained in
+        `input_conversions`. A missing slope remains `None`. Invalid units,
+        non-finite values and missing references for supplied quantities raise
+        ValueError.
+        """
+        conversions: dict[str, InputConversion] = {}
+
+        def normalise(name: str, quantity: Quantity, source: str) -> float:
+            try:
+                if not source.strip():
+                    msg = "a source reference is required"
+                    raise ValueError(msg)
+                target = CATCHMENT_INPUT_UNITS[name]
+                converted = quantity.to(target)
+                effective = converted.value_in(target)
+                original = converted.supplied or quantity
+                supplied = original.value_in(original.unit)
+                if effective is None or supplied is None:
+                    msg = "invalid supplied or effective quantity"
+                    raise ValueError(msg)
+            except ValueError as exc:
+                msg = f"{name}: {exc}"
+                raise ValueError(msg) from exc
+            conversions[name] = InputConversion(supplied, original.unit, effective, target, source)
+            return effective
+
+        return cls(
+            catchment_id=catchment_id,
+            area_km2=normalise("area_km2", area, geometry_reference),
+            mainstream_length_km=normalise("mainstream_length_km", mainstream_length, geometry_reference),
+            geometry_reference=geometry_reference,
+            region=region,
+            physical_class=physical_class,
+            physical_reference=physical_reference,
+            eas_m_per_km=normalise("eas_m_per_km", eas, slope_reference) if eas is not None else None,
+            slope_method=slope_method,
+            slope_reference=slope_reference,
+            missing_slope_reason=missing_slope_reason,
+            geometry_held=geometry_held,
+            input_conversions=conversions,
+        )
 
 
 @dataclass(frozen=True)

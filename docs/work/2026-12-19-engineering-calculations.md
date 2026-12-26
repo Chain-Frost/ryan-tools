@@ -10,6 +10,23 @@
 | Baseline | Ryan Tools main 46cf27f5, improvement-opportunities fd5678b9, hydrology-datapack 9a2e2f97 |
 | Tracking | [#406](https://github.com/Chain-Frost/ryan-tools/issues/406) |
 
+## Regional units review, 2026-12-26
+
+- RT-U1 to RT-U3. Three screening modules duplicated quantity records. Pilbara and Leinster used numeric fields.
+  Retain strict screening and share explicit conversions in `functions/hydrology/units.py`. Keep annual rainfall
+  distinct from intensity even though both represent length per time.
+- RT-U2 benchmark on Linux Python 3.12. Median of five loops of 10,000 conversions of 10,000 ha to km²,
+  with units prepared outside the loop, was 53 ms for the local converter, 73 ms for Pint 0.26.2
+  `registry.convert` and 180 ms for Pint quantity construction and conversion. Registry setup took 243 ms.
+  These are scalar timings only. The small set of supported units and separate rainfall conventions justify
+  the local table without an additional runtime dependency.
+- RT-U4 to RT-U6. See [regional input and output conventions](../REGIONAL_HYDROLOGY.md). The reference case
+  converts 10,000 ha and 0.3 m/year and checks 326.30079895603944 m³/s at 20 years. Preserve held rows.
+- RT-U7. BoM grid and ARR87 adapters already check receipt units. Culvert project keys and uncertainty
+  bounds use the solver's own unit contract. Floodway calculations distinguish unit discharge in m²/s and
+  slope in m/m. TUFLOW peak reports retain source columns such as Q and V. Keep conversions at reviewed
+  imports. [#542](https://github.com/Chain-Frost/ryan-tools/issues/542) tracks further qualification.
+
 ## RT18-D evidence review, 2026-12-26
 
 [PR #533](https://github.com/Chain-Frost/ryan-tools/pull/533) merged at `26172a46` and addresses the regional workbook part of [#518](https://github.com/Chain-Frost/ryan-tools/issues/518).

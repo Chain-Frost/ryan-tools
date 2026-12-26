@@ -247,7 +247,7 @@ def _wheatbelt(ari: int, area: float, shape: float, depth: float, growth: Growth
     if growth not in (None, "semi-log", "log-log"):
         msg = "Unknown Table 7 interpolation"
         raise ValueError(msg)
-    factor = interpolate(tuple(zip(AREAS, GROWTH[ari], strict=True)), area, growth or "log-log")
+    factor = interpolate(tuple(zip(AREAS, GROWTH[ari], strict=True)), area, growth or "log-log", axis_unit="km²")
     return anchor, factor
 
 

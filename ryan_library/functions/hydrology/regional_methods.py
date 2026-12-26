@@ -20,6 +20,7 @@ from .rainfall_inputs import Location
 from .rainfall_inputs.legacy_arr87 import ARR87ContinuousResult
 from .regional_comparison import Comparison
 from .regional_flow import methods as pilbara
+from .regional_schema import CATCHMENT_INPUT_UNITS
 
 __all__ = [
     "Inputs",
@@ -370,7 +371,8 @@ def _check_geometry(site: Inputs) -> None:
             site.wheatbelt.geometry if site.wheatbelt else None,
         ):
             if quantities is not None and key in quantities:
-                values.append(quantities[key].value)
+                # A mismatched declaration is a local screening error, not evidence of a different catchment.
+                values.append(quantities[key].value_in(CATCHMENT_INPUT_UNITS[key]))
         if site.leinster is not None:
             values.append(getattr(site.leinster, key))
         if site.pilbara_site is not None:

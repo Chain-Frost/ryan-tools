@@ -1,5 +1,6 @@
 """Independent frequency checks, manual drift detection and chart isolation."""
 
+import csv
 import doctest
 from dataclasses import replace
 from pathlib import Path
@@ -17,6 +18,7 @@ from ryan_library.orchestrators.hydrology.regional_batch import (
     compare_catchments,
     pilbara_sites,
 )
+from ryan_library.orchestrators.hydrology.regional_flow_workflow import CatchmentColumn
 from ryan_library.orchestrators.hydrology.regional_manual import MANUAL, render
 
 from .test_batch import SOURCE
@@ -140,6 +142,72 @@ def test_unknown_and_blocked(tmp_path: Path) -> None:
     assert plotted["Plot Data"].max_row == 2
     assert plotted["Plot Data"]["C2"].value == 50
     assert plotted["Plot Data"]["A2"].value == "F"
+
+
+def test_workbook_declared_and_effective_units(tmp_path: Path) -> None:
+    review = scenario(KEY)
+    converted = replace(
+        review,
+        geometry_source="=survey records",
+        quantities={**review.quantities, "area_km2": Quantity(10_000, "ha").to("km²")},
+    )
+    mismatch = replace(review, catchment_id="B", quantities={**review.quantities, "area_km2": Quantity(10_000, "ha")})
+    cases = [BatchSite(rm.Inputs(r.catchment_id, arr1987=r), REGIONS) for r in (converted, mismatch)]
+    path = tmp_path / "input_units.xlsx"
+    rows = compare_catchments(cases, [20], methods=[KEY], output=path)
+    assert rows[0].flow_m3s == pytest.approx(326.29, abs=0.1)
+    assert rows[1].flow_m3s is None
+    outcome = rows[0].outcome
+    assert outcome is not None
+    assert outcome.result is not None
+    assert outcome.result.flow_unit == "m³/s"
+    book = dependencies().load_workbook(path)
+    try:
+        inputs = list(book["Inputs"].values)
+        assert ("F", KEY, 20, "area_km2", 10_000, "ha", 100, "km²", "=survey records", None) in inputs
+        assert ("B", KEY, 20, "area_km2", 10_000, "ha", None, "km²", "fixture", None) in inputs
+        assert book["Inputs"]["I2"].data_type == "s"
+        trace = list(book["Calculation Trace"].values)
+        assert ("F", KEY, 20, "area_km2", 100, "km²") in trace
+        assert ("F", KEY, 20, "mar_mm", 300, "mm/year") in trace
+        assert ("F", KEY, 20, "factor.lower", 100, "km²") in trace
+        assert ("F", KEY, 20, "factor.value", 3.2, "dimensionless") in trace
+        assert all(record[0] != "B" for record in trace)
+        assert [row[-1] for row in book["Results"].values] == ["flow_unit", "m³/s", "m³/s"]
+    finally:
+        book.close()
+
+
+def test_workbook_preserves_csv_unit_declaration(tmp_path: Path) -> None:
+    with SOURCE.open(encoding="utf-8-sig", newline="") as file:
+        row = next(csv.DictReader(file))
+    row["Area in hectares"] = str(float(row.pop("area_km2")) * 100)
+    source = tmp_path / "hectares.csv"
+    with source.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=list(row))
+        writer.writeheader()
+        writer.writerow(row)
+    sites = pilbara_sites(source, columns={"area_km2": CatchmentColumn("Area in hectares", "ha", "Synthetic survey")})
+    path = tmp_path / "hectares.xlsx"
+    method = p.METHODS[0]
+    rows = compare_catchments(sites, [2], methods=[method], output=path)
+    assert rows[0].flow_m3s is not None
+    book = dependencies().load_workbook(path)
+    try:
+        assert (
+            row["catchment_id"],
+            method,
+            2,
+            "area_km2",
+            row["Area in hectares"],
+            "ha",
+            float(row["Area in hectares"]) / 100,
+            "km²",
+            "Synthetic survey",
+            "Area in hectares",
+        ) in list(book["Inputs"].values)
+    finally:
+        book.close()
 
 
 def test_external_validation(tmp_path: Path) -> None:

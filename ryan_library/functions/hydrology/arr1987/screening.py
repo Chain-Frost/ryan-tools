@@ -4,22 +4,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
 
-from ..regional_schema import geometry_hold_evidence
+from ..regional_schema import CATCHMENT_INPUT_UNITS, geometry_hold_evidence
+from ..units import Quantity as Quantity  # noqa: PLC0414 - preserve the screening module's public import
 from .catalogue import ARIS, METHODS, REGIONS, SOURCE, SOURCE_SHA256, VERSION
 
 UNITS = {
-    "area_km2": "km²",
-    "mainstream_length_km": "km",
-    "eas_m_per_km": "m/km",
-    "mar_mm": "mm/year",
+    **{name: CATCHMENT_INPUT_UNITS[name] for name in ("area_km2", "mainstream_length_km", "eas_m_per_km", "mar_mm")},
     "clearing_percent": "%",
 }
-
-
-@dataclass(frozen=True)
-class Quantity:
-    value: object
-    unit: str
 
 
 @dataclass(frozen=True)
@@ -169,24 +161,18 @@ def screen(review: Review, method_id: str, frequency: int, frequency_kind: str =
         if q.unit != UNITS[name]:
             add("INVALID_INPUT", f"{name}: expected {UNITS[name]}, received {q.unit}")
             continue
-        if not isinstance(q.value, (int, float)) or isinstance(q.value, bool):
-            add("INVALID_INPUT", f"{name}: finite number required")
-            continue
-        try:
-            finite = isfinite(q.value)
-        except OverflowError:
-            finite = False
-        if not finite:
+        value = q.value_in(UNITS[name])
+        if value is None:
             add("INVALID_INPUT", f"{name}: finite number required")
             continue
         if name == "clearing_percent":
-            valid = 0 <= q.value <= 100
+            valid = 0 <= value <= 100
         else:
-            valid = q.value > 0
+            valid = value > 0
         if not valid:
             add("INVALID_INPUT", f"{name}: outside physical range")
             continue
-        effective[name] = q.value
+        effective[name] = value
 
     if "mainstream_length_km" in effective and "eas_m_per_km" in effective:
         relief = effective["mainstream_length_km"] * effective["eas_m_per_km"]

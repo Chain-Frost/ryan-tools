@@ -41,9 +41,14 @@ C_KIMBERLEY = (
 
 
 def _lookup(
-    table: tuple[tuple[float, tuple[float, ...]], ...], x: float, j: int, mode: Interpolation = "log-log"
+    table: tuple[tuple[float, tuple[float, ...]], ...],
+    x: float,
+    j: int,
+    mode: Interpolation = "log-log",
+    *,
+    axis_unit: str,
 ) -> Factor:
-    return interpolate(tuple((node, row[j]) for node, row in table), x, mode)
+    return interpolate(tuple((node, row[j]) for node, row in table), x, mode, axis_unit=axis_unit)
 
 
 def _fixed(value: float) -> Factor:
@@ -76,7 +81,7 @@ def _index_factors(method: str, d: dict[str, float], ari: int) -> tuple[int, flo
         case "jarrah_laterite" | "low_jarrah_sand":
             cl = d["clearing_percent"]
             index = 8.22e-9 * a**0.73 * p**2.22 * d["length_times_eas_m"] ** 0.28 * 10 ** (0.0064 * cl)
-            factor = _lookup(JARRAH, cl, j, "linear")
+            factor = _lookup(JARRAH, cl, j, "linear", axis_unit="%")
         case "karri_loam" if method == "ARR1987_SW_KARRI_LOAM_IFM":
             index = 6.01e-9 * a**0.87 * p**2.41
             factor = _fixed((1.0, 1.51, 1.94, 2.40, 3.05)[j])
@@ -86,7 +91,7 @@ def _index_factors(method: str, d: dict[str, float], ari: int) -> tuple[int, flo
         case "loam" if method == "ARR1987_PILBARA_IFM":
             ref = 5
             index = 0.000673 * a**0.72 * p**1.51
-            factor = _lookup(PILBARA, a, j)
+            factor = _lookup(PILBARA, a, j, axis_unit="km²")
         case "loam" if method == "ARR1987_WB_LOAM_CLEARED_IFM":
             ref = 5
             index = 2.77e-6 * a**0.52 * p**2.12
@@ -97,7 +102,7 @@ def _index_factors(method: str, d: dict[str, float], ari: int) -> tuple[int, flo
             factor = _fixed((0.50, 1.0, 1.76, 3.05, 5.65)[j])
         case "mixed_sand_loam_rock":
             index = 9.34 * a**0.56
-            factor = _lookup(KIMBERLEY, a, j)
+            factor = _lookup(KIMBERLEY, a, j, axis_unit="km²")
         case _:
             msg = "Unsupported index equation"
             raise ValueError(msg)
@@ -175,7 +180,7 @@ def _runoff(method: str, d: dict[str, float], j: int) -> tuple[int, float, Facto
             if cl < C_JARRAH[0][0]:
                 msg = "Unverified zero-clearing C ratio row"
                 raise ValueError(msg)
-            return 10, c, _lookup(C_JARRAH, cl, j, "linear")
+            return 10, c, _lookup(C_JARRAH, cl, j, "linear", axis_unit="%")
         case "karri_loam" if method == "ARR1987_SW_KARRI_LOAM_PRM":
             return 10, 0.0656 * d["area_km2"] ** 0.22, _fixed((0.79, 0.91, 1.0, 1.08, 1.16)[j])
         case "karri_loam" | "jarrah_loam":
@@ -193,7 +198,7 @@ def _runoff(method: str, d: dict[str, float], j: int) -> tuple[int, float, Facto
                 _fixed((0.43, 0.67, 1.0, 1.45, 1.98)[j]),
             )
         case "mixed_sand_loam_rock" | "mitchell_plateau":
-            return 10, 0.77 * length**-0.23, _lookup(C_KIMBERLEY, length, j)
+            return 10, 0.77 * length**-0.23, _lookup(C_KIMBERLEY, length, j, axis_unit="km")
         case _:
             msg = "Unsupported runoff equation"
             raise ValueError(msg)
