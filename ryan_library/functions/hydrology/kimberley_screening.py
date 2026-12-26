@@ -173,10 +173,12 @@ def _snapshot_value(value: object) -> str | int | float | bool | dict[str, str] 
     return {"unsupported_type": type(value).__name__}
 
 
-def _quantity_snapshot(quantity: Quantity) -> dict[str, object]:
+def _quantity_snapshot(quantity: Quantity, unit: str | None) -> dict[str, object]:
     declared = quantity.supplied or quantity
     snapshot: dict[str, object] = {"value": _snapshot_value(declared.value), "unit": declared.unit}
-    if quantity.supplied is not None:
+    if unit is not None and quantity.unit != unit and (value := quantity.value_in(unit)) is not None:
+        snapshot["effective"] = {"value": _snapshot_value(value), "unit": unit}
+    elif quantity.supplied is not None:
         snapshot["effective"] = {"value": _snapshot_value(quantity.value), "unit": quantity.unit}
     return snapshot
 
@@ -186,7 +188,7 @@ def _input_snapshot(review: Review, *, held: bool) -> str:
     rainfall: dict[str, object] | None = None
     if rain is not None and not held:
         rainfall = {
-            "depth": _quantity_snapshot(rain.depth),
+            "depth": _quantity_snapshot(rain.depth, "mm"),
             "edition": rain.edition,
             "duration_min": _snapshot_value(rain.duration_min),
             "ari_years": _snapshot_value(rain.ari_years),
@@ -206,7 +208,9 @@ def _input_snapshot(review: Review, *, held: bool) -> str:
         }
     payload: dict[str, object] = {
         "catchment_id": review.catchment_id,
-        "quantities": {} if held else {name: _quantity_snapshot(q) for name, q in review.quantities.items()},
+        "quantities": {}
+        if held
+        else {name: _quantity_snapshot(q, UNITS.get(name)) for name, q in review.quantities.items()},
         "geometry_reference": review.geometry_reference,
         "slope_reference": review.slope_reference,
         "geometry_region": review.geometry_region,

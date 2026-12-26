@@ -1,4 +1,4 @@
-"""Explicit conversions for units used by the hydrology methods.
+"""Pint-backed validation and conversion for supported engineering units.
 
 Annual mean rainfall and event intensity have separate unit families. Source
 probability conventions, coordinate datums and equation coefficients do not
@@ -7,42 +7,57 @@ participate in unit conversion.
 
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import cache
 from math import isfinite
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pint import UnitRegistry
 
 
 @dataclass(frozen=True)
 class _Unit:
-    dimension: str
-    scale: Fraction
+    family: str
+    pint_name: str
 
 
+# Only declared engineering labels enter the conversion registry.
 _DEFINITIONS = (
-    ("area", Fraction(1), ("m²", "m2", "m^2")),
-    ("area", Fraction(10_000), ("ha",)),
-    ("area", Fraction(1_000_000), ("km²", "km2", "km^2")),
-    ("length", Fraction(1, 1000), ("mm",)),
-    ("length", Fraction(1, 100), ("cm",)),
-    ("length", Fraction(1), ("m",)),
-    ("length", Fraction(1000), ("km",)),
-    ("ratio", Fraction(1), ("m/m", "fraction", "1")),
-    ("ratio", Fraction(1, 1000), ("m/km",)),
-    ("ratio", Fraction(1, 100), ("%", "percent")),
-    ("angle", Fraction(1), ("degree", "deg", "°")),
-    ("annual_rainfall", Fraction(1), ("mm/year", "mm/yr")),
-    ("annual_rainfall", Fraction(10), ("cm/year", "cm/yr")),
-    ("annual_rainfall", Fraction(1000), ("m/year", "m/yr")),
-    ("time", Fraction(1), ("s",)),
-    ("time", Fraction(60), ("min",)),
-    ("time", Fraction(3600), ("h", "hr")),
-    ("velocity", Fraction(1), ("m/s",)),
-    ("velocity", Fraction(5, 18), ("km/h", "km/hr")),
-    ("intensity", Fraction(1), ("mm/h", "mm/hr")),
-    ("intensity", Fraction(60), ("mm/min",)),
-    ("intensity", Fraction(3600), ("mm/s",)),
-    ("flow", Fraction(1), ("m³/s", "m3/s", "m^3/s")),
-    ("flow", Fraction(1, 1000), ("L/s",)),
+    ("area", "m**2", ("m²", "m2", "m^2", "m**2", "square meter", "square metre")),
+    ("area", "ha", ("ha", "hectare")),
+    ("area", "km**2", ("km²", "km2", "km^2", "km**2", "square kilometer", "square kilometre")),
+    ("length", "mm", ("mm", "millimeter", "millimetre")),
+    ("length", "cm", ("cm", "centimeter", "centimetre")),
+    ("length", "m", ("m", "meter", "metre")),
+    ("length", "km", ("km", "kilometer", "kilometre")),
+    ("ratio", "dimensionless", ("m/m", "fraction", "1")),
+    ("ratio", "m/km", ("m/km",)),
+    ("ratio", "percent", ("%", "percent")),
+    ("angle", "degree", ("degree", "deg", "°")),
+    ("annual_rainfall", "mm/year", ("mm/year", "mm/yr", "millimeter/year", "millimetre/year")),
+    ("annual_rainfall", "cm/year", ("cm/year", "cm/yr", "centimeter/year", "centimetre/year")),
+    ("annual_rainfall", "m/year", ("m/year", "m/yr", "meter/year", "metre/year")),
+    ("time", "s", ("s", "second")),
+    ("time", "min", ("min", "minute")),
+    ("time", "h", ("h", "hr", "hour")),
+    ("velocity", "m/s", ("m/s", "meter/second", "metre/second")),
+    ("velocity", "km/h", ("km/h", "km/hr", "kilometer/hour", "kilometre/hour")),
+    ("intensity", "mm/h", ("mm/h", "mm/hr", "millimeter/hour", "millimetre/hour")),
+    ("intensity", "mm/min", ("mm/min", "millimeter/minute", "millimetre/minute")),
+    ("intensity", "mm/s", ("mm/s", "millimeter/second", "millimetre/second")),
+    ("flow", "m**3/s", ("m³/s", "m3/s", "m^3/s", "m**3/s", "cubic meter/second", "cubic metre/second")),
+    ("flow", "L/s", ("L/s", "liter/second", "litre/second")),
 )
-_UNITS = {alias: _Unit(dimension, scale) for dimension, scale, aliases in _DEFINITIONS for alias in aliases}
+_UNITS = {alias: _Unit(family, pint_name) for family, pint_name, aliases in _DEFINITIONS for alias in aliases}
+
+
+@cache
+def _registry() -> "UnitRegistry[Fraction]":
+    from pint import UnitRegistry
+
+    # Exact Pint factors preserve results at published calibration limits.
+    # Pint accepts Fraction here despite the parameter's inferred float type.
+    return UnitRegistry[Fraction](non_int_type=Fraction)  # pyright: ignore[reportArgumentType]
 
 
 def _finite_number(value: object) -> float | None:
@@ -54,7 +69,7 @@ def _finite_number(value: object) -> float | None:
         return None
 
 
-def _scale(source: object, target: object) -> Fraction:
+def _compatible_units(source: object, target: object) -> tuple[_Unit, _Unit]:
     if not isinstance(source, str) or not isinstance(target, str):
         msg = "Units must be explicit text labels"
         raise ValueError(msg)
@@ -63,30 +78,33 @@ def _scale(source: object, target: object) -> Fraction:
     except KeyError as exc:
         msg = f"Unknown unit {exc.args[0]!r}"
         raise ValueError(msg) from exc
-    if source_unit.dimension != target_unit.dimension:
+    if source_unit.family != target_unit.family:
         msg = f"Incompatible units {source!r} and {target!r}"
         raise ValueError(msg)
-    return source_unit.scale / target_unit.scale
+    return source_unit, target_unit
 
 
-def _known_unit(unit: object) -> bool:
-    return isinstance(unit, str) and unit in _UNITS
+def _known_unit(unit: object) -> _Unit | None:
+    return _UNITS.get(unit) if isinstance(unit, str) else None
 
 
 def convert_value(value: float, source: str, target: str) -> float:
     """Convert a finite number between explicit compatible units.
 
     Raise ValueError for invalid magnitudes, unknown units or incompatible
-    units. Ratio conversions use a rational scale and round once to float.
+    units. Pint computes the conversion exactly before rounding to float.
     """
-    factor = _scale(source, target)
+    source_unit, target_unit = _compatible_units(source, target)
     number = _finite_number(value)
     if number is None:
         msg = "Unit conversion requires a finite numeric value"
         raise ValueError(msg)
-    if factor == 1 or number == 0:
+    if source_unit == target_unit or number == 0:
         return number
-    converted = Fraction(str(number)) * factor
+    # Pint's context keyword arguments are untyped.
+    converted = _registry().convert(  # pyright: ignore[reportUnknownMemberType]
+        Fraction(str(number)), source_unit.pint_name, target_unit.pint_name
+    )
     try:
         result = float(converted)
     except OverflowError as exc:
@@ -105,7 +123,7 @@ class Quantity:
     """A declared magnitude and unit, with optional provenance from conversion.
 
     Construction retains invalid declarations for workflows that report held
-    inputs. Call to() explicitly to convert before submitting to a method.
+    inputs. Call to() explicitly when a method requires a different scale.
     """
 
     value: object
@@ -123,8 +141,13 @@ class Quantity:
             return self
         return Quantity(value, unit, supplied=self.supplied or self)
 
+    def matches_unit(self, unit: str) -> bool:
+        """Return whether both labels describe the same unit at the same scale."""
+        source_unit = _known_unit(self.unit)
+        return source_unit is not None and source_unit == _known_unit(unit)
+
     def value_in(self, unit: str) -> float | None:
-        """Return the finite magnitude in an exact expected unit, or None."""
-        if not _known_unit(self.unit) or not _known_unit(unit) or self.unit != unit:
+        """Return the finite magnitude in the expected unit or an equivalent spelling."""
+        if not self.matches_unit(unit):
             return None
         return _finite_number(self.value)

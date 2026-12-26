@@ -344,6 +344,25 @@ def test_trace_is_deterministic_and_exclusive(tmp_path: Path) -> None:
     assert payload["result"] == trace.comparison_row()
 
 
+def test_alias_trace_retains_declared_clearing_and_geometry() -> None:
+    review = example()
+    alternate = replace(
+        review,
+        geometry={**review.geometry, "area_km2": Quantity(100, "km2")},
+        clearing=(Quantity(80, "percent"), *review.clearing[1:]),
+    )
+    result = screen(alternate, METHOD, 20)
+    canonical = screen(review, METHOD, 20)
+    assert result.diagnostics == canonical.diagnostics
+    assert result.findings == canonical.findings
+    assert result.flow_m3s is None
+    declared = cast("dict[str, object]", json.loads(result.input_snapshot_json))
+    geometry = cast("dict[str, object]", declared["geometry"])
+    assert geometry["area_km2"] == {"value": 100, "unit": "km2", "effective": {"value": 100, "unit": "km²"}}
+    clearing = cast("list[object]", declared["clearing_agricultural_other_unknown"])
+    assert clearing[0] == {"value": 80, "unit": "percent", "effective": {"value": 80, "unit": "%"}}
+
+
 def test_trace_rejected_inputs_and_no_geometry_enrichment() -> None:
     review = example()
     rain, context, long = review.rainfall

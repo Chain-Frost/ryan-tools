@@ -3,6 +3,7 @@ from dataclasses import replace
 import pytest
 
 from ryan_library.functions.hydrology.arr1987.catalogue import METHODS
+from ryan_library.functions.hydrology.arr1987.equations import index_flood
 from ryan_library.functions.hydrology.arr1987.screening import Quantity, Review, candidate_methods, screen
 
 PILBARA = "ARR1987_PILBARA_IFM"
@@ -56,6 +57,17 @@ def test_inside_sample_still_blocked() -> None:
     assert row["nominal_aep_percent"] == 5
     assert row["aep_percent"] is None
     assert result == screen(pilbara(), PILBARA, 20)
+
+
+def test_aliases_preserve_pilbara_index_flood() -> None:
+    review = pilbara()
+    alternate = with_quantity(with_quantity(review, "area_km2", 100, "km^2"), "mar_mm", 300, "mm/yr")
+    record = screen(alternate, PILBARA, 20)
+    assert record.effective_values == screen(review, PILBARA, 20).effective_values
+    assert record.review.quantities["area_km2"].unit == "km^2"
+    assert index_flood(alternate, PILBARA, 20) == index_flood(review, PILBARA, 20)
+    invalid = screen(with_quantity(alternate, "area_km2", float("nan"), "km^2"), PILBARA, 20)
+    assert "area_km2: finite number required" in {finding.reason for finding in invalid.reasons}
 
 
 @pytest.mark.parametrize("ari", [2, 5, 10, 20, 50])

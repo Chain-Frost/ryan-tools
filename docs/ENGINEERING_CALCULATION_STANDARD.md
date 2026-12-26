@@ -7,7 +7,9 @@ Follow the [development guide](DEVELOPMENT_GUIDE.md) and [wrapper standard](../r
 ## Start with the existing implementation
 
 Use the [regional units guidance](REGIONAL_HYDROLOGY.md#declaring-and-converting-units) for explicit conversions.
-Declare each empirical equation's input and output units. Keep its calibrated coefficients and units together.
+Use the shared Pint-backed unit helper for supported conversions. Accept equivalent spellings without rescaling.
+Require explicit conversion for a different numerical scale and preserve engineering distinctions even for
+quantities with identical physical dimensions. Declare each empirical equation's input and output units. Keep its calibrated coefficients and units together.
 Preserve the original value, unit and source when converting. Check a canonical case, an equivalent conversion
 and a rejected incompatible unit. Test the numerical result against a reference independent of the conversion code.
 
