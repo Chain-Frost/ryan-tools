@@ -158,12 +158,11 @@ def screen(review: Review, method_id: str, frequency: int, frequency_kind: str =
         if q is None:
             add("MISSING_INPUT", name)
             continue
-        if q.unit != UNITS[name]:
-            add("INVALID_INPUT", f"{name}: expected {UNITS[name]}, received {q.unit}")
-            continue
-        value = q.value_in(UNITS[name])
+        unit = UNITS[name]
+        value = q.value_in(unit)
         if value is None:
-            add("INVALID_INPUT", f"{name}: finite number required")
+            reason = "finite number required" if q.matches_unit(unit) else f"expected {unit}, received {q.unit}"
+            add("INVALID_INPUT", f"{name}: {reason}")
             continue
         if name == "clearing_percent":
             valid = 0 <= value <= 100

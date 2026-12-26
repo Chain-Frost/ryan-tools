@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from math import nextafter
 from typing import cast
 
 import pytest
@@ -34,6 +35,10 @@ from tests.functions.hydrology.test_wheatbelt_screening import example as wheatb
         (1.5, "mm/min", "mm/h", 90),
         (36, "km/h", "m/s", 10),
         (1250, "L/s", "m³/s", 1.25),
+        (0.3, "%", "m/km", 3),
+        (0.3, "m/year", "mm/year", 300),
+        (1, "km**2", "m2", 1_000_000),
+        (1, "square kilometre", "ha", 100),
     ],
 )
 def test_convert_value(value: float, source: str, target: str, expected: float) -> None:
@@ -48,7 +53,17 @@ def test_invalid_magnitude(value: object) -> None:
 
 @pytest.mark.parametrize(
     ("source", "target"),
-    [("unknown", "unknown"), ("km", "km²"), ("mm/year", "mm"), ("mm/year", "mm/h"), ("degree", "m/km")],
+    [
+        ("unknown", "unknown"),
+        ("km", "km²"),
+        ("mm/year", "mm"),
+        ("mm/year", "mm/h"),
+        ("mm/h", "m/s"),
+        ("m/year", "m/s"),
+        ("degree", "m/km"),
+        ("2 km²", "km²"),
+        ("m*s/s", "m"),
+    ],
 )
 def test_incompatible_or_unknown_units(source: str, target: str) -> None:
     with pytest.raises(ValueError, match=r"Unknown unit|Incompatible units"):
@@ -70,7 +85,8 @@ def test_quantity_reexports_and_conversion_provenance() -> None:
     original = Quantity(1, "ha")
     converted = original.to("m²").to("km²")
     assert converted.value_in("km²") == 0.01
-    assert converted.value_in("km2") is None
+    assert converted.value_in("km2") == 0.01
+    assert converted.value_in("ha") is None
     assert converted.supplied is original
     assert converted.to("km²") is converted
 
@@ -130,3 +146,38 @@ def test_wheatbelt_mixed_source_units_use_effective_rainfall_depths() -> None:
     depth = json.loads(result.input_snapshot_json)["rainfall"][2]["depth"]
     assert depth == {"value": 10, "unit": "cm", "effective": {"value": 100, "unit": "mm"}}
     assert wheatbelt_flow(converted, 20).flow_m3s == wheatbelt_flow(canonical, 20).flow_m3s
+
+
+@pytest.mark.parametrize(
+    ("supplied", "expected"),
+    [
+        ("km2", "km²"),
+        ("km^2", "km²"),
+        ("km**2", "km²"),
+        ("square kilometre", "km²"),
+        ("square kilometer", "km²"),
+        ("mm/yr", "mm/year"),
+        ("millimetre", "mm"),
+        ("hr", "h"),
+        ("percent", "%"),
+        ("degree", "deg"),
+        ("m**3/s", "m³/s"),
+        ("litre/second", "L/s"),
+    ],
+)
+def test_equivalent_spellings(supplied: str, expected: str) -> None:
+    quantity = Quantity(7.25, supplied)
+    assert quantity.matches_unit(expected)
+    assert quantity.value_in(expected) == 7.25
+    converted = quantity.to(expected)
+    assert converted.supplied is quantity
+    assert converted.value == 7.25
+
+
+def test_conversion_respects_exact_slope_limit() -> None:
+    assert convert_value(nextafter(0.3, 0), "%", "m/km") < 3
+    assert convert_value(0.3, "%", "m/km") == 3
+    assert convert_value(nextafter(0.3, 1), "%", "m/km") > 3
+    assert not Quantity(0.3, "%").matches_unit("m/km")
+    assert not Quantity(100, "ha").matches_unit("km²")
+    assert not Quantity(1, "unknown").matches_unit("unknown")

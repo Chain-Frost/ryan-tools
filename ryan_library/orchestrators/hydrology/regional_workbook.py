@@ -197,11 +197,10 @@ def _actuals(site: Inputs, m: MethodInfo) -> dict[str, float]:  # noqa: C901 - r
     else:
         if m.region == "flavell_wheatbelt" and site.wheatbelt:
             values = site.wheatbelt.geometry
-            if site.wheatbelt.clearing and site.wheatbelt.clearing[0].unit == "%":
-                add("clearing_min_percent", site.wheatbelt.clearing[0].value)
+            if site.wheatbelt.clearing:
+                add("clearing_min_percent", site.wheatbelt.clearing[0].value_in("%"))
             for rain in site.wheatbelt.rainfall:
-                if rain.depth.unit == "mm":
-                    add(f"rain_{rain.duration_min}min_{rain.ari_years}ari_mm", rain.depth.value)
+                add(f"rain_{rain.duration_min}min_{rain.ari_years}ari_mm", rain.depth.value_in("mm"))
         elif m.region == "flavell_kimberley" and site.kimberley:
             values = site.kimberley.quantities
         elif m.family != "Flavell" and site.arr1987:
@@ -210,8 +209,8 @@ def _actuals(site: Inputs, m: MethodInfo) -> dict[str, float]:  # noqa: C901 - r
             return data
         for b in m.bounds:
             q = values.get(b.field)
-            if q and q.unit == b.unit:
-                add(b.field, q.value)
+            if q is not None:
+                add(b.field, q.value_in(b.unit))
     a, length, s = (data.get(key) for key in ("area_km2", "mainstream_length_km", "eas_m_per_km"))
     if a and a > 0 and length:
         for field in ("shape", "shape_raw", "shape_l2_over_a"):

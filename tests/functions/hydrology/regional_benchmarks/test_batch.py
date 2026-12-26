@@ -9,9 +9,13 @@ import pytest
 
 from ryan_library.functions.hydrology import kimberley_screening as kimberley
 from ryan_library.functions.hydrology import regional_methods as rm
+from ryan_library.functions.hydrology import wheatbelt_screening as wheatbelt
 from ryan_library.functions.hydrology.regional_flow import methods as pilbara
+from ryan_library.functions.hydrology.units import Quantity
+from ryan_library.functions.workbook_verification import read_saved_workbook
 from ryan_library.orchestrators.hydrology.regional_batch import BatchRow, BatchSite, compare_catchments, pilbara_sites
 from tests.functions.hydrology.test_kimberley_screening import example as kimberley_example
+from tests.functions.hydrology.test_wheatbelt_screening import example as wheatbelt_example
 
 from .test_inputs import scenario
 from .test_suggestions import KEY, OTHER, REGIONS
@@ -151,6 +155,34 @@ def test_kimberley_batch_uses_event_specific_rainfall() -> None:
         assert row.outcome is not None
         assert row.outcome.result is not None
         assert dict(row.outcome.result.inputs)["declared_rainfall_depth_mm"] == depth
+
+
+def test_blocked_workbook_retains_aliased_applicability_values(tmp_path: Path) -> None:
+    review = wheatbelt_example()
+    rain, context, long = review.rainfall
+    alternate = replace(
+        review,
+        geometry={**review.geometry, "area_km2": Quantity(100, "km^2"), "mainstream_length_km": Quantity(15_000, "m")},
+        clearing=(Quantity(80, "percent"), *review.clearing[1:]),
+        rainfall=(rain, replace(context, depth=Quantity(80, "millimeter")), long),
+    )
+    case = BatchSite(
+        rm.Inputs(review.catchment_id, wheatbelt=alternate), (rm.Region("flavell_wheatbelt", "map", True),)
+    )
+    target = tmp_path / "comparison.xlsx"
+    (result,) = compare_catchments([case], [20], methods=[wheatbelt.METHOD], output=target)
+    assert result.flow_m3s is None
+    assert "mainstream_length_km" in result.error
+    with read_saved_workbook(target) as book:
+        checks = {row[3]: row[-2:] for row in book["Applicability Checks"].values}
+        inputs = {row[3]: row[4:8] for row in book["Inputs"].values}
+    assert checks["area_km2"] == (100, "within")
+    assert checks["mainstream_length_km"] == (None, "unavailable")
+    assert checks["clearing_min_percent"] == (80, "within")
+    assert checks["rain_720min_50ari_mm"] == (80, "within")
+    assert inputs["area_km2"] == (100, "km^2", 100, "km²")
+    assert inputs["mainstream_length_km"] == (15_000, "m", None, "km")
+    assert inputs["rain_720min_50ari_mm"] == (80, "millimeter", 80, "mm")
 
 
 def test_shared_scope_and_errors() -> None:

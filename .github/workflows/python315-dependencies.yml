@@ -85,6 +85,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify installed Pint conversions and regional unit contracts
+        shell: pwsh
+        run: |
+          Push-Location $env:RUNNER_TEMP
+          try {
+            python -c "from importlib.metadata import version; from ryan_library.functions.hydrology.units import Quantity, convert_value; print(version('pint')); assert Quantity(100, 'km2').value_in('km²') == 100; assert convert_value(0.3, '%', 'm/km') == 3"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+          python -m pytest -q -ra tests/functions/hydrology/test_units.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify the normal mesh installation resolves without installing it in CI
         shell: pwsh
         run: |

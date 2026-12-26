@@ -1,5 +1,6 @@
 # Shared by normal package CI and PyPI publication's installed-wheel smoke test.
 pandas
+pint>=0.25.2
 loguru
 openpyxl
 psutil

@@ -162,17 +162,19 @@ def _snapshot_value(value: object) -> str | int | float | bool | dict[str, str] 
     return {"unsupported_type": type(value).__name__}
 
 
-def _quantity_snapshot(quantity: Quantity) -> dict[str, object]:
+def _quantity_snapshot(quantity: Quantity, unit: str | None) -> dict[str, object]:
     declared = quantity.supplied or quantity
     snapshot: dict[str, object] = {"value": _snapshot_value(declared.value), "unit": declared.unit}
-    if quantity.supplied is not None:
+    if unit is not None and quantity.unit != unit and (value := quantity.value_in(unit)) is not None:
+        snapshot["effective"] = {"value": _snapshot_value(value), "unit": unit}
+    elif quantity.supplied is not None:
         snapshot["effective"] = {"value": _snapshot_value(quantity.value), "unit": quantity.unit}
     return snapshot
 
 
 def _rainfall_snapshot(rain: Rainfall) -> dict[str, object]:
     return {
-        "depth": _quantity_snapshot(rain.depth),
+        "depth": _quantity_snapshot(rain.depth, "mm"),
         "edition": rain.edition,
         "duration_min": _snapshot_value(rain.duration_min),
         "ari_years": _snapshot_value(rain.ari_years),
@@ -196,7 +198,8 @@ def _rainfall_snapshot(rain: Rainfall) -> dict[str, object]:
 
 def _input_snapshot(review: Review, *, held: bool) -> str:
     # A held geometry must not be enriched, even in the local diagnostic trace.
-    geometry = {} if held else {k: _quantity_snapshot(q) for k, q in review.geometry.items()}
+    geometry_units = {name: unit for name, unit, *_ in GEOMETRY}
+    geometry = {} if held else {k: _quantity_snapshot(q, geometry_units.get(k)) for k, q in review.geometry.items()}
     rainfall = [] if held else [_rainfall_snapshot(r) for r in review.rainfall]
     payload: dict[str, object] = {
         "catchment_id": review.catchment_id,
@@ -208,7 +211,7 @@ def _input_snapshot(review: Review, *, held: bool) -> str:
         "geometry": geometry,
         "region": review.region,
         "soil": review.soil,
-        "clearing_agricultural_other_unknown": [_quantity_snapshot(q) for q in review.clearing],
+        "clearing_agricultural_other_unknown": [_quantity_snapshot(q, "%") for q in review.clearing],
         "history": review.history,
         "storage": review.storage,
         "physical_reference": review.physical_reference,

@@ -9,8 +9,11 @@ area in km² and mean annual rainfall in mm/year. Entering hectares in the area 
 though the number might fall inside the calibration range. Confirm units from the source before calculating.
 A numeric value alone cannot establish its unit.
 
-The ARR1987, Kimberley and Wheatbelt screens still require exact unit labels. Convert explicitly before
-submitting a review. Existing imports of `Quantity` from those screens remain valid.
+The ARR1987, Kimberley and Wheatbelt screens accept equivalent spellings of their supported units
+automatically, including `km2`, `km^2`, `km**2` and `km²`. Explicitly convert a value when its
+unit requires a different numerical scale. For example, `Quantity(100, "km2")` is accepted as 100 km²,
+whereas `Quantity(100, "ha")` must be converted before submission to a method requiring km².
+Existing imports of `Quantity` from those screens remain valid.
 
 ```python
 from ryan_library.functions.hydrology.units import Quantity, convert_value
@@ -25,7 +28,8 @@ assert convert_value(250, "L/s", "m³/s") == 0.25
 
 Use these quantities in the review's `area_km2`, `eas_m_per_km` and `mar_mm` fields.
 Leinster also accepts labelled inputs through `Review.from_quantities`. The existing numeric constructor
-expects km², km and m/km. The units module rejects incompatible dimensions and nonfinite values.
+expects km², km and m/km. The shared units module delegates conversion to Pint and rejects incompatible engineering unit families
+and nonfinite values. The original declaration is retained when an alias or conversion is used.
 Annual rainfall, event intensity and depth are distinct. Converting an intensity to a depth requires a
 duration. Changing an ARI to an AEP requires a frequency convention.
 
