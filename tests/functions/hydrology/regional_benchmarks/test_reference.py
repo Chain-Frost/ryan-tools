@@ -128,6 +128,12 @@ def test_unknown_and_blocked(tmp_path: Path) -> None:
     assert not book["Charts"]._charts
     assert book["Results"]["F2"].value is None
     assert any(r[0] == "B" and r[-2:] == (12000, "outside") for r in book["Applicability Checks"].values)
+    outcome = rows[1].outcome
+    assert outcome is not None
+    assert outcome.result is not None
+    references = list(book["References"].values)
+    assert references.count(("F", KEY, 2, outcome.result.source_locator)) == 1
+    assert all(ref[:3] != ("B", KEY, 2) for ref in references)
     labelled = tmp_path / "annual.xlsx"
     compare_catchments(cases, [2], methods=[KEY], output=labelled, basis={KEY: "annual"})
     plotted = dependencies().load_workbook(labelled)

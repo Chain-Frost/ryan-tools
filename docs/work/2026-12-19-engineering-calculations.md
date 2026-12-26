@@ -5,10 +5,18 @@
 | Status | Active |
 | Owner | Unassigned |
 | Created | 2026-12-19 |
-| Updated | 2026-12-23 |
+| Updated | 2026-12-26 |
 | Next review | 2027-01-02 |
 | Baseline | Ryan Tools main 46cf27f5, improvement-opportunities fd5678b9, hydrology-datapack 9a2e2f97 |
 | Tracking | [#406](https://github.com/Chain-Frost/ryan-tools/issues/406) |
+
+## RT18-D evidence review, 2026-12-26
+
+[PR #533](https://github.com/Chain-Frost/ryan-tools/pull/533) against main `3f8f5745` addresses the regional workbook part of [#518](https://github.com/Chain-Frost/ryan-tools/issues/518).
+
+- The existing TUFLOW processors retain source identity, run information and input health. Peak selection retains its policy and duration tables. No processor or persistence changes are needed for this report.
+- The batch workbook now carries `Comparison.source_locator` into References by catchment, method and native ARI. The regression reads the saved workbook for calculated and blocked rows. The compact CSV and comparison-only status are unchanged.
+- Culvert follow-up under #406. Review how verified scenario workbooks expose execution selections and alternative source notes from the effective project. Keep legacy standalone JSON readable and distinguish it from verified runs. Surface saved uncertainty percentiles with their metric population. Exact design checks and ranking values would need capture during assessment before reports can show them. Keep native Excel and SMB qualification separate.
 
 ## Regional inputs and batch comparisons, 2026-12-23
 
