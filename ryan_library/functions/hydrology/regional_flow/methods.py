@@ -1,12 +1,13 @@
 """Pure Flavell (2012) Pilbara RFFP calculations; no GIS or service side effects."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from itertools import pairwise
 from math import isfinite, log, sqrt
 from typing import Literal
 
 from ..event_frequency import aep_from_ari
-from ..regional_schema import CATCHMENT_FIELDS, geometry_hold_evidence
+from ..regional_schema import CATCHMENT_FIELDS, InputConversion, geometry_hold_evidence
 
 Method = Literal["FLAVELL_PILBARA_2000", "FLAVELL_PILBARA_2006"]
 METHODS: tuple[Method, ...] = ("FLAVELL_PILBARA_2000", "FLAVELL_PILBARA_2006")
@@ -100,15 +101,20 @@ INPUT_FIELDS = CATCHMENT_FIELDS
 
 @dataclass(frozen=True)
 class Catchment:
-    """Raw, unit-explicit input fields. Blank means unavailable, never zero."""
+    """Input fields in calculation units. Blank means unavailable, never zero."""
 
     values: dict[str, str]
+    input_conversions: Mapping[str, InputConversion] = field(default_factory=dict[str, InputConversion])
 
     @property
     def identifier(self) -> str:
         return self.values["catchment_id"]
 
     def number(self, field: str) -> float:
+        conversion = self.input_conversions.get(field)
+        if conversion is not None and conversion.error:
+            msg = "INVALID_INPUT"
+            raise InputError(msg, conversion.error)
         raw = self.values.get(field, "").strip()
         if not raw:
             msg = "MISSING_INPUT"
@@ -315,7 +321,7 @@ def calculate(  # noqa: C901 - retain the benchmarked validation and calculation
                 raise InputError(msg, "effective shape must be finite")
         else:
             length = None
-            if c.values.get("mainstream_length_km", "").strip():
+            if c.values.get("mainstream_length_km", "").strip() or "mainstream_length_km" in c.input_conversions:
                 try:
                     length = positive(c, "mainstream_length_km")
                 except InputError as exc:
@@ -349,7 +355,7 @@ def calculate(  # noqa: C901 - retain the benchmarked validation and calculation
                 run.warnings.append("SHAPE_INVERTED: source Eq. (1)-(3) uses reciprocal when L²/A < 1")
         # Rainfall is not a regression input. Supplied values are supplementary domain evidence only.
         for key, (lo, hi) in SUPPLEMENTARY.items():
-            if c.values.get(key, "").strip():
+            if c.values.get(key, "").strip() or key in c.input_conversions:
                 try:
                     value = positive(c, key)
                     run.trace[key] = value

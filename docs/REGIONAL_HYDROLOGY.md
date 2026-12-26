@@ -2,6 +2,59 @@
 
 Use the [generated reference](methods/regional-reference.md) for method IDs, equations, applicability limits, units and numerical conventions. These are comparison results. The engineer decides which methods and estimates to adopt. Geographic eligibility alone does not establish calibration or project suitability.
 
+## Declaring and converting units
+
+Regional equations use their published units. For example, the ARR1987 Pilbara index flood equation expects
+area in km² and mean annual rainfall in mm/year. Entering hectares in the area field changes the answer even
+though the number might fall inside the calibration range. Confirm units from the source before calculating.
+A numeric value alone cannot establish its unit.
+
+The ARR1987, Kimberley and Wheatbelt screens still require exact unit labels. Convert explicitly before
+submitting a review. Existing imports of `Quantity` from those screens remain valid.
+
+```python
+from ryan_library.functions.hydrology.units import Quantity, convert_value
+
+area = Quantity(10_000, "ha").to("km²")
+slope = Quantity(0.3, "%").to("m/km")
+rainfall = Quantity(0.3, "m/year").to("mm/year")
+assert (area.value, slope.value, rainfall.value) == (100, 3, 300)
+assert area.supplied == Quantity(10_000, "ha")
+assert convert_value(250, "L/s", "m³/s") == 0.25
+```
+
+Use these quantities in the review's `area_km2`, `eas_m_per_km` and `mar_mm` fields.
+Leinster also accepts labelled inputs through `Review.from_quantities`. The existing numeric constructor
+expects km², km and m/km. The units module rejects incompatible dimensions and nonfinite values.
+Annual rainfall, event intensity and depth are distinct. Converting an intensity to a depth requires a
+duration. Changing an ARI to an AEP requires a frequency convention.
+
+### Alternate Pilbara CSV headers
+
+Keep the standard headers for data already in the documented units. If a source reports hectares, use a
+distinct column in place of `area_km2` and give the source of the declaration. The other columns stay unchanged.
+
+```python
+from pathlib import Path
+
+from ryan_library.orchestrators.hydrology.regional_batch import pilbara_sites
+from ryan_library.orchestrators.hydrology.regional_flow_workflow import CatchmentColumn
+
+sites = pilbara_sites(
+    Path("catchments.csv"),
+    columns={"area_km2": CatchmentColumn("area_ha", "ha", "Survey data dictionary, column 4")},
+)
+```
+
+The same mapping is available to `read_catchments` and `run_workflow`. Supplying both area columns is ambiguous
+and stops import. Alternative mappings also cover mainstream length, equal-area slope, mean annual rainfall
+and 12-hour and 24-hour rainfall depths. Coordinates and datum retain their separate validation rules.
+
+The batch workbook shows supplied and effective values in **Inputs** and identifies units for known
+**Calculation Trace** terms. Use the source reference to check empirical coefficients. The result
+`flow_m3s` is in m³/s. Use `result.flow_in("L/s")` for an explicit discharge conversion. The result label cannot detect an equation implemented with an incorrect scale
+factor. Independent numerical reference tests check this separately.
+
 ## Batch example
 
 Run from the checkout with the matching Ryan Tools package. Start with the [synthetic Pilbara CSV](../tests/fixtures/regional-flow/synthetic_catchments.csv). Supply your own reviewed catchment data for real work.

@@ -10,14 +10,15 @@ from math import isfinite, sqrt
 from pathlib import Path
 from typing import cast
 
-from .regional_schema import geometry_hold_evidence
+from .regional_schema import CATCHMENT_INPUT_UNITS, geometry_hold_evidence
+from .units import Quantity as Quantity  # noqa: PLC0414 - preserve the screening module's public import
 
 METHOD = "FLAVELL_WHEATBELT_2012"
 ARIS = (2, 5, 10, 20, 50, 100)
 GEOMETRY = (
-    ("area_km2", "km²", 0.13, 6840),
-    ("mainstream_length_km", "km", 0.495, 234),
-    ("eas_m_per_km", "m/km", 0.83, 40.33),
+    ("area_km2", CATCHMENT_INPUT_UNITS["area_km2"], 0.13, 6840),
+    ("mainstream_length_km", CATCHMENT_INPUT_UNITS["mainstream_length_km"], 0.495, 234),
+    ("eas_m_per_km", CATCHMENT_INPUT_UNITS["eas_m_per_km"], 0.83, 40.33),
     ("latitude_deg", "degree", -33.90, -28.34),
     ("longitude_deg", "degree", 114.62, 119.16),
 )
@@ -31,12 +32,6 @@ TRACE_SCHEMA = "wheatbelt-screening-trace-v1"
 RAIN_INPUT_CHECKS = "input_checks_passed_not_engineering_approved"
 GEOGRAPHIC_CRSS = ("EPSG:4326", "EPSG:4283", "EPSG:7844")
 SOURCE_SHA256 = "757d6ccffd2d60251d12ee21ec482f67cf85c3545fe7542c12b1cceeeff06fb2"
-
-
-@dataclass(frozen=True)
-class Quantity:
-    value: object
-    unit: str
 
 
 @dataclass(frozen=True)
@@ -168,7 +163,11 @@ def _snapshot_value(value: object) -> str | int | float | bool | dict[str, str] 
 
 
 def _quantity_snapshot(quantity: Quantity) -> dict[str, object]:
-    return {"value": _snapshot_value(quantity.value), "unit": quantity.unit}
+    declared = quantity.supplied or quantity
+    snapshot: dict[str, object] = {"value": _snapshot_value(declared.value), "unit": declared.unit}
+    if quantity.supplied is not None:
+        snapshot["effective"] = {"value": _snapshot_value(quantity.value), "unit": quantity.unit}
+    return snapshot
 
 
 def _rainfall_snapshot(rain: Rainfall) -> dict[str, object]:
@@ -249,7 +248,7 @@ def _rainfall_coherence(entries: tuple[Rainfall, ...]) -> tuple[Finding, ...]:
         findings.append(Finding("RAINFALL_COHERENCE_REVIEW", "Mixed historical provider versions or sampled nodes."))
     depths: dict[tuple[int, int], float] = {}
     for rain in entries:
-        value = _number(rain.depth.value)
+        value = rain.depth.value_in("mm")
         if value is not None:
             depths[(rain.duration_min, rain.ari_years)] = value
     ordered = [depths[(720, ari)] for ari in (2, 5, 10, 20, 50) if (720, ari) in depths]
@@ -308,7 +307,7 @@ def screen(review: Review, method: str, frequency: int, frequency_kind: str = "A
         if state != accepted_state:
             add(f"{name}_REVIEW" if state != "incompatible" else f"UNSUITABLE_{name}", "Physical review required.")
 
-    fractions = [_number(q.value) if q.unit == "%" else None for q in review.clearing]
+    fractions = [q.value_in("%") for q in review.clearing]
     if len(fractions) != 3 or any(v is None or not 0 <= v <= 100 for v in fractions):
         add("INVALID_CLEARING", "Require three nonnegative finite percentages in [0,100].")
     else:
@@ -324,14 +323,14 @@ def screen(review: Review, method: str, frequency: int, frequency_kind: str = "A
 
     for name, unit, lo, hi in GEOMETRY:
         q = None if held else review.geometry.get(name)
-        v = _number(q.value) if q is not None and q.unit == unit else None
+        v = q.value_in(unit) if q is not None else None
         if v is None or (name == "latitude_deg" and not -90 <= v < 0) or (name != "latitude_deg" and v <= 0):
             add("INVALID_GEOMETRY", f"{name}: require finite valid {unit}.")
             continue
         if name == "longitude_deg" and v > 180:
             add("INVALID_GEOMETRY", "Longitude must be positive east degrees within 180.")
             continue
-        values[name] = v
+        values[name] = float(v)
         if not lo <= v <= hi:
             add("SAMPLE_REVIEW", f"{name} outside printed marginal; no automatic tolerance or region inference.")
     area = values.get("area_km2")
@@ -362,10 +361,9 @@ def screen(review: Review, method: str, frequency: int, frequency_kind: str = "A
                 add("RAINFALL_REVIEW", f"Require exactly one {duration}-min {ari}-ARI receipt.")
                 continue
             rain = matches[0]
-            depth = _number(rain.depth.value)
+            depth = rain.depth.value_in("mm")
             if (
-                rain.depth.unit != "mm"
-                or depth is None
+                depth is None
                 or depth <= 0
                 or type(rain.duration_min) is not int
                 or type(rain.ari_years) is not int
@@ -391,7 +389,7 @@ def screen(review: Review, method: str, frequency: int, frequency_kind: str = "A
             ):
                 add("RAINFALL_REVIEW", f"Unverified or mismatched {duration}-min {ari}-ARI declared receipt.")
                 continue
-            values[f"rain_{duration}min_{ari}ari_mm"] = depth
+            values[f"rain_{duration}min_{ari}ari_mm"] = float(depth)
             hashes.append(rain.receipt_sha256)
             accepted.append(rain)
             references.extend((rain.grid_reference, rain.review_reference))

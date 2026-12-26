@@ -13,7 +13,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Protocol, cast
 
-from .regional_schema import geometry_hold_evidence
+from .regional_schema import CATCHMENT_INPUT_UNITS, geometry_hold_evidence
+from .units import Quantity as Quantity  # noqa: PLC0414 - preserve the screening module's public import
 
 AREA = "FLAVELL_KIMBERLEY_AREA"
 SLOPE = "FLAVELL_KIMBERLEY_AREA_SLOPE"
@@ -31,19 +32,11 @@ CALIBRATION_HOLD = "No accepted calibration envelope or joint-support policy is 
 HOLD = "Applicability policy, historical rainfall qualification, independent review and engineering acceptance pending."
 UNITS = MappingProxyType(
     {
-        "area_km2": "km²",
-        "mainstream_length_km": "km",
-        "eas_m_per_km": "m/km",
+        **{name: CATCHMENT_INPUT_UNITS[name] for name in ("area_km2", "mainstream_length_km", "eas_m_per_km")},
         "latitude_deg": "degree",
         "longitude_deg": "degree",
     }
 )
-
-
-@dataclass(frozen=True)
-class Quantity:
-    value: object
-    unit: str
 
 
 @dataclass(frozen=True)
@@ -181,7 +174,11 @@ def _snapshot_value(value: object) -> str | int | float | bool | dict[str, str] 
 
 
 def _quantity_snapshot(quantity: Quantity) -> dict[str, object]:
-    return {"value": _snapshot_value(quantity.value), "unit": quantity.unit}
+    declared = quantity.supplied or quantity
+    snapshot: dict[str, object] = {"value": _snapshot_value(declared.value), "unit": declared.unit}
+    if quantity.supplied is not None:
+        snapshot["effective"] = {"value": _snapshot_value(quantity.value), "unit": quantity.unit}
+    return snapshot
 
 
 def _input_snapshot(review: Review, *, held: bool) -> str:
@@ -289,8 +286,8 @@ def screen(review: Review, method: str, frequency: int, frequency_kind: str = "A
         if quantity is None:
             add("MISSING_INPUT", name)
             continue
-        value = _finite(quantity.value)
-        if quantity.unit != UNITS[name] or value is None:
+        value = quantity.value_in(UNITS[name])
+        if value is None:
             add("INVALID_INPUT", f"{name}: require finite value in {UNITS[name]}.")
             continue
         if name == "latitude_deg":
@@ -302,7 +299,7 @@ def screen(review: Review, method: str, frequency: int, frequency_kind: str = "A
         if not valid:
             add("INVALID_INPUT", f"{name}: invalid signed coordinate or nonpositive physical quantity.")
             continue
-        values[name] = value
+        values[name] = float(value)
 
     area = values.get("area_km2")
     length = values.get("mainstream_length_km")
@@ -328,8 +325,8 @@ def screen(review: Review, method: str, frequency: int, frequency_kind: str = "A
         elif rain is None:
             add("RAINFALL_UNAVAILABLE", "Event-specific historical rainfall receipt required.")
         else:
-            depth = _finite(rain.depth.value)
-            if rain.depth.unit != "mm" or depth is None or depth <= 0:
+            depth = rain.depth.value_in("mm")
+            if depth is None or depth <= 0:
                 add("INVALID_INPUT", "Require finite positive rainfall depth in mm.")
             elif (
                 rain.edition != "ARR1987"
@@ -353,7 +350,7 @@ def screen(review: Review, method: str, frequency: int, frequency_kind: str = "A
             elif rain.qualification_status != RAIN_INPUT_CHECKS:
                 add("RAINFALL_UNAVAILABLE", "Reference-only or unverified historical rainfall is not qualified input.")
             else:
-                values["declared_rainfall_depth_mm"] = depth
+                values["declared_rainfall_depth_mm"] = float(depth)
 
     if valid_method:
         add("METHOD_NOT_QUALIFIED", HOLD)

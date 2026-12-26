@@ -6,6 +6,11 @@ Follow the [development guide](DEVELOPMENT_GUIDE.md) and [wrapper standard](../r
 
 ## Start with the existing implementation
 
+Use the [regional units guidance](REGIONAL_HYDROLOGY.md#declaring-and-converting-units) for explicit conversions.
+Declare each empirical equation's input and output units. Keep its calibrated coefficients and units together.
+Preserve the original value, unit and source when converting. Check a canonical case, an equivalent conversion
+and a rejected incompatible unit. Test the numerical result against a reference independent of the conversion code.
+
 Keep result types specific to the calculation. There is no repository-wide result class or mandatory serializer. Before changing a producer, check which evidence the detailed report and its manifest already preserve. If the report drops a required field, carry it through from the existing result. For large tables, keep shared source details once and link rows by a stable identifier where practical.
 
 1. Identify the function, dataset, external model or maintained package that owns the result. Check its actual inputs, outputs, units and failure behaviour. Locate its reference tests.
