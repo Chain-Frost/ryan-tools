@@ -36,6 +36,8 @@ print([(row.catchment_id, row.method, row.error) for row in rows if row.error])
 
 The example applies the first site's choices across the batch to demonstrate manual selection. Omit `methods` for suggestions by site and specify `mode="applicable"`, `"nearby"` or `"both"` to calculate. For regional data outside the Pilbara CSV schema, construct `BatchSite` records with method-specific inputs and documented region evidence. Set a nearby distance in kilometres. A missing method input leaves the corresponding flow blank with a reason. Invalid shared settings, duplicate identities and publication errors stop the run.
 
+In the batch workbook, filter **References** by catchment, method and source ARI to find the equation or table used for a calculated result alongside its input references. Rows with a method alone describe the catalogue. A blocked calculation has no result-specific equation entry. See **Results** for the reason.
+
 The [shared workbook exporter](../ryan_library/functions/excel_export.md#engineering-workbooks) verifies saved tables before publication. Use a new filename on a filesystem supporting hard links. The chart uses unrounded annual AEP in percent. Source ARI remains the equation input. Methods with unresolved frequency conventions stay off the chart unless the caller supplies a documented basis. Historical ARR87 inputs must retain their calibration vintage.
 
 ## Reviewed projects and RFFE

@@ -163,6 +163,8 @@ def _tables(  # noqa: C901 - retain the benchmarked workflow order
             if result.factor:
                 trace.extend((*identity, "factor." + name, value) for name, value in asdict(result.factor).items())
             refs.extend((*identity, ref) for ref in result.references)
+            if result.source_locator and result.source_locator not in result.references:
+                refs.append((*identity, result.source_locator))
         for b in m.bounds:
             if b.events and y not in b.events:
                 continue

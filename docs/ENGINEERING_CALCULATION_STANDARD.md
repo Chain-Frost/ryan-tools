@@ -6,6 +6,8 @@ Follow the [development guide](DEVELOPMENT_GUIDE.md) and [wrapper standard](../r
 
 ## Start with the existing implementation
 
+Keep result types specific to the calculation. There is no repository-wide result class or mandatory serializer. Before changing a producer, check which evidence the detailed report and its manifest already preserve. If the report drops a required field, carry it through from the existing result. For large tables, keep shared source details once and link rows by a stable identifier where practical.
+
 1. Identify the function, dataset, external model or maintained package that owns the result. Check its actual inputs, outputs, units and failure behaviour. Locate its reference tests.
 2. Reuse that implementation. When information is available internally but missing at the boundary, extend the existing result, add an opt-in inspection function or carry an existing receipt forward. Keep old signatures, output schemas and defaults compatible unless a migration is documented.
 3. Keep equations and lookup tables in their owning library. Orchestrators coordinate steps. Wrappers expose settings. Reports read saved results without recalculating engineering values. A separate implementation is appropriate for an independent test oracle.
