@@ -28,12 +28,20 @@ remain intact; they are considered only when allocating a newer version.
    `workflow_run` and independently verifies the current merged PR and
    tag. It builds, validates, stamps, and publishes the verified wheel
    using PyPI OIDC Trusted Publishing.
-8. The successful PyPI workflow triggers checksum-verified asset
-   attachment for that exact release. It does not scan other versions.
+8. The publisher records whether it uploaded a wheel, found the version
+   already published, or deliberately skipped publication. Asset sync reads
+   that record from the exact publisher run attempt. It returns without
+   contacting PyPI for a deliberate skip. For an upload or already-published
+   rerun, it requires the recorded tag to match the source SHA and attaches
+   only wheels verified against PyPI's size and SHA-256. Missing or mismatched
+   registry files, invalid publication records, and mismatched existing
+   release assets fail the sync.
 
 A burst of merges may produce fewer releases than commits: a merge that is
 superseded before its release attempt is skipped, but its code is included in
-the next released main revision.
+the next released main revision. If the reconciler created a GitHub Release
+before the publisher's initial latest-`main` check skipped that revision,
+the existing release stays in place without an attached wheel.
 
 ## Cutover and recovery
 

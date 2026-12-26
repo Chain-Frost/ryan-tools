@@ -29,6 +29,7 @@ jobs:
       tag: ${{ steps.plan.outputs.tag }}
       sha: ${{ steps.plan.outputs.sha }}
       publish: ${{ steps.plan.outputs.publish }}
+      outcome: ${{ steps.plan.outputs.outcome }}
     steps:
       - name: Validate tagged release
         id: plan
@@ -43,6 +44,7 @@ jobs:
             if (mainRef.object.sha !== source) {
               core.info('Release decision source is no longer the main tip.');
               core.setOutput('publish','false');
+              core.setOutput('outcome','skipped-superseded');
               return;
             }
             const prs = await github.paginate(
@@ -55,6 +57,7 @@ jobs:
             if (!merge) {
               core.info('No merged PR is associated with the verified main tip.');
               core.setOutput('publish','false');
+              core.setOutput('outcome','skipped-no-merge');
               return;
             }
             const {data: pr} = await github.rest.pulls.get({
@@ -70,6 +73,7 @@ jobs:
                 /\[skip release\]/i.test(commit.commit.message)) {
               core.info('Release opt-out retained by publisher.');
               core.setOutput('publish','false');
+              core.setOutput('outcome','skipped-opt-out');
               return;
             }
             const tags = await github.paginate(
@@ -80,6 +84,7 @@ jobs:
             if (!matching.length) {
               core.info('No stable release tag created for this merged PR.');
               core.setOutput('publish','false');
+              core.setOutput('outcome','skipped-no-tag');
               return;
             }
             if (matching.length !== 1) throw new Error('Ambiguous release tags.');
@@ -139,6 +144,7 @@ jobs:
             core.setOutput('tag',tag);
             core.setOutput('sha',sha);
             core.setOutput('publish',isPublished ? 'false' : 'true');
+            core.setOutput('outcome',isPublished ? 'already-published' : 'publish');
             core.info(isPublished ? 'Already published; no upload.' : 'Ready to publish ' + tag);
 
   build:
@@ -377,3 +383,47 @@ jobs:
 
       - name: Publish to PyPI using Trusted Publishing
         uses: pypa/gh-action-pypi-publish@release/v1
+
+  receipt:
+    name: Record PyPI publication outcome
+    needs: [release, publish]
+    if: >-
+      !cancelled() && needs.release.result == 'success' &&
+      (needs.publish.result == 'success' ||
+       (needs.publish.result == 'skipped' && needs.release.outputs.publish == 'false'))
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Write publication outcome for the exact publisher attempt
+        uses: actions/github-script@v8
+        env:
+          OUTCOME: ${{ needs.release.outputs.outcome }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          RELEASE_SHA: ${{ needs.release.outputs.sha }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const source = context.payload.workflow_run.head_sha;
+            const {OUTCOME, PUBLISH_RESULT, RELEASE_TAG, RELEASE_SHA} = process.env;
+            const receipt = {source_sha: source, outcome: OUTCOME};
+            if (OUTCOME === 'publish' || OUTCOME === 'already-published') {
+              const expectedResult = OUTCOME === 'publish' ? 'success' : 'skipped';
+              if (PUBLISH_RESULT !== expectedResult || RELEASE_SHA !== source || !RELEASE_TAG) {
+                throw new Error('The publisher result does not match the verified release plan.');
+              }
+              receipt.tag = RELEASE_TAG;
+              if (OUTCOME === 'publish') receipt.outcome = 'published';
+            } else if (PUBLISH_RESULT !== 'skipped' || ![
+              'skipped-superseded', 'skipped-no-merge', 'skipped-opt-out', 'skipped-no-tag'
+            ].includes(OUTCOME)) {
+              throw new Error('Expected a recognized publication outcome.');
+            }
+            fs.writeFileSync('pypi-publication.json', JSON.stringify(receipt));
+
+      - name: Upload PyPI publication outcome
+        uses: actions/upload-artifact@v7
+        with:
+          name: pypi-publication-${{ github.run_attempt }}
+          path: pypi-publication.json
+          if-no-files-found: error
