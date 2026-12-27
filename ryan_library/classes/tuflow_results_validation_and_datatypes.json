@@ -21,7 +21,13 @@
     "expected_measurement_units": {
       "H": "m",
       "V": "m/s",
-      "Q": "m³/s"
+      "Q": "m³/s",
+      "Water Level": "m",
+      "Velocity": "m/s",
+      "Flow": "m³/s",
+      "Structure Flow": "m³/s",
+      "Flow into Region": "m³/s",
+      "Flow out of Region": "m³/s"
     },
     "measurement_unit_columns": [
       "Min",
@@ -67,7 +73,13 @@
     "expected_measurement_units": {
       "H": "m",
       "V": "m/s",
-      "Q": "m³/s"
+      "Q": "m³/s",
+      "Water Level": "m",
+      "Velocity": "m/s",
+      "Flow": "m³/s",
+      "Structure Flow": "m³/s",
+      "Flow into Region": "m³/s",
+      "Flow out of Region": "m³/s"
     },
     "measurement_unit_columns": [
       "Value",

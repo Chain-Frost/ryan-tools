@@ -18,11 +18,13 @@ def test_declared_unit_metadata() -> None:
     po = config.data_types["PO"]
     assert po.expected_unit("Time") == "h"
     assert po.expected_unit("Value", measurement="Q") == "m³/s"
+    assert po.expected_unit("Value", measurement="Flow") == "m³/s"
     assert po.expected_unit("AbsValue", measurement="V") == "m/s"
     assert po.expected_unit("Value") is None
     assert po.expected_unit("Value", measurement="unrecognised") is None
     assert po.expected_unit("Location", measurement="Q") is None
     assert config.data_types["POMM"].expected_unit("Max", measurement="H") == "m"
+    assert config.data_types["POMM"].expected_unit("Max", measurement="Flow into Region") == "m³/s"
     assert DataTypeDefinition.from_dict(po.to_dict(), "PO") == po
 
 
