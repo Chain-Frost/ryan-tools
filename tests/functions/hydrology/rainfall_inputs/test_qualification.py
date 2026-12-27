@@ -279,3 +279,30 @@ def test_reference_only_location_and_units() -> None:
         normalize([ROW], source=replace(receipt(), units="mm/h"))
     with pytest.raises(ValueError, match="climate-adjusted"):
         replace(CONTEXT, product="ARR_current", climate_basis="2030 SSP2")
+
+
+def test_receipt_unit_alias_preserves_original_depth_declaration() -> None:
+    source = replace(receipt(), units="millimetre")
+    result = normalize([ROW], source=source)
+    assert result.receipt.units == "millimetre"
+    assert result.rows == (ROW,)
+    assert result.rows[0].depth_mm == 24
+    assert result.rows[0].intensity_mm_per_hour == 48
+    for invalid in ("cm", "mm/h", "unknown"):
+        with pytest.raises(ValueError, match="receipt unit"):
+            normalize([ROW], source=replace(source, units=invalid))
+
+
+def test_ancillary_receipts_same_scale_aliases_do_not_change_identity() -> None:
+    source = replace(receipt(), dataset="StormLosses", units="millimeter")
+    required = {"StormLosses": (source.source_key, "2016", "2026v1", "mm")}
+    result = verify_receipts([(source, FIXTURE)], required, location=LOCATION, as_of=AS_OF, max_age_days=30)
+    assert result == (source,)
+    with pytest.raises(ValueError, match="unit mismatch"):
+        verify_receipts(
+            [(replace(source, units="cm"), FIXTURE)],
+            required,
+            location=LOCATION,
+            as_of=AS_OF,
+            max_age_days=30,
+        )
