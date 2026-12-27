@@ -164,7 +164,8 @@ _FIELDS = {
     "clause": "Source document and clause supplied by the reviewer.",
     "asset": "Asset or receptor identifier.",
     "metric": "Scalar assessed without unit conversion.",
-    "unit": "Common unit of the observation and limit.",
+    "unit": "Unit of the adopted limit and scale used for the comparison.",
+    "observed_unit": "Original unit declaration of the observed scalar; equivalent labels retain the same scale.",
     "operator": "Exact comparison against the supplied limit.",
     "limit": "Adopted limit, in the stated unit.",
     "case": "Planned case identifier.",
@@ -200,6 +201,7 @@ def criteria_table(assessments: Sequence[Assessment]) -> DataFrame:
                     "reason": check.reason,
                     "rule_status": result.status,
                     "governing": None if result.unverified_cases else check.case in result.governing_cases,
+                    "observed_unit": observation.unit if observation else None,
                 }
             )
     if not rows:
