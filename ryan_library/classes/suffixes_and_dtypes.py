@@ -10,6 +10,8 @@ from typing import Any, ClassVar, cast
 
 from loguru import logger
 
+from ..functions.engineering_units import is_known_unit
+
 
 def _empty_str_dict() -> dict[str, str]:
     return {}
@@ -189,12 +191,34 @@ class ProcessingParts:
         return data
 
 
+def _parse_unit_map(raw: object, data_type_name: str) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        msg = f"Expected a unit mapping in {data_type_name!r}"
+        raise ValueError(msg)
+    units: dict[str, str] = {}
+    for key, unit in cast("dict[object, object]", raw).items():
+        if not isinstance(key, str) or not key.strip() or not isinstance(unit, str) or not is_known_unit(unit):
+            msg = f"Invalid unit metadata {key!r}: {unit!r} in {data_type_name!r}"
+            raise ValueError(msg)
+        units[key] = unit
+    return units
+
+
 @dataclass
 class DataTypeDefinition:
     processor: str
     suffixes: list[str]
     output_columns: dict[str, str]
     processing_parts: ProcessingParts
+    expected_column_units: dict[str, str] = field(default_factory=_empty_str_dict)
+    expected_measurement_units: dict[str, str] = field(default_factory=_empty_str_dict)
+    measurement_unit_columns: list[str] = field(default_factory=_empty_str_list)
+
+    def expected_unit(self, column: str, *, measurement: str | None = None) -> str | None:
+        """Return the schema's expected SI unit, not an observed source declaration."""
+        if column in self.measurement_unit_columns:
+            return self.expected_measurement_units.get(measurement) if measurement is not None else None
+        return self.expected_column_units.get(column)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any], data_type_name: str) -> DataTypeDefinition:
@@ -248,6 +272,24 @@ class DataTypeDefinition:
             logger.error(message)
             raise ValueError(message)
 
+        column_units = _parse_unit_map(data.get("expected_column_units", {}), data_type_name)
+        measurement_units = _parse_unit_map(data.get("expected_measurement_units", {}), data_type_name)
+        raw_columns: object = data.get("measurement_unit_columns", [])
+        if not isinstance(raw_columns, list) or not all(
+            isinstance(name, str) and name in output_columns for name in cast("list[object]", raw_columns)
+        ):
+            msg = f"Invalid measurement_unit_columns in {data_type_name!r}"
+            raise ValueError(msg)
+        measurement_columns = cast("list[str]", raw_columns)
+        if (
+            bool(measurement_units) != bool(measurement_columns)
+            or len(set(measurement_columns)) != len(measurement_columns)
+            or set(column_units) & set(measurement_columns)
+            or (measurement_columns and "Type" not in output_columns)
+        ):
+            msg = f"Conflicting or incomplete measurement unit metadata in {data_type_name!r}"
+            raise ValueError(msg)
+
         logger.debug(
             "DataTypeDefinition loaded for '{}': processor={}, suffixes={}, output_columns={}, processing_parts={}",
             data_type_name,
@@ -261,6 +303,9 @@ class DataTypeDefinition:
             suffixes=suffixes,
             output_columns=output_columns,
             processing_parts=parts,
+            expected_column_units=column_units,
+            expected_measurement_units=measurement_units,
+            measurement_unit_columns=measurement_columns,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -269,12 +314,18 @@ class DataTypeDefinition:
         Returns:
             dict[str, Any]: The data type definition as a dictionary.
         """
-        return {
+        result: dict[str, Any] = {
             "processor": self.processor,
             "suffixes": self.suffixes,
             "output_columns": self.output_columns,
             "processingParts": self.processing_parts.to_dict(),
         }
+        if self.expected_column_units:
+            result["expected_column_units"] = dict(self.expected_column_units)
+        if self.expected_measurement_units:
+            result["expected_measurement_units"] = dict(self.expected_measurement_units)
+            result["measurement_unit_columns"] = list(self.measurement_unit_columns)
+        return result
 
 
 class Config:

@@ -92,8 +92,19 @@ class BaseProcessor(ABC):
 
     # Define _processor_cache as a ClassVar to make it a class variable
     _processor_cache: ClassVar[dict[tuple[str, str], type[BaseProcessor]]] = {}
-    ENTITY_ID_COLUMNS: ClassVar[tuple[str, ...]] = ("Chan ID", "Location", "Node ID", "ID")
-    PATH_INFO_COLUMNS: ClassVar[tuple[str, ...]] = ("file", "rel_path", "path", "directory_path", "rel_directory")
+    ENTITY_ID_COLUMNS: ClassVar[tuple[str, ...]] = (
+        "Chan ID",
+        "Location",
+        "Node ID",
+        "ID",
+    )
+    PATH_INFO_COLUMNS: ClassVar[tuple[str, ...]] = (
+        "file",
+        "rel_path",
+        "path",
+        "directory_path",
+        "rel_directory",
+    )
 
     # Attributes to hold configuration
     output_columns: dict[str, str] = field(init=False, default_factory=lambda: cast("dict[str, str]", {}))
@@ -116,6 +127,11 @@ class BaseProcessor(ABC):
         logger.debug("{}: Data type identified as '{}'", self.file_name, self.data_type)
         self._load_configuration()
         self.entity_filter = self.normalize_locations(locations=self.entity_filter)
+
+    def expected_unit(self, column: str, *, measurement: str | None = None) -> str | None:
+        """Return a registered schema unit; this does not verify the source file's units."""
+        definition = Config.get_instance().data_types.get(self.data_type)
+        return definition.expected_unit(column, measurement=measurement) if definition is not None else None
 
     @property
     def log_path(self) -> str:
@@ -186,7 +202,9 @@ class BaseProcessor(ABC):
 
     @staticmethod
     def get_processor_class(
-        class_name: str, processor_module: str | None = None, dataformat: str | None = None
+        class_name: str,
+        processor_module: str | None = None,
+        dataformat: str | None = None,
     ) -> type[BaseProcessor]:
         """Dynamically import and return a processor class by name with caching."""
         cache_namespace: str = processor_module or dataformat or ""
@@ -329,7 +347,11 @@ class BaseProcessor(ABC):
 
         if self.dataformat in {"Timeseries", "POMM"}:
             self.expected_in_header = processing_parts.expected_in_header
-            logger.debug("{}: Loaded expected_in_header: {}", self.file_name, self.expected_in_header)
+            logger.debug(
+                "{}: Loaded expected_in_header: {}",
+                self.file_name,
+                self.expected_in_header,
+            )
             return
 
         if self.dataformat == "POMM":
@@ -411,7 +433,8 @@ class BaseProcessor(ABC):
             return None
 
         candidate_column: str | None = next(
-            (col for col in self.get_entity_id_columns() if col in self.df.columns), None
+            (col for col in self.get_entity_id_columns() if col in self.df.columns),
+            None,
         )
         if candidate_column is None:
             logger.debug(
@@ -436,7 +459,9 @@ class BaseProcessor(ABC):
 
         if after_count == 0:
             logger.info(
-                "{}: No rows remain after applying the entity filter on '{}'.", self.file_name, candidate_column
+                "{}: No rows remain after applying the entity filter on '{}'.",
+                self.file_name,
+                candidate_column,
             )
 
         self.applied_entity_filter = normalized_filter
@@ -460,13 +485,19 @@ class BaseProcessor(ABC):
             return normalized_locations
 
         if self.df.empty:
-            logger.debug("{}: DataFrame empty before location filtering; skipping.", self.file_name)
+            logger.debug(
+                "{}: DataFrame empty before location filtering; skipping.",
+                self.file_name,
+            )
             return normalized_locations
 
         identifier_column: str | None = (
             "Location"
             if "Location" in self.df.columns
-            else next((column for column in self.get_entity_id_columns() if column in self.df.columns), None)
+            else next(
+                (column for column in self.get_entity_id_columns() if column in self.df.columns),
+                None,
+            )
         )
         if identifier_column is None:
             logger.debug(
@@ -493,7 +524,11 @@ class BaseProcessor(ABC):
         self.df = filtered_df
 
         if after_count == 0:
-            logger.info("{}: No rows remain after filtering '{}'.", self.file_name, identifier_column)
+            logger.info(
+                "{}: No rows remain after filtering '{}'.",
+                self.file_name,
+                identifier_column,
+            )
 
         self.applied_location_filter = normalized_locations
         return normalized_locations
@@ -535,7 +570,10 @@ class BaseProcessor(ABC):
         basic_info_columns = list(data.keys())
         self.df[basic_info_columns] = self.df[basic_info_columns].astype(dtype="category")
         self.order_categorical_columns(df=self.df, columns=basic_info_columns)
-        logger.debug("{}: Basic info columns added and converted to ordered categorical.", self.file_name)
+        logger.debug(
+            "{}: Basic info columns added and converted to ordered categorical.",
+            self.file_name,
+        )
 
     def run_code_parts_to_df(self) -> None:
         """Extract and add R01, R02, etc., based on the run code."""
@@ -546,7 +584,10 @@ class BaseProcessor(ABC):
         # Convert run code parts to 'category' dtype before ordering
         self.df[run_code_keys] = self.df[run_code_keys].astype(dtype="category")
         self.order_categorical_columns(df=self.df, columns=run_code_keys)
-        logger.debug("{}: Run code parts added and converted to ordered categorical.", self.file_name)
+        logger.debug(
+            "{}: Run code parts added and converted to ordered categorical.",
+            self.file_name,
+        )
 
     def additional_attributes_to_df(self) -> None:
         """Extract and add TP, Duration, and AEP using the parser."""
@@ -585,7 +626,11 @@ class BaseProcessor(ABC):
         if dtype_mapping:
             try:
                 self.df = self.df.astype(dtype=dtype_mapping)
-                logger.debug("{}: Applied additional attributes datatype mapping: {}", self.file_name, dtype_mapping)
+                logger.debug(
+                    "{}: Applied additional attributes datatype mapping: {}",
+                    self.file_name,
+                    dtype_mapping,
+                )
             except (KeyError, ValueError, TypeError) as e:
                 logger.error(f"{self.file_name}: Error applying additional attributes datatypes: {e}")
                 raise
@@ -595,7 +640,10 @@ class BaseProcessor(ABC):
         existing_category_columns: list[str] = [col for col in category_columns if col in self.df.columns]
         self.df[existing_category_columns] = self.df[existing_category_columns].astype(dtype="category")
         self.order_categorical_columns(df=self.df, columns=existing_category_columns)
-        logger.debug("{}: Additional attributes converted to ordered categorical.", self.file_name)
+        logger.debug(
+            "{}: Additional attributes converted to ordered categorical.",
+            self.file_name,
+        )
 
     def apply_output_transformations(self) -> None:
         """Apply output column transformations:
@@ -616,12 +664,19 @@ class BaseProcessor(ABC):
             col: dtype for col, dtype in self.output_columns.items() if col in self.df.columns
         }
         if not dtype_mapping:
-            logger.debug("{}: No matching columns found for output datatype mapping.", self.file_name)
+            logger.debug(
+                "{}: No matching columns found for output datatype mapping.",
+                self.file_name,
+            )
             return
         # Apply data types based on output_columns configuration
         try:
             self.df = self.df.astype(dtype_mapping)
-            logger.debug("{}: Applied output_columns datatype mapping: {}", self.file_name, dtype_mapping)
+            logger.debug(
+                "{}: Applied output_columns datatype mapping: {}",
+                self.file_name,
+                dtype_mapping,
+            )
         except (KeyError, ValueError, TypeError) as e:
             logger.error(f"{self.file_name}: Error applying output_columns datatypes: {e}")
             raise
@@ -653,7 +708,10 @@ class BaseProcessor(ABC):
             logger.warning(f"{self.file_name}: DataFrame is empty for file: {self.log_path}")
             return False
         if self.entity_filter and self.applied_entity_filter != self.normalize_locations(self.entity_filter):
-            logger.error("{}: Requested entity filter has not been applied to canonical IDs.", self.file_name)
+            logger.error(
+                "{}: Requested entity filter has not been applied to canonical IDs.",
+                self.file_name,
+            )
             return False
         return True
 
@@ -754,7 +812,12 @@ class BaseProcessor(ABC):
         """
         try:
             self.df = self.df.astype(dtype=dtype_mapping)
-            logger.debug("{}: Applied dtype mapping in {}: {}", self.file_name, context, dtype_mapping)
+            logger.debug(
+                "{}: Applied dtype mapping in {}: {}",
+                self.file_name,
+                context,
+                dtype_mapping,
+            )
         except (KeyError, ValueError, TypeError) as e:
             msg: str = f"{self.file_name}: Error applying dtype mapping in {context}: {e}"
             logger.error(msg)
