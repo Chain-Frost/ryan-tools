@@ -26,6 +26,7 @@ from shapely.geometry.base import BaseGeometry
 
 from ...functions.file_publication import staged_new_output
 from ...functions.floodway.hydraulics import GRAVITATIONAL_ACCELERATION, velocity_head
+from ...functions.gdal.physical_band import validate_unscaled_band
 from ...functions.gdal.profiling import FloatArray, SamplingMethod, sample_raster_along_line
 from ...functions.hydrology.road_profile import road_sags
 from .water_level_profiles import resolve_profile_layer_name, split_profile_line
@@ -64,15 +65,7 @@ def _inspect_raster(path: Path, *, vertical_datum: str, speed: bool = False) -> 
         ):
             msg = f"{path}: expected a north-up single-band raster in projected metres"
             raise ValueError(msg)
-        allowed_units = (None, "m/s") if speed else (None, "m")
-        if (
-            dataset.units[0] not in allowed_units
-            or dataset.scales != (1.0,)
-            or dataset.offsets != (0.0,)
-            or np.dtype(dataset.dtypes[0]).kind not in "iuf"
-        ):
-            msg = f"{path}: expected unscaled, real values in {allowed_units[1]}"
-            raise ValueError(msg)
+        validate_unscaled_band(dataset, path, unit="m/s" if speed else "m", allow_untagged_units=True)
         tag = (dataset.tags().get("vertical_datum") or "").strip()
         if not speed and tag and tag != vertical_datum:
             msg = f"{path}: stored vertical datum {tag!r} differs from declared {vertical_datum!r}"
