@@ -52,11 +52,14 @@ def closure_records(assessment: ClosureAssessment) -> dict[str, object]:
             assessment.times_hours, assessment.criterion_values, assessment.closed, strict=True
         )
     ]
-    return {
+    records: dict[str, object] = {
         "summary": closure_summary_record(assessment),
         "intervals": closure_interval_records(assessment),
         "samples": samples,
     }
+    if assessment.input_units:
+        records["input_units"] = [asdict(unit) for unit in assessment.input_units]
+    return records
 
 
 def annualisation_summary_record(result: AnnualisationResult) -> dict[str, object]:

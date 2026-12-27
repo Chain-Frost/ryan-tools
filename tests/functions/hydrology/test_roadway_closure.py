@@ -5,9 +5,11 @@ from pathlib import Path
 import pytest
 
 from ryan_library.functions.hydrology.closure_adapters import ClosureSite, assess_closure_table, read_hydraulic_csv
+from ryan_library.functions.hydrology.closure_reporting import closure_records
 from ryan_library.functions.hydrology.roadway_closure import (
     EventIdentity,
     HydraulicSeries,
+    InputUnit,
     TrafficabilityPolicy,
     assess_explicit_state,
     assess_trafficability,
@@ -132,4 +134,139 @@ def test_site_failure_blocks_whole_table(tmp_path: Path, other: str, data: str, 
             max_gap_hours=1,
             delimiter=",",
             no_data_values=(-999,),
+        )
+
+
+def test_declared_units_equivalent_and_provenance(tmp_path: Path) -> None:
+    path = tmp_path / "declared.csv"
+    path.write_text("t,Q,H,V\n0,0,0,0\n3600,10000,100,7.2\n7200,0,0,0\n", encoding="utf-8")
+    series = read_hydraulic_csv(
+        path,
+        EventIdentity("", "Road"),
+        time_column="t",
+        time_unit="second",
+        columns={"discharge": "Q", "depth": "H", "velocity": "V"},
+        column_units={"Q": "L/s", "H": "cm", "V": "km/h"},
+    )
+    assert series.times_hours == (0, 1, 2)
+    assert series.discharge == (0, 10, 0)
+    assert series.depth == (0, 1, 0)
+    assert series.velocity == (0, 2, 0)
+    assert series.input_units == (
+        InputUnit("t", "second", "h", 1 / 3600),
+        InputUnit("Q", "L/s", "m³/s", 0.001),
+        InputUnit("H", "cm", "m", 0.01),
+        InputUnit("V", "km/h", "m/s", 5 / 18),
+    )
+    result = assess_trafficability(series, TrafficabilityPolicy("depth_velocity", 1, "test"), max_gap_hours=1)
+    assert result.result.total_hours == 1
+    assert result.input_units == series.input_units
+    assert closure_records(result)["input_units"] == [
+        {
+            "column": item.column,
+            "source_unit": item.source_unit,
+            "effective_unit": item.effective_unit,
+            "factor": item.factor,
+        }
+        for item in series.input_units
+    ]
+
+
+def test_declared_units_shared_clock(tmp_path: Path) -> None:
+    path = tmp_path / "roads.csv"
+    path.write_text("t,Q,H,V\n0,0,0,0\n30,-10,100,-2\n60,0,0,0\n", encoding="utf-8")
+    sites = {
+        "East": ClosureSite({"discharge": "Q"}, TrafficabilityPolicy("discharge", 5, "test", magnitude=True)),
+        "West": ClosureSite(
+            {"depth": "H", "velocity": "V"},
+            TrafficabilityPolicy("depth_velocity", 0.5, "test", magnitude=True),
+        ),
+    }
+    result = assess_closure_table(
+        path,
+        sites,
+        time_column="t",
+        time_unit="min",
+        column_units={"Q": "m3/s", "H": "cm", "V": "m/s"},
+        max_gap_hours=0.5,
+        delimiter=",",
+    )
+    assert result["East"].result.total_hours == 0.5
+    assert result["West"].result.total_hours == 0.75
+    assert [item.column for item in result["East"].input_units] == ["t", "Q"]
+    assert [item.column for item in result["West"].input_units] == ["t", "H", "V"]
+
+
+@pytest.mark.parametrize(
+    ("time_unit", "factor", "column_units", "error"),
+    [
+        (None, None, None, "exactly one"),
+        ("h", 1, None, "exactly one"),
+        ("m", None, None, "Incompatible units"),
+        ("h", None, {"Q": "m/s"}, "Incompatible units"),
+        ("h", None, {"Q": "unknown"}, "Unknown unit"),
+        ("h", None, {}, "exactly the selected"),
+        ("h", None, {"Q": "m³/s", "unused": "m"}, "exactly the selected"),
+    ],
+)
+def test_invalid_declarations(
+    tmp_path: Path,
+    time_unit: str | None,
+    factor: float | None,
+    column_units: dict[str, str] | None,
+    error: str,
+) -> None:
+    path = tmp_path / "declared.csv"
+    path.write_text("t,Q\n0,0\n1,1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=error):
+        read_hydraulic_csv(
+            path,
+            EventIdentity("", "Road"),
+            time_column="t",
+            time_unit=time_unit,
+            time_to_hours=factor,
+            columns={"discharge": "Q"},
+            column_units=column_units,
+        )
+
+
+def test_canonical_metadata_without_numeric_conversion(tmp_path: Path) -> None:
+    path = tmp_path / "canonical.csv"
+    path.write_text("t,Q\n0,0\n1,10\n2,0\n", encoding="utf-8")
+    series = read_hydraulic_csv(
+        path,
+        EventIdentity("", "Road"),
+        time_column="t",
+        time_unit="hr",
+        columns={"discharge": "Q"},
+        column_units={"Q": "m3/s"},
+    )
+    legacy = read_hydraulic_csv(
+        path,
+        EventIdentity("", "Road"),
+        time_column="t",
+        time_to_hours=1,
+        columns={"discharge": "Q"},
+    )
+    assert series.discharge == legacy.discharge
+    assert series.times_hours == legacy.times_hours
+    assert series.input_units == (InputUnit("t", "hr", "h", 1), InputUnit("Q", "m3/s", "m³/s", 1))
+    assert not legacy.input_units
+    assert "input_units" not in closure_records(
+        assess_trafficability(legacy, TrafficabilityPolicy("discharge", 5, "test"), max_gap_hours=1)
+    )
+
+
+def test_declared_units_no_data_is_source_value(tmp_path: Path) -> None:
+    path = tmp_path / "declared.csv"
+    path.write_text("t,H\n0,0\n1,999\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="no-data"):
+        read_hydraulic_csv(
+            path,
+            EventIdentity("", "Road"),
+            time_column="t",
+            time_unit="h",
+            columns={"depth": "H"},
+            column_units={"H": "cm"},
+            no_data_values=(999,),
         )
