@@ -17,7 +17,7 @@ Input GeoPackages must contain explicitly named layers with known CRS metadata. 
 
 ## Configure and run
 
-Save this example as `po_trial.toml` and adapt it to your selected model. All relative paths are relative to the TOML file. The numbers describe a hypothetical 10 m coarse mesh and are illustrative. Use site- and run-specific criteria, including the relevant minimum vector magnitude in the units of the selected dataset. Give the rationale in the configuration.
+Save this example as `po_trial.toml` and adapt it to your selected model. All relative paths are relative to the TOML file. The numbers describe a hypothetical 10 m coarse mesh and are illustrative. Use site- and run-specific criteria. Declare `min_vector_quantity = "velocity"` for m/s or `"unit_discharge"` for m²/s, and enter `min_vector_magnitude` in that quantity’s canonical unit. The reader prefers unit flow if available, so a mismatched declaration stops the trial instead of applying the velocity threshold to unit discharge. Older configurations without the declaration retain the selected-dataset convention; new configurations should declare it. The source unit still depends on the operator’s `confirm_result_si` and reader dataset convention, not independent XMDF unit metadata. Give the rationale in the configuration.
 
 ```toml
 project_root = "TUFLOW_PARABURDOO"
@@ -56,6 +56,7 @@ spacing_m = 10
 cell_size_m = 10
 min_depth_m = 0.10
 min_vector_magnitude = 0.05
+min_vector_quantity = "unit_discharge"  # m²/s; use "velocity" for m/s instead
 min_coverage = 0.80
 min_coherence = 0.85
 min_samples = 3
@@ -96,7 +97,7 @@ Crossing warnings keep a geometrically valid candidate in the `review_required` 
 | `2d_po_PARA_L.gpkg` | Candidate LineStrings with native fields in order `Type` (20), `Label` (30), `Comment` (250). `Type` is exactly `Q_`. A line needing review carries a `REVIEW REQUIRED` comment. |
 | `po_placement_qa.gpkg` | `stations` includes every attempted station, including rejected ones, and `directions` contains headed line symbols for resolved vectors. A record may have null geometry when an input point is missing or there is no unique proposed anchor. |
 | `po_labels.csv` | Durable site/station-to-label register, including historical mappings supplied on input. |
-| `manifest.json` | Run files, source file sizes and modification times, CRS, mesh extent, software versions, layer selections, criteria, outcome counts and the model input reference. |
+| `manifest.json` | Run files, source file sizes and modification times, CRS, mesh extent, software versions, layer selections, criteria, declared/effective vector threshold quantity and unit, outcome counts and the model input reference. |
 
 1. Load the reporting extents, coarse-result vector view, candidate lines, QA stations and direction arrows in QGIS. Label stations with `label` or `station_id`, colour them by `outcome` and inspect the `warnings` and `reason` fields.
 2. Inspect the full reporting cross-section at each site, especially any possible disconnected wet paths, near-bank gaps, grid alignment, 1D assets and bypass outside the prescribed extent. Resolve review-required and rejected stations before relying on the set.
