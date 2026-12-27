@@ -18,7 +18,7 @@ from ....functions.tuflow.sample_validity import (
     has_consistent_csv_widths,
     is_water_level_measurement,
 )
-from ..base_processor import BaseProcessor
+from ..base_processor import BaseProcessor, DataValidationError
 
 
 class POProcessor(BaseProcessor):
@@ -213,6 +213,12 @@ class POProcessor(BaseProcessor):
             logger.error(f"{self.file_name}: Unable to locate a time column in the CSV header.")
             return pd.DataFrame(columns=self.VALUE_COLUMNS)
 
+        try:
+            self._record_time_header_unit(str(measurement_row.iloc[time_idx]), str(location_row.iloc[time_idx]))
+        except DataValidationError as exc:
+            logger.error("{}: Invalid time declaration: {}", self.file_name, exc)
+            return pd.DataFrame(columns=self.VALUE_COLUMNS)
+
         tidy_frames: list[pd.DataFrame] = []
         source_locations: set[str] = set()
         usable_locations: set[str] = set()
@@ -328,7 +334,7 @@ class POProcessor(BaseProcessor):
     def _locate_time_column(measurement_row: pd.Series, location_row: pd.Series) -> int | None:
         """Locate the index of the time column using header metadata."""
         for idx, label in enumerate(location_row):
-            if str(label).strip().lower() == "time":
+            if str(label).strip().lower() in {"time", "time (h)", "time(h)"}:
                 return idx
 
         for idx, label in enumerate(measurement_row):

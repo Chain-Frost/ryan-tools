@@ -15,6 +15,7 @@ import rasterio
 from loguru import logger
 from rasterio.enums import MaskFlags
 
+from ..hydrology.units import convert_value
 from .physical_band import PhysicalBandMetadata, validate_unscaled_band
 
 
@@ -28,6 +29,7 @@ class _AffineTransform(Protocol):
 class _RasterCRS(Protocol):
     is_projected: bool
     linear_units: str
+    linear_units_factor: tuple[str, float]
 
     def to_string(self) -> str: ...
 
@@ -83,8 +85,7 @@ def _validate_volume_crs(source: _RasterDataset, path: Path) -> None:
     if not crs.is_projected:
         msg = f"Stage-storage requires a projected metre-based DEM CRS, received {crs.to_string()}: {path}"
         raise ValueError(msg)
-    linear_units = crs.linear_units.casefold().strip()
-    if linear_units not in {"metre", "meter", "metres", "meters"}:
+    if crs.linear_units_factor[1] != 1.0:
         msg = (
             f"Stage-storage volume in cubic metres requires metre-based DEM coordinates, "
             f"received {crs.linear_units!r}: {path}"
@@ -114,9 +115,15 @@ def find_elevation_bounds(dem_path: Path, nodata_value: float | None = None) -> 
 
 
 def compute_stage_storage(
-    dem_path: Path, levels: Sequence[float], nodata_value: float | None = None
+    dem_path: Path, levels: Sequence[float], nodata_value: float | None = None, *, level_unit: str = "m"
 ) -> dict[float, float]:
-    """Return cumulative volume in cubic metres for increasing stages in metres."""
+    """Return cumulative volume (m³), keyed by increasing stages in metres.
+
+    Explicit level_unit declares the input stage scale (default metres).
+    Stage values must refer to the DEM vertical datum. The DEM itself must
+    contain unpacked metre elevations; untagged bands retain the legacy metre
+    assumption. Geographic or non-metre horizontal CRSs are rejected.
+    """
     path = dem_path.absolute()
     if not path.is_file():
         msg = f"DEM does not exist: {path}"
@@ -128,6 +135,9 @@ def compute_stage_storage(
     if not np.all(np.isfinite(level_values)):
         msg = "Stage levels must be finite"
         raise ValueError(msg)
+    level_values = np.asarray(
+        [convert_value(float(level), level_unit, "m") for level in level_values], dtype=np.float64
+    )
     if not np.all(np.diff(level_values) > 0):
         msg = "Stage levels must be unique and strictly increasing"
         raise ValueError(msg)

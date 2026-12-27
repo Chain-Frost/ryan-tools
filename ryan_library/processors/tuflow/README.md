@@ -259,7 +259,9 @@ from ryan_library.processors.tuflow.processor_collection import ProcessorCollect
 dataset = Path("processed_tuflow.parquetdir")
 collection.to_parquet(dataset)  # No-clobber by default.
 restored = ProcessorCollection.from_parquet(dataset)
-selected = ProcessorCollection.from_parquet(dataset, data_types=["PO", "POMM"], locations=["Culvert_01"])
+selected = ProcessorCollection.from_parquet(
+    dataset, data_types=["PO", "POMM"], locations=["Culvert_01"]
+)
 ```
 
 A fresh directory contains **manifest.json**, `processors/000000.parquet`,
@@ -402,8 +404,12 @@ sentinel until the common validity work in #219 is accepted.
 ```python
 from pathlib import Path
 
-from ryan_library.orchestrators.tuflow.reporting_lines import main_processing as report_lines
-from ryan_library.orchestrators.tuflow.reporting_regions import main_processing as report_regions
+from ryan_library.orchestrators.tuflow.reporting_lines import (
+    main_processing as report_lines,
+)
+from ryan_library.orchestrators.tuflow.reporting_regions import (
+    main_processing as report_regions,
+)
 
 csv_path = Path("TUFLOW/results/EG02/plot/csv")
 report_lines(
@@ -476,9 +482,25 @@ Add an entry to `ryan_library/classes/tuflow_results_validation_and_datatypes.js
 - `processor`: concrete processor class name;
 - `suffixes`: every filename suffix that identifies the type;
 - `output_columns`: final column-to-dtype mapping;
+- optional `expected_column_units`: canonical schema units for homogeneous numeric columns;
+- optional `expected_measurement_units` and `measurement_unit_columns`: units keyed by exact `Type` for mixed
+  measurement columns (for example PO `Value` and POMM `Max`);
 - `processingParts.dataformat`: selector used by collection combination helpers;
 - `processingParts.module`: optional relative subpackage or absolute module hint used to find the processor class;
 - `processingParts.columns_to_use` or `expected_in_header`: input selection and validation where required.
+
+These units are schema expectations for SI/model-hour workflows, not evidence that an individual file declares
+or uses those units. For example, `processor.expected_unit("Q")` returns `"m³/s"` for 1D Q, while
+`processor.expected_unit("Value", measurement="V")` returns `"m/s"` for PO. Unknown labels return
+`None`; no inference or rescaling is performed. The original `Type` remains unchanged.
+The registry is available to reconstructed processors from Parquet, so no additional per-row categorical column,
+DataFrame attrs or cache table schema is required. Changing the registry digest intentionally invalidates old
+processor snapshots under the existing cache identity rules. Combined frames are not automatically unit-qualified;
+source declarations and mixed-source validation remain under #542. Explicit model-hour headers from 1D and
+reporting-location time series, and supported PO headers, are captured separately in
+`processor.source_column_units` and preserved once per source in the Parquet manifest. A bare `Time` does not
+establish a declared unit. Known non-hour or unsupported explicit time declarations are rejected; numerical values
+are not rescaled. Other source measurement declarations remain unqualified.
 
 Do not duplicate the suffix list in a wrapper. Load it through `SuffixesConfig` so filename parsing, discovery and the
 processor factory use one source of truth.
@@ -660,8 +682,10 @@ from pathlib import Path
 from ryan_library.tuflow import load_results
 
 results = load_results(
-    [Path("results")], ["Cmx", "Nmx", "Chan", "EOF"],
-    cache_mode="auto", cache_directory=Path("analysis-cache"),
+    [Path("results")],
+    ["Cmx", "Nmx", "Chan", "EOF"],
+    cache_mode="auto",
+    cache_directory=Path("analysis-cache"),
 )
 results.align_eof_channel_ids()
 maximums = results.combine_1d_maximums()
@@ -701,15 +725,25 @@ compare thresholds, references or rate flags against the same observations.
 
 ```python
 from pathlib import Path
-from ryan_library.functions.tuflow.flood_wave import load_po_wave_measurement, review_loaded_po_wave
+from ryan_library.functions.tuflow.flood_wave import (
+    load_po_wave_measurement,
+    review_loaded_po_wave,
+)
 
 observations = load_po_wave_measurement(
-    Path("results/Run_01p_00060m_TP01_PO.csv"), "Flow",
-    locations=["Gauge A", "Gauge B"], start_h=2, end_h=8,
+    Path("results/Run_01p_00060m_TP01_PO.csv"),
+    "Flow",
+    locations=["Gauge A", "Gauge B"],
+    start_h=2,
+    end_h=8,
 )
 for threshold in (10, 20):
     report = review_loaded_po_wave(
-        observations, threshold=threshold, max_gap_h=0.1, rate_limit=15, reference="Gauge A",
+        observations,
+        threshold=threshold,
+        max_gap_h=0.1,
+        rate_limit=15,
+        reference="Gauge A",
     )
 ```
 

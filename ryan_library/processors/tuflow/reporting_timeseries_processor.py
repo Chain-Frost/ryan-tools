@@ -12,7 +12,7 @@ import pandas as pd
 from loguru import logger
 
 from ...functions.tuflow.sample_validity import has_consistent_csv_widths
-from .base_processor import BaseProcessor
+from .base_processor import BaseProcessor, DataValidationError
 from .reporting_location_helpers import parse_reporting_numbers
 
 
@@ -30,6 +30,7 @@ class ReportingLocationTimeSeriesProcessor(BaseProcessor):
 
         try:
             time_column, locations = self._source_columns()
+            self._record_time_header_unit(time_column)
             if not has_consistent_csv_widths(self.file_path):
                 msg = f"{self.file_name}: Inconsistent CSV source record widths."
                 raise ValueError(msg)
@@ -93,7 +94,7 @@ class ReportingLocationTimeSeriesProcessor(BaseProcessor):
                 msg = f"{self.file_name}: {self._LOCATION_KIND} history failed validation."
                 raise ValueError(msg)
             self.processed = True
-        except (OSError, StopIteration, TypeError, ValueError, pd.errors.ParserError) as exc:
+        except (OSError, StopIteration, TypeError, ValueError, DataValidationError, pd.errors.ParserError) as exc:
             logger.error("{}: Failed to read {} time series: {}", self.file_name, self._LOCATION_KIND, exc)
             self.input_health = "INVALID"
             self.raw_df = pd.DataFrame()

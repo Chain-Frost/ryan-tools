@@ -18,6 +18,7 @@ from ..configuration_fields import require_integer as _integer
 from ..configuration_fields import require_mapping as _mapping
 from ..configuration_fields import require_number as _number
 from ..configuration_fields import require_text as _text
+from ..hydrology.units import Quantity
 
 FLOODWAY_FORMATION_SCHEMA_VERSION = 1
 
@@ -53,6 +54,7 @@ def _parse_zone(value: object, index: int) -> FloodwayFormationZone:
         {
             "zone",
             "slope",
+            "slope_unit",
             "roughness_manning_n",
             "elevation_m",
             "hec23_riprap",
@@ -70,10 +72,19 @@ def _parse_zone(value: object, index: int) -> FloodwayFormationZone:
         msg = f"zones[{index}].zone must be one of A, B, C, D, E or F."
         raise ValueError(msg) from exc
 
+    slope = _optional_number(data, "slope")
+    declaration = None
+    if "slope_unit" in data:
+        unit = _text(data, "slope_unit")
+        if slope is None:
+            msg = f"zones[{index}].slope_unit requires a slope value."
+            raise ValueError(msg)
+        declaration = Quantity(slope, unit)
     hec23_value = data.get("hec23_riprap")
     return FloodwayFormationZone(
         zone=zone,
-        slope=_optional_number(data, "slope"),
+        slope=slope if declaration is None else None,
+        slope_declaration=declaration,
         roughness=_optional_number(data, "roughness_manning_n"),
         elevation=_optional_number(data, "elevation_m"),
         hec23_riprap=None if hec23_value is None else _parse_hec23(hec23_value),
@@ -110,7 +121,13 @@ def _parse_formation(raw: object) -> FloodwayFormation:
 
 
 def load_floodway_formation(path: Path) -> FloodwayFormation:
-    """Load a strict schema-versioned JSON or TOML floodway formation."""
+    """Load a strict schema-versioned JSON or TOML floodway formation.
+
+    A zone's slope remains m/m when slope_unit is omitted. To declare a
+    different scale explicitly, use e.g. slope=30 and slope_unit="m/km".
+    Equations consume the resulting canonical slope (0.03 m/m in this example).
+    Unknown keys and incompatible unit declarations are rejected.
+    """
     source = Path(path)
     if source.suffix.lower() == ".json":
         payload = cast(object, json.loads(source.read_text(encoding="utf-8")))
@@ -141,6 +158,22 @@ def _hec23_record(value: Hec23RiprapDesignInput) -> dict[str, object]:
     }
 
 
+def _zone_record(zone: FloodwayFormationZone) -> dict[str, object]:
+    record: dict[str, object] = {
+        "zone": zone.zone.value,
+        "slope": zone.slope,
+        "roughness_manning_n": zone.roughness,
+        "elevation_m": zone.elevation,
+        "hec23_riprap": None if zone.hec23_riprap is None else _hec23_record(zone.hec23_riprap),
+        "label": zone.label,
+    }
+    if zone.slope_declaration is not None:
+        supplied = zone.slope_declaration.supplied or zone.slope_declaration
+        record["slope"] = supplied.value
+        record["slope_unit"] = supplied.unit
+    return record
+
+
 def floodway_formation_record(formation: FloodwayFormation) -> dict[str, object]:
     """Return the deterministic floodway formation interchange representation."""
     return {
@@ -148,22 +181,12 @@ def floodway_formation_record(formation: FloodwayFormation) -> dict[str, object]
         "name": formation.name,
         "crest_flow_length_m": formation.crest_flow_length,
         "two_d_verification_reason": formation.two_d_verification_reason,
-        "zones": [
-            {
-                "zone": zone.zone.value,
-                "slope": zone.slope,
-                "roughness_manning_n": zone.roughness,
-                "elevation_m": zone.elevation,
-                "hec23_riprap": None if zone.hec23_riprap is None else _hec23_record(zone.hec23_riprap),
-                "label": zone.label,
-            }
-            for zone in formation.zones
-        ],
+        "zones": [_zone_record(zone) for zone in formation.zones],
     }
 
 
 def export_floodway_formation_json(formation: FloodwayFormation, path: Path) -> Path:
-    """Write canonical floodway formation JSON."""
+    """Write floodway formation JSON, preserving explicitly declared slope units."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(floodway_formation_record(formation), indent=2) + "\n", encoding="utf-8")
