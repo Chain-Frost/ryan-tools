@@ -50,8 +50,8 @@ def test_longitudinal_review_reports_station_and_energy_controls(tmp_path: Path)
         {"Code": ["Road A"]}, geometry=[LineString([(501, 698.5), (517, 698.5)])], crs="EPSG:7850"
     ).to_file(line_path, layer="road")  # pyright: ignore[reportUnknownMemberType]
     ground = _grid(tmp_path / "ground.tif", [12, 10, 10, 11, -9999, 6, 9, 4, 8])
-    water = _grid(tmp_path / "water.tif", [14, 12, 12, 10, 10, 8, 11, -9999, 8], datum="AHD", unit="m")
-    speed = _grid(tmp_path / "speed.tif", [2] * 9, unit="m/s")
+    water = _grid(tmp_path / "water.tif", [14, 12, 12, 10, 10, 8, 11, -9999, 8], datum="AHD", unit="metre")
+    speed = _grid(tmp_path / "speed.tif", [2] * 9, unit="metre/second")
     cases = (ProfileCase("Instantaneous", water, speed),)
     dest = tmp_path / "review"
 
@@ -87,6 +87,16 @@ def test_longitudinal_review_reports_station_and_energy_controls(tmp_path: Path)
     with pytest.raises(ValueError, match="differs from declared"):
         publish_longitudinal_review(line_path, ground, tmp_path / "datum", cases=cases, vertical_datum="local")
     assert not (tmp_path / "datum").exists()
+    incompatible_speed = _grid(tmp_path / "speed_kmh.tif", [7.2] * 9, unit="km/h")
+    with pytest.raises(ValueError, match=r"unit .*received 'km/h'"):
+        publish_longitudinal_review(
+            line_path,
+            ground,
+            tmp_path / "bad_unit",
+            vertical_datum="AHD",
+            cases=(ProfileCase("Incompatible", water, incompatible_speed),),
+        )
+    assert not (tmp_path / "bad_unit").exists()
 
 
 def test_sampler_preserves_valid_values_next_to_the_nodata_value(tmp_path: Path) -> None:

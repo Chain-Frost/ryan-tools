@@ -13,6 +13,8 @@ from math import isfinite
 from pathlib import Path
 from typing import Literal, Protocol, cast
 
+from ..units import Quantity
+
 
 @dataclass(frozen=True)
 class Location:
@@ -128,6 +130,11 @@ class Receipt:
         return raw
 
 
+def _same_scale(source: str, target: str) -> bool:
+    # Exact provider-specific unit descriptions are still valid; known aliases cannot rescale data.
+    return source == target or Quantity(1, source).matches_unit(target)
+
+
 def verify_receipts(
     sources: Sequence[tuple[Receipt, Path]],
     required: Mapping[str, tuple[str, str, str, str]],
@@ -141,6 +148,7 @@ def verify_receipts(
 
     required maps dataset to (source_key, data_version, provider_version, units). This does not parse
     losses, TPs, climate factors, etc., or approve their engineering application.
+    Accept registered same-scale aliases while retaining the original receipt label.
     """
     receipts: dict[str, Receipt] = {}
     for receipt, path in sources:
@@ -157,7 +165,9 @@ def verify_receipts(
             msg = f"Missing required dataset: {dataset}"
             raise ValueError(msg)
         receipt = receipts[dataset]
-        if (receipt.source_key, receipt.data_version, receipt.provider_version, receipt.units) != expected:
+        if (receipt.source_key, receipt.data_version, receipt.provider_version) != expected[:3] or not _same_scale(
+            receipt.units, expected[3]
+        ):
             msg = f"Source/version/unit mismatch: {dataset}"
             raise ValueError(msg)
     return tuple(receipts[name] for name in sorted(receipts))
@@ -348,7 +358,7 @@ def normalize_ifd(  # noqa: C901 - retain the benchmarked validation and calcula
     ) != (actual.source_key, actual.data_version, actual.provider_version, actual.location):
         msg = "IFD receipt does not match the declared context"
         raise ValueError(msg)
-    if receipt.units != actual.source_unit:
+    if not _same_scale(receipt.units, actual.source_unit):
         msg = "Source receipt unit mismatch"
         raise ValueError(msg)
     receipt.verify(raw_path, as_of=as_of, max_age_days=max_age_days, reference_only=reference_only)

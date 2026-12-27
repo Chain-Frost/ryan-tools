@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Literal
 
+from .hydrology.units import Quantity
+
 Status = Literal["pass", "fail", "unverified"]
 
 
@@ -93,10 +95,15 @@ class Assessment:
     governing_cases: tuple[str, ...]
 
 
+def _same_scale(source: str, target: str) -> bool:
+    # Preserve existing project-specific labels; accept registered spelling aliases only.
+    return source == target or Quantity(1, source).matches_unit(target)
+
+
 def _compare(rule: Criterion, case: str, observation: Observation | None) -> CaseCheck:
     if observation is None:
         return CaseCheck(case, None, "unverified", "missing observation")
-    if observation.unit != rule.unit:
+    if not _same_scale(observation.unit, rule.unit):
         msg = f"{rule.rule_id}/{case}: expected {rule.unit}, received {observation.unit}"
         raise ValueError(msg)
     if observation.value is None:
@@ -116,7 +123,10 @@ def _compare(rule: Criterion, case: str, observation: Observation | None) -> Cas
 
 
 def assess_project(criteria: Sequence[Criterion], observations: Sequence[Observation]) -> tuple[Assessment, ...]:
-    """Return one assessment per rule in plan order. Supply only observations in this plan."""
+    """Assess planned cases, accepting equivalent same-scale unit labels.
+
+    Distinct scales require explicit upstream conversion. Preserve original observation labels.
+    """
     if not criteria:
         msg = "empty criteria schedule"
         raise ValueError(msg)
@@ -128,7 +138,7 @@ def assess_project(criteria: Sequence[Criterion], observations: Sequence[Observa
     for rule in criteria:
         for case in rule.cases:
             key = (rule.asset, rule.metric, case)
-            if planned.setdefault(key, rule.unit) != rule.unit:
+            if not _same_scale(planned.setdefault(key, rule.unit), rule.unit):
                 msg = f"inconsistent planned units for {key}"
                 raise ValueError(msg)
 

@@ -3,7 +3,7 @@
 No universal trafficability threshold or hydraulic solver is provided.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isfinite
 from typing import Literal
 
@@ -33,6 +33,20 @@ class EventIdentity:
 
 
 @dataclass(frozen=True)
+class InputUnit:
+    """Source-column declaration and canonical calculation unit.
+
+    A missing source label denotes a legacy numeric conversion or SI
+    assumption, not evidence that the source file declares the effective unit.
+    """
+
+    column: str
+    source_unit: str | None
+    effective_unit: str
+    factor: float
+
+
+@dataclass(frozen=True)
 class HydraulicSeries:
     """Aligned hydraulic observations for one event and location."""
 
@@ -41,6 +55,7 @@ class HydraulicSeries:
     discharge: tuple[float, ...] | None = None
     depth: tuple[float, ...] | None = None
     velocity: tuple[float, ...] | None = None
+    input_units: tuple[InputUnit, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         validate_time_axis(self.times_hours, max_gap_hours=None)
@@ -119,6 +134,7 @@ class ClosureAssessment:
     policy_description: str
     magnitude: bool
     result: ClosureResult
+    input_units: tuple[InputUnit, ...] = field(default=(), kw_only=True)
 
 
 def assess_trafficability(
@@ -144,6 +160,7 @@ def assess_trafficability(
         policy.description,
         policy.magnitude,
         result,
+        input_units=series.input_units,
     )
 
 
@@ -170,4 +187,5 @@ def assess_explicit_state(
         policy_description,
         False,
         result,
+        input_units=series.input_units,
     )
