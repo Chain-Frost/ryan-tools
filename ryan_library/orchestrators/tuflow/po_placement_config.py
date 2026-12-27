@@ -11,7 +11,6 @@ from pyproj import CRS
 
 from ...functions.tuflow.po_audit import AuditCriteria
 from ...functions.tuflow.po_placement import SamplingCriteria
-from ...functions.tuflow.po_vector_units import VectorQuantity
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,7 +158,7 @@ def _criteria(value: object) -> SamplingCriteria:
         min_samples=min_samples,
         min_crossing_cells=_number(table.get("min_crossing_cells"), "criteria.min_crossing_cells"),
         geometry_tolerance_m=_number(table.get("geometry_tolerance_m"), "criteria.geometry_tolerance_m"),
-        min_vector_quantity=cast("VectorQuantity | None", vector_quantity),
+        min_vector_quantity=vector_quantity,
     )
 
 
