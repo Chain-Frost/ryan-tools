@@ -1,8 +1,9 @@
 """Typed floodway formation, hydraulic-state, and assessment models."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
+from ...functions.hydrology.units import Quantity
 from ...functions.numeric_validation import finite_float, nonnegative_float, positive_float
 
 
@@ -81,7 +82,11 @@ class Hec23RiprapDesignInput:
 
 @dataclass(frozen=True, slots=True)
 class FloodwayFormationZone:
-    """One A-F formation zone with only the geometry/material data known for that zone."""
+    """One A-F formation zone with geometry/material data known for that zone.
+
+    slope is always the calculation value in m/m. An optional explicit
+    slope_declaration is converted to m/m, retaining the original quantity.
+    """
 
     zone: FloodwayZone
     slope: float | None = None
@@ -89,8 +94,17 @@ class FloodwayFormationZone:
     elevation: float | None = None
     hec23_riprap: Hec23RiprapDesignInput | None = None
     label: str = ""
+    slope_declaration: Quantity | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
+        if self.slope_declaration is not None:
+            declaration = self.slope_declaration.to("m/m")
+            effective = declaration.value_in("m/m")
+            if effective is None or (self.slope is not None and self.slope != effective):
+                msg = "slope_declaration must agree with the canonical slope (m/m)."
+                raise ValueError(msg)
+            object.__setattr__(self, "slope_declaration", declaration)
+            object.__setattr__(self, "slope", effective)
         if self.slope is not None:
             object.__setattr__(self, "slope", nonnegative_float(self.slope, "slope"))
         if self.roughness is not None:

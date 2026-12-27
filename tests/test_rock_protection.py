@@ -2,6 +2,7 @@
 
 import pytest
 
+from ryan_library.functions.hydrology.units import Quantity
 from ryan_library.functions.rock_protection import (
     multi_pipe_outlet_rock_class,
     multi_pipe_outlet_rock_protection,
@@ -67,3 +68,23 @@ def test_outlet_evidence() -> None:
     assert "Figure 3.17" in selected.source
     with pytest.raises(ValueError, match="at least two"):
         review_multi_pipe_outlet(1.2, 4.9, pipe_count=1)
+
+
+def test_declared_units_preserve_band_and_provenance() -> None:
+    diameter = Quantity(900, "mm")
+    velocity = Quantity(10.44, "km/h")
+    selected = review_multi_pipe_outlet(diameter, velocity, pipe_count=2)
+    canonical = review_multi_pipe_outlet(0.9, 2.9, pipe_count=2)
+    assert selected.result == canonical.result
+    assert selected.culvert_diameter_m == canonical.culvert_diameter_m
+    assert selected.outlet_velocity_m_per_s == canonical.outlet_velocity_m_per_s
+    assert selected.supplied_diameter is diameter
+    assert selected.supplied_velocity is velocity
+    assert selected.result.nominal_d50_mm == 200
+
+
+def test_incompatible_declared_outlet_units() -> None:
+    with pytest.raises(ValueError, match="Incompatible units"):
+        review_multi_pipe_outlet(Quantity(0.9, "m²"), 2.9, pipe_count=2)
+    with pytest.raises(ValueError, match="Incompatible units"):
+        review_multi_pipe_outlet(0.9, Quantity(2.9, "m³/s"), pipe_count=2)

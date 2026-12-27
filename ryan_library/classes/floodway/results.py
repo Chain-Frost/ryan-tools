@@ -1,7 +1,8 @@
 """Typed result models for floodway hydraulic-demand and envelope assessment."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from ...functions.hydrology.units import Quantity
 from ...functions.numeric_validation import finite_float, nonnegative_float
 from .models import (
     FloodwayApplicabilityStatus,
@@ -212,9 +213,11 @@ class FloodwayScenarioAssessment:
 
     hydraulics: FloodwayScenarioHydraulics
     zone_assessments: tuple[FloodwayZoneAssessment, ...]
+    slope_declarations: tuple[tuple[FloodwayZone, Quantity], ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "zone_assessments", tuple(self.zone_assessments))
+        object.__setattr__(self, "slope_declarations", tuple(self.slope_declarations))
 
 
 @dataclass(frozen=True, slots=True)

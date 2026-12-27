@@ -178,7 +178,7 @@ def floodway_zone_assessment_record(assessment: FloodwayZoneAssessment) -> dict[
 def floodway_scenario_record(assessment: FloodwayScenarioAssessment) -> dict[str, object]:
     """Serialize one complete floodway scenario assessment."""
     hydraulics = assessment.hydraulics
-    return {
+    record: dict[str, object] = {
         "scenario": hydraulics.scenario_name,
         "aep_percent": hydraulics.aep_percent,
         "source": hydraulics.source,
@@ -189,6 +189,21 @@ def floodway_scenario_record(assessment: FloodwayScenarioAssessment) -> dict[str
         "tailwater_elevation_m": hydraulics.tailwater_elevation,
         "zone_assessments": [floodway_zone_assessment_record(item) for item in assessment.zone_assessments],
     }
+    if assessment.slope_declarations:
+        units: list[dict[str, object]] = []
+        for zone, quantity in assessment.slope_declarations:
+            supplied = quantity.supplied or quantity
+            units.append(
+                {
+                    "zone": zone.value,
+                    "source_value": supplied.value,
+                    "source_unit": supplied.unit,
+                    "effective_value": quantity.value,
+                    "effective_unit": quantity.unit,
+                }
+            )
+        record["slope_declarations"] = units
+    return record
 
 
 def floodway_governor_record(governor: FloodwayEnvelopeGovernor) -> dict[str, object]:
