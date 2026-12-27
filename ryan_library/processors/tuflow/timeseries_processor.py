@@ -303,6 +303,7 @@ class TimeSeriesProcessor(BaseProcessor):
             rename_columns: dict[str, str] = {
                 original: alias for original, alias in time_column_aliases.items() if original in df.columns
             }
+            self._record_time_header_unit(*(str(column) for column in df.columns))
             if rename_columns:
                 df = df.rename(columns=rename_columns)
                 logger.debug("Renamed time columns: {}.", rename_columns)
