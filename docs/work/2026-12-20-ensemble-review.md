@@ -418,6 +418,11 @@ The installed command prints all findings as JSON. Omit `--word` for a read-only
 python -m ryan_library.cli.report_reconciliation model.csv report.csv --word comparison.docx
 ```
 
+Pass `--unit-aware` (or `unit_aware=True` in Python) to compare compatible registered units
+only when item context and quantity agree. Original values and references remain unchanged;
+unknown/incompatible units require review. The JSON and Word output show conversion evidence.
+Without this option, the exact label/value comparison remains unchanged.
+
 Exit 0 indicates agreement, 1 indicates differences and 2 indicates invalid input
 or an output error. Existing Word files are never replaced.
 
