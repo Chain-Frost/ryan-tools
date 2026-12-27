@@ -14,6 +14,21 @@
       "AbsMax": "float",
       "SignedAbsMax": "float"
     },
+    "expected_column_units": {
+      "Tmax": "h",
+      "Tmin": "h"
+    },
+    "expected_measurement_units": {
+      "H": "m",
+      "V": "m/s",
+      "Q": "m³/s"
+    },
+    "measurement_unit_columns": [
+      "Min",
+      "Max",
+      "AbsMax",
+      "SignedAbsMax"
+    ],
     "processingParts": {
       "dataformat": "POMM",
       "_note": "expected_in_header and columns_to_use keys reflect the header row after transposing the raw POMM layout.",
@@ -46,6 +61,18 @@
       "Value": "float",
       "AbsValue": "float"
     },
+    "expected_column_units": {
+      "Time": "h"
+    },
+    "expected_measurement_units": {
+      "H": "m",
+      "V": "m/s",
+      "Q": "m³/s"
+    },
+    "measurement_unit_columns": [
+      "Value",
+      "AbsValue"
+    ],
     "processingParts": {
       "dataformat": "PO"
     }
@@ -106,6 +133,11 @@
       "Value": "float",
       "AbsValue": "float"
     },
+    "expected_column_units": {
+      "Time": "h",
+      "Value": "m³/s",
+      "AbsValue": "m³/s"
+    },
     "processingParts": {
       "dataformat": "PO",
       "module": "other_processors"
@@ -122,6 +154,11 @@
       "Type": "string",
       "Value": "float",
       "AbsValue": "float"
+    },
+    "expected_column_units": {
+      "Time": "h",
+      "Value": "m",
+      "AbsValue": "m"
     },
     "processingParts": {
       "dataformat": "PO",
@@ -167,6 +204,11 @@
       "Value": "float",
       "AbsValue": "float"
     },
+    "expected_column_units": {
+      "Time": "h",
+      "Value": "m³",
+      "AbsValue": "m³"
+    },
     "processingParts": {
       "dataformat": "PO",
       "module": "other_processors"
@@ -210,6 +252,11 @@
       "Q": "float",
       "V": "float"
     },
+    "expected_column_units": {
+      "Time": "h",
+      "Q": "m³/s",
+      "V": "m/s"
+    },
     "processingParts": {
       "dataformat": "Maximums",
       "module": "maximums_1d",
@@ -232,6 +279,11 @@
       "Time": "float",
       "US_h": "float",
       "DS_h": "float"
+    },
+    "expected_column_units": {
+      "Time": "h",
+      "US_h": "m",
+      "DS_h": "m"
     },
     "processingParts": {
       "dataformat": "Maximums",
@@ -348,6 +400,10 @@
       "Chan ID": "string",
       "Q": "float"
     },
+    "expected_column_units": {
+      "Time": "h",
+      "Q": "m³/s"
+    },
     "processingParts": {
       "dataformat": "Timeseries",
       "module": "timeseries_1d",
@@ -369,6 +425,11 @@
       "US_H": "float",
       "DS_H": "float"
     },
+    "expected_column_units": {
+      "Time": "h",
+      "US_H": "m",
+      "DS_H": "m"
+    },
     "processingParts": {
       "dataformat": "Timeseries",
       "module": "timeseries_1d",
@@ -386,6 +447,9 @@
       "Time": "float",
       "Chan ID": "string",
       "CF": "string"
+    },
+    "expected_column_units": {
+      "Time": "h"
     },
     "processingParts": {
       "dataformat": "Timeseries",
@@ -406,6 +470,10 @@
       "Time": "float",
       "Chan ID": "string",
       "V": "float"
+    },
+    "expected_column_units": {
+      "Time": "h",
+      "V": "m/s"
     },
     "processingParts": {
       "dataformat": "Timeseries",
@@ -546,6 +614,11 @@
       "Value": "float",
       "AbsValue": "float"
     },
+    "expected_column_units": {
+      "Time": "h",
+      "Value": "m",
+      "AbsValue": "m"
+    },
     "processingParts": {
       "dataformat": "SplitPO",
       "module": "other_processors"
@@ -563,6 +636,11 @@
       "Value": "float",
       "AbsValue": "float"
     },
+    "expected_column_units": {
+      "Time": "h",
+      "Value": "m³/s",
+      "AbsValue": "m³/s"
+    },
     "processingParts": {
       "dataformat": "SplitPO",
       "module": "other_processors"
@@ -579,6 +657,11 @@
       "Type": "string",
       "Value": "float",
       "AbsValue": "float"
+    },
+    "expected_column_units": {
+      "Time": "h",
+      "Value": "m/s",
+      "AbsValue": "m/s"
     },
     "processingParts": {
       "dataformat": "SplitPO",

@@ -13,6 +13,15 @@ quantities with identical physical dimensions. Declare each empirical equation's
 Preserve the original value, unit and source when converting. Check a canonical case, an equivalent conversion
 and a rejected incompatible unit. Test the numerical result against a reference independent of the conversion code.
 
+Use `ryan_library.functions.engineering_units` for shared conversions; the original hydrology import remains
+compatible. Validate and convert at external inputs and equation boundaries. Keep numeric arrays and table columns
+in their documented canonical scale during calculation. Store homogeneous column/band units once; if a value column
+contains multiple quantities, key unit metadata by the existing measurement discriminator instead of copying a label
+into every row. Record schema expectations separately from observed declarations; unknown is not an SI declaration.
+Compatible units do not establish compatible engineering meanings (depth versus elevation, hazard versus unit
+discharge, or probability versus frequency). Preserve CRS, datum, frequency basis and other semantic metadata
+independently.
+
 Keep result types specific to the calculation. There is no repository-wide result class or mandatory serializer. Before changing a producer, check which evidence the detailed report and its manifest already preserve. If the report drops a required field, carry it through from the existing result. For large tables, keep shared source details once and link rows by a stable identifier where practical.
 
 1. Identify the function, dataset, external model or maintained package that owns the result. Check its actual inputs, outputs, units and failure behaviour. Locate its reference tests.
