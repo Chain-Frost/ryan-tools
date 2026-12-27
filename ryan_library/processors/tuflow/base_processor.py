@@ -4,6 +4,7 @@ from __future__ import annotations
 
 __lazy_modules__: list[str] = ["pandas"]
 import importlib
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Collection
 from dataclasses import dataclass, field
@@ -24,6 +25,7 @@ from ryan_library.classes.suffixes_and_dtypes import (
 )
 from ryan_library.classes.tuflow_string_classes import TuflowStringParser
 from ryan_library.functions.dataframe_helpers import reorder_long_columns
+from ryan_library.functions.engineering_units import Quantity
 
 from .source_fingerprint import source_signature
 
@@ -85,6 +87,8 @@ class BaseProcessor(ABC):
     source_entity_presence: dict[str, list[str]] = field(
         default_factory=lambda: cast("dict[str, list[str]]", {}), init=False, repr=False
     )
+    # Explicit source declarations only; no units inferred from the SI schema.
+    source_column_units: dict[str, str] = field(init=False, default_factory=lambda: cast("dict[str, str]", {}))
     include_path_columns: bool = field(default=True, repr=False)
     applied_location_filter: frozenset[str] | None = field(default=None, init=False, repr=False)
     applied_entity_filter: frozenset[str] | None = field(default=None, init=False, repr=False)
@@ -127,6 +131,18 @@ class BaseProcessor(ABC):
         logger.debug("{}: Data type identified as '{}'", self.file_name, self.data_type)
         self._load_configuration()
         self.entity_filter = self.normalize_locations(locations=self.entity_filter)
+
+    def _record_time_header_unit(self, *headers: str) -> None:
+        """Retain explicitly declared model-hour labels; reject incompatible scales."""
+        for header in headers:
+            match = re.fullmatch(r"Time\s*\(([^()]+)\)", header.strip(), flags=re.IGNORECASE)
+            if match is None:
+                continue
+            unit = match.group(1).strip()
+            if not Quantity(1, unit).matches_unit("h"):
+                msg = f"{self.file_name}: Unsupported time declaration {header!r}; expected model hours."
+                raise DataValidationError(msg)
+            self.source_column_units.setdefault("Time", unit)
 
     def expected_unit(self, column: str, *, measurement: str | None = None) -> str | None:
         """Return a registered schema unit; this does not verify the source file's units."""
@@ -387,6 +403,7 @@ class BaseProcessor(ABC):
         self.rejected_samples = 0
         self.rejection_reasons = {}
         self.source_entity_presence = {}
+        self.source_column_units = {}
         # Refresh the source identity before each WP04 processing retry.
         self.source_at_processing = (
             source_signature(self.resolved_file_path) if self.resolved_file_path.is_file() else None

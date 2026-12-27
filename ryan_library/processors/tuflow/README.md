@@ -496,7 +496,11 @@ or uses those units. For example, `processor.expected_unit("Q")` returns `"m³/s
 The registry is available to reconstructed processors from Parquet, so no additional per-row categorical column,
 DataFrame attrs or cache table schema is required. Changing the registry digest intentionally invalidates old
 processor snapshots under the existing cache identity rules. Combined frames are not automatically unit-qualified;
-source declarations, contradictory units and mixed-source validation remain under #542.
+source declarations and mixed-source validation remain under #542. Explicit model-hour headers from 1D and
+reporting-location time series, and supported PO headers, are captured separately in
+`processor.source_column_units` and preserved once per source in the Parquet manifest. A bare `Time` does not
+establish a declared unit. Known non-hour or unsupported explicit time declarations are rejected; numerical values
+are not rescaled. Other source measurement declarations remain unqualified.
 
 Do not duplicate the suffix list in a wrapper. Load it through `SuffixesConfig` so filename parsing, discovery and the
 processor factory use one source of truth.

@@ -29,6 +29,7 @@ import pandas as pd
 import pyarrow.parquet as pq
 from pandas import DataFrame
 
+from ...functions.engineering_units import Quantity
 from ...functions.file_publication import publish_new_path
 from ...functions.file_verification import is_junction
 from ._parquet_frames import frame_contract, portable_frame, rehydrate_categories
@@ -223,6 +224,7 @@ def _source_entry(processor: BaseProcessor, index: int) -> dict[str, Any]:
         "source_entities": source_entities,
         "frame_entities": frame_entities,
         "native_inventories": _native_inventories(processor),
+        "source_column_units": processor.source_column_units.copy(),
         "frame": frame_contract(processor.df),
         "po_location_storage": storage,
         "health": {
@@ -695,6 +697,14 @@ def _restore_processor(directory: Path, entry: dict[str, Any], *, verify_sources
     processor.selected_unusable = cast("bool", health["selected_unusable"])
     processor.source_entity_presence = _entity_index(entry, "source_entities")
     _restore_native_inventories(processor, entry)
+    declared: object = entry.get("source_column_units", {})
+    if not isinstance(declared, dict) or any(
+        key != "Time" or not isinstance(unit, str) or not Quantity(1, unit).matches_unit("h")
+        for key, unit in cast("dict[object, object]", declared).items()
+    ):
+        message = "Parquet directory source unit metadata is invalid"
+        raise ValueError(message)
+    processor.source_column_units = cast("dict[str, str]", declared).copy()
     # The factory may have sampled a different source now. Restore the exact
     # processing-time identity, including for explicit offline/historical reads.
     processor.source_at_processing = source
