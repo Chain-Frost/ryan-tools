@@ -8,6 +8,8 @@ from typing import Literal, cast
 from shapely.geometry import GeometryCollection, LineString, MultiLineString, MultiPolygon, Point, Polygon
 from shapely.geometry.base import BaseGeometry
 
+from .po_vector_units import VectorQuantity
+
 VectorSample = tuple[float, float, float]
 VectorSampler = Callable[[float, float], VectorSample | None]
 SupportLocator = Callable[[float, float], int | None]
@@ -23,7 +25,14 @@ def _require_magnitude(name: str, value: float, *, allow_zero: bool = False) -> 
 
 @dataclass(frozen=True, slots=True)
 class SamplingCriteria:
-    """Explicit site criteria, in metres except dimensionless ratios and counts."""
+    """Explicit physical criteria and dimensionless ratios/counts.
+
+    Distances, depth and geometry tolerance are in metres. The minimum vector
+    magnitude uses the selected vector's canonical units: m/s for velocity
+    or m²/s for discharge per unit width. Set min_vector_quantity to bind the
+    threshold to one of those quantities; None retains the legacy convention
+    of using whichever signed vector dataset is selected.
+    """
 
     radius_m: float
     spacing_m: float
@@ -35,8 +44,12 @@ class SamplingCriteria:
     min_samples: int
     min_crossing_cells: float
     geometry_tolerance_m: float
+    min_vector_quantity: VectorQuantity | None = None
 
     def __post_init__(self) -> None:
+        if self.min_vector_quantity not in (None, "velocity", "unit_discharge"):
+            msg = "min_vector_quantity must be velocity or unit_discharge"
+            raise ValueError(msg)
         for name in ("radius_m", "spacing_m", "cell_size_m", "min_crossing_cells", "geometry_tolerance_m"):
             value = cast("float", getattr(self, name))
             _require_magnitude(name, value)

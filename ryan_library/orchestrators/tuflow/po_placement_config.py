@@ -143,6 +143,10 @@ def _criteria(value: object) -> SamplingCriteria:
     if isinstance(min_samples, bool) or not isinstance(min_samples, int):
         msg = "criteria.min_samples must be an integer"
         raise ValueError(msg)
+    vector_quantity = table.get("min_vector_quantity")
+    if vector_quantity is not None and vector_quantity not in ("velocity", "unit_discharge"):
+        msg = "criteria.min_vector_quantity must be velocity or unit_discharge"
+        raise ValueError(msg)
     return SamplingCriteria(
         radius_m=_number(table.get("radius_m"), "criteria.radius_m"),
         spacing_m=_number(table.get("spacing_m"), "criteria.spacing_m"),
@@ -154,6 +158,7 @@ def _criteria(value: object) -> SamplingCriteria:
         min_samples=min_samples,
         min_crossing_cells=_number(table.get("min_crossing_cells"), "criteria.min_crossing_cells"),
         geometry_tolerance_m=_number(table.get("geometry_tolerance_m"), "criteria.geometry_tolerance_m"),
+        min_vector_quantity=vector_quantity,
     )
 
 

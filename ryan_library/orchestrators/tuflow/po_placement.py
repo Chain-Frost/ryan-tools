@@ -23,7 +23,13 @@ from shapely.geometry.base import BaseGeometry
 from shapely.strtree import STRtree
 
 from ...functions.file_publication import staged_new_output
-from ...functions.tuflow.po_placement import Placement, VectorSample, check_line_orientation, place_section
+from ...functions.tuflow.po_placement import (
+    Placement,
+    VectorSample,
+    check_line_orientation,
+    place_section,
+)
+from ...functions.tuflow.po_vector_units import validate_vector_threshold
 from .po_placement_config import LayerSource, PoPlacementConfig
 
 StationKey = tuple[str, str]
@@ -532,6 +538,16 @@ def _manifest(
             "prior_register": str(config.prior_register) if config.prior_register else None,
         },
         "criteria": asdict(config.criteria),
+        "vector_threshold_evidence": {
+            "declared_quantity": config.criteria.min_vector_quantity,
+            "effective_quantity": validate_vector_threshold(
+                config.criteria.min_vector_quantity,
+                vector_source=reader.vector_source,
+                vector_units=reader.vector_units,
+            ),
+            "effective_unit": reader.vector_units,
+            "basis": "reader_dataset_convention_and_operator_confirmation",
+        },
         "criteria_rationale": config.criteria_rationale,
         "outcome_counts": {key: report.counts[key] for key in ("accepted", "review_required", "rejected")},
         "output_layer": config.output_layer,
@@ -593,6 +609,9 @@ def run_po_placement(
         ):
             msg = "The selected snapshot must match the confirmed project CRS, SI units and exact timestamp"
             raise ValueError(msg)
+        validate_vector_threshold(
+            config.criteria.min_vector_quantity, vector_source=reader.vector_source, vector_units=reader.vector_units
+        )
         placements = _analyse(config, reader)
         results = _allocate_labels(placements, config.prefix, register, reserved_ids)
         if [_provenance(path) for path in input_paths] != snapshot:

@@ -129,6 +129,7 @@ spacing_m = 2
 cell_size_m = 2
 min_depth_m = 0.1
 min_vector_magnitude = 0.05
+min_vector_quantity = "velocity"
 min_coverage = 0.8
 min_coherence = 0.8
 min_samples = 2
@@ -157,6 +158,7 @@ def test_multilayer_reprojection_readback_and_repeat(trial: PoPlacementConfig) -
     source_paths = (trial.channels.path, trial.configuration, trial.xmdf, trial.mesh)
     before = {path: path.read_bytes() for path in source_paths}
     assert trial.prefix == "PARA"
+    assert trial.criteria.min_vector_quantity == "velocity"
     preview = run_po_placement(trial)
     assert preview.counts == {"accepted": 1, "rejected": 1}
     assert not trial.output_directory.exists()
@@ -166,6 +168,12 @@ def test_multilayer_reprojection_readback_and_repeat(trial: PoPlacementConfig) -
     metadata = json.loads(manifest.read_text(encoding="utf-8"))
     assert metadata["status"] == "engineering_trial"
     assert metadata["source"]["run_id"] == "Fixture"
+    assert metadata["vector_threshold_evidence"] == {
+        "declared_quantity": "velocity",
+        "effective_quantity": "velocity",
+        "effective_unit": "m/s",
+        "basis": "reader_dataset_convention_and_operator_confirmation",
+    }
     assert metadata["software"]["wrapper"] == "trial"
     assert report.read_gis_po == f"Read GIS PO == {candidate} >> {trial.output_layer}"
     assert {path: path.read_bytes() for path in source_paths} == before
@@ -299,6 +307,7 @@ def test_duplicate_ids_and_case_insensitive_existing_collisions(trial: PoPlaceme
         ('project_crs = "EPSG:28350"', 'project_crs = "EPSG:4326"', "projected east/north CRS"),
         ("confirm_result_si = true", "confirm_result_si = false", "confirm_result_si"),
         ("radius_m = 6", "radius_m = inf", "criteria.radius_m"),
+        ('min_vector_quantity = "velocity"', 'min_vector_quantity = "discharge"', "criteria.min_vector_quantity"),
     ],
 )
 def test_explicit_qualification_settings(trial: PoPlacementConfig, old: str, new: str, reason: str) -> None:
@@ -306,6 +315,23 @@ def test_explicit_qualification_settings(trial: PoPlacementConfig, old: str, new
     path.write_text(path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
     with pytest.raises(ValueError, match=reason):
         read_po_config(path)
+
+
+def test_vector_quantity_mismatch_refuses_before_publication(trial: PoPlacementConfig) -> None:
+    criteria = replace(trial.criteria, min_vector_quantity="unit_discharge")
+    with pytest.raises(ValueError, match=r"min_vector_quantity.*selected"):
+        run_po_placement(replace(trial, criteria=criteria), write=True)
+    assert not trial.output_directory.exists()
+
+
+def test_legacy_vector_quantity_remains_selected_dataset(trial: PoPlacementConfig) -> None:
+    path = trial.configuration
+    path.write_text(
+        path.read_text(encoding="utf-8").replace('min_vector_quantity = "velocity"\n', ""), encoding="utf-8"
+    )
+    legacy = read_po_config(path)
+    assert legacy.criteria.min_vector_quantity is None
+    assert run_po_placement(legacy).counts == {"accepted": 1, "rejected": 1}
 
 
 def test_concurrent_destination_or_failed_write_preserves_existing_files(
