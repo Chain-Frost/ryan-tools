@@ -11,6 +11,8 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Literal, cast
 
+from ..units import Quantity, convert_value
+
 # Exact interface reviewed against PR #5 cf0d2c33 (not an import from its branch).
 HANDOFF_FIELDS = (
     "catchment_id",
@@ -75,14 +77,26 @@ def profile_metrics(
     pairs: Sequence[tuple[float, float]],
     *,
     orientation: Literal["outlet_first", "headwater_first"],
+    distance_unit: str = "m",
+    elevation_unit: str = "m",
 ) -> ProfileMetrics:
-    """Independent trapezoid oracle for Ryan's EAS; chainage starts at zero, in metres."""
+    """Independent trapezoid oracle for Ryan's EAS, with the output in canonical metres.
+
+    Chainage must start at zero and increase in the declared distance unit.
+    Elevations must use one consistent vertical datum. Units describe numerical
+    scale only; they do not establish CRS or vertical datum.
+    """
     if orientation not in ("outlet_first", "headwater_first"):
         msg = "Explicit profile orientation required"
         raise ValueError(msg)
     if len(pairs) < 2 or any(not math.isfinite(v) for p in pairs for v in p):
         msg = "At least two finite profile samples required"
         raise ValueError(msg)
+    if not Quantity(0, distance_unit).matches_unit("m") or not Quantity(0, elevation_unit).matches_unit("m"):
+        pairs = [
+            (convert_value(float(distance), distance_unit, "m"), convert_value(float(elevation), elevation_unit, "m"))
+            for distance, elevation in pairs
+        ]
     if pairs[0][0] != 0 or any(b[0] <= a[0] for a, b in pairwise(pairs)):
         msg = "Chainage must start at zero and strictly increase"
         raise ValueError(msg)
