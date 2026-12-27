@@ -9,11 +9,11 @@ import numpy as np
 import pytest
 import rasterio
 from rasterio.transform import from_origin
+from shapely.geometry import LineString
+
 from ryan_library.functions.delivery_spatial import raster_change_table
 from ryan_library.functions.gdal.profiling import sample_raster_along_line
 from ryan_library.functions.hydrology.road_profile import RoadSag, road_sags
-from shapely.geometry import LineString
-
 from ryan_library.orchestrators.tuflow.longitudinal_review import ProfileCase, publish_longitudinal_review
 
 
