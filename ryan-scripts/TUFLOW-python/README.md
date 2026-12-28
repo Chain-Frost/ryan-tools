@@ -1,5 +1,7 @@
 # TUFLOW Python wrappers
 
+The repository-only [TUFLOW maximum raster pipeline](../../docs/TUFLOW_MAXIMUM_PIPELINE.md) creates cell-wise maxima using Python GDAL 3.12+. It retains RTIO v06/v07 and FG defaults, configurable source groups and output templates. Native project/installed-wheel acceptance is pending.
+
 This folder contains maintained, library-backed wrappers, maintained
 standalone utilities, and older historical scripts. All maintained entry
 points follow the [shared script principles](../README.md#shared-principles-for-maintained-scripts-and-wrappers).

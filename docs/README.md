@@ -39,6 +39,7 @@ rg -n -i "search terms" -g "*.md" -g "!unsorted/**" -g "!run-hy8 (PyPI)/**" -g "
 | [Engineering calculation standard](ENGINEERING_CALCULATION_STANDARD.md) | Calculations, source adapters, event frequency and reporting | Shared engineering evidence and review contract |
 | [Batch dashboard standard](DASHBOARDS.md) | Presenting batch workflow states, optional measures, diagnostics and outcomes | Canonical dashboard contract |
 | [Ryan Scripts guide](../ryan-scripts/README.md) | Choosing and safely running scripts, including the minimal standalone script standard | Canonical script-selection and standalone-script guidance |
+| [Maximum pipeline GDAL support](GDAL_SUPPORT.md) | Runtime, compatibility and georeferencing conventions for the TUFLOW maximum pipeline | Workflow-specific raster/GIS contract |
 | [Maintained wrapper standard](../ryan-scripts/WRAPPER_STANDARD.md) | Creating or changing a maintained library-backed wrapper | Canonical maintained-wrapper contract |
 
 ## Local workflow and implementation guides
@@ -66,6 +67,7 @@ These documents stay near the code they describe so that browsing a target direc
 | TUFLOW runner progress handoff | [Local progress-validation prompt](TUFLOW_RUNNER_PROGRESS_HANDOFF.md) | Grouped TCF display, live model-time observations and Windows/SMB acceptance |
 | TUFLOW project setup | [Project setup guide](../ryan-scripts/TUFLOW-python/model_management/PROJECT_SETUP.md) | Compact project initialization, canonical empty-file generation and validation evidence |
 | Native ASC_to_ASC operations | [Native ASC_to_ASC-style raster operations](ASC_TO_ASC_NATIVE_OPERATIONS.md) | Supported commands, module responsibilities, NoData policies and executable comparison |
+| TUFLOW maximum rasters | [Maximum raster pipeline](TUFLOW_MAXIMUM_PIPELINE.md) | Drop-in defaults, configurable extent groups, GDAL pixel maxima and verification limitations |
 | GDAL wrappers | [GDAL Python wrappers](../ryan-scripts/gdal-python/README.md) | Maintained GDAL workflows, recipes, mutation risks and automation catalogue |
 | Legacy GDAL | [Legacy GDAL batch files](../ryan-scripts/gdal-bat/README.md) | Mapping retained BAT entry points to maintained Python replacements |
 | Examples | [Examples index](../examples/README.md) | Choosing direct library examples instead of wrappers |
@@ -166,7 +168,8 @@ but they are not current architectural policy when they conflict with the canoni
 | [Installed scripts and MCP requirements](work/2026-10-17-installed-scripts-mcp-pip-distribution.md) | PR #130/#137: corrected wrapper copying, provisional packaging and outstanding engineering acceptance |
 | [Original script distribution requirements](audits/2026-10-17-installed-scripts-original-requirements.md) | Preserved original A–F requirements |
 | [QGIS batch drive replacement](work/2026-11-17-qgis-batch-repath.md) | Batch QGS/QGZ layer source repair and qualification evidence |
-| [Installed script inventory](audits/2026-10-19-installed-scripts-inventory.md) | All 180 source paths; 85 selected and 95 excluded; lifecycle sign-off outstanding |
+| [TUFLOW maximum raster PR #119 work record](work/2026-10-15-tuflow-maximum-raster-119.md) | Refactor and remaining deployment and validation gates |
+| [Installed script inventory](audits/2026-10-19-installed-scripts-inventory.md) | All 181 source paths; 85 selected and 96 excluded; lifecycle sign-off outstanding |
 | [Script remediation backlog](audits/2026-10-22-script-remediation-backlog.md) | 47 AB items: open/deferred work plus accepted-closed HY-8 evidence (AB-023); triaged safety, engineering and lifecycle tasks |
 | [CI resource efficiency and Windows acceptance](work/2026-11-08-ci-resource-efficiency.md) | Merged #272 implementation, post-merge validation and coordinated adoption by active stacks |
 | [Fast PR checks and hosted timing](work/2026-10-17-fast-pr-checks-129.md) | Historical PR #129 independent workflow implementation and timing evidence |
