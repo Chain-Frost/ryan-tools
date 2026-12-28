@@ -91,10 +91,13 @@ def load_prepared_bom_patterns(
     family. Keep that boundary for prepared input, including components
     explicitly chosen from a combined archive. No provider downloads.
     """
-    from pyrorb.arr_patterns import read_pattern_file
+    from pyrorb.arr_patterns import PatternSet, read_pattern_file
 
     if point_path.suffix.lower() != ".json" or (areal_path is not None and areal_path.suffix.lower() != ".json"):
         msg = "Prepared TP screening requires explicit JSON references for both supplied families"
+        raise ValueError(msg)
+    if not hasattr(PatternSet, "prepared"):
+        msg = "Prepared ARR references require PyRORB 26.12.28.2 or newer. Run python -m pip install --upgrade pyrorb"
         raise ValueError(msg)
     point = read_pattern_file(point_path, kind="point")
     areal = read_pattern_file(areal_path, kind="areal") if areal_path is not None else None

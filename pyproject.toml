@@ -57,7 +57,7 @@ dependencies = [
   "pytuflow>=1.2",
   "run-hy8>=2026.12.27.3",
   "ryan-culverts>=26.12.21.4",
-  "pyrorb>=26.12.28.2",
+  "pyrorb",
 ]
 description = "Collection of TUFLOW and data processing functions."
 license = "SUL-1.0"
