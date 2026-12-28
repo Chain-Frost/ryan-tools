@@ -10,12 +10,18 @@ from ryan_library.functions.path_stuff import (
 )
 
 
+def _outside_path() -> Path:
+    cwd = Path.cwd()
+    if cwd.drive:
+        drive = "D:" if cwd.drive.upper() == "C:" else "C:"
+        return Path(f"{drive}/non_existent_folder/file.txt")
+    return cwd.parent / "other_folder" / "file.txt"
+
+
 def test_is_relative_to_current_directory():
     cwd = Path.cwd()
     assert is_relative_to_current_directory(cwd / "subfolder" / "file.txt") is True
-    # On Windows, a completely different drive isn't relative
-    # If cwd is E:, C: is not relative
-    assert is_relative_to_current_directory(Path("C:/different_drive")) is False
+    assert is_relative_to_current_directory(_outside_path()) is False
 
 
 def test_convert_network_path_to_drive_letter():
@@ -36,9 +42,9 @@ def test_convert_to_relative_path_success():
 
 def test_convert_to_relative_path_absolute_fallback():
     # Different drive or root so it cannot be relative
-    diff_path = Path("C:/non_existent_folder/file.txt")
+    diff_path = _outside_path()
     res = convert_to_relative_path(diff_path)
-    assert res == diff_path.resolve()
+    assert res == diff_path.absolute()
 
 
 @patch("ryan_library.functions.path_stuff.is_relative_to_current_directory")

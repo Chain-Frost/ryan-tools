@@ -2,59 +2,44 @@
 
 ## Convert selected QGIS FLT layers to COG TIFF
 
-[`qgis_convert_selected_flt_to_tif.py`](qgis_convert_selected_flt_to_tif.py) is a
-standalone, application-specific script, not a command-line GDAL wrapper.
-Use QGIS Desktop 3.34 or later with its GDAL 3.8+ Python bindings and COG driver.
-It does not require the ryan-tools wheel. Only selected local single-band
-Esri FLT rasters using the GDAL provider are supported.
+Use the [selected-layer converter](https://github.com/Chain-Frost/qgis-resources/blob/ed16518527c51250604bdbcdab2762f650f8aac9/scripts/qgis_convert_selected_flt_to_tif.py)
+in the QGIS Python console. Initialise the resource checkout with
+`git submodule update --init qgis-resources` from the repository root.
+This utility ships in QGIS Resources and is excluded from the Ryan Tools wheel.
 
-1. Open the QGIS Python Console and its script editor. Open the script and
-   select one or more FLT raster layers in the Layers panel.
-2. Run with the shipped `DRY_RUN = True` to preview the selected operations.
-   Set `DRY_RUN = False` and run again to create or reuse a TIFF and relink the
-   same layer in the current project. Non-FLT layers are skipped.
-3. Confirm the displayed results and save the QGIS project yourself; the tool
-   never saves the project or removes the FLT. Failed layers remain unchanged
-   where rollback succeeds, and processing continues for the remaining selection.
+Preview the selection first. Check source CRS, destination conflicts and
+renderer settings before enabling conversion. The selected-layer tool preserves
+the source FLT and PRJ and leaves project saving to the operator. The active
+and loaded variants can change source projection metadata to EPSG:28350.
+[Native acceptance](https://github.com/Chain-Frost/qgis-resources/issues/10)
+remains open for Windows and network shares.
 
-Each new file is a same-stem `.tif` beside the FLT, created with the GDAL COG
-driver, LZW compression, internal CRS and internal overviews for images larger
-than 512 pixels in either dimension. `FALLBACK_CRS = None` refuses untagged FLTs;
-set an appropriate CRS explicitly (for example `"EPSG:28350"`) only after
-verifying the coordinates. This is metadata assignment, not reprojection.
-Existing FLT CRS and valid QGIS per-layer CRS overrides are preserved.
+## FLT/TIFF migration audit
 
-Before publication or reuse, the script compares dimensions, affine grid, band
-type, NoData, scale/offset, native base-resolution pixels and validity masks
-in bounded windows. It checks COG layout, compression, CRS and overview
-presence (not the individual overview pixels). External raster or georeferencing
-sidecars are refused. QGIS can generate a statistics-only `.tif.aux.xml` while
-opening a TIFF; a narrowly validated statistics cache is permitted because the
-raster and georeferencing are self-contained. No such cache is removed.
-Existing TIFFs are never overwritten. Missing FLTs normally fail; deliberately
-set `ALLOW_UNVERIFIED_EXISTING_TIFF = True` to relink to a structurally valid
-same-stem COG when the FLT is unavailable. Its grid and pixel equality cannot
-be established; inspect it before saving the project.
+`check_flt_tif.py` scans selected roots recursively for missing, ambiguous,
+unusable or stale TIFF counterparts. An FLT requires a same-stem `.hdr`; its
+optional filename-qualified `.flt.aux.xml` is included in freshness checks.
+Standalone `.prj` files do not count. This is a filename and modification-time
+screen, not verification of raster values, CRS, georeferencing, masks or NoData.
 
-New TIFFs are rendered in an owned directory beside the destination and
-published with no-replace semantics. Linked raster paths, Windows reparse
-points, same-file aliases, case conflicts and unexpected existing sidecars are
-refused. On non-Windows systems the destination filesystem must support hard
-links for atomic no-clobber publication. Avoid running while another process
-is updating the rasters. A successfully published TIFF remains available if
-relinking fails; QGIS live and serialized datasource paths are checked, and
-the original source, renderer and CRS are restored on a verified rollback.
-The script reports a rollback failure explicitly; do not save in that case.
+```powershell
+python check_flt_tif.py -i "Q:\\Results" --preview --no-pause
+python check_flt_tif.py -i "Q:\\Results" --output migration-audit.txt --no-pause
+python check_flt_tif.py -i "Q:\\Results" --output migration-audit.txt --overwrite --no-pause
+```
 
-`SHOW_PROGRESS = True` displays a progress dialog and console progress while
-GDAL converts. This interactive tool is repository-only, not an installed or
-MCP workflow. Native Linux QGIS/GDAL acceptance is covered by focused tests;
-Windows mapped-drive/UNC and full desktop GUI acceptance remain separate.
-
-See the [implementation and acceptance record](../../docs/work/2026-12-01-qgis-flt-to-cog.md).
-For folder-wide batch conversions without QGIS selection, use the CLI recipe
-below; the separate FLT/TIFF presence and recency audit follow-up is
-[issue #367](https://github.com/Chain-Frost/ryan-tools/issues/367).
+Relative report paths use the first input root, including when several roots
+are selected. `--write`/`--no-write` (or `--preview`) and
+`--overwrite`/`--no-overwrite` override editable defaults in either direction.
+Preview creates neither report nor log; write runs create only the report.
+Existing reports are protected unless overwrite is explicitly selected. Report
+publication uses owned sibling staging, refuses linked/raster/hard-linked
+outputs, and rechecks the destination before publication. Windows overwrites
+require a local fixed drive because network filesystems can underreport hard
+links. Use a fresh report name on a UNC or mapped drive. Keep the destination
+directory under your control during publication. Unsupported hard-link
+publication on POSIX fails closed. Findings alone do not cause a nonzero exit;
+configuration, scan or publication failures do.
 
 ## Safe GeoTIFF recompression
 
@@ -100,7 +85,7 @@ Use `--strategy translate` to force the conservative generic path, or
 `--strategy stream` to require the narrow Float32 contract and fail every file
 outside it. Existing compressed files are skipped.
 
-The command-line wrappers are editable user-facing scripts around reusable functionality
+These scripts are editable user-facing wrappers around reusable functionality
 installed with `ryan-tools`. They do not modify `sys.path` and therefore expect
 the current `ryan-tools` wheel (or editable package) to be installed.
 
@@ -129,6 +114,11 @@ NoData removal and GeoPackage vacuuming.
 
 Stage-storage volumes are reported in cubic metres. The input DEM must have CRS metadata for a projected,
 metre-based coordinate system; geographic and non-metre projected CRSs are rejected.
+Elevation bounds and volumes require metre elevations stored with scale 1 and offset 0. An untagged elevation band
+is assumed to contain metres. Convert other units and decode packed elevations before running the calculation.
+Bounds and volumes exclude non-finite values, masked cells and the effective NoData value. An explicit
+NoData override replaces only the numeric sentinel. Independent raster masks still apply. Both routines
+raise `ValueError` for a DEM with no valid cells. Valid terrain entirely above a stage gives zero volume.
 
 ## AI and automation discovery
 
@@ -228,6 +218,18 @@ python gdal_flood_extent.py "D:\Imagery" --patterns "*.ecw" --recursive --input-
 python gdal_flood_extent.py "D:\Results" --patterns "*.tif" --recursive --cutoff 0.1 --sieve-pixels 8 --connectedness 8 --keep-intermediate-masks
 ```
 
+The flood extent workflow writes a `*_FE_*m.settings.json` receipt beside each completed pair. Reuse requires
+matching source name, cutoff, band, sieve and connectivity settings, raw mask request, raster profile and vector
+format. Source and product checks use file sizes and modification times, including source `.msk`, `.aux.xml`,
+`.hdr`, `.prj`, `.tfw` and `.wld` companions. A changed source or missing product in a recognised set triggers
+regeneration. Use a fresh folder for sources with external dependencies such as VRTs or changes that preserve
+both size and timestamp.
+
+Use separate working folders for different settings. Changed settings, edited products and older outputs
+without a matching receipt require a fresh folder or explicit `--overwrite`. Back up prior products before
+overwriting. A failed rebuild may leave partial outputs without a valid receipt. An old raw mask or vector
+of another format left in the directory is outside the new result. Avoid concurrent runs on the same files.
+
 ### Mosaics
 
 ```powershell
@@ -249,6 +251,28 @@ overviews. Review representative filenames and the one-based field-removal rule 
 ```powershell
 python build_VRT.py "D:\Model\Results" --remove-field 2 --suffixes d_HR_Max h_HR_Max V_Max DEM_Z_HR
 ```
+
+Check each group's source grid before processing. The grouped workflow expects north-up tiles in one CRS with
+matching cell dimensions. Tile origins may differ by whole pixels along each axis. A half-cell shift can duplicate
+an edge value during mosaicking. The grid check runs before any group is published. If all tiles lack a CRS, verify
+their common local coordinate system independently.
+
+When grids differ, select a target CRS, cell size, origin, extent, NoData rule and resampling method explicitly.
+Warp to new files on that grid, inspect seams and coverage, then group the new files. The wrapper's
+`--resampling` setting controls overviews only.
+
+### File geodatabase delivery
+
+Use a fresh destination for each delivery. For example, run
+
+```powershell
+python convert_gdb_to_gpkg.py -i "D:\GIS\source.gdb" -o "D:\GIS\review-02" -f gpkg --single-database --no-pause
+```
+
+An existing output stays untouched. Review `skipped_outputs` in the export summary even if the command succeeds.
+A skip leaves the file unchecked. An unrelated or corrupt database can occupy the intended path. Reconcile each
+source layer against the intended output, including feature IDs, counts, geometry, CRS, attributes and NULLs.
+Check database integrity separately. If any check fails, export to a new directory and repeat the comparison.
 
 ### Metadata, footprints, and point clouds
 

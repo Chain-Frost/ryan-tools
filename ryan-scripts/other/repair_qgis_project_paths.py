@@ -3,7 +3,8 @@ r"""Create a new repaired QGS/QGZ project copy without altering its original.
 This script remaps references inside QGS/QGZ projects without moving or reading
 the referenced raster/vector data. It requires an explicit input project and
 writes a separate `<project>_repaired.qgs/.qgz` file by default, beside the
-original. Existing project and companion QGD files are never overwritten.
+original. QGS copies include matching .qgd and _attachments.zip companions
+under the new project stem. Existing projects and companions are protected.
 Use --no-write to preview without writing. Relative references are rebased
 against the output project's folder. No QGIS installation is required.
 
@@ -20,7 +21,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-07.2"
+WRAPPER_VERSION = "2026-12-21.1"
 
 # All paths may be absolute or relative to DEFAULT_WORKING_DIR. Use raw Windows
 # strings such as Path(r"Q:\Project\GIS") or Path(r"\\server\share\GIS").

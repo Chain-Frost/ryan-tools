@@ -1,0 +1,35 @@
+name: Verify released migration wheels
+description: Download the five approved PyPI wheels and check the generated import forwarders.
+inputs:
+  profile:
+    description: Optionally install the minimum dependencies for focused consumer tests.
+    default: build
+runs:
+  using: composite
+  steps:
+    - name: Download approved distributions and check compatibility
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/siblings"
+        python -m pip --isolated download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes --dest "$RUNNER_TEMP/siblings" -r repo-scripts/migration/released-wheels.txt
+        for owner in core spatial hydrology crossings tuflow; do
+          python -m zipfile -e "$RUNNER_TEMP"/siblings/ryan_"$owner"-*.whl "$RUNNER_TEMP/owners/$owner/src"
+        done
+        python repo-scripts/migration/generate_compatibility.py --check --sources-root "$RUNNER_TEMP/owners"
+        python -m pip install --dry-run --ignore-installed --no-deps --no-index --find-links "$RUNNER_TEMP/siblings" -r repo-scripts/migration/smoke-siblings.txt
+
+    - name: Install focused test dependencies
+      if: inputs.profile != 'build'
+      shell: bash
+      env:
+        PROFILE: ${{ inputs.profile }}
+      run: |
+        set -euo pipefail
+        wheels=("$RUNNER_TEMP"/siblings/ryan_core-*.whl)
+        case "$PROFILE" in
+          core) ;;
+          tuflow) wheels+=("$RUNNER_TEMP"/siblings/ryan_tuflow-*.whl) ;;
+          *) exit 1 ;;
+        esac
+        python -m pip install --only-binary=:all: "${wheels[@]}"

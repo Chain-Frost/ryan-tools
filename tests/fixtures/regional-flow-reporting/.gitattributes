@@ -1,0 +1,9 @@
+# Keep manifest-bound example bytes unchanged on checkout, including Windows.
+run/** -text
+comparison/** -text
+example/** -text
+synthetic_inputs.csv -text
+synthetic_rffe_review.csv -text
+
+# CSV producer uses CRLF; do not flag its CR as trailing whitespace.
+*.csv whitespace=cr-at-eol

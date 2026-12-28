@@ -4,7 +4,9 @@ content blocks, JavaScript actions, protected-cover pages, and protected form
 fields used by the digital editions.
 
 Inputs can be files or folders. Folders expand to PDFs in that folder unless
---recursive is supplied.
+--recursive is supplied. All output destinations must be distinct new files
+in real directories. Each PDF is staged before publication. If a later PDF
+fails, earlier completed files are kept. Keep _ocg_output.py beside this script.
 
 Usage:
   python ocg_clean_file_alternative.py
@@ -21,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, cast
 
+from _ocg_output import preflight_outputs, publish_pdf
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, ContentStream, NameObject
 
@@ -630,13 +633,11 @@ def clean_pdf_file(
 ) -> CleanSummary:
     source_path = Path(src)
     destination_path = Path(dst) if dst is not None else default_output_path(source_path)
-    if not source_path.exists():
-        msg = f"Input file does not exist: {source_path}"
-        raise FileNotFoundError(msg)
-    if source_path.resolve() == destination_path.resolve():
-        msg = f"Refusing to overwrite input PDF: {source_path}"
-        raise ValueError(msg)
+    preflight_outputs([(source_path, destination_path)])
+    return _clean_pdf_file(source_path, destination_path, password=password, show_progress=show_progress)
 
+
+def _clean_pdf_file(source_path: Path, destination_path: Path, *, password: str, show_progress: bool) -> CleanSummary:
     reader = PdfReader(str(source_path))
     writer = PdfWriter()
     summary = CleanSummary(source=source_path, destination=destination_path)
@@ -732,9 +733,7 @@ def clean_pdf_file(
     summary.protected_info_acroform_fields_removed = _remove_protected_info_acroform_fields(writer)
     summary.doc_level_ocproperties_removed = _remove_doc_ocproperties(writer)
 
-    destination_path.parent.mkdir(parents=True, exist_ok=True)
-    with destination_path.open("wb") as handle:
-        writer.write(handle)
+    publish_pdf(writer, destination_path, create_parents=True)
 
     return summary
 
@@ -789,11 +788,15 @@ def clean_pdfs(
         msg = "For multiple inputs, output must be a folder. Use output_dir for clarity."
         raise ValueError(msg)
 
-    summaries: list[CleanSummary] = []
-    for src in input_paths:
-        dst = resolve_output_path(src=src, output=output_path, output_dir=output_dir_path, input_count=len(input_paths))
-        summaries.append(clean_pdf_file(src=src, dst=dst, password=password, show_progress=show_progress))
-    return summaries
+    plan = [
+        (
+            src,
+            resolve_output_path(src=src, output=output_path, output_dir=output_dir_path, input_count=len(input_paths)),
+        )
+        for src in input_paths
+    ]
+    preflight_outputs(plan)
+    return [_clean_pdf_file(src, dst, password=password, show_progress=show_progress) for src, dst in plan]
 
 
 def parse_args() -> argparse.Namespace:

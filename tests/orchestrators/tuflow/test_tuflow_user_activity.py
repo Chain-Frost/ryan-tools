@@ -5,12 +5,12 @@ from os import utime
 from pathlib import Path
 from unittest.mock import patch
 
+from ryan_library.functions.tuflow import activity_logs, activity_report
 from ryan_library.functions.tuflow.codemeter import CodeMeterAllocation, CodeMeterSnapshot
 from ryan_library.orchestrators.tuflow.tuflow_user_activity import (
     SimulationReportRow,
     TlfInspection,
     TuflowActivityReport,
-    _deduplicate_starts,  # pyright: ignore[reportPrivateUsage]
     build_activity_report,
     inspect_tlf,
     parse_activity_line,
@@ -97,7 +97,24 @@ def test_repeated_simulations_of_same_model_are_not_deduplicated() -> None:
     )
     assert first is not None
     assert second is not None
-    assert len(_deduplicate_starts([("USER", first), ("USER", second), ("USER", first)])) == 2
+    copy = parse_activity_line(
+        '2026-Oct-20 09:00 Don: 0001 LOC 1/2 HOST Build: test Started: Model_A x.tcf "Q:\\\\A.tlf"',
+        source=Path("copy.log"),
+    )
+    assert copy is not None
+    assert activity_logs.deduplicate_starts([("USER", first), ("USER", second), ("user", copy)]) == [
+        ("USER", second),
+        ("USER", first),
+    ]
+
+
+def test_activity_imports_keep_one_implementation() -> None:
+    assert parse_activity_line is activity_logs.parse_activity_line
+    assert read_user_activity is activity_logs.read_user_activity
+    assert inspect_tlf is activity_logs.inspect_tlf
+    assert read_simulation_progress is activity_logs.read_simulation_progress
+    assert render_activity_report is activity_report.render_activity_report
+    assert TuflowActivityReport is activity_report.TuflowActivityReport
 
 
 def test_compact_report_keeps_two_starts_before_oldest_active_model(tmp_path: Path) -> None:

@@ -613,7 +613,7 @@ push or merge changes. Documentation and whitespace checks pass.
 ## Temporary branch-only example input bundle (2026-10-22)
 
 At the user's explicit request, packaged a self-contained reproduction set in
-[`tests/fixtures/tuflow_example_repro`](../../tests/fixtures/tuflow_example_repro/README.md),
+[`tests/fixtures/tuflow_example_repro`](https://github.com/Chain-Frost/ryan-tools/blob/bcc8e5c2fee78c706e2b89feb051cded5cf8d2c2/tests/fixtures/tuflow_example_repro/README.md),
 outside the independently maintained test-data submodule. It includes only the user-supplied
 TUFLOW example dataset, with no confidential project inputs. Archive: **1,464 files, 19.2 MiB
 uncompressed / 14.4 MiB compressed**. The archive preserves original source bytes for run controls,
@@ -1273,7 +1273,7 @@ consumer boundary; equal eager/deferred example sets do not establish that this
 feature-level selection exists. Do not silently clear this concern during final review.
 
 Owner action: use the versioned
-[private-model handoff](../../tests/fixtures/tuflow_example_repro/README.md#private-native-model-handoff)
+[private-model handoff](https://github.com/Chain-Frost/ryan-tools/blob/bcc8e5c2fee78c706e2b89feb051cded5cf8d2c2/tests/fixtures/tuflow_example_repro/README.md#private-native-model-handoff)
 with the unchanged 42-run model on its accessible network, retain exact heads and
 anonymous summaries, and report any unsupported/missing/extra references. The 440-run
 Higginsville model has since passed as recorded above. External data is not requested

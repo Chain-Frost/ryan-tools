@@ -2,7 +2,12 @@
 
 import pytest
 
-from ryan_library.functions.rock_protection import multi_pipe_outlet_rock_class, multi_pipe_outlet_rock_protection
+from ryan_library.functions.hydrology.units import Quantity
+from ryan_library.functions.rock_protection import (
+    multi_pipe_outlet_rock_class,
+    multi_pipe_outlet_rock_protection,
+    review_multi_pipe_outlet,
+)
 
 
 @pytest.mark.parametrize(
@@ -51,3 +56,35 @@ def test_corrected_1_2_m_high_velocity_band_is_available() -> None:
 def test_unavailable_or_non_finite_inputs_raise(diameter_m: float, velocity_m_per_s: float) -> None:
     with pytest.raises(ValueError):
         multi_pipe_outlet_rock_class(diameter_m, velocity_m_per_s)
+
+
+def test_outlet_evidence() -> None:
+    selected = review_multi_pipe_outlet(1.2, 4.9, pipe_count=2)
+    assert selected.result == multi_pipe_outlet_rock_protection(1.2, 4.9)
+    assert selected.pipe_count == 2
+    assert selected.source_note is not None
+    assert selected.velocity_lower_exclusive_m_per_s == 4.5
+    assert selected.velocity_upper_inclusive_m_per_s == 4.9
+    assert "Figure 3.17" in selected.source
+    with pytest.raises(ValueError, match="at least two"):
+        review_multi_pipe_outlet(1.2, 4.9, pipe_count=1)
+
+
+def test_declared_units_preserve_band_and_provenance() -> None:
+    diameter = Quantity(900, "mm")
+    velocity = Quantity(10.44, "km/h")
+    selected = review_multi_pipe_outlet(diameter, velocity, pipe_count=2)
+    canonical = review_multi_pipe_outlet(0.9, 2.9, pipe_count=2)
+    assert selected.result == canonical.result
+    assert selected.culvert_diameter_m == canonical.culvert_diameter_m
+    assert selected.outlet_velocity_m_per_s == canonical.outlet_velocity_m_per_s
+    assert selected.supplied_diameter is diameter
+    assert selected.supplied_velocity is velocity
+    assert selected.result.nominal_d50_mm == 200
+
+
+def test_incompatible_declared_outlet_units() -> None:
+    with pytest.raises(ValueError, match="Incompatible units"):
+        review_multi_pipe_outlet(Quantity(0.9, "m²"), 2.9, pipe_count=2)
+    with pytest.raises(ValueError, match="Incompatible units"):
+        review_multi_pipe_outlet(0.9, Quantity(2.9, "m³/s"), pipe_count=2)

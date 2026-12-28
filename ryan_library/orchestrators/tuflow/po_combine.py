@@ -9,12 +9,14 @@ The combined results can be exported to Excel or Parquet formats.
 __lazy_modules__: list[str] = ["pandas"]
 
 from collections.abc import Collection
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
-from ryan_library.functions.live_dashboard import LiveWorkflowDashboard
 from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
 
+from ...functions.live_dashboard import LiveWorkflowDashboard
+from ...functions.tuflow.tuflow_common import CombinationRun
 from ._combination_workflow import (
     combine_and_export_results as _combine_and_export_results,
 )
@@ -31,9 +33,11 @@ def export_results(
     results: ProcessorCollection,
     export_mode: Literal["excel", "parquet", "both"] = "excel",
     dashboard: LiveWorkflowDashboard | None = None,
+    run_details: CombinationRun | None = None,
+    output_dir: Path | None = None,
 ) -> bool:
     """Export the PO results through the established public entry point."""
-    if dashboard is not None:
+    if dashboard is not None or run_details is not None or output_dir is not None:
         return _combine_and_export_results(
             results=results,
             export_mode=export_mode,
@@ -42,6 +46,8 @@ def export_results(
             export_metadata={"Workflow": "PO combine"},
             combine_callable=lambda collection: collection.po_combine(),
             dashboard=dashboard,
+            run_details=run_details,
+            output_dir=output_dir,
             row_metric_label="PO result rows",
         )
     return _combine_and_export_results(
@@ -54,7 +60,7 @@ def export_results(
     )
 
 
-def main_processing(
+def combine_po_results(
     paths_to_process: list[Path],
     include_data_types: list[str] | None = None,
     console_log_level: str | None = None,
@@ -66,15 +72,20 @@ def main_processing(
     live_max_rows: int = 10,
     log_file: str | None = None,
     file_log_level: str = "INFO",
+    run_details: CombinationRun | None = None,
+    output_dir: Path | None = None,
 ) -> bool:
     """Combine and export PO results, preserving the public path."""
+
     return execute_combination_workflow(
         paths_to_process=paths_to_process,
         include_data_types=include_data_types,
         default_data_types=DEFAULT_DATA_TYPES,
         accepted_data_types=ACCEPTED_DATA_TYPES,
         context_name="PO combination",
-        export_results=export_results,
+        export_results=export_results
+        if output_dir is None and run_details is None
+        else partial(export_results, output_dir=output_dir, run_details=run_details),
         console_log_level=console_log_level,
         locations_to_include=locations_to_include,
         export_mode=export_mode,
@@ -83,4 +94,9 @@ def main_processing(
         live_max_rows=live_max_rows,
         log_file=log_file,
         file_log_level=file_log_level,
+        run_details=run_details,
     )
+
+
+# Preserve the established library entry point for existing callers.
+main_processing = combine_po_results

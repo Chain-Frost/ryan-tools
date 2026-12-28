@@ -1,0 +1,49 @@
+{
+  "status": "reference_only",
+  "reviewed_on": "2026-12-03",
+  "retrieved_on": null,
+  "attribution": "Numerical data: © Commonwealth of Australia 2016, Bureau of Meteorology. CC BY 4.0 subject to BoM conditions and notices; https://www.bom.gov.au/copyright",
+  "derivation": "Small selection manually transcribed from indexed public BoM2016 display tables, not native exports. DMS request converted to decimal degrees, rounded to eight decimal places; sampled grid cell taken from provider display. Original capture bytes and datum not available. Display precision preserved as text. Each page has its own issue date; no shared acquisition asserted.",
+  "method": "https://www.bom.gov.au/water/designRainfalls/revised-ifd/?content=help",
+  "tables": [
+    {
+      "name": "Perth north IFD",
+      "source_url": "https://www.bom.gov.au/water/designRainfalls/revised-ifd/?coordinate_type=dms&design=ifds&latdeg=-31&latmin=57&londeg=115&lonmin=51&lonsec=46&nsdunit%5B%5D=m&sdday=true&sdhr=true&sdmin=true&user_label=Perth+EY+rainfall+data&values=depths&year=2016",
+      "issued": "31 October 2026",
+      "request_dms": "31°57′00″S 115°51′46″E",
+      "request": ["-31.95", "115.86277778"],
+      "node": ["-31.9375", "115.8625"],
+      "probabilities": ["50%", "20%", "1%"],
+      "durations_min": [30, 60, 120, 1440],
+      "depth_mm": [["14.5", "18.9", "33.5"], ["18.7", "24.3", "43.4"], ["23.8", "30.9", "57.0"], ["56.5", "73.5", "139"]],
+      "intensity_mm_h": [["28.9", "37.8", "67.0"], ["18.7", "24.3", "43.4"], ["11.9", "15.4", "28.5"], ["2.35", "3.06", "5.79"]],
+      "coefficients_1_percent": ["1.4868847", "0.67630547", "0.19539514", "-0.14925554", "0.036017872", "-0.0037418664", "0.00014176236"]
+    },
+    {
+      "name": "Perth south IFD",
+      "source_url": "https://www.bom.gov.au/water/designRainfalls/revised-ifd/?coordinate_type=dms&design=ifds&latdeg=-31&latmin=57&latsec=2&londeg=115&lonmin=51&lonsec=46&nsd%5B%5D=&nsdunit%5B%5D=m&sdday=true&sdhr=true&sdmin=true&user_label=Perth+EY+rainfall+data&values=depths&year=2016",
+      "issued": "24 November 2026",
+      "request_dms": "31°57′02″S 115°51′46″E",
+      "request": ["-31.95055556", "115.86277778"],
+      "node": ["-31.9625", "115.8625"],
+      "probabilities": ["50%", "20%", "1%"],
+      "durations_min": [30, 60, 120, 1440],
+      "depth_mm": [["14.5", "18.9", "33.4"], ["18.7", "24.2", "43.4"], ["23.8", "30.8", "56.9"], ["56.0", "72.9", "138"]],
+      "intensity_mm_h": [["28.9", "37.8", "66.8"], ["18.7", "24.2", "43.4"], ["11.9", "15.4", "28.4"], ["2.33", "3.04", "5.75"]],
+      "coefficients_1_percent": ["1.4856623", "0.68046683", "0.18999098", "-0.14688212", "0.035544377", "-0.0036980787", "0.00014021956"]
+    },
+    {
+      "name": "Perth south EY",
+      "source_url": "https://www.bom.gov.au/water/designRainfalls/revised-ifd/?coordinate_type=dms&design=very_frequent&latdeg=-31&latmin=57&latsec=2&londeg=115&lonmin=51&lonsec=46&nsd%5B%5D=&nsdunit%5B%5D=m&sdday=true&user_label=Perth+EY+rainfall+data&values=depths&year=2016",
+      "issued": "20 November 2026",
+      "request_dms": "31°57′02″S 115°51′46″E",
+      "request": ["-31.95055556", "115.86277778"],
+      "node": ["-31.9625", "115.8625"],
+      "probabilities": ["1EY", "0.5EY", "0.2EY"],
+      "durations_min": [1440, 4320, 10080],
+      "depth_mm": [["51.0", "62.1", "74.4"], ["72.7", "88.6", "104"], ["100.0", "121", "141"]],
+      "intensity_mm_h": [["2.13", "2.59", "3.10"], ["1.01", "1.23", "1.44"], ["0.595", "0.722", "0.837"]],
+      "coefficients_1_percent": []
+    }
+  ]
+}
