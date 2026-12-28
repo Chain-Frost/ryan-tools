@@ -2,6 +2,7 @@ import os as os
 from collections.abc import Sequence as Sequence
 from dataclasses import dataclass as dataclass
 from pathlib import Path as Path
+from typing import Any as Any
 from typing import Literal as Literal
 
 import numpy as _np  # noqa: ICN001 - private binding for explicit re-export

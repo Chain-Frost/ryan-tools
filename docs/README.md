@@ -165,7 +165,8 @@ but they are not current architectural policy when they conflict with the canoni
 | [Logical TUFLOW check GeoPackage comparison #309](work/2026-11-29-logical-tuflow-check-geopackage-309.md) | Report-only logical equivalence checks, strict run-prefix mapping and deletion/recovery boundary |
 | [Installed scripts and MCP requirements](work/2026-10-17-installed-scripts-mcp-pip-distribution.md) | PR #130/#137: corrected wrapper copying, provisional packaging and outstanding engineering acceptance |
 | [Original script distribution requirements](audits/2026-10-17-installed-scripts-original-requirements.md) | Preserved original A–F requirements |
-| [Installed script inventory](audits/2026-10-19-installed-scripts-inventory.md) | All 179 source paths; 85 selected and 94 excluded; lifecycle sign-off outstanding |
+| [QGIS batch drive replacement](work/2026-11-17-qgis-batch-repath.md) | Batch QGS/QGZ layer source repair and qualification evidence |
+| [Installed script inventory](audits/2026-10-19-installed-scripts-inventory.md) | All 180 source paths; 85 selected and 95 excluded; lifecycle sign-off outstanding |
 | [Script remediation backlog](audits/2026-10-22-script-remediation-backlog.md) | 47 AB items: open/deferred work plus accepted-closed HY-8 evidence (AB-023); triaged safety, engineering and lifecycle tasks |
 | [CI resource efficiency and Windows acceptance](work/2026-11-08-ci-resource-efficiency.md) | Merged #272 implementation, post-merge validation and coordinated adoption by active stacks |
 | [Fast PR checks and hosted timing](work/2026-10-17-fast-pr-checks-129.md) | Historical PR #129 independent workflow implementation and timing evidence |
