@@ -1,5 +1,17 @@
 # WP04 — TUFLOW processor input health, lifecycle and culvert selection
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — scoped processor validity/lifecycle.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#284 and the corrective child are incorporated into #251, which merged at `23fca34f`. [Main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed and #219/#223/#220 are closed completed. Preserve documented synthetic TP and optional dependency boundaries. Broader format/precision work remains separate.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 **Status:** Windows native acceptance exposes three remaining parent defects; fixes pass locally on the scoped follow-up branch. Fresh child CI/review and parent integration remain required.
 **Updated:** 2026-11-09. **Next review:** 2026-11-15.
 **Allocation:** [#240](https://github.com/Chain-Frost/ryan-tools/issues/240).

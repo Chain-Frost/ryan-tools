@@ -39,12 +39,11 @@ Examples::
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TypeVar
 
 from ryan_library.classes.culvert.project import CulvertProject
 from ryan_library.classes.floodway.models import FloodwayFormation
 
-WRAPPER_VERSION = "2026-11-07.2"
+WRAPPER_VERSION = "2026-12-22.1"
 
 WORKING_DIR: Path = Path(__file__).absolute().parent
 DEFAULT_PROJECT_FILE = Path("culvert_project.json")
@@ -56,7 +55,7 @@ LOG_FILE = "floodway.log"
 FILE_LOG_LEVEL = "INFO"
 
 import argparse
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 
 from loguru import logger
 
@@ -70,7 +69,12 @@ from ryan_library.functions.floodway import (
     load_floodway_formation,
 )
 from ryan_library.functions.loguru_helpers import normalize_log_level, setup_logger
-from ryan_library.functions.wrapper_utils import change_working_directory, pause_console, print_wrapper_banner
+from ryan_library.functions.wrapper_utils import (
+    change_working_directory,
+    pause_console,
+    print_wrapper_banner,
+    select_named,
+)
 from ryan_library.orchestrators.floodway import (
     assess_floodway_crossing,
     assess_floodway_discharge_sweep,
@@ -78,24 +82,6 @@ from ryan_library.orchestrators.floodway import (
     render_floodway_envelope_markdown,
     render_floodway_scenario_markdown,
 )
-
-_SELECT_NAMED_T = TypeVar("_SELECT_NAMED_T")
-
-
-def _select_named(
-    items: Sequence[_SELECT_NAMED_T], name: str | None, *, get_name: Callable[[_SELECT_NAMED_T], str]
-) -> _SELECT_NAMED_T:
-    if not items:
-        msg = "No selectable items are available."
-        raise ValueError(msg)
-    if name is None:
-        return items[0]
-    for item in items:
-        if get_name(item) == name:
-            return item
-    available = ", ".join(get_name(item) for item in items)
-    msg = f"Unknown name {name!r}. Available: {available}"
-    raise ValueError(msg)
 
 
 def _resolve_path(base: Path, configured: Path) -> Path:
@@ -159,7 +145,7 @@ def main(
         try:
             project: CulvertProject = load_project(project_path)
             formation: FloodwayFormation = load_floodway_formation(formation_path)
-            crossing: CrossingDefinition = _select_named(
+            crossing: CrossingDefinition = select_named(
                 items=project.crossings,
                 name=crossing_name,
                 get_name=lambda item: item.name,
@@ -172,7 +158,7 @@ def main(
                 scenarios: tuple[Scenario, ...] = project.scenarios
             else:
                 scenarios = (
-                    _select_named(
+                    select_named(
                         items=project.scenarios,
                         name=scenario_name,
                         get_name=lambda item: item.name,
@@ -191,7 +177,7 @@ def main(
                 sweep_base: Scenario = (
                     max(scenarios, key=lambda item: item.discharge)
                     if sweep_scenario_name is None
-                    else _select_named(
+                    else select_named(
                         items=project.scenarios,
                         name=sweep_scenario_name,
                         get_name=lambda item: item.name,

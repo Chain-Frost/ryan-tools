@@ -13,11 +13,315 @@ The `gis_processing/apply_qgis_styles_to_results.py` wrapper leaves `1d_ccA`
 layers, including those inside `Results1D.gpkg`, to the built-in styling in
 the TUFLOW QGIS plugin. It does not style these layers by default.
 
+## Choosing a storm or raster statistic
+
+The POMM and culvert peak scripts, sampled PO and RORB closures, interval
+annualisation, RORB peaks and both temporal-pattern raster scripts accept the
+same three independent settings. The script name chooses a preset. Use all three
+settings to make a comparison independent of that preset.
+
+| Editable setting | CLI | Choices |
+| --- | --- | --- |
+| `STATISTIC` | `--statistic` | `mean`, `median`, `median_lower`, `median_upper` |
+| `REPRESENTATIVE` | `--representative` | `none`, `nearest_lower`, `nearest_upper`, `at_or_below`, `at_or_above`, `lower_middle`, `upper_middle` |
+| `CRITICAL_RANKING` | `--critical-ranking` | `statistic`, `representative` |
+
+Edit the top of the copied script with enums or the equivalent quoted strings.
+A CLI argument overrides the corresponding setting. Python `None` inherits
+the preset. The string `"none"` explicitly disables event selection. In that
+case use statistic ranking. Explicit representative ranking requires a run.
+
+```python
+STATISTIC = params.STAT.MEDIAN  # "median"
+REPRESENTATIVE = params.REP.NEAREST_LOWER  # "nearest_lower"
+CRITICAL_RANKING = params.RANK.STATISTIC  # "statistic"
+```
+
+```powershell
+python create_pomm_mean_peak_report.py --statistic median --representative nearest_lower --critical-ranking statistic --no-pause
+python create_median_culvert_peak_report.py --statistic mean --representative at_or_above --critical-ranking representative --no-pause
+```
+
+### Worked example — from ten peaks to one critical duration
+
+Use one location, one frequency and comparable model runs. Each temporal pattern
+(TP) supplies one peak discharge. The columns below are sorted by discharge,
+so TP03 is the lowest response even though its pattern number is three.
+
+| Ascending rank | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| TP | 03 | 07 | 01 | 09 | 04 | 08 | 02 | 10 | 05 | 06 |
+| 60-minute peak (m³/s) | 0 | 1 | 2 | 3 | **4** | **8** | 9 | 10 | 11 | 32 |
+
+**1. What is the calculated response for this duration?** Choose `statistic`.
+The zero contributes to the mean. The high peak of 32 pulls the mean above
+the conventional median.
+
+| Statistic | Calculation | Peak (m³/s) |
+| --- | --- | ---: |
+| `mean` | Sum of 80 divided by 10 | 8 |
+| `median` | Average of the fifth and sixth peaks, (4 + 8) / 2 | 6 |
+| `median_lower` | Fifth peak | 4 |
+| `median_upper` | Sixth peak | 8 |
+
+**2. Which actual run should supply the associated results?** Choose
+`representative`. No run produced the median of 6 m³/s. The choices below
+use that target. Selecting a run leaves the calculated median at 6.
+
+| Representative | How the run is chosen | Observed peak (m³/s) | TP |
+| --- | --- | ---: | --- |
+| `none` | Report only the calculated response | — | — |
+| `nearest_lower` | Closest, breaking equal distances down | 4 | TP04 |
+| `nearest_upper` | Closest, breaking equal distances up | 8 | TP08 |
+| `at_or_below` | Highest peak no greater than the target | 4 | TP04 |
+| `at_or_above` | Lowest peak no less than the target | 8 | TP08 |
+| `lower_middle` | Fifth in ascending order, regardless of target | 4 | TP04 |
+| `upper_middle` | Sixth in ascending order, regardless of target | 8 | TP08 |
+
+For a **different mean of 6.5 m³/s**, with the same neighbouring peaks of
+4 and 8, both nearest rules choose 8. It is 1.5 away, while 4 is 2.5 away.
+`at_or_below` still chooses 4 and `at_or_above` chooses 8. Use a directional
+rule if the selected response must stay on one side of the target.
+
+For example, selecting TP08 by discharge identifies the hydrograph to inspect.
+When reporting adopted culvert velocity and upstream and downstream levels,
+take them from TP08 too. Independently calculated field statistics can come
+from different runs. A response above the target discharge does not guarantee
+a higher velocity or water level.
+
+**3. Which storm duration governs?** Choose `critical_ranking`. Repeat
+the calculation for each duration using `median` and `nearest_lower`.
+The other three duration summaries below are illustrative.
+
+| Duration (min) | Calculated median (m³/s) | Adopted peak (m³/s) |
+| ---: | ---: | ---: |
+| 30 | 4.5 | 4.2 |
+| 60 | **6.0** | 4.0 |
+| 90 | 5.8 | **5.7** |
+| 120 | 5.0 | 4.8 |
+
+- `statistic` selects **60 minutes** because 6.0 is the highest median.
+  Its adopted run produced 4.0 m³/s.
+- `representative` selects **90 minutes** because 5.7 is the highest
+  adopted peak. Its calculated median is 5.8 m³/s.
+
+Use statistic ranking when the calculated response should determine the
+critical duration independently of the spacing between observed peaks. Use
+representative ranking when the actual selected event should govern. It
+requires a representative. Record both values and the rule used.
+
+### Example combinations
+
+| Purpose | Statistic | Representative | Critical ranking |
+| --- | --- | --- | --- |
+| Conventional median and upper tie break | `median` | `nearest_upper` | `statistic` |
+| Traditional sixth of ten | `median_upper` | `upper_middle` | `statistic` |
+| Mean with a run at or above it | `mean` | `at_or_above` | `statistic` |
+| Mean only, without a run | `mean` | `none` | `statistic` |
+
+### Check the temporal patterns in a peak report
+
+Set `EXPECTED_TPS` in a copied POMM or culvert mean or median script, or pass the full
+study list after `--expected-tps`. For example, a three-pattern study could use
+
+```sh
+python create_pomm_mean_peak_report.py --expected-tps TP01 TP02 TP03 --no-pause
+```
+
+In Python, pass `expected_tps=["TP01", "TP02", "TP03"]` to the peak selection or
+comparison function. This list supplies the expected count for POMM mean coverage.
+Without it, a matching file count alone leaves membership `UNCHECKED`. Each duration
+reports observed rows (`count_total`), finite contributors (`count_TP` for POMM or
+`count` for culverts) and distinct IDs (`count_distinct_TP`). A repeated TP09 in place
+of TP10 gives ten rows and nine IDs. The report flags the duplicate even without a
+schedule and identifies the missing TP10 with a ten-pattern schedule.
+Membership and selected peaks use the text TP label first and the numeric
+TP identifier when the label is missing. A supplied schedule is listed in
+the POMM mean coverage dictionary alongside its expected count.
+
+Review `tp_membership_warning` on each duration before adopting a result. On critical
+sheets `tp_membership_status` describes the selected duration, while `tp_coverage_status`
+and `tp_coverage_warning` cover all durations in the same group. Warnings
+retain observations for investigation. Use separate run variants for intentional
+replicates. `MATCHED` confirms IDs only. Check `tp_population_status` for unusable
+hydraulic values and use the POMM `PopulationPlan` to check full runs and sources.
+All three Excel paths store identifiers as literal text and verify staged summary
+sheets before publication.
+
+### Compare named selections in one peak report
+
+Use [the culvert peak wrapper](culvert_results/create_mean_culvert_peak_report.py) or [the POMM peak wrapper](po_and_timeseries/create_pomm_mean_peak_report.py)
+to compare multiple choices from the same discovered files. For example:
+
+```sh
+python create_pomm_mean_peak_report.py --selection mean_above mean at_or_above representative --selection midpoint median none statistic --selection lower median_lower lower_middle statistic --selection upper median_upper upper_middle statistic --no-pause
+```
+
+Repeat `--selection NAME STATISTIC REPRESENTATIVE RANKING` to add a row to the
+comparison. For a copied wrapper, put the same four fields in each tuple of
+`PEAK_SELECTIONS`, such as `("midpoint", "median", "none", "statistic")`.
+Use unique names. CLI selections replace the editable list. A single-selection
+CLI option selects the original report mode and cannot be combined with
+`--selection` on the same command. An empty editable list uses the original preset.
+
+The wrapper loads data once and creates one timestamped comparison workbook.
+Read `selections` for the definitions, `aep-duration` for the calculation of each
+bin and `critical-duration` for the winner within each selection. Use
+`selection_name` to link rows. The adopted peak and event identify an actual run
+when one is requested. The ranking column records the value that governs the
+duration. Population counts record which observations contributed. The raw peak
+table can be included once with the wrapper's existing raw-output setting.
+
+POMM mean, single-policy and named comparison workbooks record the expected
+storm count and standard duration schedule in `data-dictionary`. Check those
+settings before comparing coverage. The PO peak and stability, POMM, culvert
+peak and closure workbooks preserve imported labels such as `001`, `=1+1` and
+`#N/A` as literal text. Parquet and large-table fallback remain available
+where the workflow offers them.
+
+For a loaded DataFrame, call `compare_culvert_peaks` from
+`ryan_library.functions.tuflow.culvert_peaks` or
+`compare_pomm_peaks` from `ryan_library.functions.tuflow.pomm_utils`.
+Both take the loaded DataFrame and a mapping of names to `ensemble_settings.Policy`
+objects. Each result exposes `policy`, `durations` and `critical` without writing
+any files. Use the same combined maximums or POMM schema as the respective
+single-policy API.
+
+### Export four statistics in one Python run
+
+For a comparison independent of the culvert and POMM report schemas, reuse the
+same validated input groups in Python. This example writes one CSV
+with four statistics × four durations. Each row includes the actual TP if
+selected, both scores and a flag for each way of choosing the duration.
+The flags retain ties. No hydraulic model is run.
+
+These synthetic rows reproduce the four-duration table above. The keys are
+minutes. Each list is in **TP01 through TP10 order**, so the index returned
+by the calculation maps back to the original TP. For real results keep the
+source IDs alongside the values and check group identity and completeness
+before calculating. Use a new output filename for each comparison.
+
+```python
+import csv
+from pathlib import Path
+
+from ryan_library.functions import ensemble_settings as params
+
+peaks = {
+    30: [2, 8, 0, 4.2, 11, 32, 1, 4.8, 3, 10],
+    60: [2, 9, 0, 4, 11, 32, 1, 8, 3, 10],
+    90: [2, 8, 0, 5.7, 11, 32, 1, 5.9, 3, 10],
+    120: [2, 8, 0, 4.8, 11, 32, 1, 5.2, 3, 10],
+}
+with Path("peak-comparison.csv").open("x", newline="", encoding="utf-8") as output:
+    writer = csv.writer(output)
+    writer.writerow(
+        [
+            "statistic",
+            "duration_min",
+            "calculated_m3s",
+            "representative",
+            "tp",
+            "adopted_m3s",
+            "critical_by_statistic",
+            "critical_by_representative",
+        ]
+    )
+    for stat in params.STAT:
+        policy = params.Policy(stat, params.REP.NEAREST_LOWER, params.RANK.STATISTIC)
+        bins = {minutes: policy.summarise(values) for minutes, values in peaks.items()}
+        max_stat = max(row.value for row in bins.values())
+        max_event = max(row.ranking_value("representative") for row in bins.values())
+        for minutes, row in bins.items():
+            writer.writerow(
+                [
+                    stat.value,
+                    minutes,
+                    row.value,
+                    policy.representative.value,
+                    f"TP{row.index + 1:02d}",
+                    row.selected_value,
+                    row.value == max_stat,
+                    row.selected_value == max_event,
+                ]
+            )
+```
+
+The example always selects a run. For a statistics-only comparison use
+`params.REP.NONE`, omit the TP and adopted columns, and calculate only the
+statistic flag. For large rasters use the existing windowed raster workflow
+with separate output folders per configuration.
+
+### Reading the outputs
+
+Custom peak workbooks use selection sheets with separate statistic, adopted
+event and ranking values. The culvert's adopted velocity and levels come from
+the same run as the adopted discharge. Sampled closure summaries distinguish
+`Central_Value` from the observed `Closest_Value`. Interval annualisation uses
+the calculated closure at the winning duration, even if a representative
+determined the winner. The complete cohort and interval policy remain required.
+
+For custom rasters each duration has a statistic grid and, when requested,
+a representative value grid. The final maximum is the winning ranking value.
+A source ID describes the representative, which can differ from the statistic.
+The three choices appear in the output folder name. Choosing `none` suppresses
+representative rasters and their sources.
+
+### Existing presets and aliases
+
+**Median reports.** POMM, culvert, sampled PO closure and raster median scripts
+default to `upper_middle`, the sixth of ten ascending responses. `lower_middle`
+takes the fifth. With nine responses both take the fifth. This preserves a real
+source event or cell. Averaging the middle pair could produce a value with no
+matching run. In the PO script leave `MEDIAN_RANK = None` to use the sampled
+default or to run interval mode.
+
+**Mean peak reports.** Choose the actual run and the critical duration separately.
+Both POMM and culvert reports include zeroes in the arithmetic mean.
+
+| Setting | Choices and effect |
+| --- | --- |
+| `MEAN_REPRESENTATIVE` or `--mean-representative` | `params.MEAN.NEAREST_LOWER` (default) and `nearest_upper` select the nearest response, breaking equal distances down or up. `at_or_below` and `at_or_above` restrict the search to one side. |
+| `CRITICAL_RANKING` or `--critical-ranking` | `params.RANK.STATISTIC` ranks the calculated mean (culvert default). `params.RANK.REPRESENTATIVE` ranks the selected run (POMM default). |
+
+For example, peaks of 0 and 8 at 60 minutes have mean 4 and a default
+representative of 0. Peaks of 3 and 3 at 120 minutes have mean and representative
+3. Ranking by mean selects 60 minutes. Ranking by representative selects
+120 minutes. Choosing `nearest_upper` adopts 8 for the first duration.
+With peaks of 0, 1 and 8, the mean is 3. Both nearest rules choose 1, while
+`at_or_above` chooses 8.
+
+**Interval closure annualisation.** Configure the interval policy and annualisation
+options first. `TP_STATISTIC` or `--tp-statistic` overrides the configured statistic.
+`mean` and `median` calculate values without adopting a TP (median averages an
+even middle pair). `median_lower` and `median_upper` adopt a ranked TP.
+`upper_median` remains an alias. Complete cohorts are still required.
+
+**Raster mean.** `MEAN_VALUE_METHOD` or `--mean-value-method` controls both the
+output value and the source ID. For cell values 0, 4, 8 and 10, `asc_to_asc`
+(default) writes the mean 5.5 and identifies source 8, the lowest value at or
+above the mean. `arithmetic` writes 5.5 and identifies the nearest source 4.
+`closest_source` writes 4 and identifies that source. Nearest ties favour the
+higher value. Lower-middle median products use separate `TPMedianLower` names.
+
+## Raster source provenance
+
+The configurable maximum wrapper accepts `--source` / `--no-source`; its
+editable `WRITE_SOURCE_RASTERS` default is false. The maintained median wrapper
+also accepts `--style-source` to create adjacent QGIS duration styles from the
+original-input legends. Styling is opt-in, refuses existing QML files and only
+uses outputs planned by that run. See the
+[native raster operation guide](../../docs/ASC_TO_ASC_NATIVE_OPERATIONS.md)
+for source selection, NoData and partial-failure behaviour.
+
 ## Input checker reports
 
-The simulation runner reports input findings with the run number, TCF and
-event/scenario flags, command-list source, owning control file and physical
-line number, full parsed model command, input reference and lookup details.
+The simulation runner reports matching input findings once across runs, with
+affected run numbers shown as ranges where possible. Each warning gives the TCF,
+command-list source, owning control file and line, parsed model command, input
+reference and lookup details. For a finding affecting one run, it also shows
+that run's event/scenario flags and command-list line. The statistics and
+`check_tuflow_inputs.py --report` CSV retain the individual findings.
 Paths within each run's working directory are shown relative to that directory.
 Launch commands, export destinations, CSV-history locations and configured-file
 warnings also use paths relative to the runner working directory where possible.
@@ -41,6 +345,7 @@ to avoid leaving partial panels in terminal scrollback. See the
 [logging guide](../../docs/LOGGING.md#live-dashboards-and-copied-wrappers).
 Library upgrades apply to the next Python process, not an active batch. For future
 unattended runs, `--no-live-dashboard` selects ordinary console logging.
+Use [`--compact`](#agent-results) to suppress both the dashboard and the run list.
 Each launch log line groups flags that change across the selected plan first,
 then shows constant flags together in dim text. This includes constant event
 flags and changing scenario flags. Columns stay aligned within each group;
@@ -51,9 +356,11 @@ runtime as `HH:MM:SS` and the last observed model clock in hours. Unknown model
 time is `Model --`; launch failures without a process show `Runtime --`.
 Delayed completion messages retain the recorded finish time and that run's
 own log observation. The process exit code still determines success.
-The dashboard shows event/scenario values in separate `e1`...`e9` and `s1`...`s9`
-columns alongside the original run number. The TCF appears once as the heading
-of its own boxed run list, with no repeated `Model` column. Batches using multiple
+The dashboard shows varying event/scenario values in separate `e1`...`e9` and
+`s1`...`s9` columns alongside the original run number. Values shared by all
+proposed runs of a TCF appear once on a `Common:` line below its heading instead
+of in repeated columns. The TCF appears once as the heading of its own boxed
+run list, with no repeated `Model` column. Batches using multiple
 TCFs have separate boxes; repeated basenames include their relative/full paths
 to distinguish them. This is presentation grouping only: launch order is unchanged.
 `LIVE_MAX_ROWS` remains a global task-row limit across all boxes, and short terminals
@@ -168,7 +475,7 @@ monitoring cannot change GPU assignments, execution order, exit codes or Resume.
 The [local validation handoff](../../docs/TUFLOW_RUNNER_PROGRESS_HANDOFF.md)
 records the required Windows/SMB and live-solver checks and supported fixture evidence.
 
-At `INFO` level, startup prints the effective runner settings and the complete
+With the default detailed output at `INFO`, startup prints the settings and the complete
 deduplicated simulation plan, including every run's flags, TCF and source location.
 
 The startup advisory reports explicitly declared SGS ON/OFF, target distance or
@@ -224,37 +531,160 @@ BAT/text syntax, multiple TCFs, installation and validation boundaries.
 
 ## Simulation runner inputs and launch settings
 
-[`model_management/run_tuflow_simulations.py`](model_management/run_tuflow_simulations.py)
-accepts generated parameter combinations, BAT/text command lists, or both.
-Edit `MODE`, `RUN_VARIABLES_RAW` and `INPUT_FILES` near the top of a copied
-Python wrapper. For `MODE = params.SRC.TEXTFILES`, the entire `TCF` line and
-`RUN_VARIABLES_RAW` block may be deleted. Imported commands supply their own
-TCFs (explicit command arguments or `SET TCF=...`) and event/scenario flags.
-A Python `TCF`, when present, is also a constraint: imported TCFs must match.
-Generated modes (`PARAMETER_PRODUCT` and `BOTH`) still require a Python
-`TCF` and the `RUN_VARIABLES_RAW` setting. Missing effective TCFs fail planning.
-Its operational constants can use concise names; the wrapper standard
-does not require a `DEFAULT_` prefix. CLI arguments override editable values
-when supplied.
+Use the installed **`tuflow-runner`** command from the model folder. It works
+without a project script. The same interface is available through
+`python -m model_management.run_tuflow_simulations` and the editable
+[`run_tuflow_simulations.py`](model_management/run_tuflow_simulations.py).
+All three use the same planner, scheduler and Resume history format.
 
-The wrapper keeps editable settings, CLI normalization, logging setup, signal
-handling, final reporting, Python follow-up execution and optional pause. The
-complete batch session is coordinated by
-[`simulation_workflow.py`](../../ryan_library/orchestrators/tuflow/simulation_workflow.py):
-planning, optional-file diagnostics, command export, strict preflight, CSV
-continuation and advisory-check cleanup. The existing
-[`simulation_runner.py`](../../ryan_library/orchestrators/tuflow/simulation_runner.py)
-still owns planning primitives, scheduling, GPU selection and dashboard/progress integration.
+### Preview, check and run
 
-Python callers can supply `RunnerSettings` and `WorkflowControls` to
-`run_simulation_workflow()` without importing a wrapper or constructing CLI
-arguments. Controls use the `OP` and `CONT` enums and boolean export/check
-settings. The returned `WorkflowOutcome` contains the export path, preflight
-result or completed batch, skipped count and exit code after owned resources
-are closed. TXT and CSV locations always derive from `RunnerSettings.wrapper_file`.
-The library does not install signal handlers; the wrapper supplies a context
-that handles Ctrl+C only during pending execution. Use wrapper version
-`2026-11-07.2` with the matching `ryan-tools` package for this workflow boundary.
+The shipped default previews the complete deduplicated batch **before Resume**.
+A preview writes no files, takes no history lock and never scans GPUs or launches a
+solver. It can include a missing TCF with a warning. Use strict preflight to check
+actual inputs. From PowerShell in the project folder, preview two events
+under two scenarios with
+
+```powershell
+tuflow-runner --tcf "runs/Model_~e1~_~s1~.tcf" --e1 Q20 Q100 --s1 EXG DES --gpu 0 1 --dry-run --compact --json
+```
+
+The four runs are Q20/EXG, Q20/DES, Q100/EXG and Q100/DES. Use `--e1` through
+`--e9` for events and `--s1` through `--s9` for scenarios. Each key accepts one
+or more values. Quote a single value containing spaces, as in `--s1 "Wet Season" Dry`.
+Repeating a key appends values in order. Existing `--var e1=Q20` and
+`--run-variable e1=Q20` arguments still work. Each distinct key adds another
+dimension to the combinations. The first key varies slowest unless you set
+`--priority-order`, for example `--priority-order "s1 e1"`.
+
+A TCF without placeholders can run once with no variables. Use repeated
+`--input-file` for an ordered list of specific combinations. The commands
+below are separate alternatives.
+
+```powershell
+tuflow-runner --input-file first.bat --input-file extra.txt --dry-run --compact --json
+$selection = @('--tcf', 'runs/Model_~e1~_~s1~.tcf', '--e1', 'Q20', 'Q100', '--s1', 'EXG', 'DES', '--batch-name', 'Model_v03')
+tuflow-runner @selection --preflight-only --preflight-report reports/findings.csv --compact --json
+tuflow-runner @selection --export-only
+```
+
+Preflight reports require a new path. Export refreshes the batch TXT. To combine
+imported and generated selections, use `--mode both` with `--input-file`, `--tcf`
+and the required event and scenario options. Imported selections come first.
+Supply engine switches as `--batch-commands="-b -t"`.
+
+### Serial, parallel and multi-GPU runs
+
+**Spaces separate independent simulations. Commas group GPUs for one simulation.**
+Each group can run one simulation at a time. The GPU selection sets the maximum
+concurrency and leaves the event and scenario combinations unchanged.
+
+| CLI option | Maximum simultaneous simulations | GPU assignment per simulation |
+| --- | ---: | --- |
+| `--gpu 0` | 1 | GPU 0, the shipped default |
+| `--gpu 0 1` | 2 | One on GPU 0 and another on GPU 1 |
+| `--gpu "0,1"` | 1 | GPUs 0 and 1 together |
+| `--gpu "0,1" "2,3"` | 2 | GPUs 0 and 1 together, and GPUs 2 and 3 together |
+| `--gpu auto` | 1 | No explicit GPU switches, leaving placement to TUFLOW |
+
+To preview a single TUFLOW HPC simulation using both GPUs, run
+
+```powershell
+tuflow-runner --tcf "runs/Model_~e1~_~s1~.tcf" --e1 Q20 --s1 EXG --gpu "0,1" --dry-run --compact --json
+```
+
+The preview shows `"gpu_slots":[["-pu0","-pu1"]]`. At launch the runner passes
+both switches to the same process, as described in the
+[TUFLOW HPC manual](https://docs.tuflow.com/classic-hpc/manual/2026.0/HardwareCommands-2.html).
+If you select several events, they run one at a time on the pair.
+With `--gpu 0 1`, a single pending simulation uses just one available GPU.
+`--gpu 0 --gpu 1` is equivalent to `--gpu 0 1`. Specify each GPU only once,
+omit spaces within a group and use `auto` alone.
+
+**Launching TUFLOW may consume licences and overwrite model outputs.** Check the
+selection, solver path, output locations and batch name first. Only launch after
+approval. Repeating the same command resumes the same batch.
+
+```powershell
+tuflow-runner @selection --solver-exe 'C:\TUFLOW\tuflow-2026.3\TUFLOW_iSP_w64.exe' --gpu 0 1 --run-simulations --compact --json
+```
+
+### Agent results
+
+Choose the amount of detail independently of the batch operation.
+
+| Options | Output |
+| --- | --- |
+| `--compact --json` | One JSON summary for an agent, with counts, GPU slots, diagnostics and sample failures |
+| `--compact` | Short text summary, sample failures and relevant file paths |
+| `--json` | One detailed JSON object including all ordered `runs` |
+| `--no-live-dashboard` | Ordinary console logging, including the run list at the default log level |
+
+For a copied wrapper set `COMPACT_OUTPUT = True` to prefer the summary.
+Use `--no-compact` to restore detail for one invocation. Both compact and JSON
+output disable banners, interactive pauses, the dashboard and live TLF polling.
+Compact mode also suppresses routine logs, even at `INFO`, and discards solver
+and follow-up stdout. Child stderr remains visible. With detailed JSON, child
+stdout also goes to stderr. Keep stderr separate when parsing JSON.
+
+Compact JSON replaces the input lists with `input_file_count` and
+`variable_counts`. It omits `runs` and includes up to five `failure_examples`
+in completion order with original indices, flags and exit details. It samples
+up to five runner warnings or errors of up to 500 characters each.
+`failures_omitted` and `diagnostics_omitted` give the remaining counts.
+CSV history, exports, input checks, scheduling and Resume are unchanged.
+
+To inspect every planned command, save a detailed preview. For completed
+processes, read the CSV at `history_path` without relaunching the batch.
+
+```powershell
+tuflow-runner @selection --dry-run --no-compact --json > plan.json
+```
+
+Both JSON formats use schema version 1.
+
+- Check `exit_code` first. A zero means the requested operation succeeded.
+  A preview success says nothing about solver or hydraulic validity. A failure
+  returns 1. Argument syntax errors return 2 with a short JSON error.
+- Read `operation`, `mode`, `working_directory`, `solver_exe`, `gpu_slots` and
+  `history_path`. Output paths describe configured destinations and can be
+  present before files exist. Use a unique `--batch-name` for each model version.
+- Inspect `planned`, `duplicates_dropped`, `skipped`, `succeeded`, `failed`,
+  `unobserved`, `interrupted`, `preflight_passed` and `advisory_status`.
+  A missing or incomplete check gives no all-clear. In detailed JSON, the first 20 warning/error
+  messages (up to 1,000 characters each) accompany `diagnostic_count`.
+- In detailed JSON, `runs` stays in original plan order. Each row gives `run_index`, `run_key`,
+  `tcf`, `flags`, planned arguments and source lines. Match `run_key` to the CSV.
+  Observed outcomes add PID, actual GPU flags, timestamps, return code and error.
+  Status distinguishes `planned`, `skipped`, `succeeded`, `failed`, `launch_error`
+  and `unobserved`. Check for a still-running solver before retrying an interrupted batch.
+
+### Editable project copies
+
+Copy the current wrapper with `ryan-scripts copy TUFLOW-python/model_management/run_tuflow_simulations.py .`
+and the matching installed package. **Leave both `RUN_VARIABLES_RAW` and
+`INPUT_FILES` at `None` for CLI selections.** Supplying a TCF or run list on the
+command line while either saved selection is populated fails before side effects.
+The CLI never rewrites a Python file. Logging and other operational overrides
+can still be used with an edited selection.
+
+To work entirely from a saved script, set `TCF` and e.g.
+`RUN_VARIABLES_RAW = {"e1": "Q20 Q100", "s1": "EXG"}`, or set
+`MODE = params.SRC.TEXTFILES` and `INPUT_FILES = ["first.bat", "extra.txt"]`.
+For text files, `TCF` and `RUN_VARIABLES_RAW` can also be omitted. A configured
+TCF constrains imported commands. Change `OPERATION` from `params.OP.PLAN`
+to `params.OP.RUN` only when ready to launch.
+
+The [CLI support module](../../ryan_library/cli/tuflow_runner.py) resolves settings,
+logging, the launch-only Ctrl+C handler and optional Python follow-up. The
+[workflow](../../ryan_library/orchestrators/tuflow/simulation_workflow.py) coordinates
+planning, TXT export, preflight, CSV continuation and cleanup. The
+[simulation runner](../../ryan_library/orchestrators/tuflow/simulation_runner.py)
+owns scheduling, GPU assignment and progress. Python callers can pass
+`RunnerSettings` and `WorkflowControls` to `run_simulation_workflow()`.
+Specify `operation=OP.PLAN` explicitly for a library preview. The library
+retains its existing run default. The returned `WorkflowOutcome` includes the
+full plan, operation result and exit code.
 
 The startup settings print `RUN_VARIABLES` as a Python-style dictionary with
 one event/scenario entry per line, preserving input order and values. The
@@ -273,7 +703,7 @@ parallel, and initial launches into different GPU slots are still spaced.
 `WAIT_TIME_AFTER_RUN = 0` disables these cooldowns without changing the
 number of configured GPU slots. Waiting is interruptible and does not add a
 cooldown when no more launches remain. The effective setting is logged before
-execution. Run controls compare against run/resume, export and input checks
+execution. Run controls compare against plan/resume, export and input checks
 enabled, INFO logging, pause enabled and no follow-up script.
 
 On interruption, the wrapper prints `Batch interrupted.` when `NEXT_RUN_FILE`
@@ -291,13 +721,21 @@ multiple `INPUT_FILES` are consumed in the listed order. Duplicate effective
 selections retain only their first occurrence. In `BOTH` mode, imported
 selections precede generated combinations.
 
-The dashboard computes separate `e1` through `e9` and `s1` through `s9` columns
-from the flags present anywhere in the proposed plan, before Resume filtering.
-Only present flags get columns, in event-then-scenario order. Missing values are
-blank and the column layout stays fixed throughout the batch.
+The dashboard computes its event/scenario layout once from the complete proposed
+plan, before Resume filtering. Within each TCF containing multiple runs, flags
+present with exactly the same value in every proposed run move to the
+`Common:` line (for example, `e4=PMP | s1=EXG`). Other present flags retain
+their columns in event-then-scenario order, with missing values blank. The
+layout stays fixed throughout the batch, even when only one pending run remains.
+If two TCFs in the proposed plan share a filename, their headings include a
+directory qualifier. The remaining heading keeps its qualifier when Resume
+skips every run of the other TCF.
+Very narrow terminals may ellipsize the common line; the full run selections
+remain in the startup plan preview, exported commands and execution history.
+Launch arguments, ordering and Resume identity are unchanged.
 
-The shipped `OPERATION = params.OP.RUN` runs pending simulations using
-the licensed solver and may overwrite existing model outputs. The default
+The shipped `OPERATION = params.OP.PLAN` previews the full selection.
+Use `--run-simulations` or deliberately edit the copied script to launch. The default
 `CONTINUATION_MODE = params.CONT.RESUME` skips recorded successful runs.
 To export editable command TXT without launching, set
 `OPERATION = params.OP.EXPORT_ONLY` (or raw `"export_only"`) or pass
@@ -306,7 +744,7 @@ To export editable command TXT without launching, set
 `--run-simulations` explicitly selects execution regardless of the editable
 operation setting. CLI arguments override editable values.
 
-The wrapper imports its `StrEnum` choices through `settings`:
+The wrapper imports its `StrEnum` choices through `params`, including
 `params.OP.RUN`, `params.SRC.TEXTFILES`, `params.CONT.RESUME` and
 `params.PRIO.LOW` and `params.LOG.INFO`. Equivalent raw strings are accepted and validated.
 
@@ -462,15 +900,17 @@ The Python runner and its generated TXT support UNC working directories.
 Generated and imported paths compare consistently when they contain `..`;
 comparison is lexical and does not resolve drive mappings or filesystem links.
 
-## Fixed TXT command export
+## TXT command export
 
-Command export remains enabled by default. A copied `<runner-name>.py` refreshes
-**`<runner-name>.txt` beside that Python file**. The file contains editable Windows
-batch syntax, including shared `TUFLOW_EXE`, `BCMD` and TCF variables, but its
-`.txt` extension prevents accidental batch execution by double-clicking it.
-There is **no alternate export path**: `<runner-name>.txt` beside the copied
-Python wrapper is the sole destination. Existing TXT is refreshed after
-reparsing and protected-file checks; input files are never replaced.
+The installed command uses the invocation directory unless `--working-directory`
+is supplied. Its output stem is `tuflow_runner` and TXT export is opt-in through
+`--export` or `--export-only`. A copied script defaults to its own directory
+and refreshes `<runner-name>.txt` beside itself during runs and preflight.
+For either interface, `--batch-name` places TXT and CSV in the working directory
+using the specified stem. Use a plain name such as `Site_03` without directories.
+The TXT contains editable Windows batch syntax, including shared `TUFLOW_EXE`,
+`BCMD` and TCF variables. Its extension prevents accidental batch execution
+by double-clicking. The preview always disables export.
 
 The export contains the complete deduplicated plan, including completed runs, and
 is refreshed even when Resume has no remaining work. There are no timestamped
@@ -484,7 +924,7 @@ model control files, the Python wrapper and execution history are protected,
 including filesystem aliases. If an imported source is also the export target,
 disable export with `EXPORT_COMMANDS = False` (or `--no-export`)
 when running, or copy the input to a different filename. Export-only always
-writes the fixed adjacent TXT and refuses a conflict.
+writes the selected TXT and refuses a conflict.
 
 `--export-only` prepares the text without launching TUFLOW, inspecting GPUs,
 creating execution history or requiring the unused PyTUFLOW validation stack.
@@ -494,11 +934,11 @@ assign runtime GPU slots.
 
 ## Runner CSV continuation
 
-The execution-history CSV uses the supplying Python wrapper's filename
-stem followed by `_runs.csv`, **beside that wrapper**. The intended workflow
-is one runner file per TUFLOW project/TCF version, with a unique runner filename
-for each version; therefore each wrapper has its **own** CSV, rather than sharing
-a project-wide or network-wide history. The CSV is an append-only START / FINISH
+The execution-history CSV uses the same output stem and directory as the TXT,
+with `_runs.csv` appended, even when TXT export is disabled. Use one name per
+project and model version. For example, `--batch-name Site_03` uses
+`Site_03_runs.csv` under the working directory. With no explicit batch name,
+a copied wrapper retains its existing adjacent history. The CSV is an append-only START / FINISH
 / RESET log of observed process outcomes. No saved run manifest or additional
 session directory is required. Each `recorded_at` value uses the local computer's
 timezone and includes its UTC offset; existing timezone-aware UTC rows remain valid.
@@ -647,17 +1087,53 @@ are reported individually with their full path and recorded diagnostic reason,
 and the partial report retains those diagnostic rows. `--no-live-dashboard`
 retains ordinary logging without changing file selection, result calculations
 or export formats.
-An empty selection or no matching data is a successful skip without output.
+Use `--paths-to-process` to select one or more input roots, with relative paths
+based on `WORKING_DIR`. A missing or non-directory root fails the scan, including
+when other roots are valid. Stability accepts `PO`, `Q`, and `all` for
+`--result-types`. An unsupported family fails discovery.
+With no required locations, a valid scan with no matching files is a successful skip without output.
+
+To check a known PO schedule, set `REQUIRED_PO_LOCATIONS` in either wrapper,
+pass `required_po_locations` to its processing API, or supply the names on the command line.
+
+```powershell
+python check_po_timeseries_peaks.py --paths-to-process "D:\Results" --required-po-locations Pulse Shake Rise --no-live-dashboard --no-pause
+python check_timeseries_stability.py --paths-to-process "D:\Results" --result-types PO --required-po-locations Pulse Shake Rise --no-live-dashboard --no-pause
+```
+
+Each selected PO CSV must contain every required name after the data type and
+location filters. Apply the same case settings as the location filter. A missing
+site fails the batch and appears in the diagnostics. No matching PO file also
+fails when names are required. Q files cannot satisfy a PO requirement.
+The default empty list preserves discovery-only checks. Use the approved plan
+to identify missing runs and to group files with different location schedules.
+A check for a site alone does not establish that every intended quantity exists there.
+
 Worker or exporter failures are logged, marked FAILED, and give nonzero exit
 without claiming a completed report. Existing output collisions remain protected
 by the shared exporter. Headless use adds `--no-pause`; do not confuse console
 pausing with live-render enablement.
 
+The PO peak-timing and timeseries-stability checks support `--dry-run` to
+count matching files without reading result tables or creating reports.
+Stability preview honours `--result-types`. Measurement and location filters
+apply during analysis, after the files are opened.
+
+```powershell
+python .\check_timeseries_stability.py --working-directory "C:\Model\results" --result-types PO Q --dry-run --json
+```
+
+`--json` also works for a normal analysis. It sends one summary to stdout with
+the wrapper and library versions, input roots, discovered and completed file
+counts, failure count, published report paths, and exit status. Console
+diagnostics go to stderr. The editable `DRY_RUN` and `JSON_SUMMARY` settings
+default to false and can be overridden with `--no-dry-run` and `--no-json`.
+
 ## PO/POMM failed-input reporting and cache safety
 
 PO and POMM combinations refuse export when any discovered input fails or its
 processing outcome is missing. The shared worker pipeline logs every failed CSV
-with its full source path and available input-health/rejection reason; one-task
+with its full source path and available input-health/rejection reason. The
 closure-duration and POMM mean/median reports print a full-path failure
 summary before returning failure. Successfully filtered-out files remain skips.
 The combination dashboard keeps names and details to a single ellipsized line
@@ -668,6 +1144,20 @@ The project-specific [plot_po_scenario_timeseries.py](po_and_timeseries/plot_po_
 `CONSOLE_LOG_LEVEL` (default `INFO`) and refuses to publish a partial
 Parquet cache after any CSV processing error. It prints the failed paths.
 Its cache manifest continues to cover the complete source inventory.
+
+For a paired comparison, set `EXPECTED_RUNS` to the exact `internalName` values
+from the run plan. Additional runs are allowed, so narrow the input folder or
+`INTERNAL_NAME_FILTER` when necessary. With the default `None`, an entirely
+absent run cannot be inferred. Set `PLOT_LOCATIONS` and `MEASUREMENT_TYPES`
+explicitly for required figures. The plotter checks the requested location and
+measurement coverage across selected runs before writing figures. An incomplete
+selection requires investigation, even if an earlier PNG exists.
+
+Colour identifies AEP. Read the line pattern, markers and full run label to
+separate scenarios with the same colour. A water-level value of `-99999`
+creates a gap at its original time. The legend reports the dry count. Signed
+flow values are retained. Rebuild caches from the previous script version in a
+fresh location before switching back to Parquet input.
 
 ## POMM peak and closure-duration dashboards
 
@@ -681,11 +1171,22 @@ publication. An empty report is SKIPPED (exit 0); a processing/export
 exception is FAILED (nonzero exit). Existing mean/median selection, closure
 duration mathematics, filenames and raw CSV/Parquet sidecars are unchanged.
 
-The POMM and closure workflows currently display **one overall task**, not
-unverified per-file success counts. Complete partial-input failure attribution
-awaits the shared processor/discovery outcome contracts in #195/#219/#223,
-and calculation correctness remains owned by #216/#217/#215. Do not interpret
-a workflow SUCCESS as independent native TUFLOW or project-data acceptance.
+Each discovered CSV gets a row with its processing outcome and asynchronously
+collected file size. Files excluded by a location filter can produce a valid
+skip. A failed or missing file outcome blocks report publication and the
+console retains the full source diagnostics. The workflow status is reported
+after aggregation and export.
+
+Sampled closure reports count samples strictly above each finite threshold and
+multiply by the first printed timestep in hours. The regular and bounded
+reducers require a strictly increasing, uniformly spaced clock. They allow
+one unit of six-decimal PO rounding (0.000001 h) in the spread of gaps
+and the departure from a uniform clock, subject to floating-point precision
+and a half-step cap. Duplicate, reversed or irregular samples in a supplied
+event produce an `UNUSABLE` observation with unknown duration. The CSV
+processor can reject corrupt timestamps earlier. A regular clock alone
+cannot detect uniformly omitted samples or missing endpoints. Use the
+interval workflow with an explicit maximum gap for irregular observations.
 
 ## Culvert, PO and POMM result dashboards
 
@@ -744,6 +1245,33 @@ repository-root `PYTHONPATH` workaround is not supported. For a headless run:
 py -3.14 .\culvert_results\combine_culvert_maximums.py --working-directory "Q:\Model\results" --no-live-dashboard --no-pause
 py -3.14 .\po_and_timeseries\combine_pomm_results.py --working-directory "Q:\Model\results" --export-mode both --no-pause
 ```
+
+### Preview and machine-readable combination results
+
+The culvert maximums, culvert timeseries, PO and POMM combination scripts
+support editable `DRY_RUN` and `JSON_SUMMARY` settings, both disabled by
+default. `--dry-run` checks the configured directories and counts files
+using the same suffix selection as a real run. Location filters are applied
+when reading result tables during a real run. Preview opens no result
+tables and creates no report directories, reports or log files. Relative
+input roots, culvert export destinations and logs use the configured working
+directory as their base. The PO and POMM scripts export to that directory.
+Path spelling through links and mapped drives is preserved.
+
+```powershell
+python .\combine_po_results.py --working-directory C:\Model --paths-to-process results --dry-run --json
+python .\combine_po_results.py --working-directory C:\Model --paths-to-process results --export-mode both --json
+```
+
+`--json` writes one summary to stdout and disables dashboards, banners and
+pauses. Console diagnostics go to stderr, with a default level of WARNING
+unless configured explicitly. The summary includes the workflow and version,
+effective configuration, elapsed time, discovered and completed file counts,
+failure counts, up to 20 failed-input diagnostics, and the paths actually
+published. Preview and valid empty runs exit 0. Failed discovery, processing
+or publication exits 1 and includes an error in the summary. A configured
+file log remains independent during a real run. `--no-dry-run` and `--no-json`
+override edited defaults.
 
 ## Append to an existing master TUFLOW log workbook
 
@@ -883,6 +1411,12 @@ library-backed utility that checks each user folder below `%ProgramData%\TUFLOW\
 simulation starts, including overlapping runs, instead of relying on the latest event for each user. The default
 lookback is 24 hours, and the maximum searchable history is seven days (`--recent-hours 168`).
 
+For Python callers, `ryan_library.functions.tuflow.activity_logs` reads individual licence logs, TLF files and
+TSF progress. Use `build_activity_report` from `ryan_library.orchestrators.tuflow.tuflow_user_activity` for
+cross-user matching and optional CodeMeter lookup. Pass that snapshot to
+`ryan_library.functions.tuflow.activity_report.render_activity_report` to format it again without reading the
+files or querying CodeMeter. Existing imports through the orchestrator continue to work.
+
 ```powershell
 py -3.14 .\ryan-scripts\TUFLOW-python\log_processing\check_tuflow_user_activity.py
 py -3.14 .\ryan-scripts\TUFLOW-python\log_processing\check_tuflow_user_activity.py --recent-hours 48
@@ -971,6 +1505,8 @@ unreported negative minimum. Peak reports retain that measurement distinction;
 they must not be interpreted as proving the two input quantities have
 identical sampling semantics.
 
+The [native POMM/Cmx and UNC receipt](https://github.com/Chain-Frost/ryan-tools/pull/267#issuecomment-6711270903) and [RLL follow-up](https://github.com/Chain-Frost/ryan-tools/pull/267#issuecomment-6717348747) retain the accepted boundaries: real RLL hydraulic values were tested with synthetic TP/duration labels; authentic original RLL TP/duration provenance remained unverified and was accepted as a limitation, not as a passing native test.
+
 ### Finite TP populations, counts and source provenance
 
 POMM median and mean statistics rank only finite hydraulic values; valid zero
@@ -987,8 +1523,10 @@ For ten finite TP records the median is the sixth sorted record (upper-middle
 rule), not the arithmetic midpoint of ranks five and six. The mean
 representative is the *observed* event closest to the arithmetic mean, and
 the final mean peak chooses the largest of these duration-level representative
-values. Mean-distance ties select the lower observed value; ties on the
-same value use increasing TP identifier, then run name/source filename.
+values. The default selects the lower value at a midpoint, including a
+midpoint that rounds onto one of two adjacent floating-point values.
+Equal values use TP identifier, run name, filename and available source
+paths in order. Identical keys retain input order.
 The selected `mean_TP`, `mean_Duration`, `mean_PeakFlow`,
 `mean_internalName` and `mean_file` all come from the same input row.
 Median `internalName` and `file` likewise refer to the upper-middle
@@ -999,9 +1537,12 @@ Culvert discharge reports also require finite `Q`; a geometry-only
 `Height` field cannot become the governing peak metric. Duration-level
 culvert `count` represents finite-Q contributing observations,
 `count_total` the observed input rows and `count_unusable` their difference.
-The independent per-field maxima contract is unchanged: adopted flow,
-velocity and water levels are values from the selected representative run,
-not reconstructed coincident-timestep peak measurements.
+The selected run supplies independent maxima for flow, velocity and water
+levels. They can occur at different timesteps. When source records are
+available, `adopted_discharge_file` and `adopted_discharge_path` identify
+the file supplying the run's maximum Q. Other fields may come from
+complementary files. For equal maximum Q within a run and channel, the
+first source path in lexical order supplies the discharge reference.
 
 ### Mean peak coverage findings
 
@@ -1148,6 +1689,17 @@ or change `ROOT_DIR` in the script.
   **Do not enable both apply and restore mode at once.** The script refuses to run when both
   switches are `True`, before reading manifests or changing files. Reset both switches to
   `False` before a fresh scan.
+- Fresh scans also compare eligible `.gpkg` pairs whose filenames share the same stem after replacing one unambiguous
+  `TPnn` token and removing a trailing `_Check` filename suffix. Layer names must carry those exact filename-derived
+  prefixes; all remaining layer names must map one-to-one. The read-only comparison checks SQLite schema and CRS
+  metadata, non-layer metadata, typed row multisets (including `NULL`s and repeated rows), and geometry values after
+  validating GeoPackage geometry headers and normalizing WKB byte order. Valid `gpkg_contents.last_change` timestamps
+  and RTree internal node storage are the only exclusions. Unsupported content, ambiguous names, SQLite sidecars or
+  comparison errors are reported as unproven. Cleanly closed WAL-mode databases are also refused before SQLite opens
+  them; compare quiescent rollback-journal files only. Unsupported geometry dimensions are refused rather than
+  silently dropping ordinates. These matches appear in a separate report section and never enter
+  deletion proposals, placeholders, apply or restore workflows. Rows stream in batches to a temporary disk-backed
+  index to bound memory; large files and network paths may take substantial time.
 - **Default `COMPARE_ACROSS_CHECK_FOLDERS = True`:** keep one copy of each content group across all scanned
   folders. With `False`, keep one representative in each check folder instead.
 - **Default `INCLUDE_RASTER_FILES = True`:** GeoTIFFs and auxiliary files are included. Set `False` to
@@ -1209,6 +1761,13 @@ outputs; publishing patched include hierarchies is not supported.
 scenario scopes and preserves command order; the script does not implement a
 second TUFLOW conditional parser and intentionally accepts only one `-s1`
 scenario value.
+
+Terrain cropping requires the deferred `InputRunState.file_references` API.
+Follow the [environment setup](../../docs/ENVIRONMENTS.md#install-for-repository-development)
+to install the [pinned PyTUFLOW wheel](../../repo-scripts/pytuflow-requirement.txt)
+and verify its [source and wheel provenance](../../repo-scripts/wheels/pytuflow/14b4bc08fe016c1f5af28be49954008a56d23e64/provenance.json).
+Builds with the same version can expose different APIs. The crop stops before
+planning or writing if the installed parser lacks the required capability.
 
 The supplied analysis box is a hard outer limit. Within it, later terrain reads
 have precedence. Lower layers retain their uniquely required area plus the
@@ -1275,12 +1834,11 @@ same-minute generated filenames and sanitized sheet-name collisions. All files
 are staged before publication; writer failures produce no completed reports. A
 later publication failure retains and identifies any reports already published,
 and the wrapper returns failure. Choose another output directory/name or move
-previous reports before rerunning. Publication requires filesystem hard-link
-support; live mapped/UNC acceptance is separate. See the
+previous reports before rerunning. Publication uses Windows no-replace rename or POSIX hard links; unsupported filesystems fail closed. See the
 [shared output contract](../../ryan_library/functions/excel_export.md) and
 [#194 work record](../../docs/work/2026-11-04-result-export-safety-194.md).
 
-The closure-duration wrapper always retains its legacy raw
+The default sampled closure-duration mode retains its legacy raw
 `<timestamp>_durex.csv` and `<timestamp>_durex.parquet.gzip` tables.
 `EXPORT_MODE` / `--export-mode` chooses the formatted Excel/Parquet report
 formats; it does not disable those raw outputs. Summary calculation completes
@@ -1288,3 +1846,35 @@ before any file is staged. Raw tables and formatted reports share one
 preflight and publication batch, so an existing raw or report filename stops
 the entire export before writing, and a writer failure publishes no new files.
 Existing formatted report names are unchanged.
+
+For interval closure reports, set `PO_PARQUET_SNAPSHOT` or pass
+`--po-parquet-snapshot` to use a trusted PO collection snapshot directory from
+`ryan_library.orchestrators.tuflow.bounded_po.export_po_parquet` or
+`ProcessorCollection.to_parquet()`. Keep the original source files and the
+snapshot's source path columns for freshness verification and report provenance.
+A relative snapshot path is interpreted from `WORKING_DIR` / `--working-directory`.
+Leave `PATHS_TO_PROCESS` empty when using a snapshot.
+
+```powershell
+python calculate_po_closure_durations.py --po-parquet-snapshot .\model.parquetdir --closure-method linear --thresholds 50 --max-gap-hours 0.05 --policy-description "Project closure criterion" --no-pause
+```
+
+Set the threshold and supported gap for the specific project. Interval and
+annualisation checks apply to the snapshot's saved PO events. A location filter
+can narrow the saved population, and annualisation still requires its complete
+declared cohort.
+
+## Depth-filtered velocity for maps
+
+Run `python raster_processing/mask_velocity_by_depth.py "D:\Results" --depth-threshold 0.05` on original TUFLOW grids. Each top-level `*_V_Max.tif` requires its matching `*_d_HR_Max.tif`. The new `*_V_Max_display.tif` is a separate display product. Repoint existing QGIS layers to this file and style band 1 with transparent zero. Retain any existing low-velocity style rule or supply an explicit minimum with `--velocity-threshold` in m/s (default 0). The depth setting is in metres.
+
+| Band 2 | Band 1 (m/s) | Meaning |
+| --- | --- | --- |
+| 1 | Source velocity | Meets both thresholds, including equality |
+| 2 | Valid zero | Below minimum depth, regardless of speed |
+| 3 | Valid zero | Meets depth threshold, below minimum speed |
+| NoData | NoData | Missing velocity or no valid contributing depth |
+
+Depth uses the maximum class across valid contributing fine cells. Numeric NoData, invalid mask cells and non-finite values do not contribute. With the default speed threshold, a genuine zero in deep water is class 1. Both bands use NaN for NoData. Never assign zero as NoData. Use the original grids for calculations.
+
+The script leaves originals and sidecars in place. If a legacy `*_V_Max_original.tif` exists, verify the original and its masks before copying the correct inputs to a clean folder. The script refuses that ambiguous pair. To regenerate from current inputs, use `--overwrite` only on recognised display products without sidecars. Keep old products separate after failures. On POSIX, first publication requires hard-link support on the destination filesystem.

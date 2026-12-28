@@ -77,12 +77,33 @@ disables them, while `--source` explicitly enables them. Explicit
 library API. ASC_to_ASC's counter-intuitive `-src` switch suppresses source
 output rather than enabling it.
 
+The configurable maximum-search wrapper also supports `--source`,
+`--no-source`, and the editable `WRITE_SOURCE_RASTERS` setting. Source output
+is disabled in the maintained generic wrapper by default and can be enabled in
+project copies that require per-cell maximum provenance. Input globs exclude
+the planned source rasters for all configured searches, including reruns with
+`--no-source`.
+
 For the mean-then-maximum and median-then-maximum workflows, source output is
 propagated through both stages. Per-duration statistic source rasters identify
 the original temporal-pattern rasters. The maximum stage composes its
 intermediate selection with those source rasters, so the final source IDs and
 CSV legend point directly to the original temporal-pattern rasters rather than
 the generated mean or median files.
+
+The median wrapper optionally writes QGIS duration styles with `--style-source`
+(or `STYLE_SOURCE_RASTERS = True`). Source output must remain enabled. Each
+adjacent QML groups contiguous original-source IDs by storm duration using the
+workflow's filename parser. Duration and TP can appear in either order. It hides
+NoData ID 0 and uses repeatable colours controlled by `--style-seed` /
+`SOURCE_STYLE_RANDOM_SEED`. Styling is disabled by default. Only the planned
+median and maximum source outputs are styled after both raster stages succeed;
+no output-directory scan is performed. Existing QML files, including links, are
+refused before raster processing; exclusive creation also protects against a
+file appearing later. A dry run creates no styles. A styling failure returns
+status 1 and may leave completed rasters and earlier new styles for inspection.
+QML structure is checked synthetically; visual readback in QGIS remains a
+separate application acceptance step.
 
 Both workflows currently recalculate their prepared outputs when run; they do
 not yet expose a force/rebuild switch or validate existing outputs for an
@@ -127,6 +148,16 @@ finite-value check; an explicitly masked numeric value is not data. An entirely
 dry area with NoData in *every* input cannot be distinguished from an
 outside-model cell using result rasters alone and remains NoData.
 
+For maximums, statistics, differences and wet/dry classifications, the value
+raster normally keeps the first input's finite NoData sentinel (or `-9999` when
+the input has no finite sentinel). The affected raster uses NaN for NoData if
+the output type cannot represent that sentinel or GDAL's NoData mask would
+classify a valid stored result as the sentinel. This preserves valid zeros,
+other sentinel-valued results and the associated source IDs. Rasterio
+and GDAL readers can use the reopened band mask or a NaN-aware NoData check.
+Each output makes this choice independently, including the separate wet/dry
+raster. Source-ID rasters always use ID `0` for NoData.
+
 ## Executable comparison
 
 `run_asc_to_asc_job()` requires an executable only for that explicit call. It
@@ -163,3 +194,22 @@ python -m pytest tests/functions/tuflow/test_asc_to_asc_executable_parity.py -m 
 
 The tests skip when `ASC_TO_ASC_EXE` is unset and the default executable is missing.
 An explicit override is always respected and fails clearly when it points to a missing file.
+
+## Publishing related raster outputs
+
+Use a separate output stem for each dataset. Projected ASCII grids include a
+same-stem `.prj`. Repeating a run can reuse a byte-identical projection for an
+existing grid. A conflicting projection stops publication, including when an
+unreferenced grid would inherit it. Choose a new stem in this case. GeoTIFF
+outputs leave same-stem projections alone.
+
+Each operation closes and stages its rasters and optional CSV legend before
+moving any outputs. The writer backs up prior files alongside the destinations,
+including masks, PAM metadata and overviews. A failed move triggers reverse-order
+rollback. If restoration fails, retain the hidden `.<filename>.<id>.old` files
+and inspect the reported paths before restoring them. Backup deletion errors
+after publication leave the new generation in place.
+
+Use one writer and wait for it to finish before opening any member of the set.
+The individual renames do not give atomic visibility across files or guarantee
+recovery after a process crash, power loss or disconnected network share.

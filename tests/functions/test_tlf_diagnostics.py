@@ -1,5 +1,6 @@
 """Real-fixture and synthetic TLF model diagnostics and optional HPC history (#231)."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -8,10 +9,6 @@ from ryan_library.functions.parse_tlf import search_for_completion, search_from_
 from ryan_library.functions.tuflow.hpc_companion import read_hpc_companion_metrics
 from ryan_library.orchestrators.tuflow.tuflow_logsummary import process_log_file
 from ryan_library.processors.tuflow.other_processors.TLFProcessor import TLFProcessor
-
-DATA_ROOT = Path(__file__).resolve().parents[1] / "test_data" / "tuflow"
-EXAMPLE_LOG = DATA_ROOT / "TUFLOW_Example_Model_Dataset" / "log"
-MODULE11_LOG = DATA_ROOT / "tutorials" / "Module_11" / "runs" / "log"
 
 
 @pytest.mark.parametrize(
@@ -62,10 +59,10 @@ def test_main_diagnostics_omit_missing_values() -> None:
         ("EG01_007.tlf", "TLF_HPC_HCN_Repeated_Timesteps", 0),
     ],
 )
-def test_real_main_tlf_diagnostics_in_processor_and_report(filename: str, field: str, expected: int) -> None:
-    source = EXAMPLE_LOG / filename
-    if not source.is_file():
-        pytest.skip("Retained TUFLOW test-data submodule not checked out")
+def test_real_main_tlf_diagnostics_in_processor_and_report(
+    filename: str, field: str, expected: int, project_test_data: Callable[[str], Path]
+) -> None:
+    source = project_test_data(f"tuflow/TUFLOW_Example_Model_Dataset/log/{filename}")
     processor = TLFProcessor(file_path=source)
     processor.process()
     summary = process_log_file(source)
@@ -83,11 +80,14 @@ def test_real_main_tlf_diagnostics_in_processor_and_report(filename: str, field:
     ],
 )
 def test_real_hpc_observation_values_and_public_opt_in(
-    runcode: str, active_cells: int, sealed_wall_cells: int, samples: int, observed_max: int
+    runcode: str,
+    active_cells: int,
+    sealed_wall_cells: int,
+    samples: int,
+    observed_max: int,
+    project_test_data: Callable[[str], Path],
 ) -> None:
-    source = MODULE11_LOG / f"{runcode}.tlf"
-    if not source.is_file():
-        pytest.skip("Retained TUFLOW test-data submodule not checked out")
+    source = project_test_data(f"tuflow/tutorials/Module_11/runs/log/{runcode}.tlf")
     observed = read_hpc_companion_metrics(source)
     assert observed["HPC_Companion_Status"] == "observed"
     assert observed["HPC_Active_2D_Cells"] == active_cells

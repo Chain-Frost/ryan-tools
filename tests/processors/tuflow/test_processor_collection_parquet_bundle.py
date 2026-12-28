@@ -10,8 +10,8 @@ from typing import Any
 
 import pandas as pd
 import pytest
+from ryan_tuflow.processors.tuflow import parquet_bundle
 
-from ryan_library.processors.tuflow import parquet_bundle
 from ryan_library.processors.tuflow.base_processor import BaseProcessor
 from ryan_library.processors.tuflow.other_processors.POProcessor import POProcessor
 from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
@@ -20,7 +20,7 @@ from ryan_library.processors.tuflow.processor_collection import ProcessorCollect
 @pytest.fixture
 def collection(tmp_path: Path) -> ProcessorCollection:
     q_path = tmp_path / "Run_01.0p_0060m_TP01_1d_Q.csv"
-    q_path.write_text("Index,Time,Q C1 [run]\n1,0,1\n2,1,2\n", encoding="utf-8")
+    q_path.write_text("Index,Time (h),Q C1 [run]\n1,0,1\n2,1,2\n", encoding="utf-8")
     po_path = tmp_path / "Run_01.0p_0060m_TP01_PO.csv"
     po_path.write_text("Dummy,Time,H\nDummy,Time,Loc1\nDummy,0,10\nDummy,1,11\n", encoding="utf-8")
     pomm_path = tmp_path / "Run_01.0p_0060m_TP01_POMM.csv"
@@ -63,11 +63,18 @@ def _manifest(directory: Path) -> dict[str, Any]:
     return json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
 
 
+@pytest.mark.parametrize("stream", [False, True], ids=["collection", "stream"])
 def test_parquet_directory_restores_real_heterogeneous_processors_and_dtypes(
-    collection: ProcessorCollection, tmp_path: Path
+    collection: ProcessorCollection, tmp_path: Path, stream: bool
 ) -> None:
     path = tmp_path / "collection.parquetdir"
-    collection.to_parquet(path)
+    original_axes = [processor.df.columns.copy(deep=True) for processor in collection.processors]
+    if stream:
+        assert parquet_bundle.write_processor_stream(iter(collection.processors), path) == len(collection.processors)
+    else:
+        collection.to_parquet(path)
+    for original_axis, processor in zip(original_axes, collection.processors, strict=True):
+        pd.testing.assert_index_equal(processor.df.columns, original_axis)
     assert path.is_dir()
     assert {p.relative_to(path).as_posix() for p in path.rglob("*.parquet")} == {
         "processors/000000.parquet",
@@ -79,6 +86,10 @@ def test_parquet_directory_restores_real_heterogeneous_processors_and_dtypes(
     assert manifest["version"] == 2
     assert manifest["sources_verified_at_export"] is True
     loaded = ProcessorCollection.from_parquet(path)
+    assert manifest["processors"][0]["source_column_units"] == {"Time": "h"}
+    assert manifest["processors"][1]["source_column_units"] == {}
+    assert loaded.processors[0].source_column_units == {"Time": "h"}
+    assert loaded.processors[1].source_column_units == {}
     assert len(loaded.processors) == len(collection.processors)
     for actual, original in zip(loaded.processors, collection.processors, strict=True):
         assert type(actual) is type(original)
@@ -87,6 +98,7 @@ def test_parquet_directory_restores_real_heterogeneous_processors_and_dtypes(
         assert actual.processed
         assert actual.resolved_file_path == original.resolved_file_path
         assert actual.source_at_processing == original.source_at_processing
+        assert actual.source_column_units == original.source_column_units
         pd.testing.assert_frame_equal(actual.df, original.df)
     assert loaded.processors[0].applied_location_filter == frozenset({"C1"})
     assert loaded.processors[0].applied_entity_filter == frozenset({"C1"})
@@ -728,8 +740,8 @@ def test_member_replacement_after_verification_cannot_change_loaded_values(
     destination = tmp_path / "replacement.parquetdir"
     collection.to_parquet(destination)
     member = destination / ("basic_info_lookup.parquet" if lookup else "processors/000000.parquet")
-    actual_read = pd.read_parquet
-    replacement = actual_read(member)
+    actual_read = parquet_bundle._decode_frame  # pyright: ignore[reportPrivateUsage]
+    replacement = pd.read_parquet(member)
     if lookup:
         replacement["file"] = "changed.csv"
     else:
@@ -745,7 +757,7 @@ def test_member_replacement_after_verification_cannot_change_loaded_values(
             replacement.to_parquet(member, engine="pyarrow", index=None)
         return actual_read(file, **kwargs)
 
-    monkeypatch.setattr(parquet_bundle.pd, "read_parquet", replace_before_arrow_read)
+    monkeypatch.setattr(parquet_bundle, "_decode_frame", replace_before_arrow_read)
     restored = ProcessorCollection.from_parquet(destination)
     assert calls == 3 + int(lookup)
     for original, actual in zip(collection.processors, restored.processors, strict=True):
@@ -858,3 +870,56 @@ def test_empty_invalid_saved_selection_distinguishes_excluded_usable_source(
     absent = ProcessorCollection.from_parquet(directory, locations=["Absent"])
     assert not absent.processors
     assert [item["status"] for item in absent.parquet_selection_diagnostics] == ["ABSENT"]
+
+
+def test_po_repeated_labels_preserve_nulls_attributes_and_editability(
+    collection: ProcessorCollection, tmp_path: Path
+) -> None:
+    original = collection.processors[1]
+    assert isinstance(original, POProcessor)
+    frame = pd.concat([original.df] * 100, ignore_index=True)
+    label = "long repeated channel label"
+    frame["Location"] = pd.array([label] * 199 + [pd.NA], dtype="string[python]")
+    frame.attrs = {"engineering": {"units": "SI", "stations": [label]}}
+    original.df = frame
+    folder = tmp_path / "long"
+    collection.to_parquet(folder)
+    restored = ProcessorCollection.from_parquet(folder).processors[1].df
+    pd.testing.assert_frame_equal(restored, frame)
+    assert restored.attrs == frame.attrs
+    assert len({id(v) for v in restored["Location"].iloc[:-1]}) == 1
+    restored.loc[0, "Location"] = "edited"
+    restored.loc[0, "Value"] = 99.0
+    assert restored.loc[1, "Location"] == label
+    assert restored.loc[0, "Value"] == 99.0
+
+
+@pytest.mark.parametrize(
+    ("header", "processed", "units"),
+    [
+        ("Dummy,Time (h),H\nDummy,Time,Loc1", True, {"Time": "h"}),
+        ("Dummy,Time (s),H\nDummy,Time,Loc1", False, {}),
+        ("Dummy,Time,H\nDummy,Time,Loc1", True, {}),
+    ],
+)
+def test_po_time_source_declarations(tmp_path: Path, header: str, processed: bool, units: dict[str, str]) -> None:
+    source = tmp_path / "Run_01.0p_0060m_TP01_PO.csv"
+    source.write_text(header + "\nDummy,0,10\nDummy,1,11\n", encoding="utf-8")
+    processor = BaseProcessor.from_file(source)
+    processor.process()
+    assert processor.processed is processed
+    assert processor.source_column_units == units
+    if processed:
+        assert processor.df["Time"].tolist() == [0.0, 1.0]
+    else:
+        assert processor.input_health == "INVALID"
+
+
+def test_directory_rejects_incompatible_source_time_metadata(collection: ProcessorCollection, tmp_path: Path) -> None:
+    dest = tmp_path / "source-units.parquetdir"
+    collection.to_parquet(dest)
+    manifest = _manifest(dest)
+    manifest["processors"][0]["source_column_units"] = {"Time": "s"}
+    (dest / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="source unit metadata"):
+        ProcessorCollection.from_parquet(dest)

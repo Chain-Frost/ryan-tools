@@ -41,7 +41,7 @@ def test_normal_commands_pin_accepted_parser_and_preserve_gis_wheels() -> None:
     assert all(
         "--no-deps" not in command and "--force-reinstall" not in command for command in (commands[0], commands[-1])
     )
-    assert commands[-1][-2:] == [f"{wheel}[mcp]", pin]
+    assert commands[-1][-2:] == [f"{wheel}[mcp]", f"{pin}[mesh]"]
     assert "--only-binary=fiona" in commands[-1]
     assert "--only-binary=rasterio" in commands[-1]
     assert "--only-binary=gdal" in commands[-1]
@@ -144,9 +144,10 @@ def test_dry_run_has_public_guard_and_pip_check(
     assert installer.main(["--dry-run", "--skip-qgis-mcp"]) == 0
     output = capsys.readouterr().out
     assert "gisidx.github.io/gwi" in output
-    assert "0121101650fd8e931af8d09cadb23bd43f6fefbd" in output
+    assert "14b4bc08fe016c1f5af28be49954008a56d23e64" in output
     assert "pip check" in output
     assert "require_validation_api" in output
+    assert "import pyvista, vtk" in output
     assert "vendor_pytuflow_wheel.py" in output
     assert "--installed" in output
     assert "no packages or validation capabilities were checked" in output
@@ -222,7 +223,7 @@ def test_parser_install_is_independent_of_cwd_and_supports_spaces(
     monkeypatch.chdir(outside)
     commands = installer.normal_install_commands("ryan-tools[mcp]", skip_qgis_mcp=True)
     assert commands[1][-1] == str(installer.WHEEL_PATH)
-    assert commands[2][-1] == str(installer.WHEEL_PATH)
+    assert commands[2][-1] == f"{installer.WHEEL_PATH}[mesh]"
     assert Path(commands[1][-1]).is_file()
     copied = tmp_path / "folder with spaces" / installer.WHEEL_PATH.name
     copied.parent.mkdir(parents=True)

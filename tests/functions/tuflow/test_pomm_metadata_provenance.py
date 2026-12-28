@@ -5,7 +5,7 @@
 
 from pandas import DataFrame
 
-from ryan_library.functions.tuflow.pomm_utils import _build_metadata_rows
+from ryan_library.functions.tuflow.pomm_report import _build_metadata_rows
 
 
 def test_pomm_metadata_names_current_distribution() -> None:

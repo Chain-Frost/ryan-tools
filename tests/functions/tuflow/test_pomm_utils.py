@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 from pandas import DataFrame
 
-from ryan_library.functions.tuflow import pomm_utils
+from ryan_library.functions.tuflow import pomm_report, pomm_statistics, pomm_utils
 
 
 class TestAggregation:
@@ -57,20 +57,17 @@ class TestAggregation:
         assert row1["count_TP_aep"].iloc[0] == 3  # Three finite events across two durations
         assert row1["count_duration"].iloc[0] == 2
 
-    @patch("ryan_library.functions.tuflow.pomm_utils.median_calc")
+    @patch("ryan_library.functions.tuflow.pomm_statistics.summarise_duration_statistics")
     def test_find_aep_dur_median(self, mock_median: MagicMock, sample_df: DataFrame) -> None:
         """Test finding median per AEP/Duration group."""
-        # Mock median_calc return
-        # It returns (stats_dict, thinned_df)
-        # We only care about stats_dict
-        mock_median.return_value = ({"median": 100.0, "mean_PeakFlow": 100.0}, None)
+        mock_median.return_value = {"median": 100.0, "mean_PeakFlow": 100.0}
 
         res: DataFrame = pomm_utils.find_aep_dur_median(aggregated_df=sample_df)
         assert not res.empty
         assert "MedianAbsMax" in res.columns
         assert res["MedianAbsMax"].iloc[0] == 100.0
 
-        # Check if median_calc was called for each group
+        # Check if the single-duration helper was called for each group
         # Groups: 1%/1h, 1%/2h, 2%/1h -> 3 calls
         assert mock_median.call_count == 3
 
@@ -104,20 +101,20 @@ class TestHelpers:
         groups: list[list[str]] = [["A", "C"], ["B"]]
         info: list[str] = ["E"]
         # Expected: A, C, B, D (remaining), E
-        res: list[str] = pomm_utils._ordered_columns(df=df, column_groups=groups, info_columns=info)
+        res: list[str] = pomm_statistics._ordered_columns(df=df, column_groups=groups, info_columns=info)
         assert res == ["A", "C", "B", "D", "E"]
 
     def test_remove_columns_containing(self) -> None:
         """Test removing columns by substring."""
         df = pd.DataFrame({"Mean_A": [1], "Median_B": [2], "Other": [3]})
-        res = pomm_utils._remove_columns_containing(df, ("mean",))
+        res = pomm_report._remove_columns_containing(df, ("mean",))
         assert "Mean_A" not in res.columns
         assert "Median_B" in res.columns
         assert "Other" in res.columns
 
 
 class TestReporting:
-    @patch("ryan_library.functions.tuflow.pomm_utils.ExcelExporter")
+    @patch("ryan_library.functions.tuflow.pomm_report.ExcelExporter")
     def test_save_to_excel(self, mock_exporter: MagicMock, tmp_path: Path) -> None:
         """Test saving to Excel delegates to ExcelExporter."""
         df = pd.DataFrame({"A": [1]})
@@ -181,7 +178,7 @@ class TestMeanAggregation:
             }
         )
 
-    @patch("ryan_library.functions.tuflow.pomm_utils.find_aep_dur_median")
+    @patch("ryan_library.functions.tuflow.pomm_statistics.find_aep_dur_median")
     def test_find_aep_dur_mean(self, mock_find_median: MagicMock, sample_median_df: DataFrame) -> None:
         """Test extracting mean stats."""
         mock_find_median.return_value = sample_median_df
@@ -205,9 +202,9 @@ class TestMeanAggregation:
 
 
 class TestReportWrappers:
-    @patch("ryan_library.functions.tuflow.pomm_utils.save_to_excel")
-    @patch("ryan_library.functions.tuflow.pomm_utils.find_aep_median_max")
-    @patch("ryan_library.functions.tuflow.pomm_utils.find_aep_dur_median")
+    @patch("ryan_library.functions.tuflow.pomm_report.save_to_excel")
+    @patch("ryan_library.functions.tuflow.pomm_report.find_aep_median_max")
+    @patch("ryan_library.functions.tuflow.pomm_report.find_aep_dur_median")
     def test_save_peak_report_median(
         self, mock_dur: MagicMock, mock_max: MagicMock, mock_save: MagicMock, tmp_path: Path
     ) -> None:
@@ -219,9 +216,9 @@ class TestReportWrappers:
 
         mock_save.assert_called_once()
 
-    @patch("ryan_library.functions.tuflow.pomm_utils.save_to_excel")
-    @patch("ryan_library.functions.tuflow.pomm_utils.find_aep_mean_max")
-    @patch("ryan_library.functions.tuflow.pomm_utils.find_aep_dur_mean")
+    @patch("ryan_library.functions.tuflow.pomm_report.save_to_excel")
+    @patch("ryan_library.functions.tuflow.pomm_report.find_aep_mean_max")
+    @patch("ryan_library.functions.tuflow.pomm_report.find_aep_dur_mean")
     def test_save_peak_report_mean(
         self, mock_dur: MagicMock, mock_max: MagicMock, mock_save: MagicMock, tmp_path: Path
     ) -> None:

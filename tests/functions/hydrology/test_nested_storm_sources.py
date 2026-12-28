@@ -1,6 +1,7 @@
 """Offline saved-input adapter and event bundle tests."""
 
 import csv
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ from ryan_library.functions.hydrology.nested_storm_sources import (
     apply_arr_loss_factors,
     arr_preburst_ratio,
     constant_preburst_increments,
+    curve_from_arr_file,
     curve_from_arr_response,
     curve_from_bom_file,
     read_arr_response,
@@ -109,6 +111,12 @@ def test_tuflow_bundle(tmp_path: Path) -> None:
     assert "Set Variable IL_RF == 5.0" in trd or "Set Variable IL_RF == 5\n" in trd
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["native_qualified"] is False
+    assert manifest["sha256"] == {
+        path.relative_to(folder).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in folder.rglob("*")
+        if path.is_file() and path.name != "manifest.json"
+    }
+    assert "evidence" not in manifest["events"]["AEP1_60_FL"]["curve"]
     with pytest.raises(FileExistsError):
         write_tuflow_bundle(folder, storms, boundary_name="RF", kind="gross")
     excess = tmp_path / "excess"
@@ -210,6 +218,23 @@ def test_saved_response_uses_actual_pytuflow_reader(tmp_path: Path) -> None:
         ),
         encoding="utf-8",
     )
+    curve_no_echo = curve_from_arr_file(path, "1%", arf_override=1)
+    assert curve_no_echo.evidence is not None
+    assert curve_no_echo.evidence.sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
+    raw = json.loads(path.read_bytes())
+    raw.update(datahub_version="synthetic", input_data={"Latitude": -30, "Longitude": 120})
+    path.write_text(json.dumps(raw))
+    saved = curve_from_arr_file(path, "1%", arf_override=1)
+    selection = EventLosses(LossSpec(2, continuing_loss_mm_per_hour=3))
+    exported = generate_storm(saved, 60, timestep_min=5, losses=selection)
+    folder = tmp_path / "audited"
+    write_tuflow_bundle(folder, {"rain": exported}, boundary_name="RF", kind="gross")
+    evidence = json.loads((folder / "manifest.json").read_bytes())["events"]["rain"]["curve"]["evidence"]
+    assert evidence["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert evidence["latitude"] == "-30"
+    assert evidence["longitude"] == "120"
+    assert evidence["datahub_version"] == "synthetic"
+    assert "RecIFD" in evidence["available_layers"]
     response = read_arr_response(path)
     curve = curve_from_arr_response(response, "1%", source=str(path), arf_override=1)
     spec, source = regional_storm_losses(response, "1%")

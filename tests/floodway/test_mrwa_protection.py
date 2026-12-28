@@ -4,6 +4,8 @@ import pytest
 
 from ryan_library.classes.floodway import FloodwayApplicabilityStatus
 from ryan_library.functions.floodway import select_mrwa_rock_slope_protection
+from ryan_library.functions.floodway.export import mrwa_rock_protection_record
+from ryan_library.functions.floodway.mrwa_protection import review_mrwa_rock_slope_protection
 
 
 @pytest.mark.parametrize(
@@ -42,3 +44,36 @@ def test_table_5_1_above_source_range_requires_special_design() -> None:
     assert result.section_thickness_m is None
     assert result.requires_special_design
     assert result.applicability is FloodwayApplicabilityStatus.SPECIALIST_REVIEW_REQUIRED
+
+
+@pytest.mark.parametrize("edge", [2.0, 2.6, 2.9, 3.9, 4.5, 5.1, 5.7, 6.4])
+def test_mrwa_edges(edge: float) -> None:
+    before = review_mrwa_rock_slope_protection(edge - 1e-7)
+    after = review_mrwa_rock_slope_protection(edge + 1e-7)
+    assert before.upper_ms == edge
+    assert after.lower_ms == edge
+    assert before.upper_inclusive != after.lower_inclusive
+    exact = select_mrwa_rock_slope_protection(edge)
+    assert exact.rock_class == (before.result if before.upper_inclusive else after.result).rock_class
+
+
+def test_table_5_1_export_distinguishes_upper_edge_from_special_design() -> None:
+    edge = mrwa_rock_protection_record(select_mrwa_rock_slope_protection(6.4))
+    special = mrwa_rock_protection_record(select_mrwa_rock_slope_protection(6.41))
+
+    assert edge["rock_class"] == "4 tonne"
+    assert edge["requires_special_design"] is False
+    assert edge["velocity_band"] == {
+        "lower_ms": 5.7,
+        "upper_ms": 6.4,
+        "lower_inclusive": True,
+        "upper_inclusive": True,
+    }
+    assert special["rock_class"] == "Special"
+    assert special["requires_special_design"] is True
+    assert special["velocity_band"] == {
+        "lower_ms": 6.4,
+        "upper_ms": None,
+        "lower_inclusive": False,
+        "upper_inclusive": False,
+    }

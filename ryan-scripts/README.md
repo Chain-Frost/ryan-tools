@@ -208,6 +208,13 @@ are preserved. This does not replace the separate source audit or path repair.
 [`other/audit_qgis_projects.py`](other/audit_qgis_projects.py) checks QGS/QGZ
 data-source references without loading QGIS or opening raster/vector datasets
 in its default mode. **This script cannot repair, remap or write projects.**
+For a single project, set `DEFAULT_REQUIRED_ATTACHMENTS` or repeat
+`--require-attachment` with exact, case-sensitive ZIP member names. For example,
+`--project Model.qgs --require-attachment logo.svg --require-attachment images/key.png`
+checks the directory of `Model_attachments.zip`. For QGZ it checks the project
+archive itself. Missing or duplicate entries fail the audit. This optional
+check does not extract files, validate their contents or infer layout references.
+
 It supports two editable/CLI audit modes:
 
 - `DEFAULT_AUDIT_MODE = "existence"` (default): use filesystem metadata to
@@ -264,9 +271,13 @@ The common processing functions remain in `ryan_library.functions.qgis_project`.
 - `DEFAULT_OUTPUT = None` automatically names the copy
   `Model_repaired.qgs` / `Model_repaired.qgz` **beside the input project**,
   regardless of the working directory. `--output` or an edited
-  `DEFAULT_OUTPUT` selects another new file. Existing projects and QGD
-  companions are never overwritten; if the name already exists, the run
-  reports an error rather than silently incrementing or replacing it.
+  `DEFAULT_OUTPUT` selects another new file. Existing projects are never overwritten.
+- When copying `Model.qgs` to `Fixed.qgs`, the writer copies any `Model.qgd`
+  and `Model_attachments.zip` byte for byte to `Fixed.qgd` and
+  `Fixed_attachments.zip`. Use regular files for both source companions.
+  Both destination names must be vacant even if the source has no companions.
+  QGZ attachments remain inside the archive. Check the repaired copy in QGIS
+  before issue, including the attached files and layouts.
 
 ```powershell
 # Preview path repair without writing a file.
@@ -295,6 +306,34 @@ Broader project packaging, diff, QA, templates and cartography are tracked in
 [issue #169](https://github.com/Chain-Frost/ryan-tools/issues/169),
 deferred until PR #137 merges; TUFLOW TLF-run discovery is independent.
 
+## Nested-frequency rainfall storms
+
+The [experimental nested storm wrapper](hydrology-python/generate_nested_storms.py) supports two modes:
+
+- `--config events.json` for [normalized event JSON](../docs/work/2026-12-07-nested-storm-batch.md#experimental-cli--normalized-json-mode).
+  Preview by default; supply `--output gross.csv --write` to create a new CSV.
+- `--catchment-files`, `--catchment-json` or `--search-directories` for multiple TUFLOW active
+  2d_code polygon footprints. See the [batch worked example](../docs/work/2026-12-07-nested-storm-batch.md)
+  for editable settings, offline replay and QA. Batch writes default to a new `nested_storms` directory.
+
+Do not combine `--config` with catchment selectors. Both modes require explicit write and network opt-in;
+engineering acceptance limits and outstanding native/provider checks remain in the linked records.
+
+The generator stages each standalone CSV, TUFLOW bundle or whole catchment run beside its destination.
+It publishes by exclusive rename on Windows and on Linux with renameat2 support. On macOS it
+tries renamex_np with RENAME_EXCL. If exclusive rename is unavailable, publication fails safely.
+Existing outputs are preserved, including files
+created by another writer during generation. Allow space for the full run on the destination filesystem.
+On a write or inventory error, correct the reported cause and retry. A forced process stop can leave a
+private `.ryan-stage-*` directory. Never use it as model input. Validated ARR cache receipts remain
+available separately for offline replay.
+
+For catchment runs, inspect qa/manifest.json before using rainfall. A failed event produces a
+`failed` run with diagnostics and no rainfall exports. Choose a new output path for its replacement.
+Complete and failed batch manifests and the single-boundary bundle's manifest.json record SHA-256
+digests for each payload file under `sha256`, keyed by relative path. The manifest excludes its own
+digest. Checksums verify file identity only. Review rainfall and losses before engineering use.
+
 ## Installed copies
 
 The wheel currently installs **selected scripts**, not the entire repository script tree, beside `ryan_library`
@@ -307,10 +346,19 @@ until individually reviewed. Only catalogued workflows are exposed through MCP.
 After installing `ryan-tools`, use the copyable wrapper helper from any directory:
 
 ```powershell
+ryan-tools list --domain tuflow
+ryan-tools search culvert maximums
+ryan-tools describe tuflow_culvert_maximums --json
 ryan-scripts list
 ryan-scripts copy file-management-python/archive_compress_folder.py . --dry-run
 ryan-scripts copy file-management-python/archive_compress_folder.py .
 ```
+
+The read-only `ryan-tools` catalogue uses the same workflows and visibility profile as MCP.
+Search matches every supplied word. Use the ID in the first column with `describe` to
+inspect prerequisites, commands and output effects. All three actions support `--json`.
+An available entry point can still require external software. Use `ryan-scripts list`
+for exact copy paths, including selected scripts outside the workflow catalogue.
 
 The destination must already exist. An existing file is protected unless `--overwrite` is explicitly provided.
 Replacement uses an atomic destination-directory staging file so a symlink swapped into the
@@ -368,7 +416,7 @@ log messages, prompts, and failures remain visible.
 | `file-management-python` | Copy files or folders and rename Outlook MSG files. |
 | `gdal-python` | Current library-backed GDAL raster and point-cloud workflows; see its own README. |
 | `gdal-bat`, `TUFLOW-bat`, `misc-bat` | Legacy drag-and-drop or command-shell workflows. Prefer maintained Python replacements and review local paths before use. |
-| `hydrology-python` | ARF, IFD, RFFE, and the maintained [rainfall-loss screening wrapper](hydrology-python/screen_rainfall_losses.py) for BoM/ARR events; see [the screening guide](../docs/RAIN_LOSS_SCREENING.md). |
+| `hydrology-python` | [Regional flood comparisons](../docs/REGIONAL_HYDROLOGY.md), ARF, IFD, RFFE, and the maintained [rainfall-loss screening wrapper](hydrology-python/screen_rainfall_losses.py) for BoM/ARR events; see [the screening guide](../docs/RAIN_LOSS_SCREENING.md). |
 | `misc-python` | Small maintained utilities that do not belong to a domain-specific workflow. |
 | `pdf-python`, `docx-python` | PDF and Word document utilities. |
 | `point-cloud-python`, `raster-python` | XYZ/LAS and raster conversion or cleanup. |

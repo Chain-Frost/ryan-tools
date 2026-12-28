@@ -11,7 +11,6 @@ import signal
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
-from contextlib import AbstractContextManager
 from datetime import datetime
 from io import StringIO
 from pathlib import Path
@@ -21,6 +20,7 @@ from typing import Protocol, cast
 import pytest
 from loguru import logger
 
+from ryan_library.cli import tuflow_runner as runner_cli
 from ryan_library.functions.tuflow.command_plan import CommandPlan, PlannedRun
 from ryan_library.functions.tuflow.execution_history import CsvExecutionLog
 from ryan_library.functions.tuflow.runner_settings import OP
@@ -65,6 +65,7 @@ def wrapper(tmp_path: Path) -> _RunnerWrapper:
     solver = tmp_path / "TUFLOW_Synthetic.exe"
     solver.write_bytes(b"synthetic solver placeholder")
     module.__dict__["TUFLOW_EXE"] = solver
+    module.__dict__["TCF"] = "model.tcf"  # Fixtures that exercise a run need a deliberate selection.
     module.__dict__["OPERATION"] = "run"  # Explicit execution mode for these run-focused fixtures.
     return cast(_RunnerWrapper, module)
 
@@ -168,15 +169,7 @@ def test_editable_settings_and_cli_precedence(
     monkeypatch.setattr(module, "PROGRESS_POLL_INTERVAL_SECONDS", 10.0)
     monkeypatch.setattr(module, "SHOW_PROGRESS_DIAGNOSTICS", True)
     monkeypatch.setattr(module, "WAIT_TIME_AFTER_RUN", 2.0)
-    parse_arguments = cast(
-        Callable[[list[str]], argparse.Namespace],
-        getattr(module, "_arguments"),  # noqa: B009 - explicitly test the copied wrapper
-    )
-    build_settings = cast(
-        Callable[[argparse.Namespace], RunnerSettings],
-        getattr(module, "_settings"),  # noqa: B009 - explicitly test the copied wrapper
-    )
-    args = parse_arguments(
+    args = runner_cli.parse_arguments(
         [
             "--no-preflight",
             "--no-live-dashboard",
@@ -198,7 +191,7 @@ def test_editable_settings_and_cli_precedence(
             "--no-pause",
         ]
     )
-    settings = build_settings(args)
+    settings = runner_cli.settings(args, wrapper_file=Path(wrapper.__file__), defaults=vars(module))
     assert settings.use_live_dashboard is False
     assert settings.live_refresh_per_second == 0.5
     assert settings.live_max_rows == 4
@@ -210,16 +203,16 @@ def test_editable_settings_and_cli_precedence(
     assert settings.wait_time_after_run == 0
     assert args.preflight is False
     with pytest.raises(SystemExit) as invalid:
-        parse_arguments(["--pause", "--no-pause"])
+        runner_cli.parse_arguments(["--pause", "--no-pause"])
     assert invalid.value.code == 2
 
 
-def _settings_from_wrapper(wrapper: _RunnerWrapper) -> RunnerSettings:
+def _settings_from_wrapper(wrapper: _RunnerWrapper, *args: str) -> RunnerSettings:
     """Exercise the copied file's editable-default normalization."""
     module = sys.modules["tested_runner_wrapper"]
-    parser = cast(Callable[[list[str]], argparse.Namespace], module.__dict__["_arguments"])
-    settings_factory = cast(Callable[[argparse.Namespace], RunnerSettings], module.__dict__["_settings"])
-    return settings_factory(parser(["--no-pause"]))
+    return runner_cli.settings(
+        runner_cli.parse_arguments([*args, "--no-pause"]), wrapper_file=Path(wrapper.__file__), defaults=vars(module)
+    )
 
 
 def test_progress_monitor_defaults_edits_and_cli_enable_override(
@@ -237,16 +230,14 @@ def test_progress_monitor_defaults_edits_and_cli_enable_override(
     assert configured.monitor_progress is False
     assert configured.progress_poll_interval_seconds == 60.0
     assert configured.show_progress_diagnostics is False
-    parser = cast(Callable[[list[str]], argparse.Namespace], module.__dict__["_arguments"])
-    settings_factory = cast(Callable[[argparse.Namespace], RunnerSettings], module.__dict__["_settings"])
-    explicit = settings_factory(
-        parser(["--monitor-progress", "--progress-poll-interval", "5", "--progress-diagnostics", "--no-pause"])
+    explicit = _settings_from_wrapper(
+        wrapper, "--monitor-progress", "--progress-poll-interval", "5", "--progress-diagnostics"
     )
     assert explicit.monitor_progress is True
     assert explicit.progress_poll_interval_seconds == 5.0
     assert explicit.show_progress_diagnostics is True
     with pytest.raises(ValueError, match="PROGRESS_POLL_INTERVAL_SECONDS"):
-        settings_factory(parser(["--progress-poll-interval", "0", "--no-pause"]))
+        _settings_from_wrapper(wrapper, "--progress-poll-interval", "0")
 
 
 @pytest.mark.parametrize(
@@ -601,7 +592,7 @@ def test_interruption_only_mentions_a_configured_follow_up(
         pytest.fail("An interrupted batch must never launch the follow-up")
 
     monkeypatch.setattr(simulation_workflow, "launch_plan", interrupted)
-    monkeypatch.setattr(module, "_run_follow_up", forbidden_follow_up)
+    monkeypatch.setattr(runner_cli, "run_follow_up", forbidden_follow_up)
     assert wrapper.main(["--working-directory", str(tmp_path), "--no-pause"]) == 1
     output = capsys.readouterr().out
     if next_run is None:
@@ -627,14 +618,15 @@ def test_failed_child_still_chains_but_keeps_failure_exit_code(
             tuple(RunOutcome(run, 1, datetime.now(), datetime.now(), 123) for run in selected),
         )
 
-    def post(path: Path, working_directory: Path) -> bool:
+    def post(path: Path, working_directory: Path, *, compact: bool) -> bool:
+        assert not compact
         assert path == Path("post.py")
         assert working_directory == tmp_path
         calls.append("post")
         return True
 
     monkeypatch.setattr(simulation_workflow, "launch_plan", fake_launch)
-    monkeypatch.setattr(module, "_run_follow_up", post)
+    monkeypatch.setattr(runner_cli, "run_follow_up", post)
     assert wrapper.main(["--working-directory", str(tmp_path), "--no-pause"]) == 1
     assert calls == ["launch", "post"]
 
@@ -651,7 +643,7 @@ def test_planning_failure_does_not_export_check_or_chain(
     def forbidden_launch(*_args: object, **_kwargs: object) -> None:
         pytest.fail("Launched bad input")
 
-    monkeypatch.setattr(module, "_run_follow_up", forbidden_follow_up)
+    monkeypatch.setattr(runner_cli, "run_follow_up", forbidden_follow_up)
     monkeypatch.setattr(simulation_workflow, "launch_plan", forbidden_launch)
     assert (
         wrapper.main(
@@ -671,13 +663,9 @@ def test_planning_failure_does_not_export_check_or_chain(
     assert not Path(wrapper.__file__).with_suffix(".txt").exists()
 
 
-def test_process_signal_handler_is_restored(wrapper: _RunnerWrapper) -> None:
+def test_process_signal_handler_is_restored() -> None:
     previous = signal.getsignal(signal.SIGINT)
-    interrupt_context = cast(
-        Callable[[], AbstractContextManager[Event]],
-        getattr(wrapper, "_interruption_flag"),  # noqa: B009 - copied module private hook
-    )
-    with interrupt_context():
+    with runner_cli.interruption_flag():
         assert signal.getsignal(signal.SIGINT) is not previous
     assert signal.getsignal(signal.SIGINT) is previous
 
@@ -776,9 +764,10 @@ def test_cli_closes_logging_before_optional_pause(
     """The UI prompt must outlive main's decorated resource contexts."""
     module = sys.modules["tested_runner_wrapper"]
     events: list[str] = []
-    arguments = argparse.Namespace(pause=pause_flag, no_pause=no_pause)
+    arguments = argparse.Namespace(pause=pause_flag, no_pause=no_pause, installed=False, json=None, compact=None)
 
-    def parsed_args() -> argparse.Namespace:
+    def parsed_args(*, installed: bool) -> argparse.Namespace:
+        assert not installed
         events.append("parsed")
         return arguments
 
@@ -798,7 +787,7 @@ def test_cli_closes_logging_before_optional_pause(
             close_logging()
 
     monkeypatch.setattr(module, "PAUSE_ON_FINISH", pause_default)
-    monkeypatch.setattr(module, "_arguments", parsed_args)
+    monkeypatch.setattr(runner_cli, "parse_arguments", parsed_args)
     monkeypatch.setattr(module, "main", completed_main)
     monkeypatch.setattr(module, "logger", StubLogger())
     monkeypatch.setattr(module, "pause_console", pause)

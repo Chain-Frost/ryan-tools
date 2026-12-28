@@ -7,13 +7,15 @@ import os
 import re
 import sys
 from argparse import ArgumentParser, Namespace
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
 from pathlib import Path
-from typing import cast
+from typing import TypeVar, cast
+
+_Item = TypeVar("_Item")
 
 
 @dataclass(slots=True)
@@ -32,6 +34,41 @@ class CommonWrapperOptions:
     paths_to_process: tuple[Path, ...] | None = None
     use_live_dashboard: bool | None = None
     working_directory: Path | None = None
+
+
+def select_named(items: Sequence[_Item], name: str | None, *, get_name: Callable[[_Item], str]) -> _Item:
+    """Select an exact name, or the first item when the name is omitted."""
+    if not items:
+        msg = "No selectable items are available."
+        raise ValueError(msg)
+    if name is None:
+        return items[0]
+    for item in items:
+        if get_name(item) == name:
+            return item
+    available = ", ".join(get_name(item) for item in items)
+    msg = f"Unknown name {name!r}. Available: {available}"
+    raise ValueError(msg)
+
+
+def ensure_csv_output_available(
+    path: Path,
+    *,
+    overwrite: bool,
+    input_paths: tuple[Path | None, ...] = (),
+) -> None:
+    """Check an --output-csv destination before work starts. This does not reserve the path."""
+    # Follow links deliberately: an output alias must never replace a physical input file.
+    output_identity = path.resolve()
+    for source in input_paths:
+        if source is None:
+            continue
+        if output_identity == source.resolve() or (path.exists() and source.exists() and path.samefile(source)):
+            msg = f"Output must not replace an input file: {source}. Choose a separate --output-csv path."
+            raise ValueError(msg)
+    if path.exists() and not overwrite:
+        msg = f"Output already exists: {path}. Pass --overwrite to replace it."
+        raise FileExistsError(msg)
 
 
 def _pause_windows_console() -> None:
@@ -110,6 +147,17 @@ def print_wrapper_identity(*, wrapper_file: Path, wrapper_version: str, display_
     print(f"Wrapper: {display_path} (version {wrapper_version})")
 
 
+def _print_wrapper_warning(message: str) -> None:
+    """Highlight WARNING on a terminal without sending ANSI into redirected output."""
+    if not sys.stdout.isatty():
+        print(message)
+        return
+    from colorama import Fore, Style, just_fix_windows_console
+
+    just_fix_windows_console()
+    print(f"{Fore.YELLOW}WARNING:{Style.RESET_ALL}{message.removeprefix('WARNING:')}")
+
+
 def print_wrapper_banner(
     *,
     wrapper_file: Path | None = None,
@@ -140,8 +188,8 @@ def print_wrapper_banner(
     print_wrapper_identity(wrapper_file=actual_file, wrapper_version=actual_version, display_base=display_base)
     print_library_version(package_name=package_name)
     if package_name == "ryan-tools":
-        if wrapper_file is None or _wrapper_revision(actual_version) is None or not wrapper_source:
-            print(
+        if wrapper_file is None or wrapper_revision(actual_version) is None or not wrapper_source:
+            _print_wrapper_warning(
                 "WARNING: This script uses an outdated banner interface or unsupported revision. "
                 "Update the script to supply its original script path and embedded revision. "
                 "Execution will continue."
@@ -151,7 +199,7 @@ def print_wrapper_banner(
         )
 
 
-def _wrapper_revision(value: str) -> tuple[date, int] | None:
+def wrapper_revision(value: str) -> tuple[date, int] | None:
     """Parse the maintained wrapper revision numerically, including its date."""
     match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})\.([1-9]\d*)", value)
     if match is None:
@@ -164,7 +212,7 @@ def _wrapper_revision(value: str) -> tuple[date, int] | None:
 
 def _warn_if_wrapper_is_older(*, wrapper_file: Path, wrapper_version: str, wrapper_source: str | None) -> None:
     """Compare allowlisted installed source without executing it or using a network."""
-    current = _wrapper_revision(wrapper_version)
+    current = wrapper_revision(wrapper_version)
     if current is None:
         return
     try:
@@ -193,9 +241,9 @@ def _warn_if_wrapper_is_older(*, wrapper_file: Path, wrapper_version: str, wrapp
             return
         original = Path(__file__).absolute().parents[2] / "ryan-scripts" / relative
         latest_text = _read_wrapper_revision(original)
-        latest = _wrapper_revision(latest_text) if latest_text is not None else None
+        latest = wrapper_revision(latest_text) if latest_text is not None else None
         if latest is not None and current < latest:
-            print(
+            _print_wrapper_warning(
                 f"WARNING: This wrapper ({wrapper_version}) is older than the installed package's "
                 f"{source} ({latest_text}). Copy the newer script and transfer your settings before using it."
             )

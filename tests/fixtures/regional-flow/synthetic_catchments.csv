@@ -1,0 +1,8 @@
+catchment_id,region,region_evidence,area_km2,centroid_lat_deg,centroid_lon_deg,outlet_lat_deg,outlet_lon_deg,coordinate_crs,mainstream_length_km,eas_m_per_km,slope_method,geometry_source,slope_source,mar_mm,rain_12h_50ari_mm,rain_24h_50ari_mm,rainfall_source
+NODE,pilbara_typical,Synthetic assumed typical,1000,-22.5,118.5,-22.4,118.6,EPSG:4326,50,2,equal_area_mainstream,Synthetic area and coordinates,Synthetic EAS,300,190,220,Synthetic values within sample
+MIDPOINT,pilbara_typical,Synthetic assumed typical,316.22776601683796,-21.5,119.5,-21.4,119.6,EPSG:4326,30,2,equal_area_mainstream,Synthetic area and coordinates,Synthetic EAS,300,190,220,Synthetic values within sample
+DIRECT,pilbara_typical,Synthetic assumed typical,100,-23.74,116.61,-23.7,116.65,EPSG:4326,26,5,equal_area_mainstream,Synthetic area and coordinates,Synthetic EAS,300,190,220,Synthetic values within sample
+SMALL,pilbara_typical,Synthetic assumed typical,10,-22.5,118.5,-22.4,118.6,EPSG:4326,8,2,equal_area_mainstream,Synthetic area and coordinates,Synthetic EAS,,,,
+MISSING_LENGTH,pilbara_typical,Synthetic assumed typical,1000,-22.5,118.5,-22.4,118.6,EPSG:4326,,2,equal_area_mainstream,Synthetic area and coordinates,Synthetic EAS,,,,
+NOT_PILBARA,other,Synthetic negative control,1000,-30,121,-30.1,121.1,EPSG:4326,50,2,equal_area_mainstream,Synthetic area and coordinates,Synthetic EAS,,,,
+MISSING_SLOPE,pilbara_typical,Synthetic assumed typical,1000,-22.5,118.5,-22.4,118.6,EPSG:4326,50,,equal_area_mainstream,Synthetic area and coordinates,Synthetic EAS,,,,

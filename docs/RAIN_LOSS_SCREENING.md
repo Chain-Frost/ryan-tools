@@ -542,6 +542,13 @@ per-AEP overrides are interpreted as **storm IL** in complete-storm mode
 and **burst IL** in `main-burst-only` mode; an override is not itself adjusted
 by the Data Hub preburst calculator.
 
+Python callers can use `parse_loss_schedules` from
+`ryan_library.functions.hydrology.rainfall_loss_screening` to turn the same
+AEP and duration mapping into the typed schedules accepted by the BoM and ARR
+assembly functions. For burst-only screening with supplied storm losses,
+`reduce_burst_loss_schedules` applies a known preburst depth once to the default
+and each scheduled loss. An excessive preburst depth raises an error.
+
 ### Console result columns
 
 The detailed Rich console table draws a **horizontal rule between AEP

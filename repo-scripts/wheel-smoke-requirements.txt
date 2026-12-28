@@ -1,11 +1,12 @@
 # Shared by normal package CI and PyPI publication's installed-wheel smoke test.
 pandas
+pint>=0.25.2
 loguru
 openpyxl
 psutil
 rich
 colorama
-run-hy8>=2026.11.24.1
-ryan-culverts>=26.11.24.1
+run-hy8>=2026.12.27.3
+ryan-culverts>=26.12.21.4
 pyrorb
 mcp[cli]>=2.1,<3

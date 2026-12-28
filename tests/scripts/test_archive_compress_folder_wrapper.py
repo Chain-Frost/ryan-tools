@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -50,6 +51,7 @@ class InlinePool:
 def test_archive_helper_preserves_output_and_native_exclusions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = tmp_path / "Folder.data"
     source.mkdir()
+    (source / "run.csv").write_bytes(b"result")
     executable = tmp_path / "7z.exe"
     executable.touch()
     observed: dict[str, object] = {}
@@ -61,6 +63,8 @@ def test_archive_helper_preserves_output_and_native_exclusions(tmp_path: Path, m
         inputs: list[str],
         exclusions: list[str],
         max_part_size_gib: int | None,
+        expected_members: set[str],
+        input_directory: Path,
     ) -> tuple[Path, ...]:
         observed.update(
             exe=executable,
@@ -68,6 +72,8 @@ def test_archive_helper_preserves_output_and_native_exclusions(tmp_path: Path, m
             inputs=inputs,
             exclusions=exclusions,
             max_part_size_gib=max_part_size_gib,
+            expected_members=expected_members,
+            input_directory=input_directory,
         )
         output_archive.write_text("compressed", encoding="utf-8")
         return (output_archive,)
@@ -79,12 +85,41 @@ def test_archive_helper_preserves_output_and_native_exclusions(tmp_path: Path, m
     assert observed == {
         "exe": executable,
         "output": source.with_name(f"{source.name}.7z"),
-        "inputs": [f"{source}\\*"],
+        "inputs": ["*"],
         "exclusions": ["-xr!xf", "-xr!*.dat", "-xr!*.xmdf"],
         "max_part_size_gib": None,
+        "expected_members": {"run.csv"},
+        "input_directory": source,
     }
     second = archive_utils.compress_folder_7zip(job)
     assert second.status == "SKIPPED"
+
+
+@pytest.mark.parametrize("listing", ["", "Path = other.csv\n", "Path = run.csv\nPath = run.csv\n"])
+def test_folder_helper_rejects_incorrect_members_before_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, listing: str
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    original = source / "run.csv"
+    original.write_bytes(b"result")
+    archive = tmp_path / "source.7z"
+
+    def fake_run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        if command[1] == "a":
+            Path(command[-2]).write_bytes(b"nonempty archive bytes")
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+        assert command[1] == "l"
+        assert Path(command[-1]).parent != archive.parent
+        assert not archive.exists()
+        return subprocess.CompletedProcess(command, 0, stdout=listing, stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    result = archive_utils.compress_folder_7zip(archive_utils.FolderCompressionJob(source, Path("7z")))
+    assert result.status == "ERROR"
+    assert "do not match the source selection" in result.message
+    assert list(tmp_path.iterdir()) == [source]
+    assert original.read_bytes() == b"result"
 
 
 def test_wrapper_reports_each_folder_without_tty_progress(
@@ -105,11 +140,15 @@ def test_wrapper_reports_each_folder_without_tty_progress(
         inputs: list[str],
         exclusions: list[str],
         max_part_size_gib: int | None,
+        expected_members: set[str],
+        input_directory: Path,
     ) -> tuple[Path, ...]:
         assert executable.exists()
         assert inputs
         assert exclusions
         assert max_part_size_gib is None
+        assert not expected_members
+        assert input_directory.is_dir()
         if output_archive.stem == "second":
             message = "Synthetic archive failure"
             raise RuntimeError(message)
@@ -223,14 +262,26 @@ def test_wrapper_rejects_physical_output_aliases_before_dispatch(
     )
 
 
-def test_staged_output_size_includes_split_temporary_files(wrapper: ModuleType, tmp_path: Path) -> None:
+def test_archive_plan_preserves_folder_order_and_dotted_names(tmp_path: Path) -> None:
+    first, second = tmp_path / "model.v1", tmp_path / "model.v2"
+
+    plan = archive_utils.plan_folder_archives([second, first, second])
+
+    assert list(plan.items()) == [
+        (second, tmp_path / "model.v2.7z"),
+        (first, tmp_path / "model.v1.7z"),
+    ]
+
+
+def test_staged_output_size_includes_split_temporary_files(tmp_path: Path) -> None:
     archive = tmp_path / "result.7z"
     staging = tmp_path / ".result.7z.staging-test"
     staging.mkdir()
     (staging / "result.7z.001").write_bytes(b"123")
     (staging / "result.7z.002.tmp").write_bytes(b"12345")
     (staging / "unrelated").write_bytes(b"ignored")
-    assert wrapper._staged_output_size(archive, 0) == 8
+    assert archive_utils.staged_archive_output_size(archive, started_at=0) == 8
+    assert archive_utils.staged_archive_output_size(archive, started_at=staging.stat().st_mtime + 1) == 0
 
 
 def test_active_log_is_excluded_for_its_source_folder(

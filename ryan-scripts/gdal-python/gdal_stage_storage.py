@@ -6,13 +6,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-07.1"
+WRAPPER_VERSION = "2026-12-27.1"
 DEFAULT_WORKING_DIR = Path()
 DEFAULT_INPUT_DIRECTORY = Path()
 DEFAULT_PATTERNS = ["*.tif"]
-DEFAULT_MIN_LEVEL: float | None = None
+DEFAULT_MIN_LEVEL: float | None = None  # metres, in the DEM vertical datum
 DEFAULT_MAX_LEVEL: float | None = None
-DEFAULT_STEP_SIZE = 0.01
+DEFAULT_STEP_SIZE = 0.01  # metres
 DEFAULT_CREATE_PLOT = True
 DEFAULT_OVERWRITE = False
 DEFAULT_DRY_RUN = False
@@ -59,7 +59,7 @@ def _write_plot(output_path: Path, dem_name: str, volumes: dict[float, float]) -
         axes.plot(levels, volume_values, color="blue", linewidth=2)  # pyright: ignore[reportUnknownMemberType]
         axes.fill_between(levels, volume_values, color="blue", alpha=0.1)  # pyright: ignore[reportUnknownMemberType]
         axes.set_title(f"Stage-Storage Curve: {dem_name}")  # pyright: ignore[reportUnknownMemberType]
-        axes.set_xlabel("Elevation level (mAHD)")  # pyright: ignore[reportUnknownMemberType]
+        axes.set_xlabel("Elevation level (m)")  # pyright: ignore[reportUnknownMemberType]
         axes.set_ylabel("Cumulative volume (m³)")  # pyright: ignore[reportUnknownMemberType]
         axes.grid(True, linestyle="--", alpha=0.7)  # pyright: ignore[reportUnknownMemberType]
         figure.tight_layout()
@@ -150,9 +150,9 @@ def _parse_cli_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Calculate stage-storage volume curves for DEMs.")
     parser.add_argument("input_directory", nargs="?", type=Path, help="Override DEFAULT_INPUT_DIRECTORY.")
     parser.add_argument("--patterns", nargs="+", default=None, help="Override DEFAULT_PATTERNS.")
-    parser.add_argument("--min-level", type=float, help="Minimum stage; defaults to the exact DEM minimum.")
-    parser.add_argument("--max-level", type=float, help="Maximum stage; defaults to the exact DEM maximum.")
-    parser.add_argument("--step", type=float, default=None, help="Override DEFAULT_STEP_SIZE.")
+    parser.add_argument("--min-level", type=float, help="Minimum stage (m); defaults to the exact DEM minimum.")
+    parser.add_argument("--max-level", type=float, help="Maximum stage (m); defaults to the exact DEM maximum.")
+    parser.add_argument("--step", type=float, default=None, help="Stage increment (m); override DEFAULT_STEP_SIZE.")
     parser.add_argument("--plot", dest="create_plot", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--overwrite", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--dry-run", action=argparse.BooleanOptionalAction, default=None)

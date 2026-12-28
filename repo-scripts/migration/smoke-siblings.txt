@@ -1,0 +1,6 @@
+# Isolated wheel smoke only. Keep versions synchronized with pyproject.toml.
+ryan-core==26.12.28.1
+ryan-hydrology==26.12.28.1
+ryan-crossings==26.12.28.1
+ryan-spatial==26.12.28.1
+ryan-tuflow==26.12.28.1

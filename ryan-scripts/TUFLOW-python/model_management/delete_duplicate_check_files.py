@@ -38,13 +38,17 @@ from __future__ import annotations
 
 import csv
 import os
+import re
 import shutil
+import sqlite3
+import struct
 import sys
+import tempfile
 from collections import defaultdict
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from functools import partial
 from pathlib import Path
 from time import monotonic
@@ -143,6 +147,21 @@ class DuplicateGroup:
     content_hash: str
     keep_file: Path
     delete_files: tuple[Path, ...]
+
+
+@dataclass(frozen=True)
+class LogicalGeoPackageMatch:
+    first_file: Path
+    second_file: Path
+    layer_mapping: tuple[tuple[str, str], ...]
+    exclusions: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class LogicalGeoPackageFailure:
+    first_file: Path
+    second_file: Path
+    reason: str
 
 
 @dataclass(frozen=True)
@@ -414,6 +433,496 @@ def add_hashes_to_candidates(records: list[FileRecord]) -> list[FileRecord]:
             f"{total_bytes / (1024**3):.2f} GiB in {monotonic() - started:.1f}s."
         )
     return sorted(output, key=lambda record: str(record.path).lower())
+
+
+_TP_TOKEN = re.compile(r"(?i)(?<![A-Za-z0-9])TP\d+(?![A-Za-z0-9])")
+_GPKG_EXCLUSIONS = (
+    "gpkg_contents.last_change (validated volatile timestamp)",
+    "GeoPackage RTree internal node storage; logical RTree rows are compared",
+)
+
+
+class GeoPackageComparisonError(ValueError):
+    """The comparator could not prove a candidate pair equivalent."""
+
+
+def _gpkg_filename(path: Path) -> tuple[str, str, str] | None:
+    if path.suffix.casefold() != ".gpkg":
+        return None
+    stem = path.stem
+    if stem.casefold().endswith("_check"):
+        stem = stem[:-6]
+    tokens = list(_TP_TOKEN.finditer(stem))
+    if len(tokens) != 1:
+        return None
+    token = tokens[0]
+    neutral = f"{stem[: token.start()]}<RUN>{stem[token.end() :]}"
+    return stem, neutral, token.group().casefold()
+
+
+def _quote_sqlite_identifier(value: str) -> str:
+    return '"' + value.replace('"', '""') + '"'
+
+
+def _sqlite_readonly_uri(path: Path) -> str:
+    """Build an escaped read-only SQLite URI without dereferencing linked/network paths."""
+    return f"{path.absolute().as_uri()}?mode=ro"
+
+
+def _check_gpkg_readable_source(path: Path) -> None:
+    """Require a quiescent rollback-journal database before SQLite opens it."""
+    for suffix in ("-wal", "-journal", "-shm"):
+        if Path(f"{path}{suffix}").exists():
+            raise GeoPackageComparisonError(f"SQLite sidecar is present: {path.name}{suffix}")  # noqa: EM102
+    # A read-only SQLite connection can itself create WAL/SHM files when a
+    # cleanly closed database retains WAL header versions. Inspect raw bytes
+    # instead, before opening a connection (and again after the comparison).
+    with path.open("rb") as source:
+        header = source.read(100)
+    if len(header) != 100 or header[:16] != b"SQLite format 3\x00":
+        raise GeoPackageComparisonError("invalid SQLite database header")  # noqa: EM101
+    if header[18:20] != b"\x01\x01":
+        raise GeoPackageComparisonError("WAL mode or unsupported SQLite file versions")  # noqa: EM101
+
+
+def _wkb_end(value: bytes, geometry_types: list[int], offset: int = 0, depth: int = 0) -> int:  # noqa: C901
+    """Return the exact end of one supported standard/ISO WKB geometry."""
+    if depth > 64 or len(value) - offset < 5:
+        raise GeoPackageComparisonError("truncated or excessively nested WKB")  # noqa: EM101
+    byte_order = value[offset]
+    if byte_order not in {0, 1}:
+        raise GeoPackageComparisonError("invalid WKB byte order")  # noqa: EM101
+    endian = "<" if byte_order == 1 else ">"
+    raw_type = struct.unpack_from(f"{endian}I", value, offset + 1)[0]
+    base_type = raw_type % 1000
+    dimension_code = raw_type // 1000
+    dimensions = {0: 2, 1: 3, 2: 3, 3: 4}.get(dimension_code, 0)
+    if dimensions == 0 or base_type not in {1, 2, 3, 4, 5, 6, 7}:
+        raise GeoPackageComparisonError("unsupported WKB geometry type or dimensions")  # noqa: EM101
+    geometry_types.append(raw_type)
+    cursor = offset + 5
+
+    def read_count(position: int) -> tuple[int, int]:
+        if len(value) - position < 4:
+            raise GeoPackageComparisonError("truncated WKB item count")  # noqa: EM101
+        return struct.unpack_from(f"{endian}I", value, position)[0], position + 4
+
+    if base_type == 1:
+        cursor += dimensions * 8
+        if cursor > len(value):
+            raise GeoPackageComparisonError("truncated WKB point coordinates")  # noqa: EM101
+        return cursor
+    if base_type == 2:
+        count, cursor = read_count(cursor)
+        if count > (len(value) - cursor) // (dimensions * 8):
+            raise GeoPackageComparisonError("truncated WKB line coordinates")  # noqa: EM101
+        return cursor + count * dimensions * 8
+    if base_type == 3:
+        rings, cursor = read_count(cursor)
+        if rings > (len(value) - cursor) // 4:
+            raise GeoPackageComparisonError("truncated WKB polygon rings")  # noqa: EM101
+        for _ in range(rings):
+            count, cursor = read_count(cursor)
+            if count > (len(value) - cursor) // (dimensions * 8):
+                raise GeoPackageComparisonError("truncated WKB polygon coordinates")  # noqa: EM101
+            cursor += count * dimensions * 8
+        return cursor
+
+    count, cursor = read_count(cursor)
+    if count > (len(value) - cursor) // 5:
+        raise GeoPackageComparisonError("truncated WKB collection members")  # noqa: EM101
+    for _ in range(count):
+        cursor = _wkb_end(value, geometry_types, cursor, depth + 1)
+    return cursor
+
+
+def _geometry_wkb(value: bytes, expected_srs: int) -> bytes:  # noqa: C901
+    if len(value) < 9 or value[:2] != b"GP" or value[2] != 0:
+        raise GeoPackageComparisonError("invalid GeoPackage geometry header")  # noqa: EM101
+    flags = value[3]
+    if flags & 0xE0:
+        raise GeoPackageComparisonError("extended or reserved geometry flags are unsupported")  # noqa: EM101
+    endian = "<" if flags & 1 else ">"
+    srs_id = struct.unpack_from(f"{endian}i", value, 4)[0]
+    if srs_id != expected_srs:
+        raise GeoPackageComparisonError("geometry SRS ID does not match its layer metadata")  # noqa: EM101
+    envelope_code = (flags >> 1) & 7
+    if envelope_code not in {0, 1}:
+        raise GeoPackageComparisonError("XYZ/XYM geometry envelopes are unsupported")  # noqa: EM101
+    offset = 8 + (32 if envelope_code == 1 else 0)
+    if offset >= len(value):
+        raise GeoPackageComparisonError("GeoPackage geometry has no WKB payload")  # noqa: EM101
+    try:
+        from shapely import from_wkb, to_wkb
+
+        input_types: list[int] = []
+        if _wkb_end(value, input_types, offset) != len(value):
+            raise GeoPackageComparisonError("WKB payload has trailing bytes")  # noqa: EM101
+        geometry = from_wkb(value[offset:], on_invalid="raise")
+        if bool(flags & 0x10) != bool(geometry.is_empty):
+            raise ValueError("empty flag disagrees with WKB")  # noqa: EM101
+        if envelope_code == 1:
+            envelope = struct.unpack_from(f"{endian}4d", value, 8)
+            min_x, min_y, max_x, max_y = geometry.bounds
+            if envelope != (min_x, max_x, min_y, max_y):
+                raise ValueError("XY envelope disagrees with geometry bounds")  # noqa: EM101
+        # Use the installed Shapely/GEOS default output dimension. GEOS 3.11
+        # supports XYZ but not XYM/XYZM; never silently discard an ordinate.
+        normalized = to_wkb(geometry, byte_order=1, include_srid=False, flavor="iso")
+        output_types: list[int] = []
+        if _wkb_end(normalized, output_types) != len(normalized) or output_types != input_types:
+            raise ValueError("WKB serialization changes geometry type or ordinates")  # noqa: EM101
+        return normalized
+    except Exception as error:
+        raise GeoPackageComparisonError(f"invalid or unsupported WKB: {error}") from error  # noqa: EM102
+
+
+def _layer_names(connection: sqlite3.Connection) -> tuple[str, ...]:
+    required = {str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if not {"gpkg_contents", "gpkg_geometry_columns", "gpkg_spatial_ref_sys"} <= required:
+        raise GeoPackageComparisonError("required GeoPackage metadata tables are missing")  # noqa: EM101
+    types = {str(row[0]) for row in connection.execute("SELECT DISTINCT data_type FROM gpkg_contents")}
+    if types - {"features", "attributes"}:
+        raise GeoPackageComparisonError(
+            f"unsupported GeoPackage content types: {sorted(types - {'features', 'attributes'})}"  # noqa: EM102
+        )
+    return tuple(str(row[0]) for row in connection.execute("SELECT table_name FROM gpkg_contents ORDER BY table_name"))
+
+
+def _validated_timestamps(connection: sqlite3.Connection) -> None:
+    for (timestamp,) in connection.execute("SELECT last_change FROM gpkg_contents"):
+        if not isinstance(timestamp, str):
+            raise GeoPackageComparisonError("gpkg_contents.last_change is not text")  # noqa: EM101
+        try:
+            parsed = datetime.fromisoformat(timestamp[:-1] + "+00:00" if timestamp.endswith("Z") else timestamp)
+        except ValueError as error:
+            raise GeoPackageComparisonError("gpkg_contents.last_change is not ISO-8601") from error  # noqa: EM101
+        if parsed.tzinfo is None:
+            raise GeoPackageComparisonError("gpkg_contents.last_change has no timezone")  # noqa: EM101
+
+
+def _layer_mapping(
+    first: tuple[str, ...], second: tuple[str, ...], first_prefix: str, second_prefix: str
+) -> dict[str, str]:
+    def suffix_map(layers: tuple[str, ...], prefix: str) -> dict[str, str]:
+        marker = prefix + "_"
+        if not layers or any(not layer.startswith(marker) for layer in layers):
+            raise GeoPackageComparisonError("content layer does not match its verified filename run prefix")  # noqa: EM101
+        suffixes = [layer[len(marker) :] for layer in layers]
+        if any(not suffix for suffix in suffixes) or len(set(suffixes)) != len(suffixes):
+            raise GeoPackageComparisonError("feature layer mapping is empty or ambiguous")  # noqa: EM101
+        return dict(zip(suffixes, layers, strict=True))
+
+    a, b = suffix_map(first, first_prefix), suffix_map(second, second_prefix)
+    if a.keys() != b.keys():
+        raise GeoPackageComparisonError("mapped feature layers are missing or extra")  # noqa: EM101
+    return {a[suffix]: b[suffix] for suffix in a}
+
+
+def _schema_objects(connection: sqlite3.Connection) -> dict[tuple[str, str], str]:
+    return {
+        (str(row["type"]), str(row["name"])): str(row["sql"] or "")
+        for row in connection.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")
+    }
+
+
+def _normalize_schema(value: str, mapping: dict[str, str]) -> str:
+    result = value
+    for index, (left, right) in enumerate(sorted(mapping.items(), key=lambda item: -len(item[0]))):
+        placeholder = f"__layer_{index}__"
+        if result in {left, right}:
+            result = placeholder
+        for name in (left, right):
+            result = result.replace(_quote_sqlite_identifier(name), _quote_sqlite_identifier(placeholder))
+            result = result.replace(f"rtree_{name}_", f"rtree_{placeholder}_")
+    return result
+
+
+def _rtree_pairs(
+    connection_a: sqlite3.Connection, connection_b: sqlite3.Connection, mapping: dict[str, str]
+) -> dict[str, str]:
+    def indexed(connection: sqlite3.Connection) -> dict[str, str]:
+        exists = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='gpkg_extensions' AND type='table'"
+        ).fetchone()
+        if exists is None:
+            return {}
+        return {
+            str(row[0]): str(row[1])
+            for row in connection.execute(
+                "SELECT table_name,column_name FROM gpkg_extensions WHERE extension_name='gpkg_rtree_index'"
+            )
+        }
+
+    first, second = indexed(connection_a), indexed(connection_b)
+    result: dict[str, str] = {}
+    for layer, other_layer in mapping.items():
+        col_a, col_b = first.get(layer), second.get(other_layer)
+        if (col_a is None) != (col_b is None) or col_a != col_b:
+            raise GeoPackageComparisonError(f"RTree extension metadata differs for {layer}")  # noqa: EM102
+        if col_a is not None:
+            result[f"rtree_{layer}_{col_a}"] = f"rtree_{other_layer}_{col_b}"
+    return result
+
+
+_LAYER_REFERENCE_COLUMNS = frozenset(
+    {
+        ("gpkg_contents", "table_name"),
+        ("gpkg_contents", "identifier"),
+        ("gpkg_geometry_columns", "table_name"),
+        ("gpkg_extensions", "table_name"),
+        ("gpkg_metadata_reference", "table_name"),
+    }
+)
+
+
+def _canonical_value(value: object, table: str, column: str, geometry_srs: dict[str, int]) -> tuple[bytes, bytes]:
+    if value is None:
+        tag, payload = b"N", b""
+    elif column in geometry_srs:
+        if not isinstance(value, bytes):
+            raise GeoPackageComparisonError(f"declared geometry is not a BLOB: {table}.{column}")  # noqa: EM102
+        tag, payload = b"B", _geometry_wkb(value, geometry_srs[column])
+    elif isinstance(value, int):
+        tag, payload = b"I", str(value).encode("ascii")
+    elif isinstance(value, float):
+        tag, payload = b"F", struct.pack(">d", value)
+    elif isinstance(value, str):
+        tag, payload = b"T", value.encode("utf-8")
+    elif isinstance(value, bytes):
+        tag, payload = b"B", value
+    else:
+        raise GeoPackageComparisonError(f"unsupported SQLite value type: {type(value).__name__}")  # noqa: EM102
+    return tag, payload
+
+
+def _canonical_row(
+    values: tuple[object, ...],
+    columns: tuple[str, ...],
+    table: str,
+    layer_names: dict[str, str],
+    geometry_srs: dict[str, int],
+) -> bytes:
+    output = bytearray()
+    for column, raw_value in zip(columns, values, strict=True):
+        value = raw_value
+        if table == "gpkg_contents" and column == "last_change":
+            continue
+        if (table, column) in _LAYER_REFERENCE_COLUMNS and isinstance(value, str):
+            value = layer_names.get(value, value)
+        tag, payload = _canonical_value(value, table, column, geometry_srs)
+        output.extend(tag)
+        output.extend(len(payload).to_bytes(8, "big"))
+        output.extend(payload)
+    return bytes(output)
+
+
+def _table_columns(connection: sqlite3.Connection, table: str) -> tuple[str, ...]:
+    rows = connection.execute(f"PRAGMA table_info({_quote_sqlite_identifier(table)})").fetchall()
+    if not rows:
+        raise GeoPackageComparisonError(f"table schema unavailable: {table}")  # noqa: EM102
+    return tuple(str(row["name"]) for row in rows)
+
+
+def _geometry_srs(connection: sqlite3.Connection, table: str) -> dict[str, int]:
+    return {
+        str(row["column_name"]): int(row["srs_id"])
+        for row in connection.execute(
+            "SELECT column_name,srs_id FROM gpkg_geometry_columns WHERE table_name=?", (table,)
+        )
+    }
+
+
+def _compare_rows(
+    first: sqlite3.Connection,
+    second: sqlite3.Connection,
+    table_pairs: dict[str, str],
+    ignored_rtree_storage: set[str],
+    canonical_layer_names: dict[str, str],
+) -> None:
+    with tempfile.TemporaryDirectory(prefix="gpkg-logical-") as directory:
+        spool = sqlite3.connect(Path(directory) / "rows.sqlite3")
+        try:
+            for index, (left, right) in enumerate(sorted(table_pairs.items())):
+                if left in ignored_rtree_storage:
+                    continue
+                left_columns, right_columns = _table_columns(first, left), _table_columns(second, right)
+                left_srs, right_srs = _geometry_srs(first, left), _geometry_srs(second, right)
+                if left_columns != right_columns or left_srs.keys() != right_srs.keys() or left_srs != right_srs:
+                    raise GeoPackageComparisonError(f"table column/CRS schema differs: {left}")  # noqa: EM102
+                spool_left, spool_right = f"l{index}", f"r{index}"
+                for source, table, spool_name in ((first, left, spool_left), (second, right, spool_right)):
+                    spool.execute(
+                        f"CREATE TABLE {_quote_sqlite_identifier(spool_name)} (row_data BLOB PRIMARY KEY, count INTEGER NOT NULL)"
+                    )
+                    columns = _table_columns(source, table)
+                    names = ",".join(_quote_sqlite_identifier(column) for column in columns)
+                    cursor = source.execute(f"SELECT {names} FROM {_quote_sqlite_identifier(table)}")  # noqa: S608
+                    geometry_srs = _geometry_srs(source, table)
+                    while rows := cursor.fetchmany(2048):
+                        rows_encoded = [
+                            (_canonical_row(tuple(row), columns, table, canonical_layer_names, geometry_srs),)
+                            for row in rows
+                        ]
+                        spool.executemany(
+                            f"INSERT INTO {_quote_sqlite_identifier(spool_name)} VALUES (?,1) "  # noqa: S608
+                            "ON CONFLICT(row_data) DO UPDATE SET count=count+1",
+                            rows_encoded,
+                        )
+                diff = spool.execute(
+                    f"SELECT 1 FROM (SELECT row_data,count FROM {_quote_sqlite_identifier(spool_left)} "  # noqa: S608
+                    f"EXCEPT SELECT row_data,count FROM {_quote_sqlite_identifier(spool_right)}) LIMIT 1"
+                ).fetchone()
+                reverse = spool.execute(
+                    f"SELECT 1 FROM (SELECT row_data,count FROM {_quote_sqlite_identifier(spool_right)} "  # noqa: S608
+                    f"EXCEPT SELECT row_data,count FROM {_quote_sqlite_identifier(spool_left)}) LIMIT 1"
+                ).fetchone()
+                if diff is not None or reverse is not None:
+                    raise GeoPackageComparisonError(f"row values differ in table {left}")  # noqa: EM102
+                spool.execute(f"DROP TABLE {_quote_sqlite_identifier(spool_left)}")
+                spool.execute(f"DROP TABLE {_quote_sqlite_identifier(spool_right)}")
+        finally:
+            spool.close()
+
+
+def compare_geopackages(first: Path, second: Path) -> tuple[tuple[tuple[str, str], ...], tuple[str, ...]]:  # noqa: C901
+    """Prove strict, filename-mapped GeoPackage equality without changing either file."""
+    a, b = _gpkg_filename(first), _gpkg_filename(second)
+    if a is None or b is None or a[1] != b[1] or a[2] == b[2]:
+        raise GeoPackageComparisonError("filenames do not establish a distinct TP run pair")  # noqa: EM101
+    before: tuple[os.stat_result, os.stat_result]
+    db_a = db_b = None
+    try:
+        before = (first.stat(), second.stat())
+        _check_gpkg_readable_source(first)
+        _check_gpkg_readable_source(second)
+        db_a = sqlite3.connect(_sqlite_readonly_uri(first), uri=True)
+        db_b = sqlite3.connect(_sqlite_readonly_uri(second), uri=True)
+        db_a.row_factory = db_b.row_factory = sqlite3.Row
+        for database in (db_a, db_b):
+            database.execute("PRAGMA query_only=ON")
+            database.execute("BEGIN")
+        identities = [
+            (
+                int(db.execute("PRAGMA application_id").fetchone()[0]),
+                int(db.execute("PRAGMA user_version").fetchone()[0]),
+            )
+            for db in (db_a, db_b)
+        ]
+        if identities[0][0] != 0x47504B47 or identities[1][0] != 0x47504B47 or identities[0] != identities[1]:
+            raise GeoPackageComparisonError("GeoPackage application ID/version is invalid or differs")  # noqa: EM101
+        _validated_timestamps(db_a)
+        _validated_timestamps(db_b)
+        layers_a, layers_b = _layer_names(db_a), _layer_names(db_b)
+        mapping = _layer_mapping(layers_a, layers_b, a[0], b[0])
+        for database in (db_a, db_b):
+            has_extensions = database.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='gpkg_extensions' AND type='table'"
+            ).fetchone()
+            names: set[str] = set()
+            if has_extensions is not None:
+                names = {str(row[0]) for row in database.execute("SELECT DISTINCT extension_name FROM gpkg_extensions")}
+            unsupported = names - {"gpkg_rtree_index", "gpkg_metadata"}
+            if unsupported:
+                raise GeoPackageComparisonError(f"unsupported GeoPackage extensions: {sorted(unsupported)}")  # noqa: EM102
+            if database.execute("SELECT 1 FROM sqlite_master WHERE name='sqlite_sequence'").fetchone():
+                raise GeoPackageComparisonError("AUTOINCREMENT metadata is unsupported")  # noqa: EM101
+        objects_a, objects_b = _schema_objects(db_a), _schema_objects(db_b)
+        canonical_a = {
+            (_normalize_schema(kind, mapping), _normalize_schema(name, mapping)): _normalize_schema(sql, mapping)
+            for (kind, name), sql in objects_a.items()
+        }
+        canonical_b = {
+            (_normalize_schema(kind, mapping), _normalize_schema(name, mapping)): _normalize_schema(sql, mapping)
+            for (kind, name), sql in objects_b.items()
+        }
+        if canonical_a != canonical_b:
+            raise GeoPackageComparisonError("SQLite table/index/trigger schema differs")  # noqa: EM101
+        rtree_base_pairs = _rtree_pairs(db_a, db_b, mapping)
+        all_tables_a = {name for (kind, name) in objects_a if kind == "table"}
+        all_tables_b = {name for (kind, name) in objects_b if kind == "table"}
+        storage_a: set[str] = set()
+        storage_b: set[str] = set()
+        for base_a, base_b in rtree_base_pairs.items():
+            storage_a.update({f"{base_a}_node", f"{base_a}_parent", f"{base_a}_rowid"})
+            storage_b.update({f"{base_b}_node", f"{base_b}_parent", f"{base_b}_rowid"})
+        table_pairs: dict[str, str] = {**mapping, **rtree_base_pairs}
+        for table in all_tables_a:
+            if table in storage_a:
+                continue
+            target = table_pairs.get(table, table)
+            if target not in all_tables_b:
+                raise GeoPackageComparisonError(f"table missing from paired GeoPackage: {target}")  # noqa: EM102
+            table_pairs[table] = target
+        if {name for name in all_tables_b if name not in storage_b} != set(table_pairs.values()):
+            raise GeoPackageComparisonError("extra tables in paired GeoPackage")  # noqa: EM101
+        canonical_names = {name: name[len(a[0]) + 1 :] for name in layers_a}
+        canonical_names.update({name: name[len(b[0]) + 1 :] for name in layers_b})
+        _compare_rows(db_a, db_b, table_pairs, storage_a, canonical_names)
+        _check_gpkg_readable_source(first)
+        _check_gpkg_readable_source(second)
+        after = (first.stat(), second.stat())
+        if any((x.st_size, x.st_mtime_ns) != (y.st_size, y.st_mtime_ns) for x, y in zip(before, after, strict=True)):
+            raise GeoPackageComparisonError("file changed during comparison")  # noqa: EM101
+        return tuple(sorted(mapping.items())), _GPKG_EXCLUSIONS
+    except GeoPackageComparisonError:
+        raise
+    except Exception as error:
+        raise GeoPackageComparisonError(f"comparison failed: {error}") from error  # noqa: EM102
+    finally:
+        if db_a is not None:
+            db_a.close()
+        if db_b is not None:
+            db_b.close()
+
+
+def _geopackage_byte_group_ids(byte_groups: list[DuplicateGroup]) -> dict[Path, int]:
+    byte_group_ids: dict[Path, int] = {}
+    for index, byte_group in enumerate(byte_groups):
+        if byte_group.suffix.casefold() != ".gpkg":
+            continue
+        byte_group_ids[byte_group.keep_file] = index
+        for path in byte_group.delete_files:
+            byte_group_ids[path] = index
+    return byte_group_ids
+
+
+def find_logical_geopackage_matches(
+    records: list[FileRecord], byte_groups: list[DuplicateGroup]
+) -> tuple[list[LogicalGeoPackageMatch], list[LogicalGeoPackageFailure]]:
+    """Compare filename-paired GeoPackages and return report-only results."""
+    byte_group_ids = _geopackage_byte_group_ids(byte_groups)
+    groups: dict[tuple[str, Path | None], list[FileRecord]] = defaultdict(list)
+    for record in records:
+        info = _gpkg_filename(record.path)
+        if info is not None:
+            key = (info[1], None if COMPARE_ACROSS_CHECK_FOLDERS else record.check_folder)
+            groups[key].append(record)
+    matches: list[LogicalGeoPackageMatch] = []
+    failures: list[LogicalGeoPackageFailure] = []
+    for group in groups.values():
+        representatives: list[FileRecord] = []
+        for candidate in sorted(group, key=lambda item: str(item.path).casefold()):
+            found = False
+            for representative in representatives:
+                first_info, second_info = _gpkg_filename(representative.path), _gpkg_filename(candidate.path)
+                if first_info is None or second_info is None or first_info[2] == second_info[2]:
+                    continue
+                byte_group_id = byte_group_ids.get(representative.path)
+                if byte_group_id is not None and byte_group_id == byte_group_ids.get(candidate.path):
+                    continue
+                try:
+                    layer_mapping, exclusions = compare_geopackages(representative.path, candidate.path)
+                    matches.append(
+                        LogicalGeoPackageMatch(representative.path, candidate.path, layer_mapping, exclusions)
+                    )
+                    found = True
+                    break
+                except GeoPackageComparisonError as error:
+                    failures.append(LogicalGeoPackageFailure(representative.path, candidate.path, str(error)))
+            if not found:
+                representatives.append(candidate)
+    return matches, failures
 
 
 def find_duplicate_groups(records: list[FileRecord]) -> list[DuplicateGroup]:
@@ -1025,6 +1534,48 @@ def restore_files_from_manifest(path: Path) -> tuple[int, int]:
 # ---------------------------------------------------------------------------
 
 
+def logical_comparison_report_lines(
+    matches: list[LogicalGeoPackageMatch], failures: list[LogicalGeoPackageFailure]
+) -> list[str]:
+    """Render scan-only logical GeoPackage results and their comparison contract."""
+    lines = [
+        "=" * 80,
+        "Logical GeoPackage comparisons (report only)",
+        "=" * 80,
+        f"Equivalent pairs: {len(matches)}",
+        f"Pairs not proven equivalent: {len(failures)}",
+        "Method: read-only SQLite snapshots; verified filename-derived TP prefix mapping; exact normalized schema, CRS and metadata checks;",
+        "        streamed typed row-multiset comparison, with GeoPackage geometry headers removed and WKB normalized.",
+        "Exclusions: gpkg_contents.last_change after ISO-8601/timezone validation; GeoPackage RTree internal node storage.",
+        "Logical matches are not included in deletion proposals and cannot be restored by the byte-identical recovery workflow.",
+        "",
+    ]
+    for index, match in enumerate(matches, start=1):
+        lines.extend(
+            [
+                "-" * 80,
+                f"Logical match {index}",
+                f"FIRST:  {match.first_file}",
+                f"SECOND: {match.second_file}",
+                "Mapped layers:",
+                *(f"  {left} -> {right}" for left, right in match.layer_mapping),
+                "",
+            ]
+        )
+    for index, failure in enumerate(failures, start=1):
+        lines.extend(
+            [
+                "-" * 80,
+                f"Unproven comparison {index}",
+                f"FIRST:  {failure.first_file}",
+                f"SECOND: {failure.second_file}",
+                f"Reason: {failure.reason}",
+                "",
+            ]
+        )
+    return lines
+
+
 def write_report(
     duplicate_groups: list[DuplicateGroup],
     actions: list[DeleteAction],
@@ -1032,6 +1583,8 @@ def write_report(
     report_file: Path,
     proposal_file: Path,
     totals: ScanTotals,
+    logical_matches: list[LogicalGeoPackageMatch] | None = None,
+    logical_failures: list[LogicalGeoPackageFailure] | None = None,
 ) -> Path:
     """Write a human-readable report of proposed deletions and remaining space."""
     lines: list[str] = [
@@ -1072,6 +1625,9 @@ def write_report(
             lines.append(f"        {delete_file}")
 
         lines.append("")
+
+    if logical_matches is not None or logical_failures is not None:
+        lines.extend(logical_comparison_report_lines(logical_matches or [], logical_failures or []))
 
     if placeholder_actions:
         lines.extend(
@@ -1127,6 +1683,8 @@ def print_summary(
     report_file: Path,
     proposal_file: Path,
     totals: ScanTotals,
+    logical_matches: list[LogicalGeoPackageMatch] | None = None,
+    logical_failures: list[LogicalGeoPackageFailure] | None = None,
 ) -> None:
     """Print scan counts, file paths, and planned/remaining storage sizes."""
     print()
@@ -1138,6 +1696,8 @@ def print_summary(
     print(f"Compare across check folders:     {COMPARE_ACROSS_CHECK_FOLDERS}")
     print(f"Include raster files:            {INCLUDE_RASTER_FILES}")
     print(f"Duplicate groups found:          {len(duplicate_groups)}")
+    print(f"Logical GeoPackage matches:      {len(logical_matches or [])} (report only)")
+    print(f"GeoPackage pairs unproven:       {len(logical_failures or [])}")
     print(f"Files proposed for deletion:     {len(actions)}")
     print(f"Placeholder files to write:      {len(placeholder_actions)}")
     print(f"Report written to:               {absolute_path(report_file)}")
@@ -1361,6 +1921,7 @@ def main() -> None:
 
     hashed_records = add_hashes_to_candidates(records)
     duplicate_groups = find_duplicate_groups(hashed_records)
+    logical_matches, logical_failures = find_logical_geopackage_matches(records, duplicate_groups)
     actions = build_delete_actions(duplicate_groups, hashed_records)
 
     planned_placeholder_actions = build_placeholder_actions(
@@ -1376,6 +1937,8 @@ def main() -> None:
         report_file=REPORT_FILE,
         proposal_file=proposal_file,
         totals=totals,
+        logical_matches=logical_matches,
+        logical_failures=logical_failures,
     )
 
     print_summary(
@@ -1387,6 +1950,8 @@ def main() -> None:
         report_file=report_file,
         proposal_file=proposal_file,
         totals=totals,
+        logical_matches=logical_matches,
+        logical_failures=logical_failures,
     )
 
     if not duplicate_groups:

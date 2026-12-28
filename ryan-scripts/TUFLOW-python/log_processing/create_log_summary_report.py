@@ -1,14 +1,14 @@
 # ryan-scripts\TUFLOW-python\log_processing\create_log_summary_report.py
 """Wrapper Script: TUFLOW Log Summary.
 
-This script acts as a mutable wrapper for `tuflow_logsummary.main_processing`.
+This script acts as a mutable wrapper for `tuflow_logsummary.create_log_summary_report`.
 It finds and parses TUFLOW log files in the directory tree to generate a simulation summary report.
 Users can edit certain constants (like CONSOLE_LOG_LEVEL) to control the default behavior.
 """
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-08.1"
+WRAPPER_VERSION = "2026-12-22.1"
 
 # None chooses SUCCESS with the dashboard and INFO without it; an explicit level always wins.
 CONSOLE_LOG_LEVEL: str | None = None
@@ -35,7 +35,9 @@ from ryan_library.functions.wrapper_utils import (
     pause_console,
     print_wrapper_banner,
 )
-from ryan_library.orchestrators.tuflow.tuflow_logsummary import main_processing
+from ryan_library.orchestrators.tuflow.tuflow_logsummary import create_log_summary_report
+
+main_processing = create_log_summary_report
 
 
 def main(
@@ -100,7 +102,7 @@ def main(
         return 1
 
     try:
-        succeeded = main_processing(
+        succeeded = create_log_summary_report(
             console_log_level=effective_console_log_level,
             use_live_dashboard=effective_dashboard,
             live_refresh_per_second=effective_live_refresh,
