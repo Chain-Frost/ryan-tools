@@ -1,0 +1,224 @@
+"""Regenerate or check legacy forwarding modules, typed re-exports and their API manifest."""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import csv
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+CHECK = True
+CONSUMER_ROOT = Path(__file__).absolute().parents[2]
+SOURCES_ROOT: Path | None = None  # Defaults to the consumer's parent directory.
+TOOL_DIRECTORY = Path("repo-scripts/migration")
+LINE_LENGTH = 120
+OWNER_PACKAGES = {
+    "ryan_core": "core",
+    "ryan_crossings": "crossings",
+    "ryan_hydrology": "hydrology",
+    "ryan_spatial": "spatial",
+    "ryan_tuflow": "tuflow",
+}
+
+
+@dataclass(frozen=True)
+class Mapping:
+    """Declared source module and legacy forwarding policy."""
+
+    legacy: Path
+    target: str
+    mode: str
+    exclusions: tuple[str, ...]
+
+
+def read_mappings(path: Path) -> list[Mapping]:
+    """Load and validate the forwarder inventory."""
+    mappings: list[Mapping] = []
+    seen: set[Path] = set()
+    with path.open(encoding="utf-8", newline="") as stream:
+        rows = csv.reader(stream, delimiter="\t")
+        if next(rows, None) != ["legacy_path", "target_module", "forwarding", "typing_exclusions"]:
+            msg = f"Invalid mapping header in {path}"
+            raise ValueError(msg)
+        for row_number, row in enumerate(rows, start=2):
+            if len(row) != 4:
+                msg = f"Expected four fields in {path}:{row_number}"
+                raise ValueError(msg)
+            legacy, target, mode, omitted = row
+            legacy_parts = legacy.removesuffix(".py").split("/")
+            target_parts = target.split(".")
+            if (
+                not legacy.endswith(".py")
+                or len(legacy_parts) < 2
+                or legacy_parts[0] != "ryan_library"
+                or not all(part.isidentifier() for part in legacy_parts)
+                or len(target_parts) < 2
+                or target_parts[0] not in OWNER_PACKAGES
+                or not all(part.isidentifier() for part in target_parts)
+            ):
+                msg = f"Invalid legacy path or source module in {path}:{row_number}"
+                raise ValueError(msg)
+            legacy_path = Path(legacy)
+            if legacy_path in seen or mode not in {"module", "shared", "package"}:
+                msg = f"Duplicate legacy path or invalid forwarding policy in {path}:{row_number}"
+                raise ValueError(msg)
+            if (mode == "package") != (legacy_path.name == "__init__.py"):
+                msg = f"Package forwarding policy disagrees with legacy path in {path}:{row_number}"
+                raise ValueError(msg)
+            seen.add(legacy_path)
+            mappings.append(Mapping(legacy_path, target, mode, tuple(omitted.split(",")) if omitted else ()))
+    if not mappings:
+        msg = f"No compatibility mappings in {path}"
+        raise ValueError(msg)
+    return sorted(mappings, key=lambda entry: entry.legacy.as_posix())
+
+
+def declared_names(statement: ast.stmt) -> list[str]:
+    """Collect bindings explicitly declared by a direct module statement."""
+    if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return [statement.name]
+    if isinstance(statement, ast.Import):
+        return [entry.asname or entry.name.partition(".")[0] for entry in statement.names]
+    if isinstance(statement, ast.ImportFrom) and statement.module != "__future__":
+        return [entry.asname or entry.name for entry in statement.names]
+    if isinstance(statement, ast.Assign):
+        return [node.id for node in statement.targets if isinstance(node, ast.Name)]
+    if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
+        return [statement.target.id]
+    return []
+
+
+def module_exports(source: Path, exclusions: tuple[str, ...]) -> tuple[list[str], list[str] | None]:
+    """Read the migrated typed exports and any literal star-import contract without importing it."""
+    tree = ast.parse(source.read_text(encoding="utf-8-sig"), filename=str(source))
+    public: set[str] = set()
+    star: list[str] | None = None
+    for statement in tree.body:
+        names = declared_names(statement)
+        if "*" in names:
+            msg = f"Cannot enumerate wildcard import in {source}:{statement.lineno}"
+            raise ValueError(msg)
+        public.update(name for name in names if not name.startswith("_"))
+        if "__all__" in names and isinstance(statement, (ast.Assign, ast.AnnAssign)):
+            value = statement.value
+            if not isinstance(value, (ast.List, ast.Tuple)) or any(
+                not isinstance(item, ast.Constant) or not isinstance(item.value, str) for item in value.elts
+            ):
+                msg = f"Expected a literal list or tuple for __all__ in {source}:{statement.lineno}"
+                raise ValueError(msg)
+            star = [item.value for item in value.elts if isinstance(item, ast.Constant) and isinstance(item.value, str)]
+    if unknown := (set(exclusions) | set(star or [])) - public:
+        msg = f"Undeclared exports or exclusions in {source}: {', '.join(sorted(unknown))}"
+        raise ValueError(msg)
+    return sorted(public.difference(exclusions)), star
+
+
+def import_lines(target: str, names: list[str]) -> str:
+    """Render Ruff-compatible explicit re-exports with repository import ordering."""
+    lines: list[str] = []
+    constants = sorted((name for name in names if name.isupper()), key=str.casefold)
+    classes = sorted((name for name in names if not name.isupper() and name[0].isupper()), key=str.casefold)
+    remaining = sorted((name for name in names if not name[0].isupper() and not name.isupper()), key=str.casefold)
+    for name in constants + classes + remaining:
+        prefix = f"from {target} import"
+        alias = f"{name} as {name}"
+        line = f"{prefix} {alias}"
+        if len(line) <= LINE_LENGTH:
+            lines.append(f"{line}\n")
+        else:
+            lines.append(f"{prefix} (\n    {alias},\n)\n")
+    return "".join(lines)
+
+
+def runtime_source(entry: Mapping, imports: str) -> str:
+    """Render a module-object forwarder or an initializer that retains its legacy package path."""
+    if entry.mode == "package":
+        return imports
+    purpose = "Preserve the legacy module and its object identities."
+    if entry.mode == "shared":
+        purpose = "Preserve shared module state for both imports."
+    return (
+        f'"""{purpose}"""\n\n'
+        "import sys\n"
+        "from importlib import import_module\n\n"
+        f'sys.modules[__name__] = import_module("{entry.target}")\n'
+    )
+
+
+def expected_files(consumer: Path, sources: Path) -> dict[Path, str]:
+    """Build the full output set before checking or writing any files."""
+    outputs: dict[Path, str] = {}
+    manifest = ["legacy_module\ttarget_module\ttyped_exports\texplicit_runtime_all"]
+    for entry in read_mappings(consumer / TOOL_DIRECTORY / "compatibility-map.tsv"):
+        namespace, *parts = entry.target.split(".")
+        source = sources / OWNER_PACKAGES[namespace] / "src" / namespace / Path(*parts)
+        source = source / "__init__.py" if entry.mode == "package" else source.with_suffix(".py")
+        names, star = module_exports(source, entry.exclusions)
+        imports = import_lines(entry.target, names)
+        if entry.mode == "package" and (entry.exclusions or star is not None):
+            msg = f"Package forwarding requires a separate runtime export policy for {source}"
+            raise ValueError(msg)
+        outputs[entry.legacy] = runtime_source(entry, imports)
+        outputs[entry.legacy.with_suffix(".pyi")] = imports
+        legacy = ".".join(entry.legacy.with_suffix("").parts).removesuffix(".__init__")
+        explicit_all = "-" if star is None else ",".join(star)
+        manifest.append(f"{legacy}\t{entry.target}\t{','.join(names)}\t{explicit_all}")
+    outputs[TOOL_DIRECTORY / "public-api.tsv"] = "\n".join(manifest) + "\n"
+    return outputs
+
+
+def reconcile(consumer: Path, outputs: dict[Path, str], *, write: bool) -> int:
+    """Detect generated file drift or update the declared generated files."""
+    unmapped = sorted(
+        path.relative_to(consumer)
+        for path in (consumer / "ryan_library").rglob("*.pyi")
+        if path.relative_to(consumer) not in outputs
+    )
+    if unmapped:
+        for path in unmapped:
+            print(f"Undeclared compatibility stub: {path.as_posix()}", file=sys.stderr)
+        return 1
+    changed = 0
+    for relative, expected in outputs.items():
+        path = consumer / relative
+        actual = path.read_text(encoding="utf-8") if path.exists() else None
+        if actual == expected:
+            continue
+        changed += 1
+        if write:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(expected, encoding="utf-8", newline="\n")
+            print(f"Updated {relative.as_posix()}")
+        else:
+            print(f"{'Missing' if actual is None else 'Drift in'} {relative.as_posix()}", file=sys.stderr)
+    if changed and not write:
+        print("Review the source changes before regenerating with --write.", file=sys.stderr)
+        return 1
+    modules = (len(outputs) - 1) // 2
+    print(f"Verified {modules} compatibility modules and their public API manifest ({changed} updated).")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Select the checkouts and reconcile the generated files."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", dest="check", help="report drift without writing (default)")
+    mode.add_argument("--write", action="store_false", dest="check", help="update the declared generated files")
+    parser.set_defaults(check=CHECK)
+    parser.add_argument("--consumer-root", type=Path, default=CONSUMER_ROOT, help="consumer checkout")
+    parser.add_argument("--sources-root", type=Path, default=SOURCES_ROOT, help="directory containing source checkouts")
+    args = parser.parse_args(argv)
+    consumer: Path = args.consumer_root.absolute()
+    sources = consumer.parent if args.sources_root is None else args.sources_root.absolute()
+    try:
+        return reconcile(consumer, expected_files(consumer, sources), write=not args.check)
+    except (OSError, SyntaxError, ValueError) as error:
+        print(f"Cannot generate compatibility files: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

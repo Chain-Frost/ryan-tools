@@ -281,6 +281,9 @@ jobs:
           CI_SCOPE_PATH: ${{ runner.temp }}/ci-scope.json
         run: python repo-scripts/ci_scope.py
 
+      - uses: ./.github/actions/migration-wheels
+        if: needs.fast-checks.outputs.has_types == 'true'
+
       - name: Check changed Python types in the Windows import environment
         if: needs.fast-checks.outputs.has_types == 'true'
         shell: pwsh
@@ -290,7 +293,9 @@ jobs:
           if ($pythonFiles.Count -eq 0) { throw 'Expected Python inputs from successful preflight.' }
           python repo-scripts/ci_gis_bootstrap.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m pip install -r repo-scripts/ci-policy-requirements.txt
+          $siblings = @(Get-ChildItem "$env:RUNNER_TEMP/siblings/*.whl" | ForEach-Object { $_.FullName })
+          if ($siblings.Count -ne 5) { throw "Expected five reviewed migration wheels." }
+          python -m pip install -r repo-scripts/ci-policy-requirements.txt @siblings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python repo-scripts/vendor_pytuflow_wheel.py --installed
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -386,12 +391,17 @@ jobs:
         with:
           python-version: '3.15'
 
+      - uses: ./.github/actions/migration-wheels
+        if: needs.fast-checks.outputs.cache_smoke == 'true'
+
       - name: Check PO cache identity and concurrent publication
         if: needs.fast-checks.outputs.cache_smoke == 'true'
         env:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
         run: |
-          python -m pip install --only-binary=:all: pytest loguru numpy pandas pyarrow
+          $siblings = @(Get-ChildItem "$env:RUNNER_TEMP/siblings/*.whl" | ForEach-Object { $_.FullName })
+          if ($siblings.Count -ne 5) { throw "Expected five reviewed migration wheels." }
+          python -m pip install --only-binary=:all: pytest loguru numpy pandas pyarrow -r repo-scripts/migration/smoke-siblings.txt @siblings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pytest -q tests/functions/tuflow/test_po_measurement_cache.py
 
@@ -454,13 +464,17 @@ jobs:
           python repo-scripts/ci_gis_bootstrap.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - uses: ./.github/actions/migration-wheels
+
       - name: Install runtime, MCP and hosted-test dependencies
         shell: pwsh
         run: |
           $h5pyOptions = @(python -c "import sys; sys.path.insert(0, 'repo-scripts'); from install_latest_wheel import python315_h5py_options; print('\n'.join(python315_h5py_options()))")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $h5pyOptions = @($h5pyOptions | Where-Object { $_ })
-          python -m pip install --only-binary=h5py --only-binary=lazrs @h5pyOptions -r repo-scripts/ci-test-requirements.txt
+          $siblings = @(Get-ChildItem "$env:RUNNER_TEMP/siblings/*.whl" | ForEach-Object { $_.FullName })
+          if ($siblings.Count -ne 5) { throw "Expected five reviewed migration wheels." }
+          python -m pip install --only-binary=h5py --only-binary=lazrs @h5pyOptions -r repo-scripts/ci-test-requirements.txt @siblings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify installed parser wheel origin and SHA-256
@@ -635,6 +649,8 @@ jobs:
             pyproject.toml
             repo-scripts/wheel-smoke-requirements.txt
 
+      - uses: ./.github/actions/migration-wheels
+
       - name: Install packaging and smoke-test dependencies
         shell: pwsh
         run: |
@@ -673,7 +689,9 @@ jobs:
           python -m pip install --no-deps --target $target $wheel[0].FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # The ryan-tools wheel no longer contains these separately published packages.
-          python -m pip install --no-deps --target $target "run-hy8>=2026.11.24.1" "ryan-culverts>=26.12.21.4"
+          $siblings = @(Get-ChildItem "$env:RUNNER_TEMP/siblings/*.whl" | ForEach-Object { $_.FullName })
+          if ($siblings.Count -ne 5) { throw "Expected five reviewed migration wheels." }
+          python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --no-deps --target $target -r repo-scripts/migration/smoke-siblings.txt "run-hy8>=2026.12.27.3" "ryan-culverts>=26.12.21.4" @siblings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --target $target pyrorb
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

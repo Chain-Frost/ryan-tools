@@ -1,5 +1,11 @@
 # ryan-tools
 
+The migration draft keeps existing `ryan_library` imports and moves their implementations into
+`ryan-core`, `ryan-spatial`, `ryan-hydrology`, `ryan-crossings` and `ryan-tuflow`.
+Use the [compatibility map and build instructions](repo-scripts/migration/API.md)
+before changing a forwarded module. Until the sibling releases are available, build all five wheels
+from the pinned source revisions before installing this branch.
+
 > **TUFLOW initialiser:** The [maintained initialiser](docs/work/tuflow-initialiser/README.md) is incorporated into `ryan-tools`, retaining `tuflow-initialiser init|build|catchments`. [#312](https://github.com/Chain-Frost/ryan-tools/issues/312) coordinates development and engineering acceptance; [#247](https://github.com/Chain-Frost/ryan-tools/issues/247) tracks the authorised archive/private closeout. The [separate July 2027 review](https://github.com/Chain-Frost/ryan-tools/issues/314) tracks conditional deletion readiness.
 
 `ryan-tools` is a collection of Python utilities for TUFLOW, RORB, 12D, GDAL, QGIS and general data-processing

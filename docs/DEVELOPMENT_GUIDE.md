@@ -1,5 +1,11 @@
 # Development guide
 
+The migration draft keeps existing `ryan_library` imports and moves their implementations into
+`ryan-core`, `ryan-spatial`, `ryan-hydrology`, `ryan-crossings` and `ryan-tuflow`.
+Use the [compatibility map and build instructions](../repo-scripts/migration/API.md)
+before changing a forwarded module. Until the sibling releases are available, build all five wheels
+from the pinned source revisions before installing this branch.
+
 This document explains how to classify, change and validate code in `ryan-tools`. It is the canonical repository-wide
 reference for architecture, code lifecycle and development environments. Mandatory instructions for automated agents
 remain in [`../AGENTS.md`](../AGENTS.md).

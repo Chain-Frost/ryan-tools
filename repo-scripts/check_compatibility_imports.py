@@ -10,6 +10,8 @@ from __future__ import annotations
 import argparse
 import importlib
 import importlib.abc
+import importlib.metadata
+import importlib.util
 import sys
 from collections.abc import Sequence
 from importlib.machinery import ModuleSpec
@@ -44,6 +46,34 @@ class BlockedImportFinder(importlib.abc.MetaPathFinder):
         raise ModuleNotFoundError(msg, name=fullname)
 
 
+def _check_origin(root: Path, module_name: str, relative_file: Path) -> None:
+    # Check the legacy entry before import replaces it with the shared Core module.
+    expected_file = (root / relative_file).resolve(strict=True)
+    spec = importlib.util.find_spec(module_name)
+    if spec is None or not spec.origin or Path(spec.origin).resolve(strict=True) != expected_file:
+        msg = f"Unexpected import entry for {module_name}: {spec}"
+        raise RuntimeError(msg)
+    module = importlib.import_module(module_name)
+    source = module.__file__
+    if source is None:
+        msg = f"Imported {module_name} has no file provenance"
+        raise RuntimeError(msg)
+    # This is an intentional physical-identity check, not a user path conversion.
+    actual_file = Path(source).resolve(strict=True)
+    if module_name == "ryan_library.functions.path_stuff":
+        if module is not importlib.import_module("ryan_core.functions.path_stuff"):
+            msg = "Legacy path utilities must share the Core module"
+            raise RuntimeError(msg)
+        # Source tests use a separately installed Core. Wheel tests require a single physical install root.
+        core_root = root
+        if root == Path(__file__).resolve().parents[1] and (root / "pyproject.toml").is_file():
+            core_root = Path(str(importlib.metadata.distribution("ryan-core").locate_file("")))
+        expected_file = (core_root / "ryan_core/functions/path_stuff.py").resolve(strict=True)
+    if actual_file != expected_file:
+        msg = f"{module_name} came from {actual_file}; expected {expected_file}"
+        raise RuntimeError(msg)
+
+
 def verify_import_boundary(expected_root: Path) -> None:
     """Require exact source/wheel provenance and no eager blocked imports."""
     root = expected_root.resolve(strict=True)
@@ -56,17 +86,7 @@ def verify_import_boundary(expected_root: Path) -> None:
     sys.meta_path.insert(0, finder)
     try:
         for module_name, relative_file in MODULE_FILES.items():
-            module = importlib.import_module(module_name)
-            source = module.__file__
-            if source is None:
-                msg = f"Imported {module_name} has no file provenance"
-                raise RuntimeError(msg)
-            # This is an intentional physical-identity check, not a user path conversion.
-            actual_file = Path(source).resolve(strict=True)
-            expected_file = (root / relative_file).resolve(strict=True)
-            if actual_file != expected_file:
-                msg = f"{module_name} came from {actual_file}; expected {expected_file}"
-                raise RuntimeError(msg)
+            _check_origin(root, module_name, relative_file)
 
         # A downstream import could catch ModuleNotFoundError and hide the attempt.
         # Require that no blocked module was even requested during this probe.

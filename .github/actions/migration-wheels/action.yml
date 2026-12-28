@@ -1,0 +1,43 @@
+name: Build migration wheels
+description: Build the five reviewed packages and check generated import forwarders.
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v6
+      with:
+        repository: Chain-Frost/ryan-core
+        ref: b312ad7c700c9f725eaa4a6c199bed9477ed48df
+        path: .migration/core
+        persist-credentials: false
+    - uses: actions/checkout@v6
+      with:
+        repository: Chain-Frost/ryan-spatial
+        ref: ab02a74664c654e30b21363dcd7b481384f8acad
+        path: .migration/spatial
+        persist-credentials: false
+    - uses: actions/checkout@v6
+      with:
+        repository: Chain-Frost/ryan-hydrology
+        ref: 3c75958db253adef347e903e2ff7d3cd975c77c0
+        path: .migration/hydrology
+        persist-credentials: false
+    - uses: actions/checkout@v6
+      with:
+        repository: Chain-Frost/ryan-crossings
+        ref: 26e48f91df72f56d82bf3ca84a6aa555826b8baa
+        path: .migration/crossings
+        persist-credentials: false
+    - uses: actions/checkout@v6
+      with:
+        repository: Chain-Frost/ryan-tuflow
+        ref: b5fd04a3e4916e3d904ad1db7b5f67c1900a547d
+        path: .migration/tuflow
+        persist-credentials: false
+    - name: Check compatibility map and build wheels
+      shell: bash
+      run: |
+        set -euo pipefail
+        python repo-scripts/migration/generate_compatibility.py --check --sources-root .migration
+        mkdir -p "$RUNNER_TEMP/siblings"
+        python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/siblings" .migration/{core,crossings,hydrology,spatial,tuflow}
+        python -m pip install --dry-run --ignore-installed --no-deps --no-index --find-links "$RUNNER_TEMP/siblings" -r repo-scripts/migration/smoke-siblings.txt
