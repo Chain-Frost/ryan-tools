@@ -1,9 +1,10 @@
-from ryan_crossings.classes.floodway.protection import FloodwayApplicabilityStatus as FloodwayApplicabilityStatus
-from ryan_crossings.classes.floodway.protection import FloodwayAssessmentLayer as FloodwayAssessmentLayer
+from dataclasses import dataclass as dataclass
+from dataclasses import field as field
+from functools import partial as partial
+
+from ryan_core.functions.numeric_validation import nonnegative_float as nonnegative_float
+from ryan_crossings.classes.floodway.models import FloodwayApplicabilityStatus as FloodwayApplicabilityStatus
+from ryan_crossings.classes.floodway.models import FloodwayAssessmentLayer as FloodwayAssessmentLayer
 from ryan_crossings.classes.floodway.protection import Hec23OvertoppingRiprapResult as Hec23OvertoppingRiprapResult
 from ryan_crossings.classes.floodway.protection import MrwaRockSlopeProtectionResult as MrwaRockSlopeProtectionResult
 from ryan_crossings.classes.floodway.protection import MrwaRockVelocityBand as MrwaRockVelocityBand
-from ryan_crossings.classes.floodway.protection import dataclass as dataclass
-from ryan_crossings.classes.floodway.protection import field as field
-from ryan_crossings.classes.floodway.protection import nonnegative_float as nonnegative_float
-from ryan_crossings.classes.floodway.protection import partial as partial

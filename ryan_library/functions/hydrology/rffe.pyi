@@ -1,24 +1,27 @@
+import ast as ast
+import json as json
+import re as re
+from collections.abc import Hashable as Hashable
+from collections.abc import Mapping as Mapping
+from dataclasses import dataclass as dataclass
+from math import isfinite as isfinite
+from pathlib import Path as Path
+from typing import Any as Any
+from typing import Final as Final
+from typing import Self as Self
+from typing import cast as cast
+
+import pandas as _pd  # noqa: ICN001 - private binding for explicit re-export
+import requests as requests
+from loguru import logger as logger
+from pandas import DataFrame as DataFrame
+from ryan_hydrology.functions.hydrology.event_frequency import aep_from_one_in_x as aep_from_one_in_x
 from ryan_hydrology.functions.hydrology.rffe import REQUEST_FAILED as REQUEST_FAILED
 from ryan_hydrology.functions.hydrology.rffe import REQUEST_TIMEOUT as REQUEST_TIMEOUT
 from ryan_hydrology.functions.hydrology.rffe import RFFE_URL as RFFE_URL
-from ryan_hydrology.functions.hydrology.rffe import Any as Any
 from ryan_hydrology.functions.hydrology.rffe import Catchment as Catchment
-from ryan_hydrology.functions.hydrology.rffe import DataFrame as DataFrame
-from ryan_hydrology.functions.hydrology.rffe import Final as Final
-from ryan_hydrology.functions.hydrology.rffe import Hashable as Hashable
-from ryan_hydrology.functions.hydrology.rffe import Mapping as Mapping
-from ryan_hydrology.functions.hydrology.rffe import Path as Path
 from ryan_hydrology.functions.hydrology.rffe import Record as Record
-from ryan_hydrology.functions.hydrology.rffe import Self as Self
-from ryan_hydrology.functions.hydrology.rffe import aep_from_one_in_x as aep_from_one_in_x
-from ryan_hydrology.functions.hydrology.rffe import ast as ast
-from ryan_hydrology.functions.hydrology.rffe import cast as cast
-from ryan_hydrology.functions.hydrology.rffe import dataclass as dataclass
-from ryan_hydrology.functions.hydrology.rffe import isfinite as isfinite
-from ryan_hydrology.functions.hydrology.rffe import json as json
-from ryan_hydrology.functions.hydrology.rffe import logger as logger
 from ryan_hydrology.functions.hydrology.rffe import parse_response as parse_response
-from ryan_hydrology.functions.hydrology.rffe import pd as pd
-from ryan_hydrology.functions.hydrology.rffe import re as re
-from ryan_hydrology.functions.hydrology.rffe import requests as requests
 from ryan_hydrology.functions.hydrology.rffe import rffe_2016_aep_percent as rffe_2016_aep_percent
+
+pd = _pd

@@ -1,27 +1,22 @@
-from ryan_crossings.functions.culvert.uncertainty_evaluation import Alternative as Alternative
-from ryan_crossings.functions.culvert.uncertainty_evaluation import ConvergenceError as ConvergenceError
-from ryan_crossings.functions.culvert.uncertainty_evaluation import CrossingDefinition as CrossingDefinition
-from ryan_crossings.functions.culvert.uncertainty_evaluation import CulvertBarrel as CulvertBarrel
-from ryan_crossings.functions.culvert.uncertainty_evaluation import CulvertCrossing as CulvertCrossing
-from ryan_crossings.functions.culvert.uncertainty_evaluation import EntranceLossCoefficient as EntranceLossCoefficient
-from ryan_crossings.functions.culvert.uncertainty_evaluation import EvaluationFailureKind as EvaluationFailureKind
-from ryan_crossings.functions.culvert.uncertainty_evaluation import (
-    HydraulicEvaluationFailure as HydraulicEvaluationFailure,
-)
-from ryan_crossings.functions.culvert.uncertainty_evaluation import HydraulicSample as HydraulicSample
-from ryan_crossings.functions.culvert.uncertainty_evaluation import (
-    HydraulicUncertaintyParameter as HydraulicUncertaintyParameter,
-)
-from ryan_crossings.functions.culvert.uncertainty_evaluation import InvalidInputError as InvalidInputError
-from ryan_crossings.functions.culvert.uncertainty_evaluation import RoughnessSelectionBasis as RoughnessSelectionBasis
-from ryan_crossings.functions.culvert.uncertainty_evaluation import Scenario as Scenario
-from ryan_crossings.functions.culvert.uncertainty_evaluation import ScenarioResult as ScenarioResult
-from ryan_crossings.functions.culvert.uncertainty_evaluation import StudyEvaluation as StudyEvaluation
-from ryan_crossings.functions.culvert.uncertainty_evaluation import TailwaterInput as TailwaterInput
-from ryan_crossings.functions.culvert.uncertainty_evaluation import build_solver_crossing as build_solver_crossing
+from dataclasses import replace as replace
+
+from culvert_solver import ConvergenceError as ConvergenceError
+from culvert_solver import CulvertBarrel as CulvertBarrel
+from culvert_solver import CulvertCrossing as CulvertCrossing
+from culvert_solver import EntranceLossCoefficient as EntranceLossCoefficient
+from culvert_solver import EvaluationFailureKind as EvaluationFailureKind
+from culvert_solver import HydraulicEvaluationFailure as HydraulicEvaluationFailure
+from culvert_solver import HydraulicSample as HydraulicSample
+from culvert_solver import HydraulicUncertaintyParameter as HydraulicUncertaintyParameter
+from culvert_solver import InvalidInputError as InvalidInputError
+from culvert_solver import RoughnessSelectionBasis as RoughnessSelectionBasis
+from culvert_solver import TailwaterInput as TailwaterInput
+from culvert_solver import solve_crossing_hydraulics as solve_crossing_hydraulics
+from ryan_crossings.classes.culvert.alternative import Alternative as Alternative
+from ryan_crossings.classes.culvert.crossing import CrossingDefinition as CrossingDefinition
+from ryan_crossings.classes.culvert.results import ScenarioResult as ScenarioResult
+from ryan_crossings.classes.culvert.scenario import Scenario as Scenario
+from ryan_crossings.classes.culvert.uncertainty_results import StudyEvaluation as StudyEvaluation
+from ryan_crossings.functions.culvert.adapter import build_solver_crossing as build_solver_crossing
 from ryan_crossings.functions.culvert.uncertainty_evaluation import evaluate_crossing_sample as evaluate_crossing_sample
-from ryan_crossings.functions.culvert.uncertainty_evaluation import replace as replace
 from ryan_crossings.functions.culvert.uncertainty_evaluation import sampled_crossing_inputs as sampled_crossing_inputs
-from ryan_crossings.functions.culvert.uncertainty_evaluation import (
-    solve_crossing_hydraulics as solve_crossing_hydraulics,
-)

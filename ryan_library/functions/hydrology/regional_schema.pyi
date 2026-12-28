@@ -1,7 +1,8 @@
+from dataclasses import dataclass as dataclass
+
 from ryan_hydrology.functions.hydrology.regional_schema import CATCHMENT_FIELDS as CATCHMENT_FIELDS
 from ryan_hydrology.functions.hydrology.regional_schema import CATCHMENT_INPUT_UNITS as CATCHMENT_INPUT_UNITS
 from ryan_hydrology.functions.hydrology.regional_schema import COMPARISON_FIELDS as COMPARISON_FIELDS
 from ryan_hydrology.functions.hydrology.regional_schema import FLOW_FIELDS as FLOW_FIELDS
 from ryan_hydrology.functions.hydrology.regional_schema import InputConversion as InputConversion
-from ryan_hydrology.functions.hydrology.regional_schema import dataclass as dataclass
 from ryan_hydrology.functions.hydrology.regional_schema import geometry_hold_evidence as geometry_hold_evidence

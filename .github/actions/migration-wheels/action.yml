@@ -1,5 +1,9 @@
 name: Build migration wheels
 description: Build the five reviewed packages and check generated import forwarders.
+inputs:
+  profile:
+    description: Optionally install the minimum dependencies for focused consumer tests.
+    default: build
 runs:
   using: composite
   steps:
@@ -39,5 +43,21 @@ runs:
         set -euo pipefail
         python repo-scripts/migration/generate_compatibility.py --check --sources-root .migration
         mkdir -p "$RUNNER_TEMP/siblings"
-        python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/siblings" .migration/{core,crossings,hydrology,spatial,tuflow}
+        python -m pip install "setuptools>=77.0.3" wheel
+        python -m pip wheel --no-build-isolation --no-deps --wheel-dir "$RUNNER_TEMP/siblings" .migration/{core,crossings,hydrology,spatial,tuflow}
         python -m pip install --dry-run --ignore-installed --no-deps --no-index --find-links "$RUNNER_TEMP/siblings" -r repo-scripts/migration/smoke-siblings.txt
+
+    - name: Install focused test dependencies
+      if: inputs.profile != 'build'
+      shell: bash
+      env:
+        PROFILE: ${{ inputs.profile }}
+      run: |
+        set -euo pipefail
+        wheels=("$RUNNER_TEMP"/siblings/ryan_core-*.whl)
+        case "$PROFILE" in
+          core) ;;
+          tuflow) wheels+=("$RUNNER_TEMP"/siblings/ryan_tuflow-*.whl) ;;
+          *) exit 1 ;;
+        esac
+        python -m pip install --only-binary=:all: "${wheels[@]}"

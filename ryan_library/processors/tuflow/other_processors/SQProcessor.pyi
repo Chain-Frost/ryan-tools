@@ -1,6 +1,7 @@
-from ryan_tuflow.processors.tuflow.other_processors.SQProcessor import ClassVar as ClassVar
-from ryan_tuflow.processors.tuflow.other_processors.SQProcessor import (
+import re as re
+from typing import ClassVar as ClassVar
+
+from ryan_tuflow.processors.tuflow.other_processors.SQProcessor import SQProcessor as SQProcessor
+from ryan_tuflow.processors.tuflow.reporting_timeseries_processor import (
     ReportingLocationTimeSeriesProcessor as ReportingLocationTimeSeriesProcessor,
 )
-from ryan_tuflow.processors.tuflow.other_processors.SQProcessor import SQProcessor as SQProcessor
-from ryan_tuflow.processors.tuflow.other_processors.SQProcessor import re as re

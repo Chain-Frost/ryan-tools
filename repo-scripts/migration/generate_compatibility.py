@@ -7,6 +7,7 @@ import ast
 import csv
 import sys
 from dataclasses import dataclass
+from importlib.util import resolve_name
 from pathlib import Path
 
 CHECK = True
@@ -115,21 +116,54 @@ def module_exports(source: Path, exclusions: tuple[str, ...]) -> tuple[list[str]
     return sorted(public.difference(exclusions)), star
 
 
-def import_lines(target: str, names: list[str]) -> str:
-    """Render Ruff-compatible explicit re-exports with repository import ordering."""
-    lines: list[str] = []
-    constants = sorted((name for name in names if name.isupper()), key=str.casefold)
-    classes = sorted((name for name in names if not name.isupper() and name[0].isupper()), key=str.casefold)
-    remaining = sorted((name for name in names if not name[0].isupper() and not name.isupper()), key=str.casefold)
-    for name in constants + classes + remaining:
-        prefix = f"from {target} import"
-        alias = f"{name} as {name}"
-        line = f"{prefix} {alias}"
-        if len(line) <= LINE_LENGTH:
-            lines.append(f"{line}\n")
+def typed_imports(entry: Mapping, source: Path, names: list[str]) -> str:
+    """Expose incidental public imports directly from their defining modules."""
+    # PEP 561 packages do not implicitly re-export the names they import.
+    package = entry.target if entry.mode == "package" else entry.target.rpartition(".")[0]
+    bindings = {name: (entry.target, name) for name in names}
+    for node in ast.parse(source.read_text(encoding="utf-8-sig")).body:
+        if isinstance(node, ast.ImportFrom) and node.module != "__future__":
+            origin = resolve_name("." * node.level + (node.module or ""), package)
+            for alias in node.names:
+                if (key := alias.asname or alias.name) in bindings:
+                    bindings[key] = (origin, alias.name)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if (key := alias.asname or alias.name.partition(".")[0]) in bindings:
+                    bindings[key] = ("", alias.name if alias.asname else key)
         else:
-            lines.append(f"{prefix} (\n    {alias},\n)\n")
-    return "".join(lines)
+            for name in declared_names(node):
+                if name in bindings:
+                    bindings[name] = (entry.target, name)
+    return render_imports(bindings)
+
+
+def render_imports(bindings: dict[str, tuple[str, str]]) -> str:
+    """Use explicit aliases for PEP 561, including renamed imports such as pandas as pd."""
+    aliases: list[str] = []
+    sections: dict[int, list[tuple[tuple[bool, str, int, str], str]]] = {}
+    for alias_name, (module, name) in bindings.items():
+        root = (module or name).partition(".")[0]
+        group = 0 if root in sys.stdlib_module_names else 1
+        rank = 0 if name.isupper() else 1 if name[0].isupper() else 2
+        order = (bool(module), (module or name).casefold(), rank, name.casefold())
+        prefix = f"from {module} import" if module else "import"
+        local_name = alias_name
+        if name != alias_name:
+            local_name = "_ElementTree" if alias_name == "ET" else f"_{alias_name}"
+            aliases.append(f"{alias_name} = {local_name}\n")
+        spec = f"{name} as {local_name}"
+        line = f"{prefix} {spec}"
+        if len(line) > LINE_LENGTH and module:
+            line = f"{prefix} (\n    {spec},\n)"
+        # These aliases must be private in a stub so the assignment re-exports the public spelling.
+        if (module or name) in {"numpy", "numpy.typing", "pandas", "pyarrow", "xml.etree"} and name != alias_name:
+            line += "  # noqa: ICN001 - private binding for explicit re-export"
+        if module == "osgeo":
+            line += "  # pyright: ignore[reportMissingTypeStubs]  # Native GDAL bindings"
+        sections.setdefault(group, []).append((order, line))
+    imports = "\n".join("".join(line + "\n" for _, line in sorted(sections[k])) for k in sorted(sections))
+    return imports + ("\n" + "".join(aliases) if aliases else "")
 
 
 def runtime_source(entry: Mapping, imports: str) -> str:
@@ -156,7 +190,7 @@ def expected_files(consumer: Path, sources: Path) -> dict[Path, str]:
         source = sources / OWNER_PACKAGES[namespace] / "src" / namespace / Path(*parts)
         source = source / "__init__.py" if entry.mode == "package" else source.with_suffix(".py")
         names, star = module_exports(source, entry.exclusions)
-        imports = import_lines(entry.target, names)
+        imports = typed_imports(entry, source, names)
         if entry.mode == "package" and (entry.exclusions or star is not None):
             msg = f"Package forwarding requires a separate runtime export policy for {source}"
             raise ValueError(msg)

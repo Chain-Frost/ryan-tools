@@ -7,8 +7,7 @@ import re
 from io import StringIO
 
 from rich.console import Console
-
-from ryan_library.functions import live_dashboard as ld
+from ryan_core.functions import live_dashboard as ld
 
 
 def test_format_duration() -> None:

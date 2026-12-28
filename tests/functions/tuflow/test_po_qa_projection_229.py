@@ -7,8 +7,7 @@ from unittest.mock import patch
 
 import pandas as pd
 import pytest
-
-from ryan_library.functions.tuflow import po_timeseries_checks as checks
+from ryan_tuflow.functions.tuflow import po_timeseries_checks as checks
 
 
 def _peak_config() -> checks.PeakCheckConfig:

@@ -1,38 +1,44 @@
-from ryan_spatial.functions.gdal.terrain_crop import Affine as Affine
+import math as math
+import os as os
+import re as re
+from collections.abc import Sequence as Sequence
+from dataclasses import dataclass as dataclass
+from dataclasses import replace as replace
+from pathlib import Path as Path
+from typing import Any as Any
+from typing import cast as cast
+
+import fiona as fiona
+import geopandas as _gpd
+import numpy as _np  # noqa: ICN001 - private binding for explicit re-export
+import rasterio as rasterio
+from affine import Affine as Affine
+from loguru import logger as logger
+from rasterio.enums import Resampling as Resampling
+from rasterio.features import geometry_mask as geometry_mask
+from rasterio.features import shapes as shapes
+from rasterio.transform import array_bounds as array_bounds
+from rasterio.transform import from_origin as from_origin
+from rasterio.windows import Window as Window
+from rasterio.windows import from_bounds as from_bounds
+from ryan_spatial.functions.gdal.raster_processing import RasterProfile as RasterProfile
+from ryan_spatial.functions.gdal.raster_processing import geotiff_creation_options as geotiff_creation_options
 from ryan_spatial.functions.gdal.terrain_crop import AnalysisBounds as AnalysisBounds
-from ryan_spatial.functions.gdal.terrain_crop import Any as Any
-from ryan_spatial.functions.gdal.terrain_crop import Path as Path
 from ryan_spatial.functions.gdal.terrain_crop import PlannedLayer as PlannedLayer
 from ryan_spatial.functions.gdal.terrain_crop import PlanningGrid as PlanningGrid
-from ryan_spatial.functions.gdal.terrain_crop import RasterProfile as RasterProfile
-from ryan_spatial.functions.gdal.terrain_crop import Resampling as Resampling
-from ryan_spatial.functions.gdal.terrain_crop import Sequence as Sequence
 from ryan_spatial.functions.gdal.terrain_crop import TerrainLayer as TerrainLayer
-from ryan_spatial.functions.gdal.terrain_crop import Window as Window
 from ryan_spatial.functions.gdal.terrain_crop import allocate_retained_coverage as allocate_retained_coverage
-from ryan_spatial.functions.gdal.terrain_crop import array_bounds as array_bounds
-from ryan_spatial.functions.gdal.terrain_crop import box as box
 from ryan_spatial.functions.gdal.terrain_crop import build_plan as build_plan
-from ryan_spatial.functions.gdal.terrain_crop import cast as cast
-from ryan_spatial.functions.gdal.terrain_crop import covers_geometry as covers_geometry
-from ryan_spatial.functions.gdal.terrain_crop import dataclass as dataclass
-from ryan_spatial.functions.gdal.terrain_crop import fiona as fiona
-from ryan_spatial.functions.gdal.terrain_crop import from_bounds as from_bounds
-from ryan_spatial.functions.gdal.terrain_crop import from_origin as from_origin
-from ryan_spatial.functions.gdal.terrain_crop import geometry_mask as geometry_mask
-from ryan_spatial.functions.gdal.terrain_crop import geotiff_creation_options as geotiff_creation_options
-from ryan_spatial.functions.gdal.terrain_crop import gpd as gpd
-from ryan_spatial.functions.gdal.terrain_crop import logger as logger
-from ryan_spatial.functions.gdal.terrain_crop import mapping as mapping
-from ryan_spatial.functions.gdal.terrain_crop import math as math
-from ryan_spatial.functions.gdal.terrain_crop import np as np
-from ryan_spatial.functions.gdal.terrain_crop import os as os
-from ryan_spatial.functions.gdal.terrain_crop import rasterio as rasterio
-from ryan_spatial.functions.gdal.terrain_crop import re as re
-from ryan_spatial.functions.gdal.terrain_crop import replace as replace
-from ryan_spatial.functions.gdal.terrain_crop import shape as shape
-from ryan_spatial.functions.gdal.terrain_crop import shapes as shapes
-from ryan_spatial.functions.gdal.terrain_crop import union_all as union_all
-from ryan_spatial.functions.gdal.terrain_crop import vector_box as vector_box
 from ryan_spatial.functions.gdal.terrain_crop import write_coverage_qa as write_coverage_qa
 from ryan_spatial.functions.gdal.terrain_crop import write_layer as write_layer
+from shapely import box as _vector_box
+from shapely import covers as _covers_geometry
+from shapely import union_all as union_all
+from shapely.geometry import box as box
+from shapely.geometry import mapping as mapping
+from shapely.geometry import shape as shape
+
+covers_geometry = _covers_geometry
+gpd = _gpd
+np = _np
+vector_box = _vector_box

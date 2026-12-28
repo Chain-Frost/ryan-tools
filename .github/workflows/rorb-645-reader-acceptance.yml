@@ -69,6 +69,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      - uses: ./.github/actions/migration-wheels
+        with:
+          profile: core
       - name: Resolve and authenticate the index-published PyRORB wheel
         shell: pwsh
         run: |

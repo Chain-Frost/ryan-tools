@@ -1,4 +1,5 @@
-from ryan_core.functions.configuration_fields import cast as cast
+from typing import cast as cast
+
 from ryan_core.functions.configuration_fields import optional_number as optional_number
 from ryan_core.functions.configuration_fields import reject_unknown as reject_unknown
 from ryan_core.functions.configuration_fields import require_array as require_array

@@ -1,8 +1,9 @@
-from ryan_crossings.functions.floodway.envelope import FloodwayEnvelopeGovernor as FloodwayEnvelopeGovernor
-from ryan_crossings.functions.floodway.envelope import FloodwayEnvelopeMetric as FloodwayEnvelopeMetric
-from ryan_crossings.functions.floodway.envelope import FloodwayEventEnvelope as FloodwayEventEnvelope
-from ryan_crossings.functions.floodway.envelope import FloodwayZone as FloodwayZone
-from ryan_crossings.functions.floodway.envelope import GoverningFloodwayDemand as GoverningFloodwayDemand
-from ryan_crossings.functions.floodway.envelope import Sequence as Sequence
+from collections import defaultdict as defaultdict
+from collections.abc import Sequence as Sequence
+
+from ryan_crossings.classes.floodway.envelope import FloodwayEnvelopeGovernor as FloodwayEnvelopeGovernor
+from ryan_crossings.classes.floodway.envelope import FloodwayEnvelopeMetric as FloodwayEnvelopeMetric
+from ryan_crossings.classes.floodway.envelope import FloodwayEventEnvelope as FloodwayEventEnvelope
+from ryan_crossings.classes.floodway.models import FloodwayZone as FloodwayZone
+from ryan_crossings.classes.floodway.results import GoverningFloodwayDemand as GoverningFloodwayDemand
 from ryan_crossings.functions.floodway.envelope import build_floodway_event_envelope as build_floodway_event_envelope
-from ryan_crossings.functions.floodway.envelope import defaultdict as defaultdict

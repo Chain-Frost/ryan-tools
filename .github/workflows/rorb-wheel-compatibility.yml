@@ -39,6 +39,9 @@ jobs:
           python repo-scripts/build_library.py --no-bump --skip-pip
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git diff --exit-code -- pyproject.toml
+      - uses: ./.github/actions/migration-wheels
+        with:
+          profile: core
       - name: Exercise retained pre-namespace installation and upgrades
         shell: pwsh
         run: |

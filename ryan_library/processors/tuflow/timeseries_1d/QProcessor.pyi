@@ -1,3 +1,3 @@
-from ryan_tuflow.processors.tuflow.timeseries_1d.QProcessor import ProcessorStatus as ProcessorStatus
+from ryan_tuflow.processors.tuflow.base_processor import ProcessorStatus as ProcessorStatus
 from ryan_tuflow.processors.tuflow.timeseries_1d.QProcessor import QProcessor as QProcessor
-from ryan_tuflow.processors.tuflow.timeseries_1d.QProcessor import TimeSeriesProcessor as TimeSeriesProcessor
+from ryan_tuflow.processors.tuflow.timeseries_processor import TimeSeriesProcessor as TimeSeriesProcessor
