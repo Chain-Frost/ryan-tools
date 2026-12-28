@@ -236,6 +236,16 @@ python ryan-scripts/TUFLOW-python/culvert_results/tuflow_to_hy8.py -i Maximums.c
 
 The [bridge](../ryan_library/functions/hy8/run_hy8_bridge.py) builds a new project for review.
 The wrapper refuses an existing project and preserves identifier text such as leading zeroes.
+Use `--display-units EN` (or `Hy8CulvertOptions(display_units=UnitSystem.ENGLISH)` from Python)
+if English display is useful. The Maximums columns and authored project remain SI; only the HY-8
+`UNITS` display card changes. The legacy default is SI display.
+
+For separately retained native reports, use the supplied `run_hy8.parse_rst_with_units` and
+`run_hy8.parse_rsql_with_units` functions when source-unit audit evidence is required. Their
+`unit_evidence` is separate from normalized results and distinguishes observed labels, unknown
+legacy declarations and format-contract evidence. The bridge does not parse outputs or duplicate
+that evidence.
+
 It does not launch HY-8. The project requires every row to convert and each generated crossing
 name to be unique. Filter unwanted rows before export. The lower-level
 `maximums_dataframe_to_crossings` helper retains its logged omission of missing required inputs.

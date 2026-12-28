@@ -57,7 +57,7 @@ test was renamed before the final passing run.
 
 MCP discovery was reassessed. Both wrappers remain packaged but uncatalogued because scenario/result/glob/TP and output
 configuration still require project-specific constants. The new execution flags do not change the exclusion rationale
-in the [original workflow record](2026-09-09-tuflow-stat-then-maximum.md); no new MCP tool or catalogue entry is needed.
+in the [original workflow record](https://github.com/Chain-Frost/ryan-tools/blob/3d1d3858b07ec35593510c4026ca6af9440204eb/docs/work/2026-09-09-tuflow-stat-then-maximum.md); no new MCP tool or catalogue entry is needed.
 
 ## Validation and delivery
 

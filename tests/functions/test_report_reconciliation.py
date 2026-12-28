@@ -115,3 +115,78 @@ def test_installed_review_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]
         assert not captured.out
         assert "error:" in captured.err
         assert output.read_bytes() == before
+
+
+def _pair(tmp_path: Path, model_unit: str, model_value: str, report_unit: str, report_value: str) -> tuple[Path, Path]:
+    model, report = tmp_path / "model.csv", tmp_path / "report.csv"
+    header = MODEL.read_text(encoding="utf-8").splitlines()[0]
+    context = "T1,parameter,North,Existing,R4,Example quantity,,"
+    model.write_text(f"{header}\n{context}{model_value},{model_unit},source A\n", encoding="utf-8")
+    report.write_text(f"{header}\n{context}{report_value},{report_unit},source B\n", encoding="utf-8")
+    return model, report
+
+
+@pytest.mark.parametrize(
+    ("model_unit", "model_value", "report_unit", "report_value", "status", "differences"),
+    [
+        ("m", "1.2", "mm", "1200", "equivalent", ()),
+        ("m³/s", "2.5", "L/s", "2500", "equivalent", ()),
+        ("ha", "25", "km²", "0.25", "equivalent", ()),
+        ("km2", "0.25", "km²", "0.25", "equivalent", ()),
+        ("m", "1.2", "mm", "1300", "different_value", ("value",)),
+        ("m³/s", "2.5", "m/s", "2.5", "conversion_refused", ("unit",)),
+        ("mm/year", "1", "mm/h", "1", "conversion_refused", ("unit",)),
+        ("m", "0", "m/s", "0", "conversion_refused", ("unit",)),
+        ("unknown", "1", "unknown", "1", "unknown_unit", ("unit",)),
+    ],
+)
+def test_unit_aware_comparison(
+    tmp_path: Path,
+    model_unit: str,
+    model_value: str,
+    report_unit: str,
+    report_value: str,
+    status: str,
+    differences: tuple[str, ...],
+) -> None:
+    model, report = _pair(tmp_path, model_unit, model_value, report_unit, report_value)
+    finding = review.reconcile(model, report, unit_aware=True)[0]
+    assert finding.unit_comparison is not None
+    assert finding.unit_comparison.status == status
+    assert finding.differences == differences
+    assert finding.model is not None
+    assert finding.report is not None
+    assert (finding.model.value, finding.model.unit, finding.model.reference) == (model_value, model_unit, "source A")
+    assert (finding.report.value, finding.report.unit, finding.report.reference) == (
+        report_value,
+        report_unit,
+        "source B",
+    )
+    if status == "equivalent":
+        assert finding.unit_comparison.report_value_in_model_unit == float(model_value)
+        assert finding.unit_comparison.effective_unit == model_unit
+    assert review.reconcile(model, report)[0].unit_comparison is None
+
+
+def test_unit_conversion_not_used_for_different_context(tmp_path: Path) -> None:
+    model, report = _pair(tmp_path, "m", "1.2", "mm", "1200")
+    report.write_text(
+        report.read_text(encoding="utf-8").replace("Example quantity", "Other quantity"), encoding="utf-8"
+    )
+    finding = review.reconcile(model, report, unit_aware=True)[0]
+    assert finding.differences == ("quantity", "value", "unit")
+    assert finding.unit_comparison is None
+
+
+def test_unit_aware_cli_and_word(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    model, report = _pair(tmp_path, "m", "1.2", "mm", "1200")
+    assert main([str(model), str(report)]) == 1
+    assert "unit_comparison" not in json.loads(capsys.readouterr().out)[0]
+    output = tmp_path / "review.docx"
+    assert main([str(model), str(report), "--unit-aware", "--word", str(output)]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["unit_comparison"]["status"] == "equivalent"
+    document = Document(str(output))
+    assert "Unit-aware comparisons" in document.paragraphs[2].text
+    table = document.tables[0]
+    assert "1200 mm" in table.cell(1, 2).text
+    assert "Report in model unit: 1.2 m" in table.cell(1, 3).text

@@ -189,9 +189,19 @@ Automatic candidate generation is deliberately bounded in the first increment. I
 and quantities and varies one single-group template crossing. Mixed-group candidate generation is not inferred because
 there is no unambiguous policy for which groups should be resized or duplicated.
 
-Every candidate is solved independently for every requested scenario. Rejected candidates retain scenario-specific
-failure reasons. Passing candidates are ranked first by total full-flow area and then by total barrel count. This is a
-simple hydraulic-size ranking, not a cost or constructability optimisation.
+Every candidate is solved independently for every requested scenario. Passing candidates precede rejected
+candidates. Within each group, candidates sort by increasing total full-flow area, then barrel count, then name.
+This ranks hydraulic size. Costs and constructability require separate review.
+
+In `design_results.json`, each assessment retains its `ranking_key` and the `criterion_checks` evaluated for
+each solved scenario. The **Candidate ranking** and **Criterion checks** sheets link to **Summary** by
+`result_id`. Feasibility priority is 0 for passing candidates and 1 for rejected candidates. Each check shows
+the measurement, comparison, threshold, units where applicable, outcome and any rejection reason. For example,
+a headwater ratio equal to its maximum passes. A minimum freeboard check without a roadway crest fails with
+a blank measurement. A solver failure appears in **Candidate failures** without invented measurements.
+
+Use JSON for full precision when a measurement and its limit look equal in Excel or in a rounded message.
+Reports preserve the recorded decision. Older saved runs without check or ranking details leave those rows empty.
 
 ## Imported events
 
@@ -225,7 +235,12 @@ exact bytes parsed.
 The effective project digest is distinct from the original file digests. The audit workbook validates its source
 JSON against the scenario manifest when present and includes the original input receipts.
 The effective project and design export use the same criteria fields and units, including null limits.
-Run Metadata shows supplied project source and notes. Inputs includes crossing and event notes,
+**Run Metadata** includes project source and notes when supplied. Its `run_manifest_status` is `verified`
+when the manifest checks pass. In that case **Effective inputs** shows the saved project and execution
+settings, including any alternative source and notes. Check the execution selections when the project lists
+more options than the run used. Standalone historical scenario JSON shows `legacy_standalone` and omits
+**Effective inputs**. A present but invalid manifest blocks the report.
+ Inputs includes crossing and event notes,
 discharge, target and override information. Adopted Parameters lists effective Manning roughness,
 selection basis and supplied references. Notes are optional and do not affect hydraulic calculations.
 These receipts identify the files used; they do not independently certify the engineering source of every input.
@@ -326,6 +341,12 @@ for those outcomes. Exit code 1 means a configuration, execution or export failu
 
 ### Audit workbooks for sealed runs and publication recovery
 
-Run `python culvert.py report --report-workflow design --audit-workbook --no-pause` (or `rating` or `uncertainty`) against the output directory from a completed run. These commands do not rerun hydraulics. The effective project, execution selections, saved result summaries, failures, trace and references are retained; JSON remains authoritative. Rating records retain each solver group's adopted Manning roughness, selection basis, source and notices, alongside each point's status and tailwater evidence. The workbook does not infer missing per-point inlet or loss coefficients or convergence evidence; optional upstream retention is tracked by [Ryan Culverts #48](https://github.com/Chain-Frost/ryan-culverts/issues/48). Uncertainty eligibility is reported by saved status, with metric-specific eligible counts in the recorded statistics.
+Run `python culvert.py report --report-workflow design --audit-workbook --no-pause` (or `rating` or `uncertainty`) against the output directory from a completed run. These commands do not rerun hydraulics. The effective project, execution selections, saved result summaries, failures, trace and references are retained; JSON remains authoritative. Rating records retain each solver group's adopted Manning roughness, selection basis, source and notices, alongside each point's status and tailwater evidence. The workbook does not infer missing per-point inlet or loss coefficients or convergence evidence; optional upstream retention is tracked by [Ryan Culverts #48](https://github.com/Chain-Frost/ryan-culverts/issues/48).
+
+For uncertainty runs, **Percentiles** lists the saved levels and values by crossing, scenario, alternative and
+metric, with each metric's unit. The status policy determines `eligible_count`. The metric's `count` includes
+only finite values among those evaluations. For example, two eligible evaluations with one missing velocity
+give a velocity count of one. **Metrics** retains the governing maximum sample ID and any empty populations.
+An empty population has no percentile rows.
 
 All calculation commands now stage their result family and validate its manifest before exclusive publication. Existing results or audit workbooks are not overwritten; use a fresh directory or move the old output set. Publication uses hard links on the destination filesystem and publishes the manifest last. A `.<workflow>_publication_pending` marker rejects interrupted or active reports. If interrupted, preserve the partial set for diagnosis and move it to a separate directory before retrying; do not simply delete the marker. This is not power-failure durability or atomic group rename. Legacy standalone scenario JSON can still be reported when no pending marker or manifest exists.

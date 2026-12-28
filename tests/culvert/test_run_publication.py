@@ -158,3 +158,46 @@ def test_interrupt_after_first_link_cannot_leave_legacy_scenario(
     with staged_run(destination, "scenario") as stage:
         _seal(stage, "scenario", [])
     assert (destination / "scenario_manifest.json").is_file()
+
+
+def test_legacy_design_keeps_rejection_without_inventing_checks(tmp_path: Path) -> None:
+    candidate = {
+        "candidate": "A",
+        "passed": False,
+        "failures": [{"scenario": "Flood", "code": "criterion", "message": "Rounded rejection"}],
+        "scenario_results": [],
+    }
+    _seal(tmp_path, "design", {"assessments": [candidate]})
+    target = tmp_path / "audit.xlsx"
+    export_run_audit_workbook(tmp_path / "design_results.json", target, "design")
+    book = load_workbook(target, read_only=True)
+    try:
+        assert book["Candidate failures"]["D2"].value == "Rounded rejection"
+        assert book["Criterion checks"].max_row == 1
+        assert book["Candidate ranking"].max_row == 1
+    finally:
+        book.close()
+
+
+def test_saved_percentiles_keep_distinct_population_counts(tmp_path: Path) -> None:
+    summary = {
+        "crossing": "C1",
+        "scenario": "Q20",
+        "alternative": "Option A",
+        "eligible_count": 2,
+        "metrics": [{"metric": "velocity", "unit": "m/s", "count": 1, "percentiles": [[37.5, 7.25]]}],
+    }
+    payload = {
+        "summaries": [summary],
+        "aggregation_policy": {"accepted_statuses": ["valid"]},
+        "evaluations": [{"sample_id": i, "status": "valid"} for i in (1, 2)],
+    }
+    _seal(tmp_path, "uncertainty", payload)
+    target = tmp_path / "audit.xlsx"
+    export_run_audit_workbook(tmp_path / "uncertainty_results.json", target, "uncertainty")
+    book = load_workbook(target, read_only=True)
+    try:
+        _, row = book["Percentiles"].values
+        assert row == (1, "C1", "Q20", "Option A", 2, "velocity", "m/s", 1, 37.5, 7.25)
+    finally:
+        book.close()

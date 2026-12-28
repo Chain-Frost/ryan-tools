@@ -13,11 +13,24 @@ from typing import Any, ClassVar
 
 @dataclass(frozen=True, slots=True)
 class ColumnDefinition:
-    """Describe the intent of a DataFrame column."""
+    """Describe the intent and optional declared display unit of a column."""
 
     name: str
     description: str
     value_type: str | None = None
+    unit: str | None = None
+
+    def __post_init__(self) -> None:
+        _validate_unit(self.unit)
+
+
+def _validate_unit(unit: object) -> None:
+    """Validate a display declaration without treating it as a conversion instruction."""
+    if unit is not None and (
+        not isinstance(unit, str) or not unit.strip() or unit != unit.strip() or not unit.isprintable()
+    ):
+        msg = "Column unit must be a nonblank printable string without surrounding whitespace, or None"
+        raise ValueError(msg)
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,10 +72,14 @@ def _to_column_definition(name: str, payload: Mapping[str, Any]) -> ColumnDefini
         name=name,
         description=str(description),
         value_type=str(value_type) if value_type is not None else None,
+        unit=payload.get("unit"),
     )
 
 
 def _to_prefix_definition(prefix: str, payload: Mapping[str, Any]) -> _PrefixDefinition:
+    if "unit" in payload:
+        msg = f"Unit must be declared on an exact column, not prefix definition '{prefix}'"
+        raise ValueError(msg)
     description_template = payload.get("description_template")
     if description_template is None:
         msg: str = f"Missing description_template for prefix definition '{prefix}' in {_DEFAULT_DEFINITIONS_PATH.name}"
@@ -128,9 +145,10 @@ class ColumnMetadataRegistry:
     def definition_for(self, column_name: str, sheet_name: str | None = None) -> ColumnDefinition:
         """Return a :class:`ColumnDefinition` for ``column_name``.
 
-        Sheet-specific definitions override base definitions. If no definition
-        exists a placeholder entry is returned so that missing descriptions are
-        easy to spot in the exported workbook.
+        Sheet-specific definitions override base definitions, including their
+        unit declaration (None means no declared unit). Generated prefix and
+        unknown columns do not infer or inherit units. If no exact definition
+        exists a placeholder entry makes the missing description visible.
         """
         if sheet_name is not None and sheet_name in self._sheet_specific:
             sheet_def: BaseDefinitions = self._sheet_specific[sheet_name]

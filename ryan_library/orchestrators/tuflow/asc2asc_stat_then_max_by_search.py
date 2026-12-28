@@ -18,12 +18,12 @@ from pathlib import Path
 from typing import Literal, TypeAlias
 
 from loguru import logger
+from ryan_tuflow.functions.tuflow.raster_performance import RasterExecutionOptions
 
 from ...classes.tuflow_string_classes import TuflowStringParser
 from ...functions import ensemble_settings as params
 from ...functions.tuflow.asc_to_asc_raster_operations import MeanValueMethod, NodataPolicy, source_output_paths
 from ...functions.tuflow.asc_to_asc_runner import RasterOperationJob
-from ...functions.tuflow.raster_performance import RasterExecutionOptions
 from ...functions.tuflow.source_duration_style import write_source_duration_style
 from ...functions.tuflow.tuflow_result_naming import (
     replace_filename_component,

@@ -60,6 +60,17 @@ at the first stale MCP count assertion after 1,407 passes; remaining tests did n
 batch explicitly constructs the same north-up affine, narrows the sum types without changing the reductions, and
 updates the catalogue-count and direct-wrapper identity contracts. This batch requires fresh exact-head checks.
 
+## Package split reconciliation
+
+The split ports the raster kernels, native runner, resource planner and their
+focused tests from `489a703b` to [ryan-tuflow](https://github.com/Chain-Frost/ryan-tuflow/issues/9).
+Ryan Tools retains the scripts, dashboards, MCP discovery, benchmark command
+and workflow acceptance. Existing ASC module imports still resolve to the
+specialist implementation through the compatibility map.
+
+The project replay and coordinator approval in the acceptance section still
+apply. The original #207 and #325 merges remain in the source PR history.
+
 ## Acceptance and integration
 
 1. Qualify the combined candidate at exact SHA (Python 3.11 CI, focused real-GDAL tests, Ruff, strict typing, isolated wheel and copied-wrapper checks); resolve review findings. Retain original evidence.

@@ -9,9 +9,9 @@ import numpy as np
 import pytest
 import rasterio
 from rasterio.transform import from_origin
+from ryan_tuflow.functions.tuflow.raster_performance import RasterExecutionOptions, plan_raster_execution
 
 from ryan_library.functions.tuflow.asc_to_asc_runner import RasterOperationJob
-from ryan_library.functions.tuflow.raster_performance import RasterExecutionOptions, plan_raster_execution
 from ryan_library.orchestrators.tuflow import asc_to_asc_batch
 from ryan_library.orchestrators.tuflow.asc2asc_stat_then_max_by_search import run_stat_then_max_workflow
 from ryan_library.orchestrators.tuflow.asc_to_asc_batch import (

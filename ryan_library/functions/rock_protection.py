@@ -1,11 +1,13 @@
 """Select multi-pipe culvert outlet rock protection from inspectable data."""
 
 from csv import DictReader
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from importlib.resources import files
 from importlib.resources.abc import Traversable
 from math import isfinite
+
+from .hydrology.units import Quantity
 
 _VELOCITY_BANDS_FILE = "agrd05b_figure_3_17.csv"
 _ROCK_CLASSES_FILE = "rock_classes.csv"
@@ -106,6 +108,8 @@ class OutletSelection:
     pipe_count: int | None
     source_note: str | None
     source: str = "AGRD 05B (2023) Figure 3.17 via 260709_Skyway Options.xlsx, Working AGRD05B_Fig3.17 and Rock_Class"
+    supplied_diameter: Quantity | None = None
+    supplied_velocity: Quantity | None = None
 
 
 def multi_pipe_outlet_rock_protection(
@@ -129,16 +133,17 @@ def multi_pipe_outlet_rock_protection(
 
 
 def review_multi_pipe_outlet(
-    culvert_diameter_m: float, outlet_velocity_m_per_s: float, *, pipe_count: int
+    culvert_diameter_m: float | Quantity, outlet_velocity_m_per_s: float | Quantity, *, pipe_count: int
 ) -> OutletSelection:
     """Return the selected class and its controlling source band.
 
     Parameters
     ----------
-    culvert_diameter_m : float
-        Tabulated diameter of one pipe in metres.
-    outlet_velocity_m_per_s : float
-        Outlet speed in m/s, above the lower limit and up to the upper limit.
+    culvert_diameter_m : float or Quantity
+        Tabulated diameter of one pipe in metres, or a declared length.
+    outlet_velocity_m_per_s : float or Quantity
+        Outlet speed in m/s or a declared velocity, above the lower limit and
+        up to the upper limit after explicit unit conversion.
     pipe_count : int
         At least two pipes. A single pipe in a bank requires a different chart.
 
@@ -146,7 +151,8 @@ def review_multi_pipe_outlet(
     -------
     OutletSelection
         Figure 3.17 band and workbook class. Apron lengths are minimum values
-        in pipe diameters. Jetting is outside this lookup.
+        in pipe diameters. Supplied quantities are retained when declared.
+        Jetting is outside this lookup.
 
     Raises
     ------
@@ -161,7 +167,24 @@ def review_multi_pipe_outlet(
     if type(pipe_count) is not int or pipe_count < 2:
         msg = "Multi-pipe outlet requires at least two pipes"
         raise ValueError(msg)
-    return _select_outlet(culvert_diameter_m, outlet_velocity_m_per_s, pipe_count)
+    diameter = _canonical_value(culvert_diameter_m, "m")
+    velocity = _canonical_value(outlet_velocity_m_per_s, "m/s")
+    selected = _select_outlet(diameter, velocity, pipe_count)
+    return replace(
+        selected,
+        supplied_diameter=culvert_diameter_m if isinstance(culvert_diameter_m, Quantity) else None,
+        supplied_velocity=outlet_velocity_m_per_s if isinstance(outlet_velocity_m_per_s, Quantity) else None,
+    )
+
+
+def _canonical_value(value: float | Quantity, unit: str) -> float:
+    if not isinstance(value, Quantity):
+        return value
+    converted = value.to(unit).value_in(unit)
+    if converted is None:
+        msg = f"Cannot obtain a finite value in {unit!r}"
+        raise ValueError(msg)
+    return converted
 
 
 def _select_outlet(

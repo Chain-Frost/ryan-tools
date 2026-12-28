@@ -1,4 +1,4 @@
-"""Compare registered status and dates with participating Markdown work records."""
+"""Validate the active work register and opted-in local evidence records."""
 
 from __future__ import annotations
 
@@ -11,7 +11,8 @@ DEFAULT_REGISTER = Path(__file__).absolute().parents[1] / "docs/work/README.md"
 CHECK_MARKER = "<!-- check-work-register -->"
 CHECK_FIELDS = ("Status", "Updated", "Next review")
 RECORD_LINK = re.compile(r"\[[^\]]+\]\(([\w-]+(?:/[\w-]+)*\.md)\)")
-REGISTER_SECTIONS = {"## Open work", "## Closed work"}
+REGISTER_SECTION = "## Open work"
+PRIMARY_LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
 
 def _table_cells(line: str) -> list[str]:
@@ -27,18 +28,18 @@ def _is_iso_date(value: str) -> bool:
         return False
 
 
-def _date_issues(updated: str, next_review: str, *, closed: bool) -> list[str]:
+def _date_issues(updated: str, next_review: str) -> list[str]:
     issues: list[str] = []
     if not _is_iso_date(updated):
         issues.append("Updated must be a YYYY-MM-DD date")
-    if closed and next_review != "—":
-        issues.append("closed work must use '—' for Next review")
-    elif not closed and not _is_iso_date(next_review):
+    if not _is_iso_date(next_review):
         issues.append("Next review must be a YYYY-MM-DD date")
+    elif _is_iso_date(updated) and next_review < updated:
+        issues.append("Next review must not precede Updated")
     return issues
 
 
-def _record_issues(record_text: str, values: tuple[str, str, str], *, closed: bool) -> list[str]:
+def _record_issues(record_text: str, values: tuple[str, str, str]) -> list[str]:
     issues: list[str] = []
     summary: dict[str, str] = {}
     for line in record_text.splitlines():
@@ -58,42 +59,64 @@ def _record_issues(record_text: str, values: tuple[str, str, str], *, closed: bo
         elif recorded != registered:
             issues.append(f"{name} differs: register has {registered!r}, record has {recorded!r}")
 
-    issues.extend(_date_issues(values[1], values[2], closed=closed))
+    return issues
+
+
+def _linked_record_issues(register: Path, cells: list[str]) -> list[str]:
+    # Issue links and documents outside the work directory need no duplicate summary.
+    if (link := RECORD_LINK.fullmatch(cells[0])) is None:
+        return []
+    relative = Path(link[1])
+    record = register.parent / relative
+    # Read work-directory records only. A linked file or directory must not redirect the check elsewhere.
+    if any((register.parent / part).is_symlink() for part in (*reversed(relative.parents), relative)):
+        return [f"{relative.as_posix()}: use a direct work-record path"]
+    try:
+        record_text = record.read_text(encoding="utf-8")
+    except OSError as error:
+        return [f"{relative.as_posix()}: {error}"]
+    if CHECK_MARKER not in record_text.splitlines():
+        return []
+    differences = _record_issues(record_text, (cells[1], cells[3], cells[4]))
+    return [f"{relative.as_posix()}: {difference}" for difference in differences]
+
+
+def _row_issues(register: Path, cells: list[str], seen: set[str]) -> list[str]:
+    if len(cells) != 6 or not all(cells) or (primary := PRIMARY_LINK.fullmatch(cells[0])) is None:
+        return ["expected six nonempty columns with a linked work front"]
+    issues: list[str] = []
+    target = primary[1]
+    if target in seen:
+        issues.append(f"duplicate work front {target}")
+    seen.add(target)
+    if cells[1].lower().startswith(("complete", "cancelled", "canceled")):
+        issues.append("retire completed or cancelled work")
+    issues.extend(_date_issues(cells[3], cells[4]))
+    issues.extend(_linked_record_issues(register, cells))
     return issues
 
 
 def check_register(register: Path) -> list[str]:
-    """Return discrepancies for locally linked, opted-in records."""
+    """Validate every active row; compare fields for opted-in local records only."""
     issues: list[str] = []
     section = ""
+    seen: set[str] = set()
+    found_open = False
     for line_number, line in enumerate(register.read_text(encoding="utf-8").splitlines(), start=1):
+        prefix = f"{register}:{line_number}"
         if line.startswith("## "):
             section = line
-        if section not in REGISTER_SECTIONS:
+            if section == "## Closed work":
+                issues.append(f"{prefix}: retire completed rows instead of maintaining a closed section")
+            found_open |= section == REGISTER_SECTION
+        if section != REGISTER_SECTION:
             continue
-
         cells = _table_cells(line)
-        if not cells or (link := RECORD_LINK.fullmatch(cells[0])) is None:
+        if not cells or cells[0] == "Work front / status record" or re.fullmatch(r":?-+:?", cells[0]):
             continue
-        relative = Path(link[1])
-        record = register.parent / relative
-        prefix = f"{register}:{line_number}: {relative.as_posix()}"
-        # Read work-directory records only. A linked file or directory must not redirect the check elsewhere.
-        if any((register.parent / part).is_symlink() for part in (*reversed(relative.parents), relative)):
-            issues.append(f"{prefix}: use a direct work-record path")
-            continue
-        try:
-            record_text = record.read_text(encoding="utf-8")
-        except OSError as error:
-            issues.append(f"{prefix}: {error}")
-            continue
-        if CHECK_MARKER not in record_text.splitlines():
-            continue
-        if len(cells) != 6:
-            issues.append(f"{prefix}: expected six register columns")
-            continue
-        differences = _record_issues(record_text, (cells[1], cells[3], cells[4]), closed=section == "## Closed work")
-        issues.extend(f"{prefix}: {difference}" for difference in differences)
+        issues.extend(f"{prefix}: {difference}" for difference in _row_issues(register, cells, seen))
+    if not found_open:
+        issues.append(f"{register}: missing {REGISTER_SECTION} section")
     return issues
 
 
@@ -111,7 +134,7 @@ def main() -> int:
         print(issue)
     if issues:
         return 1
-    print("Work register status and dates agree with participating records.")
+    print("Active work register rows and participating records are consistent.")
     return 0
 
 

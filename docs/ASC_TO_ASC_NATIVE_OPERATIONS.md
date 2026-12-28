@@ -11,10 +11,10 @@ Operation names and source-output terminology follow the
 
 | Module | Responsibility |
 | --- | --- |
-| `ryan_library/functions/tuflow/asc_to_asc_raster_operations.py` | Windowed Rasterio calculations, alignment validation, NoData policies and safe output replacement |
-| `ryan_library/functions/tuflow/asc_to_asc_runner.py` | Execute one native job or explicitly launch one ASC_to_ASC comparison job |
-| `ryan_library/functions/tuflow/raster_performance.py` | Per-process cache/chunk/thread settings, memory admission estimates and phase timings |
-| `ryan_library/functions/tuflow/tuflow_result_naming.py` | Parse, replace, format and validate TUFLOW result filename components |
+| `ryan_tuflow.functions.tuflow.asc_to_asc_raster_operations` | Windowed Rasterio calculations, alignment validation, NoData policies and safe output replacement |
+| `ryan_tuflow.functions.tuflow.asc_to_asc_runner` | Execute one native job or explicitly launch one ASC_to_ASC comparison job |
+| `ryan_tuflow.functions.tuflow.raster_performance` | Per-process cache/chunk/thread settings, memory admission estimates and phase timings |
+| `ryan_tuflow.functions.tuflow.tuflow_result_naming` | Parse, replace, format and validate TUFLOW result filename components |
 | `ryan_library/orchestrators/tuflow/asc_to_asc_batch.py` | Coordinate native jobs in a bounded process pool and report dashboard progress |
 
 ## Supported operation mapping
@@ -303,8 +303,8 @@ capture console output to retain the report.
 
 Windows follow input blocks where the memory budget permits; striped input
 retains full-width row windows when possible. Values and necessary masks are
-read together. Only GDAL all-valid and NoData-only masks are skipped because
-their validity can be derived from the values; independent masks remain in use.
+read together. Only GDAL all-valid masks are skipped. Generated NoData masks
+remain authoritative for near-sentinel values alongside independent masks.
 Mean and median reuse a preallocated Float64 stack, while extrema stream through
 inputs. Output compression, source IDs, NoData rules and reduction semantics are
 preserved. With `--no-source`, arithmetic and ASC_to_ASC means also skip source

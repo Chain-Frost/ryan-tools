@@ -15,6 +15,12 @@ classifiers = [
   "Operating System :: Microsoft :: Windows",
 ]
 dependencies = [
+  "ryan-core[full]==26.12.28.1",
+  "ryan-hydrology[full]==26.12.28.1",
+  "ryan-crossings[full]==26.12.28.1",
+  "ryan-spatial[full]==26.12.29.1",
+  "ryan-tuflow[full]==26.12.29.1",
+
   "typing_extensions>=4.12",
   # Retain the validated Windows GDAL/HDF5 combination through Python 3.14.
   "h5py>=3.14,<3.16; sys_platform == 'win32' and python_version < '3.15'",
@@ -22,6 +28,7 @@ dependencies = [
   "numpy",
   "pandas",
   "scipy",
+  "pint>=0.25.2",
   "bottleneck",
   "pyshp",
   "geopandas",
@@ -48,7 +55,7 @@ dependencies = [
   "ezdxf",
   "rich",
   "pytuflow>=1.2",
-  "run-hy8>=2026.11.24.1",
+  "run-hy8>=2026.12.27.3",
   "ryan-culverts>=26.12.21.4",
   "pyrorb",
 ]
@@ -57,7 +64,7 @@ license = "SUL-1.0"
 name = "ryan-tools"
 readme = "README.md"
 requires-python = ">=3.11"
-version = "26.12.4.1"
+version = "26.12.28.1"
 
 [project.optional-dependencies]
 dev = [

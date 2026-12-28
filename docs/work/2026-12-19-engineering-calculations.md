@@ -5,10 +5,46 @@
 | Status | Active |
 | Owner | Unassigned |
 | Created | 2026-12-19 |
-| Updated | 2026-12-23 |
+| Updated | 2026-12-27 |
 | Next review | 2027-01-02 |
 | Baseline | Ryan Tools main 46cf27f5, improvement-opportunities fd5678b9, hydrology-datapack 9a2e2f97 |
 | Tracking | [#406](https://github.com/Chain-Frost/ryan-tools/issues/406) |
+
+## Pint-backed regional units, 2026-12-27
+
+- The regional units API now delegates scale conversion to Pint while retaining an engineering unit-family
+  check. The decision supersedes the earlier dependency-free conversion table below. Keep annual rainfall,
+  storm intensity and velocity distinct. Keep probability and coordinate transformations outside this helper.
+- Accept equivalent spellings automatically at regional screening and reporting boundaries. Retain explicit
+  conversion for values requiring rescaling, preserving the original declaration. No result-class redesign.
+- Require Pint 0.25.2 or newer. Pip resolves a compatible version on Python 3.11 and newer interpreters.
+  The Windows 3.15 dependency workflow now checks the installed units API and focused regressions.
+  #542 continues to track other unit import boundaries.
+
+## Regional units review, 2026-12-26
+
+- RT-U1 to RT-U3. Three screening modules duplicated quantity records. Pilbara and Leinster used numeric fields.
+  Retain strict screening and share explicit conversions in `functions/hydrology/units.py`. Keep annual rainfall
+  distinct from intensity even though both represent length per time.
+- RT-U2 benchmark on Linux Python 3.12. Median of five loops of 10,000 conversions of 10,000 ha to km²,
+  with units prepared outside the loop, was 53 ms for the local converter, 73 ms for Pint 0.26.2
+  `registry.convert` and 180 ms for Pint quantity construction and conversion. Registry setup took 243 ms.
+  These are historical scalar timings. The original implementation used a local table. See the subsequent
+  Pint adoption above.
+- RT-U4 to RT-U6. See [regional input and output conventions](../REGIONAL_HYDROLOGY.md). The reference case
+  converts 10,000 ha and 0.3 m/year and checks 326.30079895603944 m³/s at 20 years. Preserve held rows.
+- RT-U7. BoM grid and ARR87 adapters already check receipt units. Culvert project keys and uncertainty
+  bounds use the solver's own unit contract. Floodway calculations distinguish unit discharge in m²/s and
+  slope in m/m. TUFLOW peak reports retain source columns such as Q and V. Keep conversions at reviewed
+  imports. [#542](https://github.com/Chain-Frost/ryan-tools/issues/542) tracks further qualification.
+
+## RT18-D evidence review, 2026-12-26
+
+[PR #533](https://github.com/Chain-Frost/ryan-tools/pull/533) merged at `26172a46` and addresses the regional workbook part of [#518](https://github.com/Chain-Frost/ryan-tools/issues/518).
+
+- The existing TUFLOW processors retain source identity, run information and input health. Peak selection retains its policy and duration tables. No processor or persistence changes are needed for this report.
+- The batch workbook now carries `Comparison.source_locator` into References by catchment, method and native ARI. The regression reads the saved workbook for calculated and blocked rows. The compact CSV and comparison-only status are unchanged.
+- Under #406, [culvert audit workbooks](../CULVERT_WORKFLOW.md) now expose verified scenario inputs and saved uncertainty percentiles with separate population counts. Design assessments retain check values and ranking keys at the point of use. Reports preserve legacy runs without reconstructing missing evidence. Desktop Excel and SMB qualification remain separate.
 
 ## Regional inputs and batch comparisons, 2026-12-23
 

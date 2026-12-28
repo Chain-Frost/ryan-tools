@@ -27,9 +27,9 @@ baseline/candidate runs, one candidate GDAL thread, 128 MiB decoded cache and
 The default baseline is `fc33c109d1fbf62b37b0142576355b94966b1d7d`;
 `--baseline-ref` selects another **trusted** existing local revision. The script
 executes that revision's Python module and never fetches it from the network.
-Ensure the candidate `ryan_library` is importable from the intended checkout or
-matching installation; the JSON report records the imported module path and
-source SHA256 so stale installed packages can be detected.
+Install the candidate `ryan-tuflow[raster]` and keep Ryan Tools importable for the
+historical baseline. The JSON report records the imported candidate module path
+and source SHA256 so stale installations can be detected.
 
 Inputs and outputs are temporary local files and are removed afterwards.
 Progress goes to stderr; stdout contains JSON with dependency/platform details,

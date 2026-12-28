@@ -5,10 +5,7 @@ from dataclasses import dataclass, replace
 from math import isfinite
 from pathlib import Path
 
-from ...functions.hydrology.event_frequency import Basis
-from ...functions.hydrology.kimberley_screening import Rainfall
-from ...functions.hydrology.regional_flow.methods import ARIS
-from ...functions.hydrology.regional_methods import (
+from ryan_hydrology.functions.hydrology.regional_methods import (
     Inputs,
     Mode,
     Outcome,
@@ -18,7 +15,11 @@ from ...functions.hydrology.regional_methods import (
     suggest_methods,
     validate_selection,
 )
-from .regional_flow_workflow import read_catchments, write_rows
+
+from ...functions.hydrology.event_frequency import Basis
+from ...functions.hydrology.kimberley_screening import Rainfall
+from ...functions.hydrology.regional_flow.methods import ARIS
+from .regional_flow_workflow import CatchmentColumn, read_catchments, write_rows
 
 
 @dataclass(frozen=True)
@@ -59,8 +60,8 @@ class BatchRow:
         }
 
 
-def pilbara_sites(path: Path) -> list[BatchSite]:
-    """Read the existing reviewed Pilbara CSV. Never infer a region from coordinates."""
+def pilbara_sites(path: Path, *, columns: Mapping[str, CatchmentColumn] | None = None) -> list[BatchSite]:
+    """Read reviewed Pilbara sites with the optional alternate columns accepted by read_catchments."""
     return [
         BatchSite(
             Inputs(c.identifier, pilbara_site=c),
@@ -70,7 +71,7 @@ def pilbara_sites(path: Path) -> list[BatchSite]:
                 ),
             ),
         )
-        for c in read_catchments(path)
+        for c in read_catchments(path, columns=columns)
     ]
 
 

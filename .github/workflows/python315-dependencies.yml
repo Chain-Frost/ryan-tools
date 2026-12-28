@@ -31,12 +31,15 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.15'
+      - uses: ./.github/actions/migration-wheels
       - name: Resolve LAZ dependencies from project metadata without source builds
         shell: pwsh
         run: |
           $requirements = @(python -c "import tomllib; print('\n'.join(r for r in tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies'] if r.startswith(('laspy', 'lazrs'))))")
           if ($LASTEXITCODE -ne 0 -or $requirements.Count -ne 2) { throw "Expected separate laspy and lazrs requirements." }
-          python -m pip install --only-binary=:all: --report laz-install.json @requirements loguru pytest
+          $siblings = @(Get-ChildItem "$env:RUNNER_TEMP/siblings/*.whl" | Where-Object { $_.Name -match '^ryan_(core|spatial)-' } | ForEach-Object { $_.FullName })
+          if ($siblings.Count -ne 2) { throw "Expected Core and Spatial migration wheels." }
+          python -m pip install --only-binary=:all: --report laz-install.json @requirements loguru pytest @siblings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "import json; rows = json.load(open('laz-install.json'))['install']; urls = [r['download_info']['url'] for r in rows if r['metadata']['name'].lower() == 'lazrs']; print(urls); assert len(urls) == 1 and urls[0].endswith('.whl')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -73,6 +76,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git diff --exit-code -- pyproject.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: ./.github/actions/migration-wheels
       - name: Install the wheel, MCP extra, GIS dependencies and accepted PyTuflow together
         shell: pwsh
         run: |
@@ -81,10 +85,25 @@ jobs:
           $parser = (Get-Content -Raw repo-scripts/pytuflow-requirement.txt).Trim()
           $h5py = @(python -c "import sys; sys.path.insert(0, 'repo-scripts'); from install_latest_wheel import python315_h5py_options; print('\n'.join(python315_h5py_options()))")
           if ($LASTEXITCODE -ne 0 -or $h5py.Count -ne 1) { throw "Expected one matching h5py wheel." }
-          python -m pip install --only-binary=:all: --extra-index-url https://gisidx.github.io/gwi --report installed-dependencies.json "$($wheels[0].FullName)[mcp]" $parser gdal pytest @h5py
+          $siblings = @(Get-ChildItem "$env:RUNNER_TEMP/siblings/*.whl" | ForEach-Object { $_.FullName })
+          if ($siblings.Count -ne 5) { throw "Expected five reviewed migration wheels." }
+          python -m pip install --only-binary=:all: --extra-index-url https://gisidx.github.io/gwi --report installed-dependencies.json "$($wheels[0].FullName)[mcp]" $parser gdal pytest @h5py @siblings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify installed Pint conversions and regional unit contracts
+        shell: pwsh
+        run: |
+          Push-Location $env:RUNNER_TEMP
+          try {
+            python -c "from importlib.metadata import version; from ryan_library.functions.hydrology.units import Quantity, convert_value; print(version('pint')); assert Quantity(100, 'km2').value_in('km²') == 100; assert convert_value(0.3, '%', 'm/km') == 3"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+          python -m pytest -q -ra tests/functions/hydrology/test_units.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify the normal mesh installation resolves without installing it in CI
         shell: pwsh
         run: |

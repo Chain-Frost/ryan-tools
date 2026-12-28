@@ -8,7 +8,9 @@ with the normal Python installation does not prove that it works inside those ap
 
 ## Distribution migration
 
-The distribution is now named `ryan-tools`; maintained Python imports remain `ryan_library`.
+The consumer distribution is `ryan-tools`, with maintained Python imports under `ryan_library`.
+A normal installation resolves the exact declared versions of the five specialist distributions from PyPI.
+See the [compatibility map](../repo-scripts/migration/API.md) for modules supplied by those dependencies.
 The PyPI and local-wheel installers automatically migrate an existing `ryan_functions` installation.
 They validate the replacement first (verify the local wheel, or resolve the PyPI install with pip's `--dry-run`),
 run any dependency bootstrap commands, then uninstall the old distribution immediately before reinstalling `ryan-tools`.
@@ -38,8 +40,9 @@ py -3.14 -c "from ryan_library.functions.tuflow.pytuflow_compatibility import re
 ```
 
 `requirements.txt` installs the repository in editable mode with its development and MCP dependencies, plus
-the current QGIS MCP Python bridge from upstream GitHub main. Python then imports the current checkout while developers and agents
-edit `ryan_library`. The dependency-only command installs binary Fiona, Rasterio and GDAL packages from the
+the current QGIS MCP Python bridge from upstream GitHub main. Consumer-owned imports use the checkout and
+forwarded imports load the installed specialist packages. Use the owning repository's development instructions
+when changing a specialist implementation. The dependency-only command installs binary Fiona, Rasterio and GDAL packages from the
 configured geospatial wheel index. It supersedes the former single-package batch installers and can be previewed with
 `--dry-run`. The parser-only reinstall replaces an incompatible official PyTUFLOW build even when its version matches
 the accepted source; the following requirements install resolves all dependencies normally. The final checks verify
@@ -53,7 +56,7 @@ For an end user, double-click [install-from-pypi.bat](../install-from-pypi.bat)
 .\install-ryan-tools.bat
 ```
 
-This installs the current published `ryan-tools[mcp]` package from PyPI,
+This installs the current published `ryan-tools[mcp]` package and its declared specialist releases from PyPI,
 the upstream QGIS MCP Python bridge and the [verified, local PyTuflow wheel](../repo-scripts/pytuflow-requirement.txt),
 built from fork commit `14b4bc08fe01` with the `mesh` extra (PyVista and VTK),
 using the highest installed Python 3 by default (overrideable with `RYAN_TOOLS_PYTHON`). Pip enforces Python-version metadata; Python versions below 3.11 are unsupported.
@@ -135,13 +138,14 @@ Windows PowerShell, and an `OSGeo4W Cmd` profile is available for workflows that
 
 ## Installed package and copied wrappers
 
-Wrappers copied into project folders import the installed `ryan-tools` distribution. They do not add the repository
-to `sys.path`, so the package must be installed into the same Python installation used to run the wrapper.
+Wrappers copied into project folders import `ryan_library` from the selected Python installation.
+Install the consumer wheel and its five matching specialist packages in that Python environment.
 
 Maintained wrappers print both their embedded wrapper version and the installed library version. This helps distinguish
 an older copied wrapper from an older installed package.
 
-After changing `ryan_library` or package metadata, rebuild and install before validating a copied-wrapper workflow:
+After changing consumer-owned Python code in `ryan_library` or package metadata, rebuild and install before
+validating a copied-wrapper workflow.
 
 ```powershell
 .\build-and-install-local-wheel.bat
@@ -164,6 +168,17 @@ The retained wheel can be checked independently with:
 ```powershell
 py -3.14 repo-scripts\verify_wheel.py
 ```
+
+For a specialist change, build and validate the candidate in the owning repository. To check cross-repository
+integration, install the consumer wheel with the matching specialist wheels and the native dependencies required
+by the workflow. Run `python -m pip check` in that environment to confirm the wheel versions satisfy the consumer's
+declared dependencies.
+
+Run the copied wrapper from a directory outside both source trees with the intended installed interpreter.
+The [import provenance smoke check](../repo-scripts/check_compatibility_imports.py) accepts
+`--expected-root <site-packages>` and checks that the legacy path module identifies the installed Core module.
+The [hosted package job](../.github/workflows/ci.yml) uses an isolated install target, stages the consumer and all
+five specialist packages in that target, and passes the target to its wheel and copied-wrapper smoke checks.
 
 ## GitHub Actions CI
 

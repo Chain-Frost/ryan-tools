@@ -269,6 +269,28 @@ def test_trace_is_bound_to_declared_inputs(tmp_path: Path) -> None:
     assert path.read_bytes() == raw
 
 
+def test_alias_trace_retains_declared_geometry_and_rainfall() -> None:
+    review = example()
+    rain = review.rainfall
+    assert rain is not None
+    canonical = screen(review, AREA, 20)
+    alternate = replace(
+        review,
+        quantities={**review.quantities, "area_km2": Quantity(1000, "km^2"), "latitude_deg": Quantity(-16, "deg")},
+        rainfall=replace(rain, depth=Quantity(230, "millimeter")),
+    )
+    result = screen(alternate, AREA, 20)
+    assert result.diagnostics == canonical.diagnostics
+    assert result.findings == canonical.findings
+    assert result.flow_m3s is None
+    declared = cast("dict[str, object]", json.loads(result.input_snapshot_json))
+    quantities = cast("dict[str, object]", declared["quantities"])
+    assert quantities["area_km2"] == {"value": 1000, "unit": "km^2", "effective": {"value": 1000, "unit": "km²"}}
+    rainfall = cast("dict[str, object]", declared["rainfall"])
+    assert rainfall["depth"] == {"value": 230, "unit": "millimeter", "effective": {"value": 230, "unit": "mm"}}
+    assert rainfall["raw_receipt_sha256"] == rain.receipt_sha256
+
+
 def test_rejected_input_is_retained_without_nonstandard_json() -> None:
     review = example()
     bad = replace(review, quantities={**review.quantities, "area_km2": Quantity(float("nan"), "km²")})

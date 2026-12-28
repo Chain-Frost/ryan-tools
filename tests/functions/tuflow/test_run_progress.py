@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import ctypes
+import importlib
 import os
 import re
 import subprocess
@@ -18,8 +19,7 @@ from types import ModuleType, SimpleNamespace
 from typing import cast
 
 import pytest
-
-from ryan_library.functions.tuflow import run_progress as progress
+from ryan_tuflow.functions.tuflow import run_progress as progress
 
 _LAUNCH = datetime(2024, 12, 3, 19, 22, 25).timestamp()
 _HEADER = "Simulation Started: 2024-Dec-03 19:22\n"
@@ -124,7 +124,7 @@ def test_missing_filename_slot_fails_without_importing_parser(tmp_path: Path, mo
     def unexpected_import(_name: str) -> ModuleType:
         pytest.fail("Missing filename flags should be rejected before parser import")
 
-    monkeypatch.setattr(progress.importlib, "import_module", unexpected_import)
+    monkeypatch.setattr(importlib, "import_module", unexpected_import)
     result = progress.RunProgressResolver().resolve(path, {"s1": "EXG"})
     assert result.tlf_path is None
     assert "No value for ~s2~" in result.detail
@@ -169,7 +169,7 @@ def test_unavailable_parser_and_unresolved_path_are_advisory(tmp_path: Path, mon
         message = "PyTUFLOW is unavailable"
         raise ImportError(message)
 
-    monkeypatch.setattr(progress.importlib, "import_module", missing)
+    monkeypatch.setattr(importlib, "import_module", missing)
     result = progress.RunProgressResolver().resolve(path, {})
     assert result.tlf_path is None
     assert "ImportError" in result.detail
@@ -185,7 +185,7 @@ def test_unavailable_parser_and_unresolved_path_are_advisory(tmp_path: Path, mon
     def importer(_name: str) -> SimpleNamespace:
         return SimpleNamespace(TCF=factory, FileResolution=SimpleNamespace(DEFERRED="deferred"))
 
-    monkeypatch.setattr(progress.importlib, "import_module", importer)
+    monkeypatch.setattr(importlib, "import_module", importer)
     result = progress.RunProgressResolver().resolve(path, {})
     assert result.tlf_path is None
     assert "resolve all variables" in result.detail
@@ -219,7 +219,7 @@ def test_resolver_caches_model_and_keeps_isodate_unknown(tmp_path: Path, monkeyp
     def importer(_name: str) -> SimpleNamespace:
         return SimpleNamespace(TCF=factory, FileResolution=SimpleNamespace(DEFERRED="deferred"))
 
-    monkeypatch.setattr(progress.importlib, "import_module", importer)
+    monkeypatch.setattr(importlib, "import_module", importer)
     resolver = progress.RunProgressResolver()
     for event in ("a", "b"):
         result = resolver.resolve(path, {"e1": event})
@@ -885,7 +885,7 @@ def test_windows_open_flags_and_handle_ownership(tmp_path: Path, monkeypatch: py
     monkeypatch.setattr(module, "open_osfhandle", transfer, raising=False)
     monkeypatch.setitem(sys.modules, "msvcrt", module)
     monkeypatch.setattr(ctypes, "WinDLL", load_kernel, raising=False)
-    monkeypatch.setattr(progress.sys, "platform", "win32")
+    monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(os, "O_BINARY", 0x8000, raising=False)
     monkeypatch.setattr(os, "O_NOINHERIT", 0x0080, raising=False)
     if failure == "file_object":

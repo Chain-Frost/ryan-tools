@@ -88,13 +88,15 @@ def _verify_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> None:
             )
 
 
-def _metadata_rows(source: Path, payload: bytes, workflow: str = "scenario") -> list[dict[str, object]]:
+def _metadata_rows(
+    source: Path, payload: bytes, verified: tuple[dict[str, object], str] | None
+) -> list[dict[str, object]]:
     digest = hashlib.sha256(payload).hexdigest()
     rows: list[dict[str, object]] = [
         {"field": "saved_results_file", "value": str(source)},
         {"field": "saved_results_sha256", "value": digest},
+        {"field": "run_manifest_status", "value": "legacy_standalone" if verified is None else "verified"},
     ]
-    verified = verified_run_manifest(source, payload, workflow, allow_legacy=workflow == "scenario")
     if verified is None:
         return rows
     manifest, fingerprint = verified
@@ -117,6 +119,17 @@ def _metadata_rows(source: Path, payload: bytes, workflow: str = "scenario") -> 
         rows.append({"field": name, "value": version})
     rows.extend(_artifact_metadata_rows(manifest.get("input_artifacts", [])))
     return rows
+
+
+def _effective_inputs_frame(manifest: dict[str, object]) -> pd.DataFrame:
+    return _frame(
+        [
+            {"field": field, "value": value}
+            for key in ("effective_project", "execution")
+            for field, value in _walk(manifest.get(key, {}), key)
+        ],
+        ("field", "value"),
+    )
 
 
 def _artifact_metadata_rows(artifacts: object) -> list[dict[str, object]]:
@@ -149,7 +162,15 @@ def export_scenario_audit_workbook(source: Path, target: Path) -> Path:
     if not isinstance(records, list) or not all(isinstance(item, dict) for item in cast("list[object]", records)):
         msg = "Scenario results must contain an array of objects."
         raise ValueError(msg)
+    verified = verified_run_manifest(source, payload, "scenario", allow_legacy=True)
+    sheets = _scenario_tables(cast("list[dict[str, object]]", records))
+    if verified is not None:
+        sheets["Effective inputs"] = _effective_inputs_frame(verified[0])
+    sheets["Run Metadata"] = _frame(_metadata_rows(source, payload, verified), ("field", "value"))
+    return _write_audit_workbook(target, sheets, "scenario")
 
+
+def _scenario_tables(records: Sequence[dict[str, object]]) -> dict[str, pd.DataFrame]:
     summary_columns = (
         "crossing",
         "alternative",
@@ -169,7 +190,7 @@ def export_scenario_audit_workbook(source: Path, target: Path) -> Path:
     references: list[dict[str, object]] = []
     links: list[dict[str, object]] = []
     identifiers: dict[str, int] = {}
-    for result_id, record in enumerate(cast("list[dict[str, object]]", records), 1):
+    for result_id, record in enumerate(records, 1):
         summary.append(
             {
                 "result_id": result_id,
@@ -221,7 +242,7 @@ def export_scenario_audit_workbook(source: Path, target: Path) -> Path:
                     "reference_id": identifiers[canonical],
                 }
             )
-    sheets = {
+    return {
         "Summary": _frame(summary, ("result_id", *summary_columns)),
         "Inputs": _frame(inputs, ("result_id", "field", "value")),
         "Adopted Parameters": _frame(parameters, ("result_id", "field", "value")),
@@ -241,12 +262,29 @@ def export_scenario_audit_workbook(source: Path, target: Path) -> Path:
                 "notes",
             ),
         ),
-        "Run Metadata": _frame(_metadata_rows(source, payload), ("field", "value")),
     }
-    return _write_audit_workbook(target, sheets, "scenario")
 
 
 def _write_audit_workbook(target: Path, sheets: dict[str, pd.DataFrame], workflow: str) -> Path:
+    metadata = {
+        "Workflow": f"Culvert {workflow} audit",
+        "result_id": "One-based row number in the corresponding saved result array.",
+        "field": "Saved results or manifest field path, including zero-based array indices, or a metadata label.",
+        "reference_id": "Workbook-local identifier for a unique complete reference record.",
+    }
+    if workflow == "uncertainty":
+        metadata.update(
+            eligible_count="Evaluations whose saved hydraulic status is accepted by the aggregation policy.",
+            count="Finite values for the metric among status-eligible evaluations.",
+            percentile="Requested percentile on the 0 to 100 scale.",
+            percentile_value="Saved empirical percentile value in the metric's unit.",
+        )
+    elif workflow == "design":
+        metadata.update(
+            feasibility_priority="Passing candidates (0) precede rejected candidates (1).",
+            total_full_area_m2="Full opening area in square metres, before barrel count and candidate name tie-breaks.",
+            measured_value="Value used in the check. See the saved JSON for full precision.",
+        )
     ExcelExporter().export_dataframes(
         {
             "culvert_audit": {
@@ -258,12 +296,7 @@ def _write_audit_workbook(target: Path, sheets: dict[str, pd.DataFrame], workflo
         file_name=target.name,
         include_data_dictionary=True,
         workbook_options=WorkbookOptions(verify=lambda staged: _verify_workbook(staged, sheets)),
-        data_dictionary_metadata={
-            "Workflow": f"Culvert {workflow} audit",
-            "result_id": "One-based row number in the corresponding saved result array.",
-            "field": "Path through the saved JSON, including zero-based array indices.",
-            "reference_id": "Workbook-local identifier for a unique complete reference record.",
-        },
+        data_dictionary_metadata=metadata,
     )
     return target
 
@@ -291,7 +324,16 @@ def _design_tables(payload: object) -> dict[str, pd.DataFrame]:
     assessments = _record_list(root.get("assessments"))
     failures: list[dict[str, object]] = []
     scenarios: list[dict[str, object]] = []
+    checks: list[dict[str, object]] = []
+    ranking: list[dict[str, object]] = []
     for result_id, assessment in enumerate(assessments, 1):
+        # Older runs have only the decision and failure text. Never reconstruct their measurements.
+        if (key := assessment.get("ranking_key")) is not None:
+            ranking.append({**_record(key), "result_id": result_id})
+        checks.extend(
+            {**check, "result_id": result_id, "candidate": assessment.get("candidate")}
+            for check in _record_list(assessment.get("criterion_checks", []))
+        )
         failures.extend({"result_id": result_id, **failure} for failure in _record_list(assessment.get("failures")))
         scenarios.extend(
             {"candidate_id": result_id, **result} for result in _record_list(assessment.get("scenario_results"))
@@ -306,6 +348,24 @@ def _design_tables(payload: object) -> dict[str, pd.DataFrame]:
             [{"recommended_candidate": root.get("recommended_candidate")}], ("recommended_candidate",)
         ),
         "Candidate failures": _frame(failures, ("result_id", "code", "scenario", "message")),
+        "Candidate ranking": _frame(
+            ranking, ("result_id", "feasibility_priority", "total_full_area_m2", "total_barrels", "candidate_name")
+        ),
+        "Criterion checks": _frame(
+            checks,
+            (
+                "result_id",
+                "candidate",
+                "scenario",
+                "criterion",
+                "measured_value",
+                "comparison",
+                "threshold",
+                "units",
+                "passed",
+                "failure_reason",
+            ),
+        ),
         "Candidate scenarios": _summary_frame(
             scenarios,
             (
@@ -352,8 +412,32 @@ def _uncertainty_tables(payload: object) -> dict[str, pd.DataFrame]:
         raise ValueError(msg)
     accepted_statuses = cast("list[str]", accepted)
     metrics: list[dict[str, object]] = []
+    percentiles: list[dict[str, object]] = []
+    identity_fields = ("crossing", "scenario", "alternative", "eligible_count")
     for result_id, summary in enumerate(summaries, 1):
-        metrics.extend({"result_id": result_id, **metric} for metric in _record_list(summary.get("metrics")))
+        identity = {field: summary.get(field) for field in identity_fields}
+        for metric in _record_list(summary.get("metrics")):
+            metrics.append({"result_id": result_id, **metric})
+            pairs = metric.get("percentiles")
+            if not isinstance(pairs, list):
+                msg = "Saved uncertainty percentiles must be an array."
+                raise ValueError(msg)
+            for pair in cast("list[object]", pairs):
+                if not isinstance(pair, list) or len(cast("list[object]", pair)) != 2:
+                    msg = "A saved uncertainty percentile must contain a level and value."
+                    raise ValueError(msg)
+                level, value = cast("list[object]", pair)
+                percentiles.append(
+                    {
+                        "result_id": result_id,
+                        **identity,
+                        "metric": metric.get("metric"),
+                        "unit": metric.get("unit"),
+                        "count": metric.get("count"),
+                        "percentile": level,
+                        "percentile_value": value,
+                    }
+                )
     return {
         "Summary": _summary_frame(
             summaries,
@@ -384,6 +468,9 @@ def _uncertainty_tables(payload: object) -> dict[str, pd.DataFrame]:
         ),
         "Metrics": _frame(
             metrics, ("result_id", "metric", "unit", "count", "minimum", "maximum", "mean", "maximum_sample_id")
+        ),
+        "Percentiles": _frame(
+            percentiles, ("result_id", *identity_fields, "metric", "unit", "count", "percentile", "percentile_value")
         ),
         "Sampling and aggregation": _frame(
             [
@@ -440,14 +527,7 @@ def _detail_tables(payload: object, manifest: dict[str, object]) -> dict[str, pd
         links.append({"field": field, "reference_id": identifiers[key]})
     fields = ("field", "value")
     return {
-        "Effective inputs": _frame(
-            [
-                {"field": field, "value": value}
-                for key in ("effective_project", "execution")
-                for field, value in _walk(manifest.get(key), key)
-            ],
-            fields,
-        ),
+        "Effective inputs": _effective_inputs_frame(manifest),
         "Adopted Parameters": _frame(adopted, fields),
         "Warnings and Applicability": _frame(warnings, fields),
         "Calculation Trace": _frame(trace, fields),
@@ -479,5 +559,5 @@ def export_run_audit_workbook(source: Path, target: Path, workflow: str) -> Path
     else:
         sheets = _uncertainty_tables(payload)
     sheets.update(_detail_tables(payload, manifest))
-    sheets["Run Metadata"] = _frame(_metadata_rows(source, raw, workflow), ("field", "value"))
+    sheets["Run Metadata"] = _frame(_metadata_rows(source, raw, verified), ("field", "value"))
     return _write_audit_workbook(target, sheets, workflow)

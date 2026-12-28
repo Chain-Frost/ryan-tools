@@ -14,9 +14,7 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 import pytest
-
-from ryan_library.functions.qgis_auxiliary import inspect_auxiliary_storage
-from ryan_library.functions.qgis_project import (
+from ryan_spatial.functions.qgis_project import (
     _normalize_windows_network_path,
     _render_source_uri,
     local_source_path,
@@ -27,6 +25,8 @@ from ryan_library.functions.qgis_project import (
     validate_drive_mappings,
     write_project_path_changes,
 )
+
+from ryan_library.functions.qgis_auxiliary import inspect_auxiliary_storage
 
 
 def _xml(*layers: tuple[str, str, str, str]) -> bytes:

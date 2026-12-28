@@ -1,12 +1,13 @@
-# TUFLOW processor development notes
+# TUFLOW result wrappers and compatibility APIs
 
-This document describes the maintained processor infrastructure under `ryan_library.processors.tuflow`. Use it when
-loading supported TUFLOW result formats, combining processed outputs or adding a processor-backed data type.
+Use this guide to choose a Ryan Tools result wrapper, load supported TUFLOW result formats or combine processed
+outputs through existing `ryan_library` imports. The processor implementation and its development instructions
+live in [`ryan-tuflow`](https://github.com/Chain-Frost/ryan-tuflow/blob/main/docs/PROCESSORS.md).
 
 For copyable direct-use snippets, see the repository's [TUFLOW API examples](../../../examples/tuflow/README.md).
 
 The authoritative data-type and suffix configuration is
-[`../../classes/tuflow_results_validation_and_datatypes.json`](../../classes/tuflow_results_validation_and_datatypes.json).
+[owned by `ryan-tuflow`](https://github.com/Chain-Frost/ryan-tuflow/blob/main/src/ryan_tuflow/classes/tuflow_results_validation_and_datatypes.json).
 That registry also contains raster classifications used for discovery; a configured suffix is processor-backed only
 when its entry names a processor class.
 
@@ -259,7 +260,9 @@ from ryan_library.processors.tuflow.processor_collection import ProcessorCollect
 dataset = Path("processed_tuflow.parquetdir")
 collection.to_parquet(dataset)  # No-clobber by default.
 restored = ProcessorCollection.from_parquet(dataset)
-selected = ProcessorCollection.from_parquet(dataset, data_types=["PO", "POMM"], locations=["Culvert_01"])
+selected = ProcessorCollection.from_parquet(
+    dataset, data_types=["PO", "POMM"], locations=["Culvert_01"]
+)
 ```
 
 A fresh directory contains **manifest.json**, `processors/000000.parquet`,
@@ -402,8 +405,12 @@ sentinel until the common validity work in #219 is accepted.
 ```python
 from pathlib import Path
 
-from ryan_library.orchestrators.tuflow.reporting_lines import main_processing as report_lines
-from ryan_library.orchestrators.tuflow.reporting_regions import main_processing as report_regions
+from ryan_library.orchestrators.tuflow.reporting_lines import (
+    main_processing as report_lines,
+)
+from ryan_library.orchestrators.tuflow.reporting_regions import (
+    main_processing as report_regions,
+)
 
 csv_path = Path("TUFLOW/results/EG02/plot/csv")
 report_lines(
@@ -457,55 +464,17 @@ use on a network filesystem is not qualified. See the
 
 ## Add a processor-backed data type
 
-### 1. Choose the appropriate base class
+Use the [processor development guide](https://github.com/Chain-Frost/ryan-tuflow/blob/main/docs/PROCESSORS.md) to implement,
+register and validate a new data type in `ryan-tuflow`. Update Ryan Tools when the change affects a maintained
+wrapper, the MCP catalogue or an existing compatibility import. Verify affected consumer entry points against
+the matching installed package. Follow the [consumer validation matrix](../../../docs/DEVELOPMENT_GUIDE.md#validation-by-change-type).
 
-- Extend `TimeSeriesProcessor` for a time series that uses the shared read, clean and melt pipeline. Implement
-  `process_timeseries_raw_dataframe()`, update `self.df` in place and return the appropriate `ProcessorStatus`. For a
-  simple time series with one numeric value column, reuse `_normalise_value_dataframe()` where applicable.
-- Extend `MaxDataProcessor` for maximums or ccA-style tables. Use the shared maximums reader, reshape the data and add
-  common run metadata before applying configured output transformations.
-- Extend `BaseProcessor` directly for a specialised layout that does not fit either shared pipeline.
-
-Keep processor modules focused on one supported format. Reusable parsing and transformation logic belongs in
-`ryan_library.functions` when it is not specific to processor state.
-
-### 2. Register the type
-
-Add an entry to `ryan_library/classes/tuflow_results_validation_and_datatypes.json` with:
-
-- `processor`: concrete processor class name;
-- `suffixes`: every filename suffix that identifies the type;
-- `output_columns`: final column-to-dtype mapping;
-- `processingParts.dataformat`: selector used by collection combination helpers;
-- `processingParts.module`: optional relative subpackage or absolute module hint used to find the processor class;
-- `processingParts.columns_to_use` or `expected_in_header`: input selection and validation where required.
-
-Do not duplicate the suffix list in a wrapper. Load it through `SuffixesConfig` so filename parsing, discovery and the
-processor factory use one source of truth.
-
-### 3. Implement and validate the lifecycle
-
-Before marking processing successful:
-
-- validate required headers and columns;
-- reshape into the configured output schema;
-- remove or report malformed rows deliberately;
-- add common filename/run metadata unless the format intentionally omits it;
-- apply configured output transformations;
-- run the processor's data validation;
-- set `self.processed = True` only when the processed result is valid.
-
-Failure paths should log enough file and column context to diagnose the input, clear `self.df` to an empty DataFrame
-and leave `self.processed = False`. This prevents invalid or partial results from being added to a collection.
-
-### 4. Validate a processor change
-
-Follow the repository [development guide](../../../docs/DEVELOPMENT_GUIDE.md#validation-by-change-type). For a
-processor change this normally includes Ruff formatting, strict Pyright on modified files, focused tests or a
-representative smoke check, and a package build. Use synthetic fixtures when project result files cannot be shared.
-
-If the new processor type has recurring agent-facing value, verify that the generic MCP inspection tools handle it and
-update their guidance or focused coverage as needed. Do not add a separate MCP endpoint for each basic processor.
+The processor API exposes registry units as schema expectations. For example, `processor.expected_unit("Q")`
+returns `"m³/s"` for 1D Q, and `processor.expected_unit("Value", measurement="V")` returns `"m/s"` for PO.
+Unknown labels return `None`. The lookup preserves the original `Type` and performs no inference or rescaling.
+Observed model-hour declarations from supported time headers are available separately in
+`processor.source_column_units` and are preserved once per source in the Parquet manifest.
+A bare `Time` header carries no declared unit. Unsupported explicit time units are rejected.
 
 ## Structure crossing history and upstream-level-state outputs (#236)
 
@@ -660,8 +629,10 @@ from pathlib import Path
 from ryan_library.tuflow import load_results
 
 results = load_results(
-    [Path("results")], ["Cmx", "Nmx", "Chan", "EOF"],
-    cache_mode="auto", cache_directory=Path("analysis-cache"),
+    [Path("results")],
+    ["Cmx", "Nmx", "Chan", "EOF"],
+    cache_mode="auto",
+    cache_directory=Path("analysis-cache"),
 )
 results.align_eof_channel_ids()
 maximums = results.combine_1d_maximums()
@@ -701,15 +672,25 @@ compare thresholds, references or rate flags against the same observations.
 
 ```python
 from pathlib import Path
-from ryan_library.functions.tuflow.flood_wave import load_po_wave_measurement, review_loaded_po_wave
+from ryan_library.functions.tuflow.flood_wave import (
+    load_po_wave_measurement,
+    review_loaded_po_wave,
+)
 
 observations = load_po_wave_measurement(
-    Path("results/Run_01p_00060m_TP01_PO.csv"), "Flow",
-    locations=["Gauge A", "Gauge B"], start_h=2, end_h=8,
+    Path("results/Run_01p_00060m_TP01_PO.csv"),
+    "Flow",
+    locations=["Gauge A", "Gauge B"],
+    start_h=2,
+    end_h=8,
 )
 for threshold in (10, 20):
     report = review_loaded_po_wave(
-        observations, threshold=threshold, max_gap_h=0.1, rate_limit=15, reference="Gauge A",
+        observations,
+        threshold=threshold,
+        max_gap_h=0.1,
+        rate_limit=15,
+        reference="Gauge A",
     )
 ```
 

@@ -1,6 +1,6 @@
 """Compare source-enabled mean/max raster processing against a trusted Git revision.
 
-Run from a checkout with ryan_library importable. All rasters are synthetic and
+Run from a Ryan Tools checkout with the candidate ryan-tuflow installed. All rasters are synthetic and
 created in a temporary directory. Output parity is checked outside timed work.
 The baseline module is executed Python code from the explicitly selected Git
 revision; use only a revision you trust. No original project files are read.
@@ -28,9 +28,8 @@ from typing import Any, cast
 import numpy as np
 import rasterio
 from rasterio.transform import from_origin
-
-from ryan_library.functions.tuflow import asc_to_asc_raster_operations as current
-from ryan_library.functions.tuflow.raster_performance import RasterExecutionOptions, RasterOperationTimings
+from ryan_tuflow.functions.tuflow import asc_to_asc_raster_operations as current
+from ryan_tuflow.functions.tuflow.raster_performance import RasterExecutionOptions, RasterOperationTimings
 
 BASELINE_REF = "fc33c109d1fbf62b37b0142576355b94966b1d7d"
 WIDTH = 1024

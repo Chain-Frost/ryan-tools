@@ -53,6 +53,9 @@ jobs:
             repo-scripts/wheels/pytuflow/**/*.whl
       - name: Initialise maintained test fixtures (not unrelated submodules)
         run: git submodule update --init tests/test_data
+      - uses: ./.github/actions/migration-wheels
+        with:
+          profile: tuflow
       - name: Verify immutable accepted PyTuflow wheel
         run: python repo-scripts/vendor_pytuflow_wheel.py
       - name: Supply binary dependencies for the latest-runtime manual check
@@ -122,6 +125,9 @@ jobs:
             repo-scripts/ci_gis_bootstrap.py
       - name: Initialise maintained test fixtures
         run: git submodule update --init tests/test_data
+      - uses: ./.github/actions/migration-wheels
+        with:
+          profile: tuflow
       - name: Verify accepted PyTuflow wheel before native installs
         run: python repo-scripts/vendor_pytuflow_wheel.py
       - name: Install native GIS readers
@@ -171,6 +177,9 @@ jobs:
         run: |
           python repo-scripts/ci_gis_bootstrap.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: ./.github/actions/migration-wheels
+        with:
+          profile: tuflow
       - name: Verify accepted base archive
         run: python repo-scripts/vendor_pytuflow_wheel.py
       - *install-parser

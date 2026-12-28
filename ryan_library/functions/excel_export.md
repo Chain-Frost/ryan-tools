@@ -91,6 +91,18 @@ Neither callback should write external files. Failure of either callback
 prevents publication of the entire staged batch. Domain-specific checks
 remain the caller's responsibility.
 
+For an independently established homogeneous column unit, declare
+`ColumnDefinition("Q", "Discharge", "float", unit="m³/s")` in the project
+registry. The optional `unit` data-dictionary column appears only when at
+least one selected column definition specifies a unit. Other rows are blank.
+Sheet-specific definitions override the complete base definition, including
+the unit; an omitted unit remains unknown. Generated prefix definitions never
+inherit units, and no unit is inferred from column names or descriptions.
+This is report metadata, not source-unit validation or numerical conversion.
+For columns combining quantities of different units, keep the measurement
+discriminator and use a workflow-specific lookup rather than declaring one
+fixed unit. The shipped default dictionary and data worksheets remain unchanged.
+
 Use `literal_text=True` on either export method for imported identifiers.
 Headers, data and dictionary strings such as `=1+1` and `#N/A` are stored as
 text in Excel. Numeric and Boolean cells keep their types. This setting

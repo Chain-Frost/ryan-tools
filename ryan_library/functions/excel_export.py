@@ -115,7 +115,11 @@ def build_data_dictionary(
     metadata_rows: Mapping[str, str] | None = None,
     registry: ColumnMetadataRegistry | None = None,
 ) -> pd.DataFrame:
-    """Return a column data dictionary for the supplied worksheet DataFrames."""
+    """Return descriptions and explicitly declared units for the selected columns.
+
+    Include a unit column only if at least one selected definition declares a
+    unit. Undeclared units, metadata and empty sheets remain blank.
+    """
     effective_registry: ColumnMetadataRegistry = registry or ColumnMetadataRegistry.default()
     rows: list[dict[str, str]] = []
 
@@ -127,6 +131,7 @@ def build_data_dictionary(
                 "description": value,
                 "value_type": "metadata",
                 "pandas_dtype": "",
+                "unit": "",
             }
         )
 
@@ -140,6 +145,7 @@ def build_data_dictionary(
                     "description": "Sheet exported without any columns. Review upstream processing.",
                     "value_type": "",
                     "pandas_dtype": "",
+                    "unit": "",
                 }
             )
             continue
@@ -154,13 +160,14 @@ def build_data_dictionary(
                     "description": definition.description,
                     "value_type": definition.value_type or "",
                     "pandas_dtype": dtype_map.get(column_name, ""),
+                    "unit": definition.unit or "",
                 }
             )
 
-    return pd.DataFrame(
-        data=rows,
-        columns=["sheet", "column", "description", "value_type", "pandas_dtype"],
-    )
+    dictionary_columns = ["sheet", "column", "description", "value_type", "pandas_dtype"]
+    if any(row["unit"] for row in rows):
+        dictionary_columns.append("unit")
+    return pd.DataFrame(data=rows, columns=pd.Index(dictionary_columns))
 
 
 class ExcelExporter:

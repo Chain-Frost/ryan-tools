@@ -46,6 +46,7 @@ def test_saved_scenario_workbook_references_and_no_overwrite(tmp_path: Path) -> 
             "Run Metadata",
             "data-dictionary",
         } <= set(book.sheetnames)
+        assert "Effective inputs" not in book.sheetnames
         summary = list(book["Summary"].values)
         assert summary[1][1:4] == ("=unsafe", "001", "#N/A")
         assert summary[1][4] is None
@@ -55,10 +56,10 @@ def test_saved_scenario_workbook_references_and_no_overwrite(tmp_path: Path) -> 
         assert (1, "group_results[0].adopted_roughness_manning_n", 0.02) in trace
         assert len(list(book["References"].values)) == 2
         assert len(list(book["Reference Links"].values)) == 3
-        assert (
-            "saved_results_sha256",
-            hashlib.sha256(source.read_bytes()).hexdigest(),
-        ) in list(book["Run Metadata"].values)
+        metadata = {row[0]: row[1] for row in book["Run Metadata"].values}
+        assert metadata["run_manifest_status"] == "legacy_standalone"
+        assert metadata["saved_results_sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
+        assert "run_manifest_sha256" not in metadata
     finally:
         book.close()
     manifest = source.with_name("scenario_manifest.json")
@@ -94,7 +95,17 @@ def test_verified_project_notes_and_stale_inputs(tmp_path: Path) -> None:
         member = tmp_path / name
         member.touch()
         outputs[name] = hashlib.sha256(member.read_bytes()).hexdigest()
-    project = {"source": "Design brief", "notes": "Résumé", "name": "Road"}
+    project = {
+        "source": "Design brief",
+        "notes": "Résumé",
+        "name": "Road",
+        "crossings": [{"name": "Base"}],
+        "scenarios": [{"name": "Trial", "discharge_m3s": 4.0}],
+        "alternatives": [
+            {"name": "Option A", "source": "Drawing 001", "notes": "=Revision A", "crossing": {"name": "Base"}},
+            {"name": "Option B", "crossing": {"name": "Base"}},
+        ],
+    }
     canonical = json.dumps(project, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     record = {
         "manifest_version": 1,
@@ -103,14 +114,30 @@ def test_verified_project_notes_and_stale_inputs(tmp_path: Path) -> None:
         "output_sha256": outputs,
         "effective_project": project,
         "effective_project_sha256": hashlib.sha256(canonical).hexdigest(),
+        "execution": {"command": "compare", "event_reference_crossing": "Base"},
     }
     manifest = tmp_path / "scenario_manifest.json"
     manifest.write_text(json.dumps(record))
     book = load_workbook(export_scenario_audit_workbook(source, tmp_path / "audit.xlsx"), read_only=True)
     try:
-        metadata = list(book["Run Metadata"].values)
-        assert ("project_source", "Design brief") in metadata
-        assert ("project_notes", "Résumé") in metadata
+        metadata = {row[0]: row[1] for row in book["Run Metadata"].values}
+        assert metadata["run_manifest_status"] == "verified"
+        assert metadata["run_manifest_sha256"] == hashlib.sha256(manifest.read_bytes()).hexdigest()
+        assert metadata["effective_project_sha256"] == record["effective_project_sha256"]
+        assert metadata["project_source"] == "Design brief"
+        assert metadata["project_notes"] == "Résumé"
+        effective = list(book["Effective inputs"].values)
+        assert effective[0] == ("field", "value")
+        fields = {row[0]: row[1] for row in effective[1:]}
+        assert fields["execution.command"] == "compare"
+        assert fields["execution.event_reference_crossing"] == "Base"
+        assert fields["effective_project.crossings[0].name"] == "Base"
+        assert fields["effective_project.scenarios[0].discharge_m3s"] == 4.0
+        assert fields["effective_project.alternatives[0].source"] == "Drawing 001"
+        assert fields["effective_project.alternatives[0].notes"] == "=Revision A"
+        assert fields["effective_project.alternatives[1].name"] == "Option B"
+        assert "effective_project.alternatives[1].source" not in fields
+        assert "effective_project.alternatives[1].notes" not in fields
         inputs = list(book["Inputs"].values)
         assert (1, "crossing_definition.source", "Schedule") in inputs
         assert (1, "scenario_notes", "Trial") in inputs

@@ -98,7 +98,10 @@ def test_package_reexports_original_objects(module: str, names: tuple[str, ...])
     assert {module, *names} <= set(dir(culvert))
     first_access = {name: getattr(culvert, name) for name in names}
     implementation = getattr(culvert, module)
-    assert implementation.__name__ == f"{culvert.__name__}.{module}"
+    from importlib import import_module
+
+    assert implementation is import_module(f"{culvert.__name__}.{module}")
+    assert implementation is import_module(f"ryan_crossings.functions.culvert.{module}")
     for name, obj in first_access.items():
         assert obj is getattr(implementation, name)
         assert obj is getattr(culvert, name)

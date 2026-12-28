@@ -6,8 +6,7 @@
 from pathlib import Path
 
 import pandas as pd
-
-from ryan_library.functions.tuflow import po_timeseries_checks as ptc
+from ryan_tuflow.functions.tuflow import po_timeseries_checks as ptc
 
 
 class TestFilters:

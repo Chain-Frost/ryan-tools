@@ -80,11 +80,19 @@ def test_compute_stage_storage_for_known_cells(tmp_path: Path) -> None:
     volumes = compute_stage_storage(dem_path, levels=[0.5, 1.5, 2.5, 3.5])
 
     assert volumes == {0.5: 0.0, 1.5: 2.5, 2.5: 12.5, 3.5: 37.5}
+    assert compute_stage_storage(dem_path, levels=[50, 150, 250, 350], level_unit="cm") == volumes
+    with pytest.raises(ValueError, match="Incompatible units"):
+        compute_stage_storage(dem_path, levels=[1, 2], level_unit="m²")
 
 
 @pytest.mark.parametrize(
     ("unit", "scale", "offset", "message"),
-    [("m", 0.01, 0, "scale 0.01"), (None, 1, 1, "offset 1"), ("ft", 1, 0, "unit .*received 'ft'")],
+    [
+        ("m", 0.01, 0, "scale 0.01"),
+        (None, 1, 1, "offset 1"),
+        ("ft", 1, 0, "unit .*received 'ft'"),
+        ("cm", 1, 0, "unit .*received 'cm'"),
+    ],
 )
 def test_stage_storage_rejects_incompatible_elevation_metadata(
     tmp_path: Path, unit: str | None, scale: float, offset: float, message: str

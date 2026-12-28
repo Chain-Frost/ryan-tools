@@ -117,13 +117,15 @@ def _assert_manifest(directory: Path, workflow: str, project_path: Path) -> dict
     return manifest
 
 
-def _add_uncertainty_study(path: Path) -> None:
+def _add_uncertainty_study(path: Path, statuses: list[str]) -> None:
     payload = json.loads(path.read_text(encoding="utf-8"))
     payload["uncertainty_studies"] = [
         {
             "name": "Flow sensitivity",
             "sampling_mode": "bounded_sweep",
             "sample_count": 2,
+            "aggregation_statuses": statuses,
+            "percentiles": [0, 37.5, 100],
             "parameters": [
                 {
                     "parameter": "discharge",
@@ -142,9 +144,15 @@ def _add_uncertainty_study(path: Path) -> None:
     path.write_text(json.dumps(payload), encoding="utf-8")
 
 
-def test_wrapper_uncertainty_writes_complete_study_outputs(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("statuses", "eligible_count"),
+    [(["valid", "valid_with_advisory"], 2), (["approximate"], 0)],
+)
+def test_wrapper_uncertainty_writes_complete_study_outputs(
+    tmp_path: Path, statuses: list[str], eligible_count: int
+) -> None:
     project_path = _write_project(tmp_path / "project.json", discharge=4)
-    _add_uncertainty_study(project_path)
+    _add_uncertainty_study(project_path, statuses)
     completed = subprocess.run(
         [
             sys.executable,
@@ -176,10 +184,53 @@ def test_wrapper_uncertainty_writes_complete_study_outputs(tmp_path: Path) -> No
         assert (output / filename).is_file()
     payload = json.loads((output / "uncertainty_results.json").read_text(encoding="utf-8"))
     assert len(payload["evaluations"]) == 2
-    assert payload["summaries"][0]["eligible_count"] == 2
+    summary = payload["summaries"][0]
+    assert summary["eligible_count"] == eligible_count
     assert "Evaluated 2 uncertainty evaluations" in completed.stdout + completed.stderr
     _assert_manifest(output, "uncertainty", project_path)
     _report_and_verify(tmp_path, "uncertainty", "Evaluations", 2)
+    workbook = load_workbook(output / "uncertainty_audit.xlsx", read_only=True)
+    try:
+        expected = [
+            (
+                result_id,
+                saved["crossing"],
+                saved["scenario"],
+                saved["alternative"],
+                saved["eligible_count"],
+                metric["metric"],
+                metric["unit"],
+                metric["count"],
+                percentile,
+                value,
+            )
+            for result_id, saved in enumerate(payload["summaries"], 1)
+            for metric in saved["metrics"]
+            for percentile, value in metric["percentiles"]
+        ]
+        headers, *rows = workbook["Percentiles"].values
+        assert headers == (
+            "result_id",
+            "crossing",
+            "scenario",
+            "alternative",
+            "eligible_count",
+            "metric",
+            "unit",
+            "count",
+            "percentile",
+            "percentile_value",
+        )
+        assert len(rows) == len(expected) == (len(summary["metrics"]) * 3 if eligible_count else 0)
+        for actual, saved in zip(rows, expected, strict=True):
+            assert actual[:-1] == saved[:-1]
+            assert actual[-1] == pytest.approx(saved[-1], rel=1e-15, abs=0.0)
+        _, *metrics = workbook["Metrics"].values
+        assert [row[3] for row in metrics] == [metric["count"] for metric in summary["metrics"]]
+        _, *evaluations = workbook["Evaluations"].values
+        assert [row[7] for row in evaluations] == [item["status"] in statuses for item in payload["evaluations"]]
+    finally:
+        workbook.close()
 
 
 def test_wrapper_uncertainty_missing_study_returns_one(tmp_path: Path) -> None:
@@ -375,6 +426,38 @@ def test_wrapper_design_manifest_records_criteria(tmp_path: Path) -> None:
     assert completed.returncode == 0, completed.stderr
     manifest = _assert_manifest(tmp_path / "culvert_results", "design", project_path)
     _report_and_verify(tmp_path, "design", "Summary", 2)
+    output = tmp_path / "culvert_results"
+    assessments = json.loads((output / "design_results.json").read_text(encoding="utf-8"))["assessments"]
+    workbook = load_workbook(output / "design_audit.xlsx", read_only=True)
+    try:
+        _, *ranking = workbook["Candidate ranking"].values
+        _, *checks = workbook["Criterion checks"].values
+        assert len(checks) == 4
+        assert len(ranking) == 2
+        for result_id, (candidate, row) in enumerate(zip(assessments, ranking, strict=True), 1):
+            key = candidate["ranking_key"]
+            assert row == (
+                result_id,
+                key["feasibility_priority"],
+                pytest.approx(key["total_full_area_m2"]),
+                key["total_barrels"],
+                candidate["candidate"],
+            )
+            headwater = candidate["scenario_results"][0]["headwater_elevation_m"]
+            assert (
+                result_id,
+                candidate["candidate"],
+                "Design",
+                "maximum_headwater_elevation",
+                pytest.approx(headwater, rel=1e-14),
+                "<=",
+                12,
+                "m",
+                True,
+                None,
+            ) in checks
+    finally:
+        workbook.close()
     assert manifest["execution"] == {
         "crossing": "Crossing",
         "criteria": {

@@ -109,3 +109,18 @@ def test_numeric_checks(bad: object) -> None:
         replace(RULE, limit=bad)
     with pytest.raises(ValueError, match="finite"):
         replace(ROW, value=bad)
+
+
+def test_same_scale_aliases_preserve_evidence_and_governing_cases() -> None:
+    base = replace(RULE, cases=("early",), limit=-0.25)
+    alias_rule = replace(base, rule_id="P2", unit="meter")
+    observed = replace(ROW, unit="metre")
+    results = assess_project([base, alias_rule], [observed])
+    for result in results:
+        assert result.status == "pass"
+        assert result.governing_cases == ("early",)
+        assert result.checks[0].observation is observed
+    with pytest.raises(ValueError, match="expected m"):
+        assess_project([base], [replace(observed, unit="mm")])
+    with pytest.raises(ValueError, match="expected m"):
+        assess_project([base], [replace(observed, unit="m/s")])

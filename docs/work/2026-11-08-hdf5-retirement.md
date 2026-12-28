@@ -2,7 +2,7 @@
 
 **Decision:** 8 November 2026
 **Notice retained through:** 31 March 2027 (may remove from 1 April 2027)
-**Integration target:** draft #251 only; no authorisation to merge to `main` or publish.
+**Delivery:** #251 merged at `23fca34f`; current migration contract is in the [processor guide](../../ryan_library/processors/tuflow/README.md). The original draft-only restrictions below describe the historical checkpoint, not a new merge or release gate.
 
 ## Decision
 
