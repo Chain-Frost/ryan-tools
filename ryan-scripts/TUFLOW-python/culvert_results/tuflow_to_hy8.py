@@ -17,14 +17,15 @@ from pathlib import Path
 
 import pandas as pd
 from loguru import logger
-from run_hy8 import Hy8FileWriter, Hy8Project
+from run_hy8 import Hy8FileWriter, Hy8Project, UnitSystem
 
-WRAPPER_VERSION = "2026-12-21.1"
+WRAPPER_VERSION = "2026-12-27.1"
 
 CONSOLE_LOG_LEVEL = "INFO"
 WORKING_DIR: Path = Path(__file__).absolute().parent
+DISPLAY_UNITS: UnitSystem | None = None  # None uses SI display; ENGLISH does not change SI input values.
 
-from ryan_library.functions.hy8 import maximums_dataframe_to_project
+from ryan_library.functions.hy8 import Hy8CulvertOptions, maximums_dataframe_to_project
 from ryan_library.functions.loguru_helpers import configure_serial_logging
 from ryan_library.functions.wrapper_utils import (
     CommonWrapperOptions,
@@ -41,6 +42,7 @@ def main(
     output_hy8: Path,
     project_title: str,
     *,
+    display_units: UnitSystem | None = None,
     console_log_level: str | None = None,
     working_directory: Path | None = None,
 ) -> int:
@@ -50,6 +52,7 @@ def main(
         input_csv: Path to the TUFLOW culvert maximums CSV export.
         output_hy8: Path to write the .hy8 project file.
         project_title: The title of the HY-8 project.
+        display_units: Optional HY-8 display setting; TUFLOW values remain SI.
         console_log_level: Overrides the CONSOLE_LOG_LEVEL constant.
         working_directory: Overrides the default WORKING_DIR.
     """
@@ -85,6 +88,7 @@ def main(
         hy8_project: Hy8Project = maximums_dataframe_to_project(
             maximums=df,
             project_title=project_title,
+            options=Hy8CulvertOptions(display_units=display_units),
         )
 
         logger.info("Saving HY-8 project to {}...", output_hy8)
@@ -123,6 +127,14 @@ def _parse_cli_arguments() -> tuple[argparse.Namespace, CommonWrapperOptions]:
         help="Title of the HY-8 project.",
     )
 
+    parser.add_argument(
+        "--display-units",
+        type=UnitSystem.from_label,
+        default=DISPLAY_UNITS,
+        metavar="SI|EN",
+        help="HY-8 display units only (default: SI). Maximums values remain SI.",
+    )
+
     add_common_cli_arguments(parser=parser)
     args: argparse.Namespace = parser.parse_args()
     return args, parse_common_cli_arguments(args=args)
@@ -134,6 +146,7 @@ if __name__ == "__main__":
         input_csv=args.input_csv,
         output_hy8=args.output_hy8,
         project_title=args.title,
+        display_units=args.display_units,
         console_log_level=common_options.console_log_level,
         working_directory=common_options.working_directory,
     )

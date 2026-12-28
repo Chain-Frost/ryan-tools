@@ -49,7 +49,7 @@ dependencies = [
   "ezdxf",
   "rich",
   "pytuflow>=1.2",
-  "run-hy8>=2026.11.24.1",
+  "run-hy8>=2026.12.27.3",
   "ryan-culverts>=26.12.21.4",
   "pyrorb",
 ]
