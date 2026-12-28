@@ -1,14 +1,15 @@
 # DXF overlapping TIN cleanup
 
+<!-- check-work-register -->
+
 | Field | Value |
 | --- | --- |
-| Status | Needs review: CI remediation applied; final hosted/native Windows and CAD acceptance pending |
-| Owner | Unassigned |
+| Status | Needs review — DXF cleanup merged; representative CAD and UNC acceptance open |
+| Owner | Maintainer / contributor |
 | Created | 2026-11-30 |
-| Updated | 2026-11-30 |
-| Next review | 2026-12-07 |
-| Baseline | Upstream main at 500feb7eca4389b3a32cbfda1cf90a1029b70a5c; source-only checkout, no submodule updates |
-| Branch | charliefinlay:feat/clean-dxf-overlapping-tin ([PR #362](https://github.com/Chain-Frost/ryan-tools/pull/362); no main merge) |
+| Updated | 2026-12-23 |
+| Next review | 2027-01-06 |
+| Delivery | [PR #362](https://github.com/Chain-Frost/ryan-tools/pull/362) merged to main at `4ae2b9d94d8d7089b40ff2e832f8ed06f3096333`; maintained repository-only script |
 
 ## Outcome and scope
 
@@ -27,24 +28,24 @@ configuration, versioning and error conventions. Analysis uses the exact source 
 Footprint, ordering, per-face overlap, finite values, signed index preservation, bounded pair
 analysis, structural audit and retained handle-reference protections fail closed. Publication
 retains the Windows-only atomic directory no-clobber contract. The synthetic tests use
-disposable DXFs and independent readback. Existing CAD utilities are unchanged; [issue #361](https://github.com/Chain-Frost/ryan-tools/issues/361)
-records the separate GeoPackage converter data-loss risk.
+disposable DXFs and independent readback. [Issue #361](https://github.com/Chain-Frost/ryan-tools/issues/361)
+closed separately for the GeoPackage converter and does not establish DXF acceptance.
 
 ## Next action
 
-Confirm the corrected PR's hosted checks, then run the focused test on Windows with Python 3.14, including actual new-directory publication,
-existing-destination refusal and source/outputs unchanged on failure. Use a representative
-ASCII terrain DXF, inspect the preview and compare the reopened DXF and CSV/JSON audit
-bundle with the expected upper surface. Confirm Windows network-path behavior where relevant,
-then review the final PR and CI results.
+Track the remaining checks in [#527](https://github.com/Chain-Frost/ryan-tools/issues/527).
+Use a disposable copy of an approved representative ASCII terrain DXF on Windows. Inspect the
+preview, publish to a new directory and reopen the DXF in the native CAD application. Compare the
+retained upper surface and unaffected entities against the preview and CSV/JSON audit. Exercise
+existing-destination refusal and source/output preservation on failure on an approved UNC scratch
+path. Record the script revision, Windows and CAD versions, and observed outcomes.
 
 ## Completion criteria
 
 - Portable geometry/refusal and CLI regression tests and policy checks pass.
-- Windows publication and non-overwrite behavior pass.
-- Representative native CAD readback confirms intended retained upper geometry and no
-  unrelated changes.
-- Upstream PR reviewed; no merge or package release without authorization.
+- Representative Windows and UNC publication and non-overwrite behavior pass.
+- Native CAD readback confirms the intended retained upper geometry and preserves unrelated entities.
+- The implementation is merged and its hosted checks pass.
 
 ## Validation and delivery
 
@@ -60,10 +61,18 @@ Linux/Python 3.12, Ruff 0.16.6 and strict Pyright configured for Python 3.11:
 - `python repo-scripts/check_documentation.py` and explicit link checks on the changed
   status/ledger documents: passed; Git whitespace check passed.
 
-Native CAD, Windows, UNC and hosted acceptance remain outstanding. No unrelated full suite or
-package build is required for this repository-only standalone script.
+[Final PR CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/46347928656) passed on
+`b989c5dc`, and [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/46349512771) passed
+on `4ae2b9d9`, including hosted Windows Python 3.11 and 3.14. Representative native CAD and
+Windows UNC checks remain open. The script is repository-only.
 
 ## Progress
+
+### 2026-12-23
+
+Verified #362's merge and the successful PR and main workflow receipts on GitHub. Retained the
+accepted synthetic geometry and publication-safety evidence. No representative DXF, native CAD or
+UNC validation was run during this review.
 
 ### 2026-11-30
 

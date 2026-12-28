@@ -1,5 +1,12 @@
 # AGENTS.md
 
+Ryan Tools owns the consumer package, Windows installers, wrappers, MCP integration and retained workflows.
+The standard installation resolves the five specialist packages from PyPI. Consult the
+[compatibility map](repo-scripts/migration/compatibility-map.tsv) to identify the owning repository for a forwarded module.
+Make implementation changes and run focused behavioural tests in that repository, then verify the consumer
+integration with the matching installed packages. Use the [generator and release instructions](repo-scripts/migration/API.md)
+for map or API changes. Never overwrite a generated forwarder or stub with an implementation.
+
 This file contains mandatory working instructions for automated agents contributing to `ryan-tools`. Before making an
 architectural change or deciding where code belongs, read [`docs/DEVELOPMENT_GUIDE.md`](docs/DEVELOPMENT_GUIDE.md).
 That guide defines the repository's code categories, environments, dependency direction, lifecycle terms and validation
@@ -7,9 +14,10 @@ matrix.
 
 ## Repository boundaries
 
-- `ryan_library/functions`: reusable algorithms, transformations and focused I/O helpers.
-- `ryan_library/processors`: stateful handlers for supported file and result formats.
-- `ryan_library/orchestrators`: complete workflow coordination, including discovery, processing, logging and export.
+- `ryan_library/functions`: consumer-owned helpers and forwarders to specialist implementations.
+- `ryan_library/processors`: processor APIs. TUFLOW processor implementations and registry changes belong in
+  [`ryan-tuflow`](https://github.com/Chain-Frost/ryan-tuflow/blob/main/docs/PROCESSORS.md).
+- `ryan_library/orchestrators`: consumer workflow coordination, including discovery, processing, logging and export.
 - `ryan-scripts`: human-facing maintained standalone scripts and library-backed wrappers, project-specific entry points and older utilities.
 - `ryan_library/scripts` and legacy GDAL/data-processing and POMM shim APIs: removed on 2026-10-18; do not recreate these obsolete compatibility boundaries.
 - `ryan_functions`: removed import alias; use `ryan_library.functions`. The distribution is named `ryan-tools`.
@@ -32,9 +40,12 @@ are removed alongside their `.gitmodules` entries; do not reintroduce them or lo
 
 ## Coding conventions
 
-- Support Python 3.11–3.14 using Python 3.11-compatible syntax; prefer Python 3.14 for development.
-  Ordinary PR CI uses Python 3.11 only. Main-push CI uses Python 3.11 and 3.14 before release.
-  Python 3.12 and 3.13 remain supported but are not routine CI lanes. Manual compatibility matrices retain endpoint coverage.
+- Support Python 3.11–3.15 using Python 3.11-compatible syntax; prefer Python 3.14 for development.
+  Ordinary PR runtime CI uses Python 3.11 with a focused Windows 3.15 check for PO cache and file identity changes.
+  Changes to the main CI workflow exercise both runtime endpoints.
+  Main-push CI uses Python 3.11 and 3.15 before release. Python 3.12–3.14 remain supported and can be selected
+  in the full manual matrix. Dependency changes also require the focused Windows Python 3.15 check.
+  The separate strict typing profile retains Python 3.14 and targets Python 3.11.
 - Within `ryan_library`, prefer explicit relative imports for intra-package dependencies. Wrappers and other code outside
   the package should import `ryan_library` absolutely; import vendored packages through their public package paths.
 - Format Python with `ruff format` using the 120-character line length configured in `ruff.toml`.
@@ -63,6 +74,8 @@ are removed alongside their `.gitmodules` entries; do not reintroduce them or lo
 - Log visibility is controlled by sink levels, not by eager versus parameterized message formatting. Do not treat
   `SUCCESS` as a formatting exception.
 - Standalone scripts and wrappers own user configuration and logging setup; orchestrators may coordinate library workflows but reusable functions and processors do not configure process logging.
+- Direct library calls show `WARNING` and higher on Loguru's default stderr sink. Explicit sink configuration
+  controls its own levels. Use `INFO` for routine per-item progress and reserve `SUCCESS` for workflow outcomes.
 - Use console level `SUCCESS` for concise AI/MCP output. File sinks default to `INFO`; select `DEBUG` explicitly
   when detailed diagnostics are needed, and preserve those records independently of console visibility.
 - Notebook logging must be safe to reconfigure when cells are rerun and must not require multiprocessing.
@@ -92,9 +105,8 @@ are removed alongside their `.gitmodules` entries; do not reintroduce them or lo
   explicit even when an identifier seems self-explanatory.
 - A self-contained script may keep its processing in guarded `main()` with local
   helpers; **a library-backed wrapper does not require an orchestrator**.
-- Put genuinely reusable processing and validation in `ryan_library/functions`
-  or processors; wrappers may call them directly. Introduce
-  `ryan_library/orchestrators` only for substantial reusable workflow coordination.
+- Put genuinely reusable processing and validation in the appropriate owning package. Wrappers may call
+  the shared APIs directly. Introduce consumer orchestrators only for substantial reusable workflow coordination.
   Do not add pass-through modules merely to satisfy an architecture diagram.
 - Keep pausing, banners, CLI parsing, working-directory selection and
   `SystemExit` at the script/wrapper process boundary. Library helpers and
@@ -113,11 +125,12 @@ Use the change-type matrix in [`docs/DEVELOPMENT_GUIDE.md`](docs/DEVELOPMENT_GUI
 - Do not create tests unless the user requests them or tests are necessary to express the requested behaviour.
 - Run focused tests when changing covered behaviour, when adding or modifying tests, or when the user requests them.
 - Do not run an unrelated full suite by default.
-- Test active `ryan_library` functions, processors and orchestrators. Deprecated compatibility APIs normally need only
-  forwarding or warning checks.
+- Test retained consumer behaviour and integration here. Specialist repositories own focused tests of their
+  implementations. Verify forwarding and relevant installed workflows when a dependency or import contract changes.
+  Deprecated compatibility APIs normally need forwarding or warning checks.
 - Use synthetic fixtures where proprietary project data cannot be shared.
 - For documentation-only changes, verify links, commands, paths and behavioural claims against the current repository.
-- Windows with Python 3.14 is the primary acceptance environment. Use Ubuntu for inexpensive portable checks or a
+- Windows with Python 3.15 is the latest runtime and installed-package acceptance environment. Use Ubuntu for inexpensive portable checks or a
   specific POSIX compatibility contract when it reduces cost or latency; Linux success does not replace Windows,
   installed-wheel or native application acceptance.
 - CI may use task-specific dependency profiles. Preserve the declared user/developer environment in `pyproject.toml`
@@ -146,7 +159,7 @@ Use the change-type matrix in [`docs/DEVELOPMENT_GUIDE.md`](docs/DEVELOPMENT_GUI
 
 ## Build workflow
 
-When modifying `ryan_library` or package metadata, run from the repository root:
+When modifying consumer-owned Python code in `ryan_library` or package metadata, build from the repository root.
 
 ```powershell
 python repo-scripts/build_library.py
@@ -164,8 +177,9 @@ index changes; staging and committing the requested work and its build artifacts
 
 - Use the user's normal Python 3.14 installation. This repository does not use a virtual environment by default; do not
   instruct users to create or activate one unless they explicitly request an isolated environment.
-- Install through `requirements.txt` for development, or use the bundled wheel for the normal installed-package
-  workflow.
+- Install through `requirements.txt` for editable consumer development. Use the published or verified local
+  consumer wheel and its declared specialist dependencies for installed-package validation. See the
+  [environment guide](docs/ENVIRONMENTS.md#installed-package-and-copied-wrappers) for outside-checkout validation.
 - Some QGIS, OSGeo4W and GDAL workflows require their application environment; ordinary Python validation is not a
   substitute for an environment-specific smoke check.
 - On machines joined to `bge-resources.com` or the `BGER` domain, PowerShell may fail to stream file contents reliably.
@@ -193,7 +207,7 @@ nearest local README or workflow document when it defines a more specific contra
   or compatibility policy in `docs/DEVELOPMENT_GUIDE.md`. Do not request an unsolicited migration merely because code
   could be made more reusable.
 - Flag new behaviour added to deprecated compatibility namespaces. The safe path is forwarding to maintained
-  `ryan_library` APIs or moving new behaviour to the maintained implementation.
+  APIs and putting new behaviour in the owning implementation.
 
 ### Workflow and data safety
 
@@ -225,15 +239,14 @@ nearest local README or workflow document when it defines a more specific contra
 
 ## Ongoing work and handoffs
 
-- At the start of repository work, read [`docs/work/README.md`](docs/work/README.md) and the relevant linked status
-  record. Check due review dates; report neglected work without starting unrelated tasks.
-- Follow [`docs/WORK_TRACKING.md`](docs/WORK_TRACKING.md) for substantial work spanning sessions, phases or dependencies.
-  Keep one authoritative status record per work front, normally a dated file under `docs/work/`, and register it.
-- Before handing back unfinished work, and at milestones, blockers or completion, update the record and register row
-  with current status, next action, validation evidence, Git delivery state and next review date. Preserve unrelated
-  records and staged changes. Scoped staging and commits may include handoff updates; preserve unrelated work.
-- Link new records directly from [`docs/README.md`](docs/README.md). Local READMEs and the repository roadmap should
-  point to the record where useful, rather than duplicate its session history. Small completed fixes need no new file.
+- Consult [the active work register](docs/work/README.md) and the relevant GitHub issues before starting substantial
+  work. Check due reviews without starting unrelated tasks.
+- Follow [work tracking](docs/WORK_TRACKING.md). Issues own outstanding scope and acceptance; PRs own implementation
+  and validation history. Keep a local work record only when detailed reproducible evidence or a handoff benefits from
+  version control. Do not duplicate status or session logs across all three.
+- Update the owning issue or PR with delivery state, validation, blockers and next action before handing back work.
+  Keep the register concise and preserve concurrent updates. On completion remove the row and retire redundant
+  temporary records after preserving necessary engineering evidence and updating references.
 
 ## Documentation routing
 

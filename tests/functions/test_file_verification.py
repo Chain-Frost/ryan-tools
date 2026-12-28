@@ -15,6 +15,7 @@ from ryan_library.functions.file_verification import (
     has_linked_component,
     hash_file,
     is_junction,
+    sha256_file,
     snapshot_file,
     snapshot_is_unchanged,
 )
@@ -43,6 +44,7 @@ def test_sha256_streaming_preserves_digest_hex_and_byte_progress(tmp_path: Path)
 
     assert digest == hashlib.sha256(payload).digest()
     assert digest.hex() == hashlib.sha256(payload).hexdigest()
+    assert sha256_file(path) == hashlib.sha256(payload).hexdigest()
     assert chunks == [4, 4, 3]
     assert sum(chunks) == len(payload)
 

@@ -13,14 +13,16 @@ Examples:
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-30.1"
+WRAPPER_VERSION = "2026-12-29.1"
 
 WORKING_DIR: Path = Path(__file__).absolute().parent
 SOURCE = "arr"  # "arr" downloads ARR Data Hub 2026; "bom" uses the original BoM IFD CSV.
 IFD_CSV: Path | None = None
 ARR_RESPONSE_JSON: Path | None = None  # Saved ARR Data Hub JSON overrides online API retrieval when set.
-POINT_TP_CSV: Path | None = None  # PyTUFLOW ARR point *_Increments.csv; local TP overrides API download.
-AREAL_TP_CSV: Path | None = None  # PyTUFLOW ARR areal *_Increments.csv; required offline if response has ArealTP URL.
+POINT_TP_CSV: Path | None = (
+    None  # Point increments CSV or explicit prepared JSON (BoM only); local TP overrides API download.
+)
+AREAL_TP_CSV: Path | None = None  # Areal increments CSV or explicit prepared JSON (BoM only).
 OFFLINE = False  # True: disallow ALL Data Hub/API/TP downloads; require files needed for the chosen mode.
 LATITUDE: float | None = None  # E.g. -23.08632
 LONGITUDE: float | None = None  # E.g. 119.2755
@@ -91,9 +93,11 @@ from ryan_library.functions.hydrology.arr_user_climate_losses import (
 )
 from ryan_library.functions.hydrology.rainfall_loss_screening import (
     LossSpec,
+    LossTiming,
     PatternScreen,
     ScreeningStatus,
-    reduced_burst_initial_loss,
+    parse_loss_schedules,
+    reduce_burst_loss_schedules,
     summarize_events,
 )
 from ryan_library.functions.wrapper_utils import change_working_directory, pause_console, print_wrapper_banner
@@ -101,6 +105,7 @@ from ryan_library.orchestrators.hydrology.rainfall_loss_workflow import (
     TemporalPatternAdmission,
     assemble_arr_events,
     assemble_bom_events,
+    load_prepared_bom_patterns,
     preflight_temporal_pattern_durations,
 )
 
@@ -143,57 +148,17 @@ def _aep_selection(available: Sequence[str], chosen: Sequence[str], mode: str) -
     return matched
 
 
-def _loss_from_mapping(entry: object, *, loss_timing: str = "fractional") -> LossSpec:
-    if not isinstance(entry, dict):
-        message = "Each loss entry must be an object, e.g. {'il_mm':30,'cl_mm_per_hour':5}."
-        raise _error(message)
-    values = cast("dict[str, object]", entry)
-    valid = {"il_mm", "cl_mm_per_hour", "runoff_coefficient"}
-    if not set(values) <= valid or "il_mm" not in values:
-        message = f"Loss entries require 'il_mm' and 'cl_mm_per_hour' or 'runoff_coefficient': {values}"
-        raise _error(message)
-    cl = values.get("cl_mm_per_hour")
-    coefficient = values.get("runoff_coefficient")
-    return LossSpec(
-        float(str(values["il_mm"])),
-        continuing_loss_mm_per_hour=float(str(cl)) if cl is not None else None,
-        runoff_coefficient=float(str(coefficient)) if coefficient is not None else None,
-        continuing_loss_timing=cast(Any, loss_timing),
-    )
-
-
-def _loss_schedules(raw: object, *, loss_timing: str = "fractional") -> dict[str, LossSpec | dict[int, LossSpec]]:
+def _loss_schedules(
+    raw: object, *, loss_timing: LossTiming = "fractional"
+) -> dict[str, LossSpec | dict[int, LossSpec]]:
     if not isinstance(raw, dict):
         message = "LOSS_OVERRIDES_BY_AEP / --losses-json must contain a JSON object."
         raise _error(message)
-    items = cast("dict[str, object]", raw)
-    schedules: dict[str, LossSpec | dict[int, LossSpec]] = {}
-    for aep, entry in items.items():
-        if not aep.strip():
-            message = "Loss AEP keys must be nonempty source labels."
-            raise _error(message)
-        if not isinstance(entry, dict):
-            message = f"AEP {aep!r} must contain a loss object or duration-keyed loss objects."
-            raise _error(message)
-        data = cast("dict[str, object]", entry)
-        if "il_mm" in data:
-            schedules[aep] = _loss_from_mapping(data, loss_timing=loss_timing)
-        else:
-            durations: dict[int, LossSpec] = {}
-            for key, value in data.items():
-                if not key.isdecimal() or int(key) <= 0 or str(int(key)) != key:
-                    message = f"Invalid duration key {key!r} for {aep!r}; use e.g. '60' in minutes."
-                    raise _error(message)
-                durations[int(key)] = _loss_from_mapping(value, loss_timing=loss_timing)
-            if not durations:
-                message = f"No losses specified for {aep!r}."
-                raise _error(message)
-            schedules[aep] = durations
-    return schedules
+    return parse_loss_schedules(cast("dict[str, object]", raw), loss_timing=loss_timing)
 
 
 def _default_loss(
-    il: float | None, cl: float | None, coefficient: float | None, *, loss_timing: str = "fractional"
+    il: float | None, cl: float | None, coefficient: float | None, *, loss_timing: LossTiming = "fractional"
 ) -> LossSpec | None:
     if il is None:
         if cl is not None or coefficient is not None:
@@ -204,7 +169,7 @@ def _default_loss(
         il,
         continuing_loss_mm_per_hour=cl,
         runoff_coefficient=coefficient,
-        continuing_loss_timing=cast(Any, loss_timing),
+        continuing_loss_timing=loss_timing,
     )
 
 
@@ -213,29 +178,10 @@ def _apply_bom_preburst(
     schedules: Mapping[str, LossSpec | Mapping[int, LossSpec]],
     depth: float | None,
 ) -> tuple[LossSpec | None, dict[str, LossSpec | dict[int, LossSpec]]]:
-    if depth is None:
-        return default, {key: dict(value) if isinstance(value, Mapping) else value for key, value in schedules.items()}
-
-    def adjust(loss: LossSpec) -> LossSpec:
-        burst_il = reduced_burst_initial_loss(loss.initial_loss_mm, depth)
-        return LossSpec(
-            burst_il,
-            continuing_loss_mm_per_hour=loss.continuing_loss_mm_per_hour,
-            runoff_coefficient=loss.runoff_coefficient,
-            continuing_loss_timing=loss.continuing_loss_timing,
-        )
-
-    selected: dict[str, LossSpec | dict[int, LossSpec]] = {}
-    for aep, schedule in schedules.items():
-        selected[aep] = (
-            {duration: adjust(loss) for duration, loss in schedule.items()}
-            if isinstance(schedule, Mapping)
-            else adjust(schedule)
-        )
-    if default is None and not selected:
+    if depth is not None and default is None and not schedules:
         message = "BOM_PREBURST_DEPTH_MM requires storm IL/CL or IL+coefficient inputs."
         raise _error(message)
-    return adjust(default) if default is not None else None, selected
+    return reduce_burst_loss_schedules(default, schedules, depth)
 
 
 def _durations(available: Sequence[int], chosen: Sequence[int], *, arr: bool) -> list[int]:
@@ -320,6 +266,27 @@ def _arr_config(
     return getattr(ArrConfig, method_name)(data)
 
 
+def _prepared_tp_paths(point: Path | None, areal: Path | None) -> bool:
+    """Identify an explicit prepared-data route; never infer missing inputs."""
+    return any(path is not None and path.suffix.lower() == ".json" for path in (point, areal))
+
+
+def _validate_prepared_tp_sources(source: str, point_tp_path: Path | None, areal_tp_path: Path | None) -> None:
+    if _prepared_tp_paths(point_tp_path, areal_tp_path):
+        if source != "bom":
+            message = "Prepared TP JSON references currently require --source bom; ARR engine injection is unavailable."
+            raise _error(message)
+        if (
+            point_tp_path is None
+            or point_tp_path.suffix.lower() != ".json"
+            or (areal_tp_path is not None and areal_tp_path.suffix.lower() != ".json")
+        ):
+            message = (
+                "Prepared TP input requires a point JSON reference and optional areal JSON reference; no mixed CSV."
+            )
+            raise _error(message)
+
+
 def _validate_local_sources(
     *,
     source: str,
@@ -338,6 +305,7 @@ def _validate_local_sources(
         if path is not None and not path.is_file():
             message = f"{label} requires an existing readable file: {path}"
             raise _error(message)
+    _validate_prepared_tp_sources(source, point_tp_path, areal_tp_path)
     if not offline:
         return
     if source == "arr":
@@ -661,6 +629,21 @@ def _show_matrix(screens: Sequence[PatternScreen], *, enabled: bool) -> None:
     console.print("Matrix: [green]DROP[/green] = zero excess; [yellow]KEEP[/yellow] = positive excess; ? = unresolved.")
 
 
+def _prepared_bom_patterns(
+    point_csv: Path | None, areal_csv: Path | None, *, area: float, allow_point_fallback: bool
+) -> Any:
+    if point_csv is None:
+        message = "Prepared TP input requires an explicit point JSON reference."
+        raise _error(message)
+    if area >= 75 and areal_csv is None and not allow_point_fallback:
+        message = "No prepared areal TP reference and point TP fallback disabled."
+        raise _error(message)
+    provider, audits = load_prepared_bom_patterns(point_csv, areal_csv, area_km2=area)
+    for audit in audits:
+        Console().print("Prepared TP provenance: " + json.dumps(audit, sort_keys=True), markup=False)
+    return provider
+
+
 def _bom_patterns(
     source: Any,
     latitude: float | None,
@@ -675,6 +658,8 @@ def _bom_patterns(
 ) -> Any:
     from pytuflow.arr.temporal_patterns import TemporalPatternSet
 
+    if _prepared_tp_paths(point_csv, areal_csv):
+        return _prepared_bom_patterns(point_csv, areal_csv, area=area, allow_point_fallback=allow_point_fallback)
     if point_csv is not None:
         if area >= 75 and areal_csv is None and not allow_point_fallback:
             message = "No local areal TP increments CSV and point TP fallback disabled."
@@ -1068,8 +1053,12 @@ def _arguments() -> argparse.Namespace:
         default=None,
         help="Never access the network; require all necessary local ARR JSON and TP CSV files.",
     )
-    parser.add_argument("--point-tp", type=Path, help="Local ARR point temporal pattern increments CSV.")
-    parser.add_argument("--areal-tp", type=Path, help="Local ARR areal temporal pattern increments CSV.")
+    parser.add_argument(
+        "--point-tp", type=Path, help="Local point TP increments CSV or prepared JSON reference (BoM only)."
+    )
+    parser.add_argument(
+        "--areal-tp", type=Path, help="Local areal TP increments CSV or prepared JSON reference (BoM only)."
+    )
     parser.add_argument("--fetch-tps", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument(
         "--point-tp-fallback",
@@ -1149,7 +1138,7 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - coordin
         cl = args.cl if args.cl is not None else CONTINUING_LOSS_MM_PER_HOUR
         coefficient = args.coefficient if args.coefficient is not None else RUNOFF_COEFFICIENT
         loss_timing = args.loss_timing if args.loss_timing is not None else LOSS_TIMING
-        _choice("LOSS_TIMING", loss_timing, {"fractional", "full_increment"})
+        loss_timing = cast("LossTiming", _choice("LOSS_TIMING", loss_timing, {"fractional", "full_increment"}))
         loss_default = _default_loss(il, cl, coefficient, loss_timing=loss_timing)
         losses_json = _path(args.losses_json if args.losses_json is not None else LOSS_OVERRIDES_JSON, directory)
         raw_losses: object = (
@@ -1365,7 +1354,7 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - coordin
                 losses_by_aep={} if native_user_losses is not None else overrides,
                 default_losses=None if native_user_losses is not None else loss_default,
                 event_loss_adjustments=scenario_adjustments,
-                continuing_loss_timing=cast(Any, loss_timing),
+                continuing_loss_timing=loss_timing,
                 complete_storm=storm_mode == "complete",
                 source_preburst_ratios=source_pb_ratios,
             )

@@ -1,7 +1,17 @@
 # TUFLOW HPC hourly dt and XMDF control-number hotspots
 
-**Status:** Native control checks pass at tutorial scale; temporal dt blocked — PR [#167](https://github.com/Chain-Frost/ryan-tools/pull/167). **Updated:** 2026-11-30.
-**Next review:** 2026-12-06. Confirm exact-head CI and review, then coordinate a qualified temporal dt reader fix.
+**Status:** Native control checks pass at tutorial scale; temporal dt blocked — PR [#167](https://github.com/Chain-Frost/ryan-tools/pull/167). **Updated:** 2026-12-29.
+**Next review:** Verify the split owner package and installed consumer. Coordinate the source-bound temporal dt reader fix through [PyTUFLOW #75](https://github.com/Chain-Frost/PyTuflow/issues/75).
+
+## Package ownership after RM-24B
+
+The reusable GeoTIFF algorithms and XMDF reader and vertex diagnostics live in
+[ryan-tuflow](https://github.com/Chain-Frost/ryan-tuflow), with their unit tests.
+Ryan Tools owns the workflow configuration, GeoPackage orchestration, copied wrapper,
+and integration tests. Both workflows import the owner modules directly. The decoder
+still rejects temporal dataset requests mapped to a final group. Keep the native
+raster and tutorial-scale control-only receipts at their recorded heads. Native temporal
+dt export, irregular-final coverage and project-scale replay remain open.
 
 ## WP-E checkpoint — 2026-11-30
 
@@ -38,9 +48,9 @@ for the concrete dependency reproduction.
 
 ## Scope
 
-- Hourly GeoTIFF processing: `ryan_library/functions/tuflow/hourly_dt_hotspots.py` and
+- Hourly GeoTIFF processing: `ryan_tuflow.functions.tuflow.hourly_dt_hotspots` and
   `ryan_library/orchestrators/tuflow/hourly_dt_hotspots.py`.
-- Optional XMDF vertex analysis: `ryan_library/functions/tuflow/xmdf_hotspots.py` and
+- Optional XMDF vertex analysis: `ryan_tuflow.functions.tuflow.xmdf_hotspots` and
   `ryan_library/orchestrators/tuflow/xmdf_hotspots.py`.
 - Versioned configurable wrapper: `ryan-scripts/TUFLOW-python/raster_processing/create_hourly_dt_hotspots.py`.
 - Engineering interpretation: `ryan-scripts/TUFLOW-python/raster_processing/HOURLY_DT_HOTSPOTS.md`.
@@ -49,9 +59,8 @@ for the concrete dependency reproduction.
 
 The original two standalone script changes and reviews remain in the branch ancestry at `e9e5484a`.
 Main independently evolved both scripts. This reconciliation retains main's versions to avoid reverting newer
-features. Separate focused reconciliation is proposed: archive publication with Agent B (#310), and stage-discharge
-safety and measured-domain handling without removing main's newer multi-case features. See #167 and #240.
-The hotspot candidate does not claim acceptance of either standalone script.
+features. Archive publication was delivered separately in #310. Stage-discharge safety and measured-domain handling
+remain in #357. See #167 and #240 for the historical reconciliation.
 
 ## Existing accepted evidence — raster-only head
 

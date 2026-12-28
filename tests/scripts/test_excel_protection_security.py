@@ -1,5 +1,6 @@
 """Disposable workbook security and publication regressions for issue #199."""
 
+import ctypes
 import importlib.util
 import os
 import shutil
@@ -265,5 +266,54 @@ def test_log_cannot_alias_selected_workbook(
     original = workbook(source)
     monkeypatch.setattr(script, "LOG_FILE", source)
     assert script.main(input_directories=tmp_path) == 1
+    assert source.read_bytes() == original
+    assert not (tmp_path / "unprotected").exists()
+
+
+def test_log_hardlink_cannot_modify_workbook(
+    script: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source.xlsx"
+    original = workbook(source)
+    log_path = tmp_path / "details.log"
+    try:
+        os.link(source, log_path)
+    except OSError as exc:
+        pytest.skip(f"Hard links unavailable: {exc}")
+    monkeypatch.setattr(script, "LOG_FILE", log_path)
+    assert script.main(input_directories=tmp_path, use_live_dashboard=False) == 1
+    assert source.read_bytes() == original
+    assert log_path.read_bytes() == original
+    assert not (tmp_path / "unprotected").exists()
+
+
+def test_log_hardlink_cannot_modify_foreign_file(
+    script: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workbook(tmp_path / "source.xlsx")
+    foreign = tmp_path / "foreign.txt"
+    foreign.write_bytes(b"foreign data")
+    log_path = tmp_path / "details.log"
+    try:
+        os.link(foreign, log_path)
+    except OSError as exc:
+        pytest.skip(f"Hard links unavailable: {exc}")
+    monkeypatch.setattr(script, "LOG_FILE", log_path)
+    assert script.main(input_directories=tmp_path, use_live_dashboard=False) == 1
+    assert foreign.read_bytes() == b"foreign data"
+    assert not (tmp_path / "unprotected").exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows network drive detection")
+def test_log_refuses_existing_file_when_link_counts_are_unreliable(
+    script: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source.xlsx"
+    original = workbook(source)
+    log_path = tmp_path / "batch.log"
+    log_path.write_bytes(b"existing file")
+    monkeypatch.setattr(ctypes.windll.kernel32, "GetDriveTypeW", Mock(return_value=4))
+    assert script.main(input_directories=tmp_path, use_live_dashboard=False) == 1
+    assert log_path.read_bytes() == b"existing file"
     assert source.read_bytes() == original
     assert not (tmp_path / "unprotected").exists()

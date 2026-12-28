@@ -14,8 +14,8 @@ import fiona
 import numpy as np
 import rasterio
 from loguru import logger
-
-from ...functions.tuflow.hourly_dt_hotspots import (
+from numpy.typing import NDArray
+from ryan_tuflow.functions.tuflow.hourly_dt_hotspots import (
     CONTROL_PARAMETERS,
     DEFAULT_CONTROL_LIMITS,
     GridDefinition,
@@ -225,11 +225,11 @@ def _write_metadata(
 def _update_overall(
     *,
     hour: int,
-    dt: np.ndarray,
-    dt_valid: np.ndarray,
-    counts: np.ndarray,
-    minimum: np.ndarray,
-    hour_of_minimum: np.ndarray,
+    dt: NDArray[np.float32],
+    dt_valid: NDArray[np.bool_],
+    counts: NDArray[np.uint16],
+    minimum: NDArray[np.float32],
+    hour_of_minimum: NDArray[np.int16],
     low_dt: float,
 ) -> None:
     mask = dt_valid & (dt > 0) & (dt <= low_dt)

@@ -15,6 +15,7 @@ import pytest
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
+from PIL import Image
 
 SCRIPT = (
     Path(__file__).absolute().parents[2] / "ryan-scripts/TUFLOW-python/po_and_timeseries/plot_po_scenario_timeseries.py"
@@ -290,6 +291,12 @@ def test_headless_png_preserves_full_legend_bounds(
 
     def capture_savefig(self: Figure, *args: Any, **kwargs: Any) -> None:
         saved_bounds.append(kwargs.get("bbox_inches"))
+        (legend,) = self.legends
+        assert all(
+            run in text.get_text()
+            for run, text in zip(sorted(source["internalName"].unique()), legend.get_texts(), strict=True)
+        )
+        assert [line.get_linestyle() for line in legend.get_lines()] == ["-", "--"]
         original(self, *args, **kwargs)
 
     monkeypatch.setattr(Figure, "savefig", capture_savefig)
@@ -297,7 +304,9 @@ def test_headless_png_preserves_full_legend_bounds(
     assert saved_bounds == ["tight"]
     images = list(tmp_path.glob("*.png"))
     assert len(images) == 1
-    assert images[0].read_bytes().startswith(b"\x89PNG")
+    with Image.open(images[0]) as image:
+        # These long legend rows extend past the 12-inch canvas, forcing a wider tight export.
+        assert image.width > 12 * 160
 
 
 def test_csv_error_prevents_partial_plot_cache_and_lists_failed_filename(
@@ -355,3 +364,94 @@ def test_plot_entrypoint_sets_configured_info_console_level(
     ):
         plotter.main()
     configure.assert_called_once_with(console_log_level="INFO")
+
+
+def test_same_aep_and_dry_gaps_from_csv_and_cache(
+    plotter: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pytest.importorskip("pyarrow")
+    for run in ("R_A", "R_B"):
+        (tmp_path / f"{run}_01.0p_060m_TP01_PO.csv").write_text(
+            "Index,Time,Flow,Water Level\nIndex,Time,L1,L1\n0,0,-1,100\n1,0.5,-99999,-99999\n2,1,0,102\n",
+            encoding="utf-8",
+        )
+    monkeypatch.setattr(plotter, "TUFLOW_RESULTS_ROOT", tmp_path)
+    monkeypatch.setattr(plotter, "FILE_PATTERN", "*_PO.csv")
+    monkeypatch.setattr(plotter, "PARQUET_PATH", tmp_path / "cache.parquet")
+    original = cast("Callable[[], tuple[Figure, Axes]]", plotter._new_plot_figure)
+    axes: list[Axes] = []
+
+    def capture() -> tuple[Figure, Axes]:
+        fig, ax = original()
+        axes.append(ax)
+        return fig, ax
+
+    monkeypatch.setattr(plotter, "_new_plot_figure", capture)
+    for use_cache in (False, True):
+        axes.clear()
+        monkeypatch.setattr(plotter, "LOAD_FROM_PARQUET", use_cache)
+        frame = plotter.load_po_dataframe()
+        plotter.plot_timeseries(frame)
+        assert frame["Value"].eq(-99999).sum() == 4
+        assert len(axes) == 2
+        for ax in axes:
+            first, second = ax.lines
+            assert first.get_color() == second.get_color()
+            assert first.get_linestyle() != second.get_linestyle()
+            for line in ax.lines:
+                np.testing.assert_equal(line.get_xdata(), [0, 0.5, 1])
+                if ax.get_ylabel() == "Water level (m)":
+                    np.testing.assert_equal(line.get_ydata(), [100, np.nan, 102])
+                    assert "dry=1/3" in str(line.get_label())
+                    assert line.get_marker() == ("o" if line is first else "s")
+                else:
+                    np.testing.assert_equal(line.get_ydata(), [-1, -99999, 0])
+
+
+def test_missing_categorical_aep_is_labelled(plotter: ModuleType) -> None:
+    source = sample_frame().drop(columns="aep_numeric")
+    source["aep_text"] = pd.Categorical(["1%"] * 4 + [None] * 4)
+    assert plotter.build_scenario_labels(source).iloc[-1].startswith("AEP=Unknown")
+    plotter.plot_timeseries(source)
+
+
+@pytest.mark.parametrize("missing", ["site", "run", "measurement"])
+def test_partial_comparisons_refused_before_plotting(
+    plotter: ModuleType, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    source = sample_frame()
+    monkeypatch.setattr(plotter, "PLOT_LOCATIONS", ["L1", "L2"])
+    second = source.assign(Location="L2")
+    if missing == "site":
+        second = second.loc[second["internalName"] == "R_A"]
+    elif missing == "run":
+        monkeypatch.setattr(plotter, "EXPECTED_RUNS", {"R_A", "R_B", "R_C"})
+    else:
+        second = second.loc[(second["internalName"] == "R_A") | (second["Type"] == "Flow")]
+    combined = pd.concat([source, second], ignore_index=True)
+    with patch.object(plotter, "_new_plot_figure") as create, pytest.raises(ValueError, match=r"R_[BC]"):
+        plotter.plot_timeseries(combined)
+    create.assert_not_called()
+    if missing == "site":
+        monkeypatch.setattr(plotter, "LOCATION_FILTER", {"L1", "L2"})
+        with pytest.raises(ValueError, match=r"LOCATION_FILTER.*R_B"):
+            plotter.select_po_dataframe(combined)
+
+
+def test_location_filter_cannot_hide_an_entire_selected_run(
+    plotter: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for run, location in (("R_A", "L1"), ("R_B", "L2")):
+        (tmp_path / f"{run}_01.0p_060m_TP01_PO.csv").write_text(
+            f"Index,Time,Flow\nIndex,Time,{location}\n0,0,1\n1,1,2\n", encoding="utf-8"
+        )
+    monkeypatch.setattr(plotter, "TUFLOW_RESULTS_ROOT", tmp_path)
+    monkeypatch.setattr(plotter, "FILE_PATTERN", "*_PO.csv")
+    monkeypatch.setattr(plotter, "PARQUET_PATH", tmp_path / "cache.parquet")
+    monkeypatch.setattr(plotter, "LOAD_FROM_PARQUET", False)
+    monkeypatch.setattr(plotter, "LOCATION_FILTER", {"L1"})
+    with pytest.raises(RuntimeError, match="R_B"):
+        plotter.load_po_dataframe()
+    assert not plotter.PARQUET_PATH.exists()
+    monkeypatch.setattr(plotter, "INTERNAL_NAME_FILTER", "R_A")
+    assert len(plotter.load_po_dataframe()) == 2

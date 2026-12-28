@@ -11,8 +11,8 @@ import pytest
 import rasterio
 from affine import Affine
 from rasterio.transform import from_origin
+from ryan_tuflow.functions.tuflow.hourly_dt_hotspots import discover_hourly_rasters
 
-from ryan_library.functions.tuflow.hourly_dt_hotspots import discover_hourly_rasters
 from ryan_library.orchestrators.tuflow.hourly_dt_hotspots import HourlyHotspotConfig, run_hourly_dt_hotspot_workflow
 
 

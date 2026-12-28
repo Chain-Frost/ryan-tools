@@ -1,0 +1,65 @@
+# Legacy import compatibility
+
+The [map](compatibility-map.tsv) routes 196 legacy paths to the specialist implementations at the first
+published split. Existing callers may continue using those imports. Change the implementation and its tests
+at the owner first. Test a compatible wheel in Ryan Tools before switching the released dependency.
+
+## Updating a forwarding contract
+
+Use Python 3.11 or later. The default source layout places the consumer beside directories named
+`core`, `crossings`, `hydrology`, `spatial` and `tuflow` containing the matching owner checkouts.
+For clones named `ryan-<name>`, use an explicit source directory with these short names, as the
+[CI action](../../.github/actions/migration-wheels/action.yml) does for extracted wheels.
+Run from the consumer root. Check for drift first and use the write command only for an intentional update.
+
+```console
+python repo-scripts/migration/generate_compatibility.py --check
+python repo-scripts/migration/generate_compatibility.py --write
+```
+
+The check is read-only. It exits with status 1 for a missing file, a mismatch, or
+an undeclared stub under `ryan_library`. Use `--write` after an intentional change
+and review the forwarding code, stubs and [public API manifest](public-api.tsv)
+together. The generator reads source using Python's AST and requires no domain
+dependencies. Use `--consumer-root` and
+`--sources-root` to point at checkouts in another location.
+
+The [compatibility map](compatibility-map.tsv) declares each generated
+`ryan_library` module, its destination and its forwarding policy. Module
+forwarders share the exact destination module object, so attribute patching and
+state changes are visible through either import. The catchment characterisation
+initializer explicitly re-exports the destination names and keeps the legacy
+package search path so legacy child modules can still resolve.
+
+The manifest records the explicit typed re-exports and any literal destination
+`__all__` in its original order. A dash means the source has no explicit
+`__all__`. Typed re-exports cover direct public module-scope declarations and
+imports, including the existing incidental bindings. The map retains the
+existing type-only exclusion for SciPy's `binary_dilation`. Runtime access
+through the shared module remains available. Check the actual installed imports
+in a suitable dependency environment when changing a forwarding policy.
+
+## Windows import smoke
+
+Run `python repo-scripts/check_compatibility_imports.py --expected-root <site-packages>`
+from an environment containing the installed consumer and its five sibling wheels.
+The legacy entry file must exist in the requested root before forwarding. After
+import, path utilities must share the exact Core object and its physical file
+under that same root. The source-checkout test uses the installed Core distribution
+for the owner path. The focused path check needs Core. The full consumer smoke target stages all five packages.
+
+## Installing the consumer
+
+Use a clean environment with the native GIS dependencies and approved PyTUFLOW wheel described
+in the [environment guide](../../docs/ENVIRONMENTS.md). Run these commands from the repository root.
+
+```console
+python -m pip install -e ".[mcp]"
+python -m pip check
+```
+
+The [CI action](../../.github/actions/migration-wheels/action.yml) downloads the exact PyPI releases
+in [released-wheels.txt](released-wheels.txt), checks their SHA-256 digests and extracts the Python
+sources for the compatibility check. Keep those pins in sync with the consumer dependencies and
+[isolated smoke requirements](smoke-siblings.txt). Use the [routing register](ROUTING.md) for
+changes that belong in a specialist package.

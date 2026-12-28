@@ -11,6 +11,7 @@ from typing import Protocol, cast
 
 import pytest
 
+from ryan_library.cli import tuflow_runner as runner_cli
 from ryan_library.functions.tuflow.command_plan import CommandPlan, PlannedRun
 from ryan_library.orchestrators.tuflow import simulation_workflow
 from ryan_library.orchestrators.tuflow.simulation_runner import BatchOutcome, RunnerSettings, RunOutcome
@@ -90,12 +91,13 @@ def test_copied_wrapper_resume_no_work_all_reset_and_follow_up(
     monkeypatch.setattr(simulation_workflow, "launch_plan", _fake_successful_launch(calls))
     monkeypatch.setattr(module, "NEXT_RUN_FILE", Path("follow-up.py"))
 
-    def fake_follow_up(path: Path, working_directory: Path) -> bool:
+    def fake_follow_up(path: Path, working_directory: Path, *, compact: bool) -> bool:
+        assert not compact
         assert working_directory == tmp_path / "different-model-directory"
         chained.append(path)
         return True
 
-    monkeypatch.setattr(module, "_run_follow_up", fake_follow_up)
+    monkeypatch.setattr(runner_cli, "run_follow_up", fake_follow_up)
 
     assert copied_wrapper.main(_args(tmp_path)) == 0
     log = Path(copied_wrapper.__file__).with_name("my_batch_runs.csv")

@@ -11,19 +11,18 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, cast
 
 import fiona
 import numpy as np
-import pandas as pd
 from loguru import logger
 from numpy.typing import NDArray
 from rasterio.crs import CRS
 from rasterio.errors import CRSError
-
-from ...functions.tuflow.hourly_dt_hotspots import DEFAULT_CONTROL_LIMITS, near_limit_threshold
-from ...functions.tuflow.xmdf_hotspots import (
+from ryan_tuflow.functions.tuflow.hourly_dt_hotspots import DEFAULT_CONTROL_LIMITS, near_limit_threshold
+from ryan_tuflow.functions.tuflow.xmdf_hotspots import (
     REQUIRED_DATASETS,
+    PyTuflowXmdfReader,
     XmdfReader,
     XmdfVertexSurface,
     control_snapshot_records,
@@ -142,59 +141,9 @@ class _Peak:
     counts: NDArray[np.uint32]
 
 
-class _RawPyTuflowMesh(Protocol):
-    """The small PyMesh driver surface needed to avoid synthesized times and cache growth."""
-
-    def data_types(self) -> list[str]: ...
-    def translate_data_type(self, data_type: str) -> tuple[str, ...]: ...
-    def times(self, data_type: str) -> NDArray[np.float64]: ...
-    def clear_cache(self) -> None: ...
-
-
-class _PyTuflowXmdfAdapter:
-    """Use PyTUFLOW exclusively for XMDF decoding, through one guarded native driver bridge."""
-
-    def __init__(self, path: Path, twodm: Path | None) -> None:
-        from pytuflow import XMDF
-
-        self._reader = XMDF(path, driver="h5py") if twodm is None else XMDF(path, twodm=twodm, driver="h5py")
-        native = getattr(self._reader, "_driver", None)
-        driver_methods = ("data_types", "translate_data_type", "times", "clear_cache")
-        if not all(callable(getattr(native, name, None)) for name in driver_methods):
-            message = "PyTUFLOW XMDF driver does not expose temporal datasets, stored times and cache eviction"
-            raise RuntimeError(message)
-        self._native = cast("_RawPyTuflowMesh", native)
-
-    def data_types(self, filter_by: str | None = None) -> list[str]:
-        # The native list keeps non-temporal group qualifiers that the public names can conflate.
-        temporal = {name.lower() for name in self._native.data_types() if "/" not in name}
-        available = self._reader.data_types() if filter_by is None else self._reader.data_types(filter_by)
-        return [name for name in available if name.lower() in temporal]
-
-    def stored_times(self, data_type: str) -> list[float]:
-        # XMDF.times() reconstructs regular output intervals in some PyTUFLOW versions.
-        # The underlying PyMesh.times() returns its extractor's stored Times array.
-        translated = self._native.translate_data_type(data_type)
-        if any("/" in name for name in translated):
-            message = f"PyTUFLOW maps temporal XMDF dataset {data_type!r} to a different group: {translated}"
-            raise ValueError(message)
-        return [float(value) for value in self._native.times(data_type)]
-
-    def surface(self, data_type: str, time: float) -> pd.DataFrame:
-        surface = self._reader.surface(data_type, time)
-        if not isinstance(surface, pd.DataFrame):
-            message = "PyTUFLOW XMDF surface did not return a pandas DataFrame"
-            raise TypeError(message)
-        return surface
-
-    def clear_cache(self) -> None:
-        # Unbounded PyMesh surface caches otherwise grow with every timestamp.
-        self._native.clear_cache()
-
-
 def _reader(path: Path, twodm: Path | None) -> XmdfReader:
     """Construct a PyTUFLOW XMDF-only adapter without a QGIS plugin dependency."""
-    return _PyTuflowXmdfAdapter(path, twodm)
+    return PyTuflowXmdfReader(path, twodm)
 
 
 def _validate_inputs(config: XmdfHotspotConfig) -> None:

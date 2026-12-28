@@ -20,7 +20,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-WRAPPER_VERSION = "2026-11-07.2"
+WRAPPER_VERSION = "2026-12-22.1"
 
 # Project directory; Path() uses the directory from which the script was run.
 # For example, set Path(r"Q:\Project\GIS") or Path(r"\\server\share\GIS").
@@ -29,6 +29,9 @@ DEFAULT_WORKING_DIR = Path()
 # One .qgs/.qgz project, or None to scan every project recursively.
 # For example, choose Path("Model.qgz") relative to DEFAULT_WORKING_DIR.
 DEFAULT_PROJECT: Path | None = None
+
+# Exact archive member names for one selected project, e.g. ["logo.svg"]. Empty skips this check.
+DEFAULT_REQUIRED_ATTACHMENTS: list[str] = []
 
 # "existence" checks metadata only; "cold-storage-ping" reads one byte per file.
 # Cold-storage retrieval can be slow or chargeable; never enabled implicitly.
@@ -53,7 +56,6 @@ DEFAULT_CONSOLE_LOG_LEVEL: str | None = None
 DEFAULT_NO_PAUSE = False
 
 import argparse
-import os
 import sqlite3
 import sys
 from collections.abc import Sequence
@@ -66,6 +68,8 @@ from ryan_library.functions.qgis_auxiliary import inspect_auxiliary_storage
 from ryan_library.functions.qgis_project import (
     QgisAuditMode,
     QgisDriveMappings,
+    check_project_attachments,
+    find_qgis_projects,
     local_source_path,
     probe_local_file,
     project_layer_sources,
@@ -77,14 +81,6 @@ from ryan_library.functions.wrapper_utils import (
     pause_console,
     print_wrapper_banner,
 )
-
-
-def find_qgis_projects(start_dir: Path) -> list[Path]:
-    """Find all .qgs and .qgz projects in stable order."""
-    projects: list[Path] = []
-    for root, _, names in os.walk(start_dir):
-        projects.extend(Path(root) / name for name in names if name.lower().endswith((".qgs", ".qgz")))
-    return sorted(projects)
 
 
 def get_data_sources(project_path: Path) -> list[str]:
@@ -118,6 +114,7 @@ def _report_auxiliary(project_path: Path, sample_rows: int) -> None:
 def _audit_projects(
     projects: list[Path],
     *,
+    required_attachments: Sequence[str] = (),
     mode: QgisAuditMode,
     auxiliary_report: bool,
     sample_rows: int,
@@ -142,6 +139,9 @@ def _audit_projects(
                 else:
                     logger.error("Source in {} (layer {}): {} ({})", project, layer.name, source, detail)
                     failed.add(source)
+            if required_attachments:
+                check_project_attachments(project, required_attachments)
+                logger.info("Verified {} attachment names in {}", len(required_attachments), project)
             if auxiliary_report:
                 _report_auxiliary(project, sample_rows)
         except (OSError, ValueError, BadZipFile, LargeZipFile, ET.ParseError, sqlite3.DatabaseError) as error:
@@ -163,6 +163,7 @@ def main(
     *,
     working_directory: Path | None = None,
     project_path: Path | None = DEFAULT_PROJECT,
+    required_attachments: Sequence[str] = (),
     mode: QgisAuditMode = DEFAULT_AUDIT_MODE,
     auxiliary_report: bool = DEFAULT_AUXILIARY_REPORT,
     sample_rows: int = DEFAULT_SAMPLE_ROWS,
@@ -172,6 +173,9 @@ def main(
     directory = (working_directory if working_directory is not None else DEFAULT_WORKING_DIR).absolute()
     selected = (directory / project_path).absolute() if project_path is not None else None
 
+    if required_attachments and selected is None:
+        logger.error("Required attachments need a single --project")
+        return 1
     if mode not in ("existence", "cold-storage-ping"):
         logger.error("Unsupported audit mode: {}", mode)
         return 1
@@ -197,6 +201,7 @@ def main(
         return 0
     return _audit_projects(
         projects,
+        required_attachments=required_attachments,
         mode=mode,
         auxiliary_report=auxiliary_report,
         sample_rows=sample_rows,
@@ -218,6 +223,12 @@ def _parse_cli_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_false",
         default=None,
         help="Permit interactive completion even when DEFAULT_NO_PAUSE=True.",
+    )
+    parser.add_argument(
+        "--require-attachment",
+        action="append",
+        metavar="MEMBER",
+        help="Require exact archive member name for --project (repeatable, metadata only).",
     )
     parser.add_argument("--project", type=Path, help="One QGS/QGZ project; otherwise scan the working directory.")
     parser.add_argument(
@@ -258,6 +269,9 @@ if __name__ == "__main__":
 
     result = main(
         working_directory=args.working_directory,
+        required_attachments=args.require_attachment
+        if args.require_attachment is not None
+        else DEFAULT_REQUIRED_ATTACHMENTS,
         project_path=args.project if args.project is not None else DEFAULT_PROJECT,
         mode=args.mode if args.mode is not None else DEFAULT_AUDIT_MODE,
         auxiliary_report=(args.auxiliary_report if args.auxiliary_report is not None else DEFAULT_AUXILIARY_REPORT),

@@ -1,0 +1,3 @@
+catchment_id,region,region_evidence,area_km2,centroid_lat_deg,centroid_lon_deg,outlet_lat_deg,outlet_lon_deg,coordinate_crs,mainstream_length_km,eas_m_per_km,slope_method,geometry_source,slope_source,mar_mm,rain_12h_50ari_mm,rain_24h_50ari_mm,rainfall_source
+NODE,pilbara_typical,Synthetic assumed typical,1000,-22.5,118.5,-22.4,118.6,EPSG:4326,50,2,equal_area_mainstream,Synthetic area and coordinates,Synthetic EAS,300,190,220,Synthetic values within sample
+HELD,,,,,,,,,,,,ENGINEERING HOLD; synthetic missing review,ENGINEERING HOLD; synthetic missing review,,,,

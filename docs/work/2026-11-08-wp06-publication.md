@@ -1,5 +1,17 @@
 # WP06 — owned staging in standalone output workflows
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — scoped owned-output staging.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+#251 merged at `23fca34f`; #232/#197/#200 closed completed and [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed. Earlier GCP/GDAL/UNC/7-Zip receipts retain documented application, privilege and sudden-crash limitations.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 **Status:** WP06 #232/#197/#200 changes are integrated into draft parent PR #251; #271 was squash-merged into the feature branch at `24241d7` after six green child checks and fresh Codex review with no remaining findings. Native Windows/SMB/7-Zip/GDAL evidence is recorded below; the **final GCP-specific native follow-up passed on parent `57642ede`**, and documented environment/crash-recovery limits remain. Parent exact-head checks and other work-pack integration are separate gates. No `main` merge or issue closure.
 **Owner:** WP06 local validation / maintainer review.
 **Updated:** 2026-11-08 (Perth).

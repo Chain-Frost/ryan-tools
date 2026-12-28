@@ -7,7 +7,8 @@ import queue
 from multiprocessing.pool import ApplyResult
 from typing import cast
 
-from ryan_library.functions import dashboard_workflow as dw
+from ryan_core.functions import dashboard_workflow as dw
+
 from ryan_library.functions.live_dashboard import LiveWorkflowDashboard, WorkflowStatus
 
 

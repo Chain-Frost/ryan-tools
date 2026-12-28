@@ -9,11 +9,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ryan_library.functions.tuflow.xmdf_hotspots import (
-    resolve_xmdf_types,
-    selected_xmdf_times,
-    validate_xmdf_surface,
-)
 from ryan_library.orchestrators.tuflow.xmdf_hotspots import (
     XmdfHotspotConfig,
     run_xmdf_hotspot_workflow,
@@ -27,12 +22,10 @@ class FakeXMDF:
         dt: bool = False,
         misalign: bool = False,
         shift_after_first: bool = False,
-        irregular_final: bool = False,
     ) -> None:
         self.with_dt = dt
         self.misalign = misalign
         self.shift_after_first = shift_after_first
-        self.irregular_final = irregular_final
         self.cache_clears = 0
         self.names = ("Courant Number", "Shallow Wave Celerity Number", "Diffusion Number", "Depth")
         if dt:
@@ -42,13 +35,9 @@ class FakeXMDF:
         return list(self.names)
 
     def times(self, filter_by: str | None = None) -> list[float]:  # noqa: ARG002 - Legacy public API.
-        if self.irregular_final:
-            return [0.0, 1.0, 2.0, 2.5]  # PyTUFLOW public times() may invent the 2h snapshot.
         return [0.0, 0.0833333333333333, 0.16666666666666666]
 
     def stored_times(self, data_type: str) -> list[float]:  # noqa: ARG002 - Protocol data type.
-        if self.irregular_final:
-            return [0.0, 1.0, 2.5]
         return [0.0, 0.0833333333333333, 0.16666666666666666]
 
     def clear_cache(self) -> None:
@@ -106,24 +95,6 @@ def properties(path: Path, layer: str) -> list[dict[str, object]]:
         return [dict(feature["properties"]) for feature in source]
 
 
-def test_dataset_names_are_explicit_and_unambiguous() -> None:
-    names = resolve_xmdf_types(["Courant Number", "Shallow Wave Celerity Number", "Diffusion Number"])
-    assert names == {
-        "Nu": "Courant Number",
-        "Nc": "Shallow Wave Celerity Number",
-        "Nd": "Diffusion Number",
-    }
-    with pytest.raises(ValueError, match="Required XMDF dataset"):
-        resolve_xmdf_types(["Nc", "Nd"])
-    with pytest.raises(ValueError, match="Ambiguous"):
-        resolve_xmdf_types(["Nu", "Courant Number", "Nc", "Nd"])
-
-
-def test_native_hpc_dataset_names_are_detected() -> None:
-    names = ["courant no.(hpc)", "wave celerity no.(hpc)", "diffusion no.(hpc)", "minimum dt", "depth", "velocity"]
-    assert resolve_xmdf_types(names) == dict(zip(("Nu", "Nc", "Nd", "dt", "depth", "velocity"), names, strict=True))
-
-
 @pytest.mark.parametrize(
     ("raw_types", "temporal"), [(["Minimum dt/Final"], False), (["Minimum dt/Final", "Minimum dt"], True)]
 )
@@ -159,30 +130,16 @@ def test_native_final_dt_cannot_be_used_as_temporal_dt(
     output = tmp_path / "hotspots.gpkg"
     config = XmdfHotspotConfig((source,), output, "EPSG:7851", end_time_hr=0.0, dry_run=True)
     if temporal:
+        output.write_bytes(b"existing destination")
         with pytest.raises(ValueError, match=r"maps temporal XMDF dataset.*Minimum dt/Final"):
-            run_xmdf_hotspot_workflow(config)
+            run_xmdf_hotspot_workflow(XmdfHotspotConfig((source,), output, "EPSG:7851", overwrite=True))
+        assert output.read_bytes() == b"existing destination"
+        assert list(tmp_path.glob("*.gpkg")) == [output]
     else:
         result = run_xmdf_hotspot_workflow(config)
         assert result.snapshots == 1
         assert result.dt_sources == 0
-    assert not output.exists()
-
-
-def test_selected_times_preserve_subhourly_outputs() -> None:
-    reader = FakeXMDF()
-    names = resolve_xmdf_types(reader.data_types())
-    times = selected_xmdf_times(reader, names, start_time_hr=0, end_time_hr=0.17, every=1)
-    assert len(times) == 3
-    assert times[1] == pytest.approx(1 / 12)
-
-
-def test_stored_times_do_not_invent_irregular_output_snapshots() -> None:
-    reader = FakeXMDF(irregular_final=True)
-    names = resolve_xmdf_types(reader.data_types())
-    selected = selected_xmdf_times(reader, names, start_time_hr=None, end_time_hr=None, every=1)
-    assert reader.times() == [0.0, 1.0, 2.0, 2.5]
-    assert selected == (0.0, 1.0, 2.5)
-    assert 2.0 not in selected
+        assert not output.exists()
 
 
 def test_cache_is_cleared_after_each_processed_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -295,12 +252,6 @@ def test_validation_rejects_unknown_crs(tmp_path: Path) -> None:
     source = make_file(tmp_path)
     with pytest.raises(ValueError, match="Invalid XMDF CRS"):
         run_xmdf_hotspot_workflow(XmdfHotspotConfig((source,), tmp_path / "out.gpkg", "NOT_A_CRS"))
-
-
-def test_surface_validation_rejects_missing_active() -> None:
-    frame = pd.DataFrame({"x": [1.0], "y": [2.0], "value": [0.99]})
-    with pytest.raises(ValueError, match="missing"):
-        validate_xmdf_surface(frame, parameter="Nu", reference=None)
 
 
 def test_node_identity_must_remain_stable_across_output_times(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

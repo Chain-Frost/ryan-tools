@@ -16,8 +16,8 @@ from unittest.mock import patch
 import pytest
 from rich.console import Console
 from rich.text import Text
+from ryan_core.functions import dashboard_workflow as dw
 
-from ryan_library.functions import dashboard_workflow as dw
 from ryan_library.functions import live_dashboard as ld
 from ryan_library.functions.dashboard_workflow import run_dashboard_workflow, run_dashboard_workflow_report
 from ryan_library.functions.live_dashboard import (
@@ -334,7 +334,7 @@ def test_invalid_result_adapter_propagates_in_both_execution_paths(mode: str, ad
     dashboard.set_tasks(["one"])
     outcomes: dict[int, dw.WorkflowItemOutcome[int]] = {}
 
-    def bad_status(_value: int) -> dw.WorkflowStatus:
+    def bad_status(_value: int) -> ld.WorkflowStatus:
         return "RUNNING" if adapter == "status" else "OK"
 
     def bad_detail(_value: int) -> str:

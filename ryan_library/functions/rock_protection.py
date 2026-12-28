@@ -1,13 +1,13 @@
 """Select multi-pipe culvert outlet rock protection from inspectable data."""
 
-# started, not tested or finished
-
 from csv import DictReader
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from importlib.resources import files
 from importlib.resources.abc import Traversable
 from math import isfinite
+
+from .hydrology.units import Quantity
 
 _VELOCITY_BANDS_FILE = "agrd05b_figure_3_17.csv"
 _ROCK_CLASSES_FILE = "rock_classes.csv"
@@ -96,6 +96,22 @@ def _rock_classes() -> tuple[_RockClass, ...]:
     return tuple(classes)
 
 
+@dataclass(frozen=True, slots=True)
+class OutletSelection:
+    """Workbook lookup evidence. Velocity is in m/s and diameter is per pipe."""
+
+    result: MultiPipeOutletRockProtection
+    culvert_diameter_m: float
+    outlet_velocity_m_per_s: float
+    velocity_lower_exclusive_m_per_s: float
+    velocity_upper_inclusive_m_per_s: float
+    pipe_count: int | None
+    source_note: str | None
+    source: str = "AGRD 05B (2023) Figure 3.17 via 260709_Skyway Options.xlsx, Working AGRD05B_Fig3.17 and Rock_Class"
+    supplied_diameter: Quantity | None = None
+    supplied_velocity: Quantity | None = None
+
+
 def multi_pipe_outlet_rock_protection(
     culvert_diameter_m: float,
     outlet_velocity_m_per_s: float,
@@ -113,6 +129,67 @@ def multi_pipe_outlet_rock_protection(
     Raises:
         ValueError: If an input is non-finite or has no tabulated result.
     """
+    return _select_outlet(culvert_diameter_m, outlet_velocity_m_per_s).result
+
+
+def review_multi_pipe_outlet(
+    culvert_diameter_m: float | Quantity, outlet_velocity_m_per_s: float | Quantity, *, pipe_count: int
+) -> OutletSelection:
+    """Return the selected class and its controlling source band.
+
+    Parameters
+    ----------
+    culvert_diameter_m : float or Quantity
+        Tabulated diameter of one pipe in metres, or a declared length.
+    outlet_velocity_m_per_s : float or Quantity
+        Outlet speed in m/s or a declared velocity, above the lower limit and
+        up to the upper limit after explicit unit conversion.
+    pipe_count : int
+        At least two pipes. A single pipe in a bank requires a different chart.
+
+    Returns
+    -------
+    OutletSelection
+        Figure 3.17 band and workbook class. Apron lengths are minimum values
+        in pipe diameters. Supplied quantities are retained when declared.
+        Jetting is outside this lookup.
+
+    Raises
+    ------
+    ValueError
+        Unsupported pipe count, velocity or diameter.
+
+    Examples
+    --------
+    >>> review_multi_pipe_outlet(0.9, 2.9, pipe_count=2).result.nominal_d50_mm
+    200
+    """
+    if type(pipe_count) is not int or pipe_count < 2:
+        msg = "Multi-pipe outlet requires at least two pipes"
+        raise ValueError(msg)
+    diameter = _canonical_value(culvert_diameter_m, "m")
+    velocity = _canonical_value(outlet_velocity_m_per_s, "m/s")
+    selected = _select_outlet(diameter, velocity, pipe_count)
+    return replace(
+        selected,
+        supplied_diameter=culvert_diameter_m if isinstance(culvert_diameter_m, Quantity) else None,
+        supplied_velocity=outlet_velocity_m_per_s if isinstance(outlet_velocity_m_per_s, Quantity) else None,
+    )
+
+
+def _canonical_value(value: float | Quantity, unit: str) -> float:
+    if not isinstance(value, Quantity):
+        return value
+    converted = value.to(unit).value_in(unit)
+    if converted is None:
+        msg = f"Cannot obtain a finite value in {unit!r}"
+        raise ValueError(msg)
+    return converted
+
+
+def _select_outlet(
+    culvert_diameter_m: float, outlet_velocity_m_per_s: float, pipe_count: int | None = None
+) -> OutletSelection:
     if not isfinite(culvert_diameter_m) or not isfinite(outlet_velocity_m_per_s):
         msg = "Culvert diameter and outlet velocity must be finite"
         raise ValueError(msg)
@@ -142,13 +219,24 @@ def multi_pipe_outlet_rock_protection(
         msg = f"No rock class for nominal d50 {matching_band.nominal_d50_mm} mm"
         raise ValueError(msg)
 
-    return MultiPipeOutletRockProtection(
+    result = MultiPipeOutletRockProtection(
         rock_class=rock_class.name,
         nominal_d50_mm=matching_band.nominal_d50_mm,
         rock_thickness_m=rock_class.thickness_m,
         rounded_rock_d50_mm=rock_class.rounded_d50_mm,
         rock_d50_mm=rock_class.d50_mm,
         apron_length_diameters=matching_band.apron_length_diameters,
+    )
+    return OutletSelection(
+        result,
+        culvert_diameter_m,
+        outlet_velocity_m_per_s,
+        matching_band.velocity_lower_exclusive_m_per_s,
+        matching_band.velocity_upper_inclusive_m_per_s,
+        pipe_count,
+        "Working!K15 corrected to 1.2 m in the source table transcription"
+        if culvert_diameter_m == 1.2 and matching_band.velocity_lower_exclusive_m_per_s == 4.5
+        else None,
     )
 
 
