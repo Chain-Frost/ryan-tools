@@ -48,43 +48,6 @@ def create_dummy_csv(tmp_path: Path):
     return _create
 
 
-@pytest.fixture(scope="session")
-def tuflow_test_data_root() -> Path:
-    """Return the root path to the TUFLOW Example Model Dataset."""
-    # This assumes the layout: tests/processors/tuflow/conftest.py -> ... -> tests/test_data/tuflow/TUFLOW_Example_Model_Dataset
-    # Adjust parents count: conftest is in tests/processors/tuflow (3 levels deep from root)
-    # test_data is in tests/test_data (2 levels deep from root)
-    # So from conftest: ../../../tests/test_data/tuflow/TUFLOW_Example_Model_Dataset
-    base_path = Path(__file__).parents[3] / "tests" / "test_data" / "tuflow" / "TUFLOW_Example_Model_Dataset"
-    if not base_path.exists():
-        # Fallback or warning
-        return Path("NOT_FOUND")
-    return base_path
-
-
-@pytest.fixture(scope="session")
-def find_test_file(tuflow_test_data_root: Path):
-    """
-    Returns a function that finds the first file matching a suffix in the test data.
-    Usage:
-        def test_something(find_test_file):
-            file_path = find_test_file("_1d_H.csv")
-    """
-
-    def _find(suffix: str) -> Path | None:
-        if not tuflow_test_data_root.exists():
-            return None
-        # Search efficiently: stop at first NON-EMPTY match
-        for path in tuflow_test_data_root.rglob(f"*{suffix}"):
-            if path.is_file() and path.stat().st_size > 0:
-                # Basic check: try to read first few bytes to ensure it's not binary garbage if expecting text?
-                # For now, size > 0 is a good enough filter for "not empty".
-                return path
-        return None
-
-    return _find
-
-
 @pytest.fixture
 def change_cwd():
     """Fixture that returns a context manager to temporarily change the working directory."""

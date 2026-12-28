@@ -22,8 +22,10 @@ from .project import CulvertProject
 from .results import (
     CandidateAssessment,
     CrossingRatingResult,
+    DesignCriterionCheck,
     DesignFailure,
     DesignFailureCode,
+    DesignRankingKey,
     DesignResult,
     ScenarioResult,
 )
@@ -43,8 +45,10 @@ __all__: list[str] = [
     "CulvertProject",
     "DesignCandidate",
     "DesignCriteria",
+    "DesignCriterionCheck",
     "DesignFailure",
     "DesignFailureCode",
+    "DesignRankingKey",
     "DesignResult",
     "EventDefinition",
     "HorizontalEllipseBarrelDefinition",

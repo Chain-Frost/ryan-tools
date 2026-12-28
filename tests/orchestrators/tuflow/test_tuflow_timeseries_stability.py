@@ -6,6 +6,8 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from ryan_library.functions.tuflow.po_timeseries_checks import (
     collect_timeseries_files,
     normalize_result_types,
@@ -44,11 +46,13 @@ class TestCollectFiles:
         f1.touch()
 
         globs = {"PO": "**/*_PO.csv", "Q": "**/*_1d_Q.csv"}
-        files = collect_timeseries_files([d1, f1], ["PO", "Q"], globs)
+        files = collect_timeseries_files([d1], ["PO", "Q"], globs)
 
         assert len(files) == 2
         types = {t for _, t in files}
         assert types == {"PO", "Q"}
+        with pytest.raises(NotADirectoryError, match=r"file1\.txt"):
+            collect_timeseries_files([d1, f1], ["PO", "Q"], globs)
 
 
 class TestAnalyzeWorker:

@@ -1,14 +1,71 @@
-# TUFLOW processor development notes
+# TUFLOW result wrappers and compatibility APIs
 
-This document describes the maintained processor infrastructure under `ryan_library.processors.tuflow`. Use it when
-loading supported TUFLOW result formats, combining processed outputs or adding a processor-backed data type.
+Use this guide to choose a Ryan Tools result wrapper, load supported TUFLOW result formats or combine processed
+outputs through existing `ryan_library` imports. The processor implementation and its development instructions
+live in [`ryan-tuflow`](https://github.com/Chain-Frost/ryan-tuflow/blob/main/docs/PROCESSORS.md).
 
 For copyable direct-use snippets, see the repository's [TUFLOW API examples](../../../examples/tuflow/README.md).
 
 The authoritative data-type and suffix configuration is
-[`../../classes/tuflow_results_validation_and_datatypes.json`](../../classes/tuflow_results_validation_and_datatypes.json).
+[owned by `ryan-tuflow`](https://github.com/Chain-Frost/ryan-tuflow/blob/main/src/ryan_tuflow/classes/tuflow_results_validation_and_datatypes.json).
 That registry also contains raster classifications used for discovery; a configured suffix is processor-backed only
 when its entry names a processor class.
+
+## Choosing a TUFLOW result report
+
+All 14 scripts below are in the [installed wrapper manifest](../../resources/mcp/installed_scripts.json)
+and the [MCP catalogue](../../resources/mcp/workflows.json). Prefix each workflow ID below with `tuflow_`.
+Use the [wrapper guide](../../../ryan-scripts/TUFLOW-python/README.md) for editable settings.
+The table lists default inputs. A registered processor alone does not imply report support.
+
+| Script | MCP ID suffix | Input and selection | Result | Output |
+| --- | --- | --- | --- | --- |
+| [combine_po_results.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/combine_po_results.py) | `po_combine` | PO by location | Sorted time series | Selectable |
+| [combine_pomm_results.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/combine_pomm_results.py) | `pomm_combine` | POMM and RLL_Qmx by location | Combined source extrema | Selectable |
+| [create_pomm_mean_peak_report.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/create_pomm_mean_peak_report.py) | `pomm_mean_peaks` | POMM and RLL_Qmx by location and type | Observed peak nearest the TP mean for each duration, then largest representative | Excel |
+| [create_pomm_median_peak_report.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/create_pomm_median_peak_report.py) | `pomm_median_peaks` | POMM and RLL_Qmx by location and type | Upper-middle observed TP peak per duration, then largest representative | Excel |
+| [calculate_po_closure_durations.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/calculate_po_closure_durations.py) | `closure_durations` | PO by location and threshold | Sampled closure duration by default | Selectable plus raw CSV and compressed Parquet |
+| [check_po_timeseries_peaks.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/check_po_timeseries_peaks.py) | `timeseries_peak_check` | PO, Flow by default | Peak timing checks | Selectable |
+| [check_timeseries_stability.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/check_timeseries_stability.py) | `timeseries_stability` | PO and Q, datatype and location filters | Whole-record significant changes and flatness checks | Selectable |
+| [combine_culvert_timeseries.py](../../../ryan-scripts/TUFLOW-python/culvert_results/combine_culvert_timeseries.py) | `culvert_timeseries` | Q, V, H, CF, Chan and EOF by channel | Time series with channel attributes and flow regimes | Selectable |
+| [combine_culvert_maximums.py](../../../ryan-scripts/TUFLOW-python/culvert_results/combine_culvert_maximums.py) | `culvert_maximums` | Nmx, Cmx, Chan, ccA, RLL_Qmx and EOF by channel | Independent extrema and attributes | Selectable |
+| [create_mean_culvert_peak_report.py](../../../ryan-scripts/TUFLOW-python/culvert_results/create_mean_culvert_peak_report.py) | `culvert_mean_peaks` | Same inputs as culvert maximums | Highest duration mean discharge by AEP and culvert | Excel |
+| [create_median_culvert_peak_report.py](../../../ryan-scripts/TUFLOW-python/culvert_results/create_median_culvert_peak_report.py) | `culvert_median_peaks` | Same inputs as culvert maximums | Highest duration upper-middle discharge by AEP and culvert | Excel |
+| [create_log_summary_report.py](../../../ryan-scripts/TUFLOW-python/log_processing/create_log_summary_report.py) | `log_summary` | TLF files under the selected root | Completed simulation summaries | Excel |
+| [append_log_summary_to_master_workbook.py](../../../ryan-scripts/TUFLOW-python/log_processing/append_log_summary_to_master_workbook.py) | `log_summary_append_master` | TLF files and an existing master | New completed rows only | Updates the selected XLSX |
+| [plot_water_level_profiles.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/plot_water_level_profiles.py) | `water_level_profiles` | GeoPackage lines, terrain and selected AEP water-level rasters | Sampled profiles along lines | PNG per profile |
+
+**Selectable** means `--export-mode excel`, `parquet` or `both`. For example, use the POMM
+combination to export source rows to Parquet. The POMM peak wrappers produce workbooks.
+Keep POMM Flow and RLL Q separate. POMM can use both signed extrema, whereas RLL_Qmx
+provides only the reported signed maximum. Its magnitude cannot recover a missing minimum.
+
+### Installed scripts without MCP workflows
+
+Two other scripts in the [result audit](https://github.com/Chain-Frost/ryan-tools/issues/212)
+are available from the wheel for direct use. Neither has a workflow ID.
+
+| Script | Selection and result | Output and failure handling |
+| --- | --- | --- |
+| [plot_po_scenario_timeseries.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/plot_po_scenario_timeseries.py) | PO CSVs or a verified plot cache. Select scenarios, locations and measurement types. Each location and measurement has its own time-series figure. | Interactive figures or PNGs. A failed CSV batch prevents cache publication. Cache mode checks the source inventory and settings before reading. |
+| [generate_2d_po_label_list.py](../../../ryan-scripts/TUFLOW-python/po_and_timeseries/generate_2d_po_label_list.py) | Select a 2d_po GeoPackage and optionally a layer. Extract labels for a Python list. | Prints the list and creates an adjacent text file. Missing inputs, invalid layers and existing output files cause a nonzero exit. |
+
+### Interpreting a run
+
+- Combination, peak and closure reports skip valid empty selections. Check failures before
+  consuming outputs. A failed PO or POMM combination withholds the report. An incomplete TP
+  population can still yield a statistic from finite rows. Check the contributing count and
+  population status against the expected runs.
+- Peak timing and stability checks can retain malformed-input diagnostics in partial reports.
+  A valid empty selection produces no report. A worker or export failure returns a nonzero exit.
+- Log workflows can publish completed rows and still report failure when other logs fail.
+  A batch with only incomplete runs skips publication. The master workflow updates an existing file.
+- Profiles publish independently. Earlier PNGs may remain after a later profile fails.
+
+See [#228](https://github.com/Chain-Frost/ryan-tools/issues/228) for fixture coverage,
+[#236](https://github.com/Chain-Frost/ryan-tools/issues/236) for additional result families and
+[#198](https://github.com/Chain-Frost/ryan-tools/issues/198) for dashboard outcomes.
+Native container support must be checked separately for each consumer.
 
 ## Supported run identifiers and culvert maximums
 
@@ -80,6 +137,14 @@ separate derived unusable-row count and not another source sample.
 The QA stability heuristic counts significant changes over the whole
 record, not a rolling time interval.
 
+PO location selection avoids expanding unrequested source columns into long rows, but retains whole-source
+rejection counts and known location usability. With a location filter, `process_file` validates CSV
+widths and reads PO data in batches targeting 262,144 fields. It retains the complete selected series,
+including both structure levels when present. Direct `POProcessor.process()` calls retain the full diagnostic
+table by default. PO peak/stability QA and location-filtered Q stability QA project requested series at
+CSV ingestion. Q projection requires a single clock in the first or second column. In both QA paths,
+record width and clock validation still cover the source. See [#229's work record](../../../docs/work/2026-11-08-wp11-fixture-benchmarks.md).
+
 `processor.raw_df` may retain an intermediate input table for diagnostics; call `discard_raw_dataframe()` after it is
 no longer needed.
 
@@ -124,6 +189,10 @@ Choose a combination method that matches the configured `processingParts.datafor
 | `PO` | `po_combine()` | Concatenates PO long-form rows and sorts by available run, location, type and time columns. |
 | `POMM` | `pomm_combine()` | Concatenates processed POMM tables without additional grouping. |
 | Any | `combine_raw()` | Concatenates every non-empty processed DataFrame without specialist grouping. |
+
+Culvert peak reports use `combine_1d_maximums(keep_discharge_source=True)`
+to retain the file and path supplying maximum Q for each run and channel.
+The default omits these paths. Other fields keep their independent maxima.
 
 `combine_1d_timeseries()` and `combine_1d_maximums()` automatically align truncated channel labels found in EOF
 reports with full IDs from matching non-EOF results before combining. Call `align_eof_channel_ids()` explicitly when
@@ -191,7 +260,9 @@ from ryan_library.processors.tuflow.processor_collection import ProcessorCollect
 dataset = Path("processed_tuflow.parquetdir")
 collection.to_parquet(dataset)  # No-clobber by default.
 restored = ProcessorCollection.from_parquet(dataset)
-selected = ProcessorCollection.from_parquet(dataset, data_types=["PO", "POMM"], locations=["Culvert_01"])
+selected = ProcessorCollection.from_parquet(
+    dataset, data_types=["PO", "POMM"], locations=["Culvert_01"]
+)
 ```
 
 A fresh directory contains **manifest.json**, `processors/000000.parquet`,
@@ -334,8 +405,12 @@ sentinel until the common validity work in #219 is accepted.
 ```python
 from pathlib import Path
 
-from ryan_library.orchestrators.tuflow.reporting_lines import main_processing as report_lines
-from ryan_library.orchestrators.tuflow.reporting_regions import main_processing as report_regions
+from ryan_library.orchestrators.tuflow.reporting_lines import (
+    main_processing as report_lines,
+)
+from ryan_library.orchestrators.tuflow.reporting_regions import (
+    main_processing as report_regions,
+)
 
 csv_path = Path("TUFLOW/results/EG02/plot/csv")
 report_lines(
@@ -389,55 +464,17 @@ use on a network filesystem is not qualified. See the
 
 ## Add a processor-backed data type
 
-### 1. Choose the appropriate base class
+Use the [processor development guide](https://github.com/Chain-Frost/ryan-tuflow/blob/main/docs/PROCESSORS.md) to implement,
+register and validate a new data type in `ryan-tuflow`. Update Ryan Tools when the change affects a maintained
+wrapper, the MCP catalogue or an existing compatibility import. Verify affected consumer entry points against
+the matching installed package. Follow the [consumer validation matrix](../../../docs/DEVELOPMENT_GUIDE.md#validation-by-change-type).
 
-- Extend `TimeSeriesProcessor` for a time series that uses the shared read, clean and melt pipeline. Implement
-  `process_timeseries_raw_dataframe()`, update `self.df` in place and return the appropriate `ProcessorStatus`. For a
-  simple time series with one numeric value column, reuse `_normalise_value_dataframe()` where applicable.
-- Extend `MaxDataProcessor` for maximums or ccA-style tables. Use the shared maximums reader, reshape the data and add
-  common run metadata before applying configured output transformations.
-- Extend `BaseProcessor` directly for a specialised layout that does not fit either shared pipeline.
-
-Keep processor modules focused on one supported format. Reusable parsing and transformation logic belongs in
-`ryan_library.functions` when it is not specific to processor state.
-
-### 2. Register the type
-
-Add an entry to `ryan_library/classes/tuflow_results_validation_and_datatypes.json` with:
-
-- `processor`: concrete processor class name;
-- `suffixes`: every filename suffix that identifies the type;
-- `output_columns`: final column-to-dtype mapping;
-- `processingParts.dataformat`: selector used by collection combination helpers;
-- `processingParts.module`: optional relative subpackage or absolute module hint used to find the processor class;
-- `processingParts.columns_to_use` or `expected_in_header`: input selection and validation where required.
-
-Do not duplicate the suffix list in a wrapper. Load it through `SuffixesConfig` so filename parsing, discovery and the
-processor factory use one source of truth.
-
-### 3. Implement and validate the lifecycle
-
-Before marking processing successful:
-
-- validate required headers and columns;
-- reshape into the configured output schema;
-- remove or report malformed rows deliberately;
-- add common filename/run metadata unless the format intentionally omits it;
-- apply configured output transformations;
-- run the processor's data validation;
-- set `self.processed = True` only when the processed result is valid.
-
-Failure paths should log enough file and column context to diagnose the input, clear `self.df` to an empty DataFrame
-and leave `self.processed = False`. This prevents invalid or partial results from being added to a collection.
-
-### 4. Validate a processor change
-
-Follow the repository [development guide](../../../docs/DEVELOPMENT_GUIDE.md#validation-by-change-type). For a
-processor change this normally includes Ruff formatting, strict Pyright on modified files, focused tests or a
-representative smoke check, and a package build. Use synthetic fixtures when project result files cannot be shared.
-
-If the new processor type has recurring agent-facing value, verify that the generic MCP inspection tools handle it and
-update their guidance or focused coverage as needed. Do not add a separate MCP endpoint for each basic processor.
+The processor API exposes registry units as schema expectations. For example, `processor.expected_unit("Q")`
+returns `"m³/s"` for 1D Q, and `processor.expected_unit("Value", measurement="V")` returns `"m/s"` for PO.
+Unknown labels return `None`. The lookup preserves the original `Type` and performs no inference or rescaling.
+Observed model-hour declarations from supported time headers are available separately in
+`processor.source_column_units` and are preserved once per source in the Parquet manifest.
+A bare `Time` header carries no declared unit. Unsupported explicit time units are rejected.
 
 ## Structure crossing history and upstream-level-state outputs (#236)
 
@@ -523,9 +560,9 @@ summary. Call `node_mass_balance_summary.main_processing`. The existing
 
 Native TUFLOW time-series NetCDF and dedicated GPKG have **not** been
 registered as generic `BaseProcessor` readers. The pinned PyTuflow public
-TPC interface has CSV/NetCDF/GPKG dispatch and genuine [NetCDF fixtures](https://github.com/Chain-Frost/PyTuflow/tree/b1026d0cf72118ef68a0b6229610f427a7284e10/tests/nc_ts)
-and [GPKG fixtures](https://github.com/Chain-Frost/PyTuflow/tree/b1026d0cf72118ef68a0b6229610f427a7284e10/tests/tpc_gpkg), whereas the selected ryan-tools example
-corpus has CSV-only TPC inventories. Native adoption must preserve TPC
+TPC interface has CSV/NetCDF/GPKG dispatch and genuine [NetCDF fixtures](https://github.com/Chain-Frost/PyTuflow/tree/0121101650fd8e931af8d09cadb23bd43f6fefbd/tests/nc_ts)
+and [GPKG fixtures](https://github.com/Chain-Frost/PyTuflow/tree/0121101650fd8e931af8d09cadb23bd43f6fefbd/tests/tpc_gpkg), whereas the selected ryan-tools example
+corpus has CSV-only TPC inventories. A [current pinned-reader qualification](../../../docs/work/2026-11-08-wp12-hu-hd-coverage.md#2026-12-20-current-huhd-reader-and-native-container-qualification) verified authentic native reads but identified eager materialisation, mismatched native fixture values and a NetCDF absolute-reference epoch defect. Native adoption must preserve TPC
 association, location and measurement selection before materialisation,
 float precision, no-data, model units/reference time, and exact
 CSV-native numerical/report parity. Dedicated GPKG is not the legacy
@@ -533,3 +570,183 @@ CSV-native numerical/report parity. Dedicated GPKG is not the legacy
 support must not be inferred. Benchmark selected reads and RSS/disk I/O
 under #229 before claiming a performance benefit. No dependency repin,
 new TPC parser or unsupported native format claim is made here.
+
+## File-count bounded PO export and sampled closure summaries (#229)
+
+For many PO CSV runs, the serial bounded path retains one processed file at
+a time instead of combining every retained time series in a large DataFrame.
+The existing selected-location parsing and source-health checks still apply;
+each CSV is fully validated, so this does not cap individual-file memory or
+promise a reduction in bytes scanned.
+
+```python
+from pathlib import Path
+
+from ryan_library.orchestrators.tuflow.bounded_po import (
+    build_sampled_po_closure_tables,
+    export_po_parquet,
+)
+
+roots = [Path("TUFLOW/results")]
+locations = ["A", "B"]
+
+partitions = export_po_parquet(roots, "selected_po.parquetdir", locations=locations)
+observations, summary = build_sampled_po_closure_tables(
+    roots, [0.0, 1.0, 2.0], measurement_type="Q", locations=locations
+)
+```
+
+The partition export uses the existing version-2 processor bundle manifest,
+source/member checksums and atomic no-overwrite directory publication. Each
+input file gets one Zstandard-compressed Parquet member; no combined full
+series is constructed. A failed input, interrupted generation or changed
+source prevents publication. A valid selection without retained PO rows
+raises rather than publishing an empty directory. Read individual members
+for bounded data inspection (see the manifest for identity and schema).
+`ProcessorCollection.from_parquet` restores the full selected collection and
+is not a bounded reader for a large dataset.
+
+The separate sampled closure API reduces each file using the existing strict
+sample-count-above-threshold and timestep rules. It batches complete
+locations after parsing, so temporary reduction frames can be smaller
+while a location with many samples stays together. It then applies the exact
+TP/duration summary to the complete reduced population. Its thresholds
+must be finite; negative and zero values are valid. It refuses duplicate
+event groups across source files and does not implement chronological
+intervals, annualisation or a median of partition medians. The ordinary
+parallel reports and their output names/options are unchanged. Both bounded
+APIs are directly callable from Python; request a smaller location selection
+if a single source CSV is too large. The compact observations, summary and
+manifest still grow with the number of retained events.
+
+### Load once for multiple reports
+
+Use the public Python entry point to retain one native `ProcessorCollection`.
+Choose a trusted local cache outside the input tree for repeated analysis.
+
+```python
+from pathlib import Path
+from ryan_library.tuflow import load_results
+
+results = load_results(
+    [Path("results")],
+    ["Cmx", "Nmx", "Chan", "EOF"],
+    cache_mode="auto",
+    cache_directory=Path("analysis-cache"),
+)
+results.align_eof_channel_ids()
+maximums = results.combine_1d_maximums()
+raw = results.combine_raw()
+```
+
+The serial loader discovers inputs each time and uses the same input failure rules
+as the report workflows. It raises with the source path and available rejection
+details when an input or a selected location has only rejected data. A valid empty
+discovery or a filter that matches no locations returns an empty collection.
+Location selection happens after loading, so changing the selection reuses complete
+source tables. Use `BaseProcessor.from_file()` and `process()` to inspect raw parser
+diagnostics. Partially usable inputs retain their diagnostic rows and counts.
+
+| Mode | Behaviour |
+| --- | --- |
+| `off` (default) | Parse originals and leave the cache untouched. |
+| `auto` | Verify and reuse existing entries. Parse and save missing entries. |
+| `refresh` | Reprocess current files and publish new versions. |
+| `readonly` | Require verified snapshots for every current source. Never write. |
+
+The `tuflow-v1` folder stores one native bundle per input identity. Keys include
+the working directory, parser and registry versions, source path, size and nanosecond
+modification time, plus GeoPackage WAL metadata. Changes that preserve source
+metadata require `refresh`. Source files must remain available. Old snapshots are
+retained. Cache reads check member integrity and processing compatibility, and raise
+on corrupt snapshots. The loader shares one processing identity across all sources
+and checks for code or registry changes at the end of the load. Use the normal
+parallel workflows for large first-time imports. Measure end-to-end time on
+representative storage before enabling reuse in a production workflow.
+
+### Reuse PO waveform measurements
+
+Use a wave measurement when you need the source clock, signed sample values,
+and per-station waveform diagnostics for one named measurement. Load once to
+compare thresholds, references or rate flags against the same observations.
+
+```python
+from pathlib import Path
+from ryan_library.functions.tuflow.flood_wave import (
+    load_po_wave_measurement,
+    review_loaded_po_wave,
+)
+
+observations = load_po_wave_measurement(
+    Path("results/Run_01p_00060m_TP01_PO.csv"),
+    "Flow",
+    locations=["Gauge A", "Gauge B"],
+    start_h=2,
+    end_h=8,
+)
+for threshold in (10, 20):
+    report = review_loaded_po_wave(
+        observations,
+        threshold=threshold,
+        max_gap_h=0.1,
+        rate_limit=15,
+        reference="Gauge A",
+    )
+```
+
+Measurement spelling is case-insensitive after trimming. Requested station names
+match exactly after trimming, retain header order and must all exist. PO waveform
+loads validate all original row widths, the whole clock and the headers of the
+requested measurement, including ambiguous station names outside the selection.
+The inclusive hour window keeps observed samples and requires at least one sample.
+Review intervals that intersect the selected endpoints can be censored. The window
+has no added boundary samples. The CSV path projects the requested columns during
+parsing and slices the values before numeric conversion. It still reads the whole
+CSV. A cache hit validates and loads the complete measurement before slicing.
+
+### Compare cache policies and preview cleanup
+
+Both APIs start with caching disabled. For compatibility, passing `cache_dir`
+to a waveform call opts into `auto` unless `cache_mode` is supplied. Wave cache
+files and `tuflow-v1` native snapshots can share one trusted cache root.
+
+| Policy | PO waveform measurements | Native result collections |
+| --- | --- | --- |
+| Identity | SHA-256 of the complete CSV, normalized measurement and cache version | Path, size, nanosecond mtime, GeoPackage WAL metadata, working directory, registry and processing semantics |
+| `off` | Read projected CSV data | Parse complete native processors |
+| `auto` | Use verified entries, populate misses, and parse CSV when an existing entry is unusable | Use verified snapshots, populate misses, and raise on invalid snapshots |
+| `refresh` | Parse the CSV and retain an existing verified file for the same immutable identity | Reprocess originals and publish a new generation |
+| `readonly` | Require a verified hit for the current CSV content | Require verified snapshots for all current source identities |
+
+Wave entries retain the full source time axis and station series for one
+measurement. The native cache holds complete processor tables and input-health
+evidence. Their stored data remains separate. A same-size rewrite with preserved
+mtime changes the wave key. Use native `refresh` after that kind of rewrite.
+Wave analysis always runs against the current settings, including on hits.
+
+Call `inspect_tuflow_cache` to preview paths, sizes and source identities. When
+ready to clean up, close active readers and writers and pass only the selected
+preview entries to `remove_tuflow_cache_entries`. Use the original working
+directory to locate native entries, whose keys include that directory.
+The preview checks ownership metadata and layout. A normal cache read verifies
+payload integrity. Cleanup excludes linked paths, unrecognized files or layouts,
+and entries changed since preview. If damaged metadata makes ownership unknown,
+the entry is excluded.
+
+```python
+from pathlib import Path
+from ryan_library.tuflow_cache import inspect_tuflow_cache, remove_tuflow_cache_entries
+
+cache = Path("analysis-cache")
+preview = inspect_tuflow_cache(cache)
+for entry in preview:
+    print(entry.kind, entry.size_bytes, entry.path)
+
+# After reviewing the paths, pass only the entries you intend to remove.
+```
+
+[Cache regression tests](../../../tests/processors/tuflow/test_cache_reuse.py)
+cover the shared root, content and metadata invalidation, read-only failures,
+projection and cleanup. The [synthetic reuse benchmark](../../../repo-scripts/benchmarks/benchmark_tuflow_cache_reuse.py)
+compares result parity, wall time, sampled RSS and cache growth. Run it from
+the repository root with `python -m repo-scripts.benchmarks.benchmark_tuflow_cache_reuse`.

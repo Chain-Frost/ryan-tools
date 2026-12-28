@@ -6,7 +6,9 @@ with native 7-Zip `-xr!` arguments. Existing archives are skipped (never
 overwritten). Input folders are not deleted.
 Dotted source names retain their entire name: `model.v1` becomes
 `model.v1.7z`, rather than colliding with `model.v2.7z`.
-Archives are staged beside their destination and no output is overwritten.
+Archives are staged beside their destination. The staged member paths must
+match the selected source contents before publication. Keep source folders
+stable during compression.
 Split-volume publication is not a multi-file atomic transaction; an abrupt
 process/machine failure can leave a partial volume set to inspect.
 Use ``--max-part-size-gib 5`` for upload-sized volumes or ``--dry-run`` to
@@ -31,7 +33,7 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 # Wrapper identity and editable project settings (CLI options override these)
 # ---------------------------------------------------------------------------
-WRAPPER_VERSION = "2026-11-13.2"
+WRAPPER_VERSION = "2026-12-21.1"
 
 DEFAULT_INPUT_PATHS: list[Path] = [Path.cwd()]
 DEFAULT_WORKING_DIRECTORY: Path | None = None  # None = first input directory
@@ -64,33 +66,14 @@ from rich.table import Table
 
 from ryan_library.functions.archive_utils import (
     FolderCompressionJob,
-    archive_path_for_folder,
     compress_folder_7zip,
     find_7zip,
+    plan_folder_archives,
+    staged_archive_output_size,
 )
 from ryan_library.functions.loguru_helpers import setup_logger
 from ryan_library.functions.path_stuff import PathOrList, to_path_list
 from ryan_library.functions.wrapper_utils import change_working_directory, pause_console, print_wrapper_banner
-
-
-def _staged_output_size(archive: Path, started_at: float) -> int:
-    """Measure new staging output, including 7-Zip temporary volume files."""
-    total = 0
-    try:
-        for directory in archive.parent.iterdir():
-            if not directory.name.startswith(f".{archive.name}.staging-"):
-                continue
-            try:
-                if directory.stat().st_mtime < started_at:
-                    continue
-                for path in directory.iterdir():
-                    if path.is_file() and path.name.startswith(archive.name):
-                        total += path.stat().st_size
-            except OSError:
-                continue
-    except OSError:
-        pass
-    return total
 
 
 class ArchiveDashboard(Progress):
@@ -124,7 +107,7 @@ def _monitor_staging(archive: Path, progress: Progress, task: TaskID, stop: thre
     previous_size = 0
     while not stop.wait(5):
         now = time.monotonic()
-        size = _staged_output_size(archive, started_at)
+        size = staged_archive_output_size(archive, started_at=started_at)
         if size > previous_size:
             last_growth = now
         rate = max(0, size - previous_size) / max(now - previous_time, 0.001) / 1024**2
@@ -200,21 +183,11 @@ def main(
         logger.error("No valid input folders to compress.")
         return 1
 
-    # Follow links only here to detect equivalent output directories (UNC,
-    # mapped-drive aliases or junctions). Displayed paths remain user-supplied.
-    destinations: dict[tuple[str, str], Path] = {}
-    for folder in folders:
-        destination = archive_path_for_folder(folder)
-        identity = (str(destination.parent.resolve()).casefold(), destination.name.casefold())
-        if previous := destinations.get(identity):
-            logger.error(
-                "Multiple selected folders would publish to the same archive: {} and {} -> {}",
-                previous,
-                folder,
-                destination,
-            )
-            return 1
-        destinations[identity] = folder
+    try:
+        archive_plan = plan_folder_archives(folders)
+    except ValueError as exc:
+        logger.error("{}", exc)
+        return 1
 
     worker_count = min(requested_workers or multiprocessing.cpu_count(), len(folders))
     exclusions_folders = tuple(exclude_folders if exclude_folders is not None else DEFAULT_EXCLUDE_FOLDERS)
@@ -225,8 +198,8 @@ def main(
     if configured_dry_run:
         console.print(f"Dry run | folders: {len(folders)} | workers: {worker_count}", markup=False)
         console.print(f"Archive splitting: {split_description}", markup=False)
-        for folder in folders:
-            console.print(f"Would create: {archive_path_for_folder(folder)} from {folder}", markup=False)
+        for folder, archive in archive_plan.items():
+            console.print(f"Would create: {archive} from {folder}", markup=False)
         if exe is None or not exe.is_file():
             logger.warning("7-Zip is not currently available; it is required for a real run.")
         return 1 if invalid_count else 0
@@ -258,7 +231,7 @@ def main(
             console.print(f"Active log excluded from {job.folder}: {job.excluded_relative_paths[0]}", markup=False)
     if len(jobs) == 1:
         console.print(f"Processing: {jobs[0].folder}", markup=False)
-        console.print(f"Output: {archive_path_for_folder(jobs[0].folder)}", markup=False)
+        console.print(f"Output: {archive_plan[jobs[0].folder]}", markup=False)
 
     counts: dict[str, int] = {"SUCCESS": 0, "SKIPPED": 0, "ERROR": 0}
     with ArchiveDashboard(
@@ -278,7 +251,7 @@ def main(
         if len(jobs) == 1:
             monitor = threading.Thread(
                 target=_monitor_staging,
-                args=(archive_path_for_folder(jobs[0].folder), progress, task, stop_monitor),
+                args=(archive_plan[jobs[0].folder], progress, task, stop_monitor),
                 daemon=True,
             )
             monitor.start()

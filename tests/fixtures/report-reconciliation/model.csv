@@ -1,0 +1,5 @@
+item,kind,location,scenario,run_id,quantity,aep_pct,value,unit,reference
+Q1,peak,North,Existing,R4,Peak flow,1,25.0,m³/s,peaks.csv row 8
+Q2,peak,North,Proposed,R5,Peak flow,1,23.8,m³/s,peaks.csv row 9
+P1,parameter,North,Existing,R4,Initial loss,,10,mm,adoptions.csv row 2
+P2,parameter,North,Proposed,R5,Initial loss,,12,mm,adoptions.csv row 3

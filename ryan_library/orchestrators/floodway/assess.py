@@ -461,6 +461,9 @@ def assess_floodway_hydraulics(
     return FloodwayScenarioAssessment(
         hydraulics=hydraulics,
         zone_assessments=tuple(assessments),
+        slope_declarations=tuple(
+            (zone.zone, declaration) for zone in formation.zones if (declaration := zone.slope_declaration) is not None
+        ),
     )
 
 

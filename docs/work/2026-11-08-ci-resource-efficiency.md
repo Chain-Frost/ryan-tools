@@ -1,5 +1,57 @@
 # CI resource efficiency and Windows acceptance
 
+## RT7-G delivery status — 2026-12-22
+
+**In review** on `ci/rt7-installer-preflight` for [#451](https://github.com/Chain-Frost/ryan-tools/issues/451).
+Review Windows endpoints and installer preflight by 2026-12-29. [#453](https://github.com/Chain-Frost/ryan-tools/pull/453)
+merged the optional mesh split. Full installations still include PyVista. The preflight change retains
+the existing Windows test selection and moves detection of installer regressions ahead of hosted setup
+on relevant PRs. Other PRs avoid the extra offline pip exercise. Linux Python 3.12.16 ran all 75 preflight
+cases locally in 4.23 s, of which the offline pip case used 2.82 s.
+
+### Hosted timing sample
+
+The Windows jobs in [the baseline](https://github.com/Chain-Frost/ryan-tools/actions/runs/50640277841)
+and [the mesh change](https://github.com/Chain-Frost/ryan-tools/actions/runs/50649182071)
+both reported restored caches. Values below are elapsed seconds between timestamped step starts.
+The runtime step starts after GIS setup and ends when parser verification begins. The hosted interval
+ends at the report step, including the 3.11 TUFLOW pandas compatibility check where applicable.
+
+| Lane | Runtime before | Runtime after | Hosted before | Hosted after |
+| --- | ---: | ---: | ---: | ---: |
+| 3.11 general | 62.5 | 53.9 | 254.1 | 209.7 |
+| 3.11 TUFLOW | 55.0 | 63.6 | 238.8 | 287.9 |
+| 3.15 general | 64.8 | 58.4 | 235.7 | 200.4 |
+| 3.15 TUFLOW | 57.8 | 61.7 | 206.1 | 251.5 |
+
+Runtime installation summed to 240.1 and 237.6 runner-seconds respectively. Hosted tests used
+934.7 and 949.5 runner-seconds. The two historical runs had different revisions and runner conditions.
+No wall-time saving is established. Compare repeated clean and warm runs before narrowing profiles
+further. Review the existing slow-test reports first, particularly TUFLOW.
+
+## Previous delivery status — 2026-12-20
+
+**Status** — #450 merged at `5ad6d093`. The Windows comparison matched all 5,043 JUnit cases per endpoint.
+The [merged workflow](https://github.com/Chain-Frost/ryan-tools/actions/runs/50642529176) passed.
+
+**Next review** — 2026-12-23. Check the optional mesh rollout after [#452](https://github.com/Chain-Frost/ryan-tools/pull/452) merged.
+The [reader ownership review](https://github.com/Chain-Frost/ryan-tools/issues/449#issuecomment-7889237611)
+identified duplicate parser coverage. The consumer branch retains 53 of 127 function cases and the
+[reader guide](../../ryan_library/functions/RORB/README.md#reader-test-ownership) records the split.
+All 53 passed locally. All 74 removed case names were present in 163 passing PyRORB cases.
+The [paired Windows trial](https://github.com/Chain-Frost/ryan-tools/issues/451#issuecomment-7889733556)
+matched 4,912 hosted and profiling cases per profile on each endpoint. Omitting PyVista and its dependencies
+saved about 319 MB of recorded files per job. The former wheel required the mesh stack. The new
+[optional mesh build](https://github.com/Chain-Frost/PyTuflow/pull/81) preserves the parser payload.
+Both standard installers and developer requirements select mesh support. CI uses the base wheel with
+normal dependency resolution and checks that the rendering stack stays absent.
+
+#272/#274 merged in main and #251 delivered at `23fca34f`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862) passed. Retain #292's earlier inventory check, mandatory outcome gate, coverage and wheel checks. Further dependency experiments are deferred unless selected.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Needs review: early Windows helper checks on a child of #251 |
@@ -25,7 +77,7 @@ tests, adds CI-specific dependency profiles and the verified PyTuflow wheel, and
 was integrated into #272 at 08:33 UTC on 2026-11-08; #272 was merged to main at 08:51 UTC. Both PRs are closed.
 The selected follow-up starts from #251, which already contains current main and #292's script-inventory
 documentation preflight. No sync commit or duplicate backport is needed. It moves lightweight Windows helper tests
-ahead of expensive Hosted setup. The [dependency record](2026-11-08-ci-dependency-groups.md) records the minimal
+ahead of expensive Hosted setup. The [dependency record](https://github.com/Chain-Frost/ryan-tools/blob/83f5afd8f32512cbe2fb130d08d2038eda846b8c/docs/work/2026-11-08-ci-dependency-groups.md) records the minimal
 helper profile and the assessment that further runtime/Policy reductions are not yet justified.
 
 ## Early Windows checks: 2026-11-09 checkpoint
@@ -229,3 +281,21 @@ current-head CI, recorded in #278. Reuse the accepted projection-native evidence
 
 Several unrelated work-register rows already have overdue review dates. Their owners and histories are preserved;
 this CI task does not reopen or implement those work fronts.
+
+## Dependency profile and wheel acceptance boundary
+
+### Acceptance to preserve for any replacement
+
+- Verify wheel metadata, license notices, packaged resources, source provenance and SHA-256 before use.
+- Exercise missing/corrupt wheel, paths with spaces, execution outside the repository working directory,
+  same-version replacement, dependency resolution, dry runs, recovery and migration through focused installer tests.
+- Preserve and run the existing Windows capability/import and 161-TCF/174-context consumer acceptance on the actual
+  vendored artifact; confirm installed provenance and no new missing-dependency skips.
+- Keep the ryan-tools wheel free of an accidentally nested dependency wheel. No dependency declaration is removed.
+- Reuse accepted native/private engineering evidence for identical package bytes. Do not repeat the separate
+  Windows/QGIS/GDAL/UNC/SMB campaign or 40-run benchmark merely because the distribution path changed.
+- Measure preparation and full installation separately, then publish one checked batch. Several local commits may
+  share that push; do not rebuild or commit the same dependency wheel for every ryan-tools edit.
+
+
+The [completed dependency and wheel delivery record](https://github.com/Chain-Frost/ryan-tools/blob/83f5afd8f32512cbe2fb130d08d2038eda846b8c/docs/work/2026-11-08-ci-dependency-groups.md) retains exact source-bound wheel provenance and Windows evidence. #274/#272/#251 merged. #451 owns the remaining optional profile comparison; do not narrow the ordinary installer or runtime/MCP and typing coverage without parity and measured savings.

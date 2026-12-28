@@ -1,5 +1,17 @@
 # Spatial IFD rainfall grids
 
+## Current delivery status — 2026-12-20
+
+**Status:** Complete — bounded software and native-grid qualification.
+
+**Next review:** — (bounded work complete; separate follow-ups remain in their owning records).
+
+[#351](https://github.com/Chain-Frost/ryan-tools/pull/351) merged at `575409ad`; [main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/46862622009) passed. The owner-accepted native-grid/catchment checks remain the boundary. #369 is open for provider semantics and access; production data admission is Datapack-owned. No new dataset acquisition is claimed.
+
+The record below preserves the original implementation, testing and review history. Earlier statements such as “draft”, “no main merge”, planned review dates and then-current tasks are historical and superseded by this reconciliation; no new native test or release is asserted.
+
+## Historical evidence (prior checkpoints)
+
 | Field | Value |
 | --- | --- |
 | Status | Owner-accepted bounded delivery; native-grid and catchment qualification complete; final integration checks pending; provider follow-up #369 is non-blocking |

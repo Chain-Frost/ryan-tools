@@ -26,6 +26,7 @@ from ryan_library.mcp.models import (
 )
 
 from ..functions.file_verification import is_junction
+from ..functions.wrapper_utils import wrapper_revision
 
 DEFAULT_PROFILE: CapabilityProfile = CapabilityProfile.CREATE
 PROFILE_ENVIRONMENT_VARIABLE = "RYAN_MCP_PROFILE"
@@ -281,7 +282,15 @@ class WorkflowRegistry:
                 script_path: Path | None = self._script_path(workflow)
                 if script_path is None or self._script_has_linked_component(script_path):
                     return None
-                return [sys.executable, str(script_path)] if script_path.is_file() else None
+                if not script_path.is_file():
+                    return None
+                # Older checkouts may ignore flags and launch immediately, even for --help.
+                if "minimum_wrapper_version" in workflow.metadata:
+                    required = wrapper_revision(str(workflow.metadata["minimum_wrapper_version"]))
+                    current = wrapper_revision(self._read_wrapper_version(script_path) or "")
+                    if current is None or required is None or current < required:
+                        return None
+                return [sys.executable, str(script_path)]
             case ExecutionKind.CONSOLE_SCRIPT:
                 executable: str | None = shutil.which(workflow.execution.value)
                 return [executable] if executable is not None else None
@@ -440,6 +449,13 @@ class WorkflowRegistry:
             if workflow.execution.kind is ExecutionKind.SCRIPT:
                 if script_path is not None and self._script_has_linked_component(script_path):
                     details["error"] = "Refusing linked or junction-traversing CLI script path: " + str(script_path)
+                elif (
+                    script_path is not None and script_path.is_file() and "minimum_wrapper_version" in workflow.metadata
+                ):
+                    details["error"] = (
+                        f"This workflow needs wrapper {workflow.metadata['minimum_wrapper_version']} or newer. "
+                        "Check the selected checkout or installed wheel before invoking it."
+                    )
                 else:
                     details["error"] = (
                         "CLI script is unavailable. Reinstall the current wheel, or set "

@@ -113,6 +113,7 @@ def test_inspect_tuflow_result_uses_processor_factory_and_bounds_sample() -> Non
     assert result["sample_truncated"] is True
     assert len(result["sample"]) == 3
     assert "Time" in result["columns"]
+    assert result["unit_metadata"]["expected_column_units"] == {"Time": "h", "Q": "m³/s"}
 
 
 def test_inspect_tuflow_result_filters_location_and_processed_time() -> None:
@@ -230,6 +231,7 @@ def test_tuflow_processor_guidance_resource_is_valid_json() -> None:
         "maximum_time",
     ]
     assert "BaseProcessor.from_file" in guidance["python_api"]["single_file_pattern"]
+    assert "source_column_units" in guidance["unit_semantics"]
     assert "get_processors_by_data_type" in guidance["python_api"]["collection_methods"]
 
 
@@ -367,3 +369,19 @@ def test_overview_rejects_profile_escalation() -> None:
         assert "exceeds configured profile" in error["error"]
         narrowed = server_module.list_workflows(overview=True, profile="core", include_unavailable=True)
         assert narrowed["workflow_count"] == 0
+
+
+def test_processor_metadata_distinguishes_expected_and_declared_units(tmp_path: Path) -> None:
+    q = tmp_path / "Run_01.0p_0060m_TP01_1d_Q.csv"
+    q.write_text("Index,Time (h),Q C1 [run]\n1,0,1\n2,1,2\n", encoding="utf-8")
+    po = tmp_path / "Run_01.0p_0060m_TP01_PO.csv"
+    po.write_text("Dummy,Time,H,Q\nDummy,Time,Loc,Loc\nDummy,0,10,2\nDummy,1,11,3\n", encoding="utf-8")
+    q_metadata = inspect_tuflow_result(str(q), sample_rows=0)["unit_metadata"]
+    assert q_metadata["expected_column_units"] == {"Time": "h", "Q": "m³/s"}
+    assert q_metadata["source_column_units"] == {"Time": "h"}
+    po_metadata = inspect_tuflow_result(str(po), sample_rows=0)["unit_metadata"]
+    assert po_metadata["expected_column_units"] == {"Time": "h"}
+    assert po_metadata["source_column_units"] == {}
+    assert po_metadata["expected_measurement_units"]["H"] == "m"
+    assert po_metadata["expected_measurement_units"]["Q"] == "m³/s"
+    assert po_metadata["measurement_unit_columns"] == ["Value", "AbsValue"]

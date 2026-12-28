@@ -27,6 +27,7 @@ class AuditMain(Protocol):
         working_directory: Path | None = None,
         mode: QgisAuditMode = "existence",
         project_path: Path | None = None,
+        required_attachments: Sequence[str] = (),
         drive_mappings: Sequence[Sequence[str]] | None = None,
     ) -> int: ...
 
@@ -415,3 +416,27 @@ def test_audit_cli_rejects_repair_arguments() -> None:
         with pytest.raises(SystemExit) as invalid:
             parse_args([argument])
         assert invalid.value.code == 2
+
+
+@pytest.mark.parametrize("suffix", [".qgs", ".qgz"])
+def test_scheduled_attachments(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, suffix: str) -> None:
+    monkeypatch.chdir(tmp_path)
+    main, _, _ = _functions()
+    project = tmp_path / f"map.v2{suffix}"
+    archive = project if suffix == ".qgz" else tmp_path / "map.v2_attachments.zip"
+    (_write_qgz if suffix == ".qgz" else _write_qgs)(project)
+    required = ["images/logo.svg", "key.png"]
+    assert main(project_path=project) == 0
+    assert main(required_attachments=required) == 1
+    assert main(project_path=project, required_attachments=required) == 1
+    with ZipFile(archive, "a") as output:
+        for name in required:
+            output.writestr(name, b"image")
+    original = archive.read_bytes()
+    assert main(project_path=project, required_attachments=required) == 0
+    assert archive.read_bytes() == original
+    for invalid in ["logo.svg", "KEY.png", "../key.png", project.name]:
+        assert main(project_path=project, required_attachments=[invalid]) == 1
+    with ZipFile(archive, "a") as output, pytest.warns(UserWarning, match="Duplicate"):
+        output.writestr("key.png", b"other")
+    assert main(project_path=project, required_attachments=required) == 1

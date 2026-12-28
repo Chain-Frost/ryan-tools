@@ -22,7 +22,7 @@ from loguru import logger
 from rich.console import Console, RenderableType
 
 from ryan_library.functions import live_dashboard
-from ryan_library.functions.live_dashboard import WorkflowAlert, WorkflowTask
+from ryan_library.functions.live_dashboard import WorkflowTask
 from ryan_library.functions.tuflow.command_plan import (
     CommandPlanError,
     PlannedRun,
@@ -32,8 +32,12 @@ from ryan_library.functions.tuflow.command_plan import (
 from ryan_library.functions.tuflow.execution_history import identify_runs
 from ryan_library.functions.tuflow.gpu_occupancy import GpuOccupancySnapshot
 from ryan_library.functions.tuflow.run_progress import LogProgressSnapshot
+from ryan_library.orchestrators.tuflow import simulation_export
 from ryan_library.orchestrators.tuflow import simulation_runner as runner
 from ryan_library.orchestrators.tuflow.run_progress import ProgressUpdate
+from ryan_library.orchestrators.tuflow.simulation_export import logical_signature as _logical_signature
+from ryan_library.orchestrators.tuflow.simulation_gpu import gpu_dashboard_alert as _gpu_alert
+from ryan_library.orchestrators.tuflow.simulation_plan import launch_command as _command
 
 
 @pytest.fixture(autouse=True)
@@ -114,37 +118,6 @@ def _inline_gpu_inspection(exclude_pids: Collection[int], *, timeout_seconds: fl
 
 def _unexpected_gpu_scan(*_args: object) -> None:
     pytest.fail("GPU scanned during export")
-
-
-def _logical_signature(run: PlannedRun, config: runner.RunnerSettings) -> tuple[object, ...]:
-    """Exercise the internal roundtrip contract with explicit, typed test access."""
-    signature = cast(
-        Callable[[PlannedRun, runner.RunnerSettings], tuple[object, ...]],
-        getattr(runner, "_logical_signature"),  # noqa: B009 - explicitly exercise the internal test contract
-    )
-    return signature(run, config)
-
-
-def _command(run: PlannedRun, config: runner.RunnerSettings, gpu: tuple[str, ...]) -> list[str]:
-    build = cast(
-        Callable[[PlannedRun, runner.RunnerSettings, tuple[str, ...]], list[str]],
-        getattr(runner, "_command"),  # noqa: B009 - explicitly exercise the internal test contract
-    )
-    return build(run, config, gpu)
-
-
-def _gpu_alert(
-    availability: runner.GpuAvailability,
-    groups: tuple[tuple[str, ...], ...],
-    *,
-    interval_seconds: float,
-    device_names: dict[int, str] | None = None,
-) -> WorkflowAlert | None:
-    factory = cast(
-        Callable[..., WorkflowAlert | None],
-        getattr(runner, "_gpu_dashboard_alert"),  # noqa: B009 - test the scheduler/display adapter
-    )
-    return factory(availability, groups, interval_seconds=interval_seconds, device_names=device_names)
 
 
 def _capture_dashboards(
@@ -1247,7 +1220,13 @@ def test_explicitly_disabled_gpu_wait_preserves_warning_only_launch(
 
 @pytest.mark.parametrize(
     ("gpu_devices", "expected_capacity"),
-    [((), 1), ((("-pu0",),), 1), ((("-pu0",), ("-pu1",)), 2), ((("-pu0", "-pu1"),), 1)],
+    [
+        ((), 1),
+        ((("-pu0",),), 1),
+        ((("-pu0",), ("-pu1",)), 2),
+        ((("-pu0", "-pu1"),), 1),
+        ((("-pu0", "-pu1"), ("-pu2", "-pu3")), 2),
+    ],
 )
 def test_concurrency_is_one_process_per_gpu_group_or_one_automatic_slot(
     tmp_path: Path,
@@ -1261,11 +1240,13 @@ def test_concurrency_is_one_process_per_gpu_group_or_one_automatic_slot(
     monkeypatch.setattr(runner, "_apply_priority", _no_op)
     monkeypatch.setattr(runner.time, "sleep", _no_op)
     processes: list[FakeProcess] = []
+    assignments: dict[int, tuple[str, ...]] = {}
     peak_active = 0
 
-    def popen(**_options: object) -> FakeProcess:
+    def popen(*, args: list[str], **_options: object) -> FakeProcess:
         nonlocal peak_active
         process = FakeProcess(len(processes) + 1, polls_before_exit=10)
+        assignments[process.pid] = tuple(arg for arg in args if arg.startswith("-pu"))
         processes.append(process)
         peak_active = max(peak_active, sum(child.returncode is None for child in processes))
         return process
@@ -1274,6 +1255,10 @@ def test_concurrency_is_one_process_per_gpu_group_or_one_automatic_slot(
     assert outcome.successful
     assert len(processes) == 4
     assert peak_active == expected_capacity
+    assert set(assignments.values()) == set(gpu_devices or ((),))
+    for item in outcome.outcomes:
+        assert item.pid is not None
+        assert item.gpu_flags == assignments[item.pid]
 
 
 def test_launch_failure_and_priority_failure_cannot_lose_scheduler_slot(
@@ -1615,7 +1600,7 @@ def test_failed_export_preserves_previous_output_and_cleans_temporary_files(
     elif failure == "replace":
         monkeypatch.setattr(Path, "replace", fail)
     else:
-        monkeypatch.setattr(runner, "parse_command_plan", fail)
+        monkeypatch.setattr(simulation_export, "parse_command_plan", fail)
     with pytest.raises(OSError, match="Synthetic export failure"):
         runner.export_batch_commands(plan, config, target)
     assert target.read_bytes() == previous
@@ -1681,7 +1666,7 @@ def test_shared_dashboard_shows_middle_active_run_and_original_resume_index(
     gpu_devices: tuple[tuple[str, ...], ...],
     gpu_text: str,
 ) -> None:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     monkeypatch.setattr(runner, "local_cuda_device_names", lambda: {0: "RTX 3090", 1: "RTX 3080"})
 
@@ -1727,12 +1712,14 @@ def test_shared_dashboard_shows_middle_active_run_and_original_resume_index(
         group_by: str,
         group_label_key: str,
         newest_first: bool,
+        group_shared_metadata: Mapping[str, Mapping[str, str]],
     ) -> live_dashboard.LiveWorkflowDashboard:
         assert transient is False
         assert max_rows == config.live_max_rows == 10
         assert group_by == "tcf_key"
         assert group_label_key == "tcf_label"
         assert newest_first is True
+        assert list(group_shared_metadata.values()) == [{"e2": "00030m", "s1": "BigModel"}]
         assert [column.header for column in columns] == [
             "Run",
             "e1",
@@ -1759,6 +1746,7 @@ def test_shared_dashboard_shows_middle_active_run_and_original_resume_index(
             group_by=group_by,
             group_label_key=group_label_key,
             newest_first=newest_first,
+            group_shared_metadata=group_shared_metadata,
         )
         result.console = Console(file=StringIO(), record=True, width=160, height=25, color_system=None)
         displays.append(result)
@@ -1792,9 +1780,9 @@ def test_shared_dashboard_shows_middle_active_run_and_original_resume_index(
     assert "250" in rendered[0]
     assert "RUNNING" in rendered[0]
     assert "e1" in rendered[0]
-    assert "e2" in rendered[0]
-    assert "s1" in rendered[0]
-    assert "250 00030m BigModel" in " ".join(rendered[0].split())
+    assert "Common: e2=00030m | s1=BigModel" in rendered[0]
+    assert rendered[0].count("00030m") == 1
+    assert rendered[0].count("BigModel") == 1
     assert plan.runs[0].tcf.name in rendered[0]
     assert gpu_text in rendered[0]
     assert "RTX" not in rendered[0]
@@ -1812,7 +1800,10 @@ def test_shared_dashboard_shows_middle_active_run_and_original_resume_index(
     render = cast(Callable[[], RenderableType], getattr(dashboard, "_render"))  # noqa: B009
     dashboard.console.print(render())
     completed = dashboard.console.export_text()
-    assert "400 00030m TP10 BigModel" in " ".join(completed.split())
+    assert "Common: e2=00030m | s1=BigModel" in completed
+    assert "400 TP10" in " ".join(completed.split())
+    assert completed.count("00030m") == 1
+    assert completed.count("BigModel") == 1
     assert "Skipped" not in completed
     assert "OK" in completed
     assert gpu_text in completed
@@ -2290,6 +2281,58 @@ def test_multiple_tcf_panels_preserve_launch_order_and_one_global_row_cap(
     assert [task.index for task in visible()] == [3, 2]
 
 
+def test_shared_flags_use_full_proposed_selection_per_tcf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "runs.txt"
+    first = tmp_path / "first" / "model.tcf"
+    second = tmp_path / "second.tcf"
+    third = tmp_path / "single.tcf"
+    same_name = tmp_path / "other" / first.name
+    source.write_text(
+        f'TUFLOW.exe -e1 Skipped "{same_name}"\n'
+        f'TUFLOW.exe -e1 A -e2 FixedA -s2 Other "{first}"\n'
+        f'TUFLOW.exe -e1 B -e2 FixedA -s1 EXG -s2 Base "{first}"\n'
+        f'TUFLOW.exe -e1 C -e2 FixedA -s1 EXG -s2 Base "{first}"\n'
+        f'TUFLOW.exe -e1 D -e2 FixedB -s1 FUT "{second}"\n'
+        f'TUFLOW.exe -e1 E -e2 FixedB -s1 FUT "{second}"\n'
+        f'TUFLOW.exe -e1 F -e2 Single "{third}"\n',
+        encoding="utf-8",
+    )
+    config = settings(
+        tmp_path,
+        mode="textfiles",
+        tcf=None,
+        input_files=(source,),
+        use_live_dashboard=True,
+    )
+    full = runner.prepare_plan(config)
+    pending = replace(full, runs=full.runs[2:])
+    displays = _capture_dashboards(monkeypatch)
+    arguments: list[list[str]] = []
+
+    def popen(**options: object) -> FakeProcess:
+        arguments.append(cast(list[str], options["args"]))
+        return FakeProcess(500 + len(arguments))
+
+    assert runner.launch_plan(pending, config, popen=popen, proposed_plan=full).successful
+    rendered = _render_dashboard(displays[0])
+    assert str(first.relative_to(tmp_path)) in rendered
+    assert "Common: e2=FixedA" in rendered
+    assert "Common: e2=FixedB | s1=FUT" in rendered
+    # The skipped run lacked s1 and differed in s2. Neither is constant for
+    # the first TCF, even though both now repeat in the pending rows.
+    assert "s1=EXG" not in rendered
+    assert "s2=Base" not in rendered
+    assert rendered.count("EXG") == 2
+    assert rendered.count("Base") == 2
+    assert rendered.count("FixedA") == 1
+    assert rendered.count("FixedB") == 1
+    assert rendered.count("FUT") == 1
+    assert "e2=Single" not in rendered
+    assert "Single" in rendered
+    assert arguments[0][arguments[0].index("-e2") + 1] == "FixedA"
+    assert arguments[0][arguments[0].index("-s1") + 1] == "EXG"
+
+
 @pytest.mark.parametrize("width", [100, 120])
 def test_narrow_grouped_runner_keeps_selected_active_rows_in_terminal_height(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, width: int
@@ -2355,6 +2398,8 @@ def test_narrow_grouped_runner_keeps_selected_active_rows_in_terminal_height(
         # Selection/detail fields may shorten, but row identity and status must
         # remain readable and both panels must fit inside the live region.
         assert frame.count("RUNNING") == 4
+        assert frame.count("Common: e2=00720m") == 2
+        assert frame.count("s4=08M") == 2
         for gpu in ("-pu0", "-pu1", "-pu2", "-pu3"):
             assert frame.count(gpu) == 1
         run_rows = [line for line in frame.splitlines() if "RUNNING" in line]

@@ -1,0 +1,146 @@
+{
+  "as_of": "2026-12-03",
+  "capture_id": "pinned-nsw-bom2016-extent",
+  "catchment_area_m2": 7167168.173388973,
+  "context": {
+    "climate_adjusted": false,
+    "climate_basis": "1961-1990",
+    "data_version": "2016",
+    "location": {
+      "crs": "EPSG:4283",
+      "geometry_sha256": "8c377b295735cdce5c5955b3f5df459d35d9f80a19da876d6fe5ceb726e65907",
+      "latitude": -29.5805554645,
+      "longitude": 152.62250014900002,
+      "role": "catchment"
+    },
+    "product": "BoM2016",
+    "provider_version": "BoM Design Rainfall System (2016 methodology)",
+    "source_key": "BoM2016/ASCII/point-depth",
+    "source_unit": "mm",
+    "spatial_basis": "catchment_mean_point_depth"
+  },
+  "contributing_cells": 5,
+  "covered_area_m2": 7167168.172925681,
+  "geometry_layer": "ahgf-26775986-gda94",
+  "geometry_provenance": "Original service-returned GDA94 Geofabric V3.3 HydroID 26775986, OBJECTID 1981208, 2026-12-01; \u00a9 Commonwealth of Australia (BoM) 2022, CC BY 4.0; https://www.arcgis.com/home/item.html?id=cffa074a84f042dfa910fa9049a786e0",
+  "max_age_days": 30,
+  "projection_sha256": "2a908cb3e9616f9597a64dfb1b9726ed597b3c33eee8e1e7b633a8088c3d3202",
+  "records": [
+    {
+      "catchment_mean_point_depth_mm": 74.30557339797467,
+      "event": {
+        "duration_min": 60,
+        "frequency": 1,
+        "frequency_kind": "AEP_percent"
+      },
+      "intensity_mm_per_hour": 74.30557339797467,
+      "native_filename": "catchment_depth_60min_01000aep.txt.asc",
+      "receipt": {
+        "adapter": "ryan-tools@575409ad2a3f0be69ebdd052b54b8fd4aeec2480",
+        "assumptions": [
+          "Original BoM archive members in authorised test data b7fca698; GDA94 projection verified.",
+          "No ARF, climate or winter adjustment; anchor is not a point sample."
+        ],
+        "data_version": "2016",
+        "dataset": "IFD",
+        "licence": "\u00a9 Commonwealth of Australia 2016, Bureau of Meteorology; CC BY 4.0",
+        "location": {
+          "crs": "EPSG:4283",
+          "geometry_sha256": "8c377b295735cdce5c5955b3f5df459d35d9f80a19da876d6fe5ceb726e65907",
+          "latitude": -29.5805554645,
+          "longitude": 152.62250014900002,
+          "role": "catchment"
+        },
+        "location_verified": true,
+        "provider_version": "BoM Design Rainfall System (2016 methodology)",
+        "raw_sha256": "1591a5b1a47098312f1cff51d46e8a6facc086e93a5b1d0242f3368415845870",
+        "received_on": "2026-12-01",
+        "retrieved_on": null,
+        "source_key": "BoM2016/ASCII/point-depth",
+        "source_url": "https://www.bom.gov.au/water/designRainfalls/revised-ifd/",
+        "units": "mm"
+      }
+    },
+    {
+      "catchment_mean_point_depth_mm": 94.30809833259563,
+      "event": {
+        "duration_min": 120,
+        "frequency": 1,
+        "frequency_kind": "AEP_percent"
+      },
+      "intensity_mm_per_hour": 47.15404916629782,
+      "native_filename": "catchment_depth_120min_01000aep.txt.asc",
+      "receipt": {
+        "adapter": "ryan-tools@575409ad2a3f0be69ebdd052b54b8fd4aeec2480",
+        "assumptions": [
+          "Original BoM archive members in authorised test data b7fca698; GDA94 projection verified.",
+          "No ARF, climate or winter adjustment; anchor is not a point sample."
+        ],
+        "data_version": "2016",
+        "dataset": "IFD",
+        "licence": "\u00a9 Commonwealth of Australia 2016, Bureau of Meteorology; CC BY 4.0",
+        "location": {
+          "crs": "EPSG:4283",
+          "geometry_sha256": "8c377b295735cdce5c5955b3f5df459d35d9f80a19da876d6fe5ceb726e65907",
+          "latitude": -29.5805554645,
+          "longitude": 152.62250014900002,
+          "role": "catchment"
+        },
+        "location_verified": true,
+        "provider_version": "BoM Design Rainfall System (2016 methodology)",
+        "raw_sha256": "7253d0d1bc7da7e13700fdfac177c078cb61be6e127a6c1c2f737d44e29b3d6d",
+        "received_on": "2026-12-01",
+        "retrieved_on": null,
+        "source_key": "BoM2016/ASCII/point-depth",
+        "source_url": "https://www.bom.gov.au/water/designRainfalls/revised-ifd/",
+        "units": "mm"
+      }
+    },
+    {
+      "catchment_mean_point_depth_mm": 48.88671091389761,
+      "event": {
+        "duration_min": 60,
+        "frequency": 10,
+        "frequency_kind": "AEP_percent"
+      },
+      "intensity_mm_per_hour": 48.88671091389761,
+      "native_filename": "catchment_depth_60min_10000aep.txt.asc",
+      "receipt": {
+        "adapter": "ryan-tools@575409ad2a3f0be69ebdd052b54b8fd4aeec2480",
+        "assumptions": [
+          "Original BoM archive members in authorised test data b7fca698; GDA94 projection verified.",
+          "No ARF, climate or winter adjustment; anchor is not a point sample."
+        ],
+        "data_version": "2016",
+        "dataset": "IFD",
+        "licence": "\u00a9 Commonwealth of Australia 2016, Bureau of Meteorology; CC BY 4.0",
+        "location": {
+          "crs": "EPSG:4283",
+          "geometry_sha256": "8c377b295735cdce5c5955b3f5df459d35d9f80a19da876d6fe5ceb726e65907",
+          "latitude": -29.5805554645,
+          "longitude": 152.62250014900002,
+          "role": "catchment"
+        },
+        "location_verified": true,
+        "provider_version": "BoM Design Rainfall System (2016 methodology)",
+        "raw_sha256": "d2996b5dd0b1e6932a4f34696c6fc69c412719748b612c6c623d693e61d0dd37",
+        "received_on": "2026-12-01",
+        "retrieved_on": null,
+        "source_key": "BoM2016/ASCII/point-depth",
+        "source_url": "https://www.bom.gov.au/water/designRainfalls/revised-ifd/",
+        "units": "mm"
+      }
+    }
+  ],
+  "reference_only": true,
+  "registration": {
+    "cols": 6,
+    "crs": "EPSG:4283",
+    "north_lat": "-29.4875",
+    "rows": 6,
+    "spacing_degrees": "0.025",
+    "west_lon": "152.5875"
+  },
+  "schema_version": 1,
+  "status": "reference_only"
+}

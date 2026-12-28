@@ -5,6 +5,7 @@ These tests verify the public API of the orchestrator module. The underlying
 the suite does not require real GDAL rasters.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -12,9 +13,18 @@ import pytest
 
 from ryan_library.orchestrators.gdal.gdal_flood_extent import (
     format_cutoff_value,
+    generate_flood_extents,
     main_processing,
     process_file,
 )
+
+
+def _touch_raster(*, output_raster: Path, **_kwargs: object) -> None:
+    output_raster.touch()
+
+
+def _touch_vector(*, output_vector: Path, **_kwargs: object) -> None:
+    output_vector.touch()
 
 
 class TestFormatCutoff:
@@ -47,8 +57,8 @@ class TestProcessFile:
         source: Path = tmp_path / "test_d_HR_Max.tif"
         source.write_bytes(b"\x00")
 
-        mock_calc.return_value = None
-        mock_poly.return_value = None
+        mock_calc.side_effect = _touch_raster
+        mock_poly.side_effect = _touch_vector
 
         outputs: list[Path] = process_file(source, cutoff_values=(0.0,), overwrite=True)
 
@@ -86,6 +96,8 @@ class TestMainProcessing:
         """Matched files should be processed."""
         raster: Path = tmp_path / "test_d_HR_Max.tif"
         raster.write_bytes(b"\x00")
+        mock_calc.side_effect = _touch_raster
+        mock_poly.side_effect = _touch_vector
 
         result: list[Path] = main_processing(
             paths_to_process=[tmp_path],
@@ -102,17 +114,12 @@ class TestMainProcessing:
 class TestIntegration:
     """Integration tests running against actual GDAL bindings and test files."""
 
-    def test_gdal_flood_extent_integration(self, tmp_path: Path) -> None:
+    def test_gdal_flood_extent_integration(self, tmp_path: Path, project_test_data: Callable[[str], Path]) -> None:
         """Run the full flood extent process on a real raster without mocks."""
         import shutil
 
-        # Use surface.flt and surface.hdr from the test data
-        test_data_dir = Path("tests/test_data/raster/conversion")
-        if not test_data_dir.exists():
-            pytest.skip("Raster test data not found.")
-
-        src_flt = test_data_dir / "surface.flt"
-        src_hdr = test_data_dir / "surface.hdr"
+        src_flt = project_test_data("raster/conversion/surface.flt")
+        src_hdr = project_test_data("raster/conversion/surface.hdr")
 
         # Copy to tmp_path to avoid modifying the test_data directory
         target_flt = tmp_path / "test_d_HR_Max.flt"
@@ -134,3 +141,101 @@ class TestIntegration:
         assert gpkg_path.exists()
         assert "FE_05m" in tif_path.name
         assert "FE_05m" in gpkg_path.name
+
+
+@pytest.mark.gdal
+def test_flood_extent_rerun_settings_and_missing_mask(tmp_path: Path) -> None:
+    """Changing the sieve removes one isolated wet cell from a four-cell mask."""
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_origin
+
+    source = tmp_path / "trial.tif"
+    depth = np.array([[0, 0.125, 0.25, 0], [0, 0.5, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0.5]], dtype="float32")
+    with rasterio.open(
+        source,
+        "w",
+        driver="GTiff",
+        width=4,
+        height=4,
+        count=2,
+        dtype="float32",
+        transform=from_origin(500000, 7000010, 10, 10),
+        crs="EPSG:7850",
+    ) as dataset:
+        dataset.write(depth, 1)
+        dataset.write(np.ones_like(depth), 2)
+
+    def run(*, sieve: int | None = None, overwrite: bool = False, band: int = 1) -> list[Path]:
+        return process_file(
+            source,
+            cutoff_values=(0.125,),
+            input_band=band,
+            sieve_pixels=sieve,
+            connectedness=4,
+            keep_intermediate_masks=True,
+            overwrite=overwrite,
+        )
+
+    raster, vector = run()
+    raw = raster.with_name(f"{raster.stem}_mask.tif")
+    with rasterio.open(raster) as dataset:
+        assert dataset.read(1).sum() == 4
+    with pytest.raises(FileExistsError, match="overwrite"):
+        run(sieve=2)
+    assert not raw.exists()
+    run(sieve=2, overwrite=True)
+    with rasterio.open(raster) as dataset:
+        assert dataset.read(1).sum() == 3
+    with rasterio.open(raw) as dataset:
+        assert dataset.read(1).sum() == 4
+    with patch("ryan_library.orchestrators.gdal.gdal_flood_extent.calculate_flood_extent") as calculate:
+        assert run(sieve=2) == [raster, vector]
+        calculate.assert_not_called()
+    raw.unlink()
+    run(sieve=2)
+    assert raw.exists()
+    with pytest.raises(FileExistsError, match="overwrite"):
+        run()
+    with pytest.raises(FileExistsError, match="overwrite"):
+        run(sieve=2, band=2)
+    run(band=2, overwrite=True)
+    with rasterio.open(raster) as dataset:
+        assert dataset.read(1).sum() == 16
+
+    # The old input timestamp is unchanged when an external validity mask appears.
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=False), rasterio.open(source, "r+") as dataset:
+        dataset.write_mask((depth > 0).astype("uint8") * 255)
+    assert source.with_suffix(".tif.msk").exists()
+    run(band=2)
+    with rasterio.open(raster) as dataset:
+        assert dataset.read(1).sum() == 4
+
+    with patch("ryan_library.orchestrators.gdal.gdal_flood_extent.polygonize_flood_extent", side_effect=RuntimeError):
+        with pytest.raises(RuntimeError):
+            run(overwrite=True)
+    with pytest.raises(FileExistsError, match="overwrite"):
+        run(band=2)
+
+
+def test_cutoff_collision_is_rejected_before_overwrite(tmp_path: Path) -> None:
+    source = tmp_path / "depth.tif"
+    source.touch()
+    with pytest.raises(ValueError, match="same flood extent filenames"):
+        process_file(source, cutoff_values=(1.2, 12.0), overwrite=True)
+    assert list(tmp_path.iterdir()) == [source]
+
+
+def test_unknown_outputs_are_protected(tmp_path: Path) -> None:
+    source = tmp_path / "depth.tif"
+    source.touch()
+    previous = tmp_path / "depth_FE_0m.tif"
+    previous.write_bytes(b"prior mask")
+    (tmp_path / "depth_FE_0m.gpkg").touch()
+    with pytest.raises(FileExistsError, match="overwrite"):
+        process_file(source)
+    assert previous.read_bytes() == b"prior mask"
+
+
+def test_copied_wrapper_entry_point_is_preserved() -> None:
+    assert main_processing is generate_flood_extents
