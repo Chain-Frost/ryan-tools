@@ -1,5 +1,5 @@
-name: Build migration wheels
-description: Build the five reviewed packages and check generated import forwarders.
+name: Verify released migration wheels
+description: Download the five approved PyPI wheels and check the generated import forwarders.
 inputs:
   profile:
     description: Optionally install the minimum dependencies for focused consumer tests.
@@ -7,44 +7,16 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/checkout@v6
-      with:
-        repository: Chain-Frost/ryan-core
-        ref: b312ad7c700c9f725eaa4a6c199bed9477ed48df
-        path: .migration/core
-        persist-credentials: false
-    - uses: actions/checkout@v6
-      with:
-        repository: Chain-Frost/ryan-spatial
-        ref: ab02a74664c654e30b21363dcd7b481384f8acad
-        path: .migration/spatial
-        persist-credentials: false
-    - uses: actions/checkout@v6
-      with:
-        repository: Chain-Frost/ryan-hydrology
-        ref: 3c75958db253adef347e903e2ff7d3cd975c77c0
-        path: .migration/hydrology
-        persist-credentials: false
-    - uses: actions/checkout@v6
-      with:
-        repository: Chain-Frost/ryan-crossings
-        ref: 26e48f91df72f56d82bf3ca84a6aa555826b8baa
-        path: .migration/crossings
-        persist-credentials: false
-    - uses: actions/checkout@v6
-      with:
-        repository: Chain-Frost/ryan-tuflow
-        ref: b5fd04a3e4916e3d904ad1db7b5f67c1900a547d
-        path: .migration/tuflow
-        persist-credentials: false
-    - name: Check compatibility map and build wheels
+    - name: Download approved distributions and check compatibility
       shell: bash
       run: |
         set -euo pipefail
-        python repo-scripts/migration/generate_compatibility.py --check --sources-root .migration
         mkdir -p "$RUNNER_TEMP/siblings"
-        python -m pip install "setuptools>=77.0.3" wheel
-        python -m pip wheel --no-build-isolation --no-deps --wheel-dir "$RUNNER_TEMP/siblings" .migration/{core,crossings,hydrology,spatial,tuflow}
+        python -m pip --isolated download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes --dest "$RUNNER_TEMP/siblings" -r repo-scripts/migration/released-wheels.txt
+        for owner in core spatial hydrology crossings tuflow; do
+          python -m zipfile -e "$RUNNER_TEMP"/siblings/ryan_"$owner"-*.whl "$RUNNER_TEMP/owners/$owner/src"
+        done
+        python repo-scripts/migration/generate_compatibility.py --check --sources-root "$RUNNER_TEMP/owners"
         python -m pip install --dry-run --ignore-installed --no-deps --no-index --find-links "$RUNNER_TEMP/siblings" -r repo-scripts/migration/smoke-siblings.txt
 
     - name: Install focused test dependencies

@@ -39,22 +39,18 @@ import, path utilities must share the exact Core object and its physical file
 under that same root. The source-checkout test uses the installed Core distribution
 for the owner path. An isolated CI target must stage Core alongside the consumer.
 
-## Installing the draft
+## Installing the consumer
 
-Use a clean environment with the native GIS dependencies and the approved PyTUFLOW wheel described
-in the [environment guide](../../docs/ENVIRONMENTS.md). Clone each public `Chain-Frost/ryan-<name>`
-at the exact commit listed in the [CI build action](../../.github/actions/migration-wheels/action.yml)
-under `.migration/<name>` in the consumer checkout. Run these commands from its root.
+Use a clean environment with the native GIS dependencies and approved PyTUFLOW wheel described
+in the [environment guide](../../docs/ENVIRONMENTS.md). Run these commands from the repository root.
 
 ```console
-python repo-scripts/migration/generate_compatibility.py --check --sources-root .migration
-python -m pip wheel --no-deps -w sibling-wheels .migration/core .migration/spatial .migration/hydrology .migration/crossings .migration/tuflow
-python -m pip install --no-index --no-deps --find-links sibling-wheels -r repo-scripts/migration/smoke-siblings.txt
 python -m pip install -e ".[mcp]"
 python -m pip check
 ```
 
-The CI action builds all five packages from immutable commits and supplies those wheels directly to pip.
-Keep the exact versions coordinated for initial qualification. Before merging, remove the temporary
-source checkout action, install the verified PyPI releases, and repeat the consumer tests and installed
-wheel checks. Review [outstanding PRs](ROUTING.md) for changes that belong in a sibling package.
+The [CI action](../../.github/actions/migration-wheels/action.yml) downloads the exact PyPI releases
+in [released-wheels.txt](released-wheels.txt), checks their SHA-256 digests and extracts the Python
+sources for the compatibility check. Keep those pins in sync with the consumer dependencies and
+[isolated smoke requirements](smoke-siblings.txt). Use the [routing register](ROUTING.md) for
+changes that belong in a specialist package.

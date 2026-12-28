@@ -1,10 +1,9 @@
 # AGENTS.md
 
-The migration draft keeps existing `ryan_library` imports and moves their implementations into
+Ryan Tools keeps existing `ryan_library` imports and moves their implementations into
 `ryan-core`, `ryan-spatial`, `ryan-hydrology`, `ryan-crossings` and `ryan-tuflow`.
 Use the [compatibility map and build instructions](repo-scripts/migration/API.md)
-before changing a forwarded module. Until the sibling releases are available, build all five wheels
-from the pinned source revisions before installing this branch.
+before changing a forwarded module. The standard installation resolves all five releases from PyPI.
 
 This file contains mandatory working instructions for automated agents contributing to `ryan-tools`. Before making an
 architectural change or deciding where code belongs, read [`docs/DEVELOPMENT_GUIDE.md`](docs/DEVELOPMENT_GUIDE.md).
