@@ -18,6 +18,38 @@ from ryan_library.orchestrators.tuflow import tuflow_timeseries_stability as sta
 
 
 @pytest.mark.parametrize("workflow", ["peak", "stability"])
+@pytest.mark.parametrize("enabled", [False, True])
+def test_qa_rejects_mixed_valid_and_missing_roots(tmp_path: Path, workflow: str, enabled: bool) -> None:
+    module = peak if workflow == "peak" else stability
+    (tmp_path / "candidate_PO.csv").touch()
+    missing = tmp_path / "missing-root"
+    with (
+        patch.object(module.cf, "ProcessPoolExecutor") as pool,
+        patch.object(module, "ExcelExporter") as exporter,
+        patch.object(LiveWorkflowDashboard, "finish", autospec=True) as finish,
+        pytest.raises(FileNotFoundError, match="missing-root"),
+    ):
+        module.main_processing(paths_to_process=[tmp_path, missing], use_live_dashboard=enabled)
+    pool.assert_not_called()
+    exporter.assert_not_called()
+    assert finish.call_args is not None
+    assert finish.call_args.kwargs["outcome"] == "FAILED"
+
+
+@pytest.mark.parametrize("result_types", [(), ("Q", "invalid")])
+def test_stability_rejects_invalid_result_selection(tmp_path: Path, result_types: tuple[str, ...]) -> None:
+    with (
+        patch.object(stability, "collect_timeseries_files") as collect,
+        patch.object(LiveWorkflowDashboard, "finish", autospec=True) as finish,
+        pytest.raises(ValueError, match="timeseries result type"),
+    ):
+        stability.main_processing(paths_to_process=[tmp_path], result_types=result_types)
+    collect.assert_not_called()
+    assert finish.call_args is not None
+    assert finish.call_args.kwargs["outcome"] == "FAILED"
+
+
+@pytest.mark.parametrize("workflow", ["peak", "stability"])
 def test_qa_dashboard_refreshes_during_slow_ordered_worker(tmp_path: Path, workflow: str) -> None:
     """The coordinator must refresh while the next pool result is blocked."""
     started = Event()
@@ -212,7 +244,10 @@ def test_qa_malformed_input_never_claims_full_success(tmp_path: Path, workflow: 
             patch.object(LiveWorkflowDashboard, "finish", autospec=True) as finish,
         ):
             pool.return_value.__enter__.return_value.map.return_value = diagnostic_rows
-            assert peak.main_processing(paths_to_process=[tmp_path], use_live_dashboard=False) is False
+            assert (
+                peak.main_processing(paths_to_process=[tmp_path], output_dir=tmp_path, use_live_dashboard=False)
+                is False
+            )
             exporter.return_value.save_to_excel.assert_called_once()
             assert finish.call_args is not None
             assert finish.call_args.kwargs["outcome"] == "FAILED"
@@ -313,7 +348,8 @@ def test_qa_failure_logs_full_path_and_diagnostic_reasons(tmp_path: Path, workfl
         patch.object(module.logger, "error") as error,
     ):
         pool.return_value.__enter__.return_value.map.return_value = [invalid_rows]
-        assert module.main_processing(paths_to_process=[tmp_path], use_live_dashboard=False) is False
+        result = module.main_processing(paths_to_process=[tmp_path], output_dir=tmp_path, use_live_dashboard=False)
+        assert result is False
         exporter.return_value.save_to_excel.assert_called_once()
 
     error.assert_any_call(
@@ -341,9 +377,11 @@ def test_qa_worker_attributes_exception_to_actual_csv_path(tmp_path: Path, workf
         with (
             patch.object(peak, "analyze_peak_csv", side_effect=error),
             patch.object(peak.logger, "exception") as exception_log,
-            pytest.raises(OSError, match="synthetic failure"),
+            pytest.raises(peak._PeakWorkerError, match="synthetic failure") as raised,
         ):
             peak._analyze_peak_worker(str(failing_path), MagicMock())
+        assert raised.value.path == str(failing_path)
+        assert raised.value.reason == "OSError: synthetic failure in second CSV"
         exception_log.assert_called_once_with("Failed to analyse CSV input {}", failing_path)
     else:
         with (

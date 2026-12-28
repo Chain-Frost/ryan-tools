@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -14,9 +15,7 @@ WRAPPER = PROJECT_ROOT / "ryan-scripts" / "floodway.py"
 
 def _environment() -> dict[str, str]:
     environment = os.environ.copy()
-    environment["PYTHONPATH"] = os.pathsep.join(
-        (str(PROJECT_ROOT), str(PROJECT_ROOT / "vendor" / "ryan_culverts" / "src"))
-    )
+    environment["PYTHONPATH"] = str(PROJECT_ROOT)
     return environment
 
 
@@ -155,3 +154,41 @@ def test_wrapper_rejects_invalid_console_log_level_without_traceback() -> None:
 
     assert completed.returncode == 2
     assert "Traceback" not in completed.stderr
+
+
+def test_copied_wrapper_completes_default_sweep_for_mixed_example(tmp_path: Path) -> None:
+    wrapper = shutil.copy2(WRAPPER, tmp_path)
+    project = tmp_path / "culvert_project.toml"
+    shutil.copy2(PROJECT_ROOT / "examples" / project.name, project)
+    formation = tmp_path / "formation.json"
+    formation.write_text(
+        json.dumps({"schema_version": 1, "name": "Example", "zones": [{"zone": "B"}]}),
+        encoding="utf-8",
+    )
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(wrapper),
+            "--project",
+            project.name,
+            "--formation",
+            formation.name,
+            "--scenario",
+            "20% AEP",
+            "--no-pause",
+        ],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+        env=_environment(),
+    )
+    assert completed.returncode == 0, completed.stderr
+    output = tmp_path / "floodway_results"
+    rows = json.loads((output / "floodway_scenarios.json").read_text(encoding="utf-8"))
+    assert len(rows) == 22
+    assert rows[0]["aep_percent"] == 20.0
+    assert rows[0]["total_discharge_m3s"] == 3.5
+    assert all(row["aep_percent"] is None for row in rows[1:])
+    assert all(row["roadway_discharge_m3s"] == 0.0 for row in rows)
+    assert (output / "floodway_envelope.json").is_file()

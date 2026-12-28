@@ -18,6 +18,11 @@ The workflow is split by repository responsibility:
 No HDS-5 or other culvert hydraulic equations are implemented in these workflow modules. Crossing definitions are
 converted to public `culvert_solver` objects and the public solver APIs perform the hydraulic calculations.
 
+The Python solve, design, uncertainty and floodway assessment APIs can run without importing GIS libraries,
+`run_hy8` or plotting. The existing `ryan_library.functions.culvert` exports load the corresponding adapters
+when requested. Plotting loads Matplotlib when drawing a figure. The standard Ryan Tools installation includes
+the plotting, GIS and HY-8 Python dependencies for those workflows.
+
 ## Supported first increment
 
 The initial workflow supports:
@@ -65,6 +70,16 @@ fields use the same units as circular and rectangular definitions. For example:
 This is a mathematical ellipse using public native geometry and explicit FHWA HDS-5
 Table A.2 Chart 29 Scale 1 inlet coefficients and Table C.2 entrance loss. It needs
 no HY-8 executable. HW/D uses rise; spans are never snapped to a catalogue or rotated.
+For circular barrels, `roughness_manning_n` can be omitted to request the independent `culvert_solver`
+material resolver. An explicit positive value always takes precedence, including for CSP. Optional `roughness_source`
+is a structured publication reference (`source_id`, `publication`, `edition`, `locator`, optional `url`,
+`applicability`, optional `notes`) for an explicit value. CSP may specify `csp_corrugation` (`68x13`, `75x25`,
+`125x25`); otherwise standard MRWA corrugation is inferred for supported diameters. Unavailable defaults fail closed
+unless `allow_documented_fallback` is explicitly true and the solver permits a documented fallback. The assumed
+roughness is resolved again for each candidate diameter. Rectangular and elliptical project definitions retain their
+explicit roughness input and also accept `roughness_source` for that value. The Manning-channel tailwater definition also accepts separate `roughness_source`,
+`slope_source`, `geometry_source`, and `channel_invert_source` reference objects.
+
 Project JSON round-trips and crossing audit records preserve dimensions and inlet;
 detailed result JSON retains coefficient sources and warnings. Summary CSV retains
 its existing scalar/warning contract; keep the project and detailed JSON beside it
@@ -174,15 +189,26 @@ Automatic candidate generation is deliberately bounded in the first increment. I
 and quantities and varies one single-group template crossing. Mixed-group candidate generation is not inferred because
 there is no unambiguous policy for which groups should be resized or duplicated.
 
-Every candidate is solved independently for every requested scenario. Rejected candidates retain scenario-specific
-failure reasons. Passing candidates are ranked first by total full-flow area and then by total barrel count. This is a
-simple hydraulic-size ranking, not a cost or constructability optimisation.
+Every candidate is solved independently for every requested scenario. Passing candidates precede rejected
+candidates. Within each group, candidates sort by increasing total full-flow area, then barrel count, then name.
+This ranks hydraulic size. Costs and constructability require separate review.
+
+In `design_results.json`, each assessment retains its `ranking_key` and the `criterion_checks` evaluated for
+each solved scenario. The **Candidate ranking** and **Criterion checks** sheets link to **Summary** by
+`result_id`. Feasibility priority is 0 for passing candidates and 1 for rejected candidates. Each check shows
+the measurement, comparison, threshold, units where applicable, outcome and any rejection reason. For example,
+a headwater ratio equal to its maximum passes. A minimum freeboard check without a roadway crest fails with
+a blank measurement. A solver failure appears in **Candidate failures** without invented measurements.
+
+Use JSON for full precision when a measurement and its limit look equal in Excel or in a rounded message.
+Reports preserve the recorded decision. Older saved runs without check or ranking details leave those rows empty.
 
 ## Imported events
 
 `load_event_csv` imports externally supplied event rows with a name, AEP, or both. Each row must contain exactly one
-of `discharge_m3s` or `target_headwater_elevation_m` and may override `tailwater_elevation_m`. The equivalent Python/list
-API is a `Sequence[EventDefinition]` passed directly to `materialize_event_scenarios`; no CSV round trip is required.
+of `discharge_m3s` or `target_headwater_elevation_m` and may override `tailwater_elevation_m`. Use unique column headers
+and supply one cell per column in every record, leaving optional cells empty when needed. The equivalent Python/list API
+is a `Sequence[EventDefinition]` passed directly to `materialize_event_scenarios`.
 
 `materialize_event_scenarios` passes supplied discharges through unchanged and resolves headwater targets with the
 public `culvert_solver.solve_crossing_discharge_for_headwater` API. Source, notes, AEP, target headwater, resolved
@@ -192,7 +218,37 @@ performs no hydrology.
 
 The maintained wrapper accepts the table through `--events-csv`. A `compare` run evaluates the same complete
 alternative/scenario matrix as `analyse` and writes deterministic comparison outputs. A later `report` command reads
-the saved `scenario_results.json` and regenerates Markdown without loading a project or rerunning hydraulics.
+the saved `scenario_results.json` and prints a Markdown summary without loading a project or rerunning hydraulics.
+With a scenario manifest it verifies the effective project and all three saved outputs before rendering
+and leaves the original Markdown unchanged. A missing or changed member requires restoring the original
+run or creating a fresh run. Standalone historical JSON without a manifest still generates Markdown.
+With `--audit-workbook`, this also writes `scenario_audit.xlsx` using the shared Excel exporter. It includes
+summary results, inputs, adopted parameters, warnings and applicability, the saved calculation trace, a deduplicated
+reference register with result/field links, run metadata and a data dictionary. The JSON remains the authoritative result.
+
+`solve`, `analyse` and `compare` write `scenario_manifest.json`; design, rating and uncertainty write
+`design_manifest.json`, `rating_manifest.json` and `uncertainty_manifest.json`, respectively. Each manifest
+contains the effective parsed project (including materialised events), its canonical JSON SHA-256,
+the execution selections, package/interpreter versions and streamed SHA-256 fingerprints of the completed outputs.
+The original project and optional event CSV are read once, recording their paths, SHA-256 and byte counts for the
+exact bytes parsed.
+The effective project digest is distinct from the original file digests. The audit workbook validates its source
+JSON against the scenario manifest when present and includes the original input receipts.
+The effective project and design export use the same criteria fields and units, including null limits.
+**Run Metadata** includes project source and notes when supplied. Its `run_manifest_status` is `verified`
+when the manifest checks pass. In that case **Effective inputs** shows the saved project and execution
+settings, including any alternative source and notes. Check the execution selections when the project lists
+more options than the run used. Standalone historical scenario JSON shows `legacy_standalone` and omits
+**Effective inputs**. A present but invalid manifest blocks the report.
+ Inputs includes crossing and event notes,
+discharge, target and override information. Adopted Parameters lists effective Manning roughness,
+selection basis and supplied references. Notes are optional and do not affect hydraulic calculations.
+These receipts identify the files used; they do not independently certify the engineering source of every input.
+The audit workbook uses shared literal-text and staged verification options: formula-like and Excel error-like strings
+remain text without an added apostrophe, numeric zero stays distinct from missing values, and changed or truncated
+cells prevent publication. Staged publication requires a destination filesystem supporting hard links; see the
+[shared export safety contract](../ryan_library/functions/excel_export.md). Existing audit workbooks
+are not overwritten; select a new output directory or explicitly move the old workbook before regenerating.
 
 ## Hydraulic boundary
 
@@ -281,4 +337,16 @@ warning/failure cells), `uncertainty_summary.csv` (one row per metric with denom
 IDs) and `uncertainty_results.md` (concise review summary). A completed study returns exit code 0 even when failed,
 unresolved, approximate or otherwise excluded outcomes are retained for engineering review; the wrapper emits a warning
 for those outcomes. Exit code 1 means a configuration, execution or export failure. Invalid CLI arguments retain
-`argparse` exit code 2. Existing files at these output names are overwritten, as with the other wrapper commands.
+`argparse` exit code 2. Existing files at these output names are never overwritten; use a fresh output directory.
+
+### Audit workbooks for sealed runs and publication recovery
+
+Run `python culvert.py report --report-workflow design --audit-workbook --no-pause` (or `rating` or `uncertainty`) against the output directory from a completed run. These commands do not rerun hydraulics. The effective project, execution selections, saved result summaries, failures, trace and references are retained; JSON remains authoritative. Rating records retain each solver group's adopted Manning roughness, selection basis, source and notices, alongside each point's status and tailwater evidence. The workbook does not infer missing per-point inlet or loss coefficients or convergence evidence; optional upstream retention is tracked by [Ryan Culverts #48](https://github.com/Chain-Frost/ryan-culverts/issues/48).
+
+For uncertainty runs, **Percentiles** lists the saved levels and values by crossing, scenario, alternative and
+metric, with each metric's unit. The status policy determines `eligible_count`. The metric's `count` includes
+only finite values among those evaluations. For example, two eligible evaluations with one missing velocity
+give a velocity count of one. **Metrics** retains the governing maximum sample ID and any empty populations.
+An empty population has no percentile rows.
+
+All calculation commands now stage their result family and validate its manifest before exclusive publication. Existing results or audit workbooks are not overwritten; use a fresh directory or move the old output set. Publication uses hard links on the destination filesystem and publishes the manifest last. A `.<workflow>_publication_pending` marker rejects interrupted or active reports. If interrupted, preserve the partial set for diagnosis and move it to a separate directory before retrying; do not simply delete the marker. This is not power-failure durability or atomic group rename. Legacy standalone scenario JSON can still be reported when no pending marker or manifest exists.

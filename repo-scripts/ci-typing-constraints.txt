@@ -4,3 +4,6 @@
 numpy==2.3.5
 # Keep the accepted stub revision; newer uploads require newer typeshed aliases.
 types-rasterio==1.5.2.20261029
+# Preserve the previously passing annotations. The 3.1.2.261202 stub release
+# introduces eight strict-check failures on unchanged first-party code (see PR #388).
+pandas-stubs==3.1.0.261029

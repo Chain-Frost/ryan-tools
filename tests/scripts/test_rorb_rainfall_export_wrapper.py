@@ -84,3 +84,71 @@ def test_boundary_help_does_not_run_legacy_batch(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert "--exact-step-hours" in result.stdout
     assert not (tmp_path / "rainfall").exists()
+
+
+def _presentation_source(tmp_path: Path, first_depth: str) -> Path:
+    """Place a complete printed section inside the copied script's editable rows 475-519."""
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    source = folder / "storm.out"
+    header = (
+        "RORBWin Output File\nProgram version 6.52\nVector file : synthetic.catg\n"
+        "Time increment (hours)= 0.125\nRainfall times: 2 5\n"
+    )
+    section = (
+        "Rainfall, mm, in time inc. following time shown\n"
+        "Time                    Sub-\n"
+        "            Catch       Area\n"
+        "Incs        ment        A       B\n\n"
+        f"2           2.125       {first_depth}    1.25\n"
+        "3           0.125       0.25    0.00\n"
+        "4           3.375       1.25    5.50\n"
+    )
+    source.write_text(
+        header + "\n" * 465 + section + "\n" * 41 + "Tot. 5.625 4.50 6.75\nRouting results:\n", encoding="utf-8"
+    )
+    return source
+
+
+def test_same_report_has_distinct_presentation_and_boundary_clocks(tmp_path: Path) -> None:
+    source = _presentation_source(tmp_path, "3.00")
+    original = source.read_bytes()
+    result = _run(tmp_path)
+    assert result.returncode == 0, result.stderr
+    presentation = tmp_path / "rainfall" / "storm_Rainfall.csv"
+    with presentation.open(newline="", encoding="utf-8") as stream:
+        records = list(csv.reader(stream))
+    assert records[1] == ["Rows Extracted:", "476-478"]
+    assert records[2] == ["Time Increment", "Time (hour)", "Catch ment", "Sub-area A", "Sub-area B"]
+    # Only the presentation subareas combine the first two depths. Catchment values stay in place.
+    assert [list(map(float, row)) for row in records[3:]] == [
+        [2, 0.25, 2.125, 0, 0],
+        [3, 0.375, 0.125, 3.25, 1.25],
+        [4, 0.5, 3.375, 1.25, 5.50],
+        [5, 0.625, 0, 0, 0],
+    ]
+    output = tmp_path / "boundary.csv"
+    result = _run(tmp_path, "--boundary", str(source), str(output), "--kind", "gross", "--column", "Subarea_A_mm")
+    assert result.returncode == 0, result.stderr
+    assert output.read_text(encoding="utf-8") == (
+        "Time_hours,Subarea_A_mm\n0.250,0\n0.375,3.00\n0.500,0.25\n0.625,1.25\n0.750,0\n"
+    )
+    assert source.read_bytes() == original
+
+
+def test_malformed_presentation_zero_never_reaches_boundary(tmp_path: Path) -> None:
+    source = _presentation_source(tmp_path, "****")
+    original = source.read_bytes()
+    result = _run(tmp_path)
+    assert result.returncode == 0, result.stderr
+    presentation = tmp_path / "rainfall" / "storm_Rainfall.csv"
+    with presentation.open(newline="", encoding="utf-8") as stream:
+        records = list(csv.reader(stream))
+    assert [float(row[3]) for row in records[3:]] == [0, 0.25, 1.25, 0]
+    assert [float(row[4]) for row in records[3:]] == [0, 1.25, 5.50, 0]
+    output = tmp_path / "boundary.csv"
+    result = _run(tmp_path, "--boundary", str(source), str(output), "--kind", "gross", "--column", "Subarea_A_mm")
+    assert result.returncode == 2
+    assert "structurally valid standard RORB report" in result.stderr
+    assert not output.exists()
+    assert source.read_bytes() == original

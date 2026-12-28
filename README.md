@@ -1,10 +1,28 @@
 # ryan-tools
 
+Install the full Windows workflow from the repository root with [install-ryan-tools.bat](install-ryan-tools.bat).
+It installs the published package, the approved PyTUFLOW build and GIS dependencies.
+See [Build and install](#build-and-install) for the difference between the Windows installer and plain pip.
+
+Ryan Tools supplies scripts, project workflows, MCP integration and the existing `ryan_library` imports.
+Installing `ryan-tools` brings in the five specialist packages. For a smaller Python installation,
+choose the relevant package and follow its instructions for optional dependencies.
+
+| Package | Main responsibilities |
+| --- | --- |
+| [ryan-core](https://github.com/Chain-Frost/ryan-core) | Shared units, validation, ensemble statistics and file utilities |
+| [ryan-hydrology](https://github.com/Chain-Frost/ryan-hydrology) | Rainfall, regional methods, storm generation and closure calculations |
+| [ryan-crossings](https://github.com/Chain-Frost/ryan-crossings) | Culvert and floodway assessment, solver adapters and uncertainty |
+| [ryan-spatial](https://github.com/Chain-Frost/ryan-spatial) | GDAL raster and vector operations, terrain and QGIS projects |
+| [ryan-tuflow](https://github.com/Chain-Frost/ryan-tuflow) | Model inputs, result processors, caches and TUFLOW-specific raster operations |
+
+Contributors can look up individual modules in the [compatibility map](repo-scripts/migration/compatibility-map.tsv).
+
 > **TUFLOW initialiser:** The [maintained initialiser](docs/work/tuflow-initialiser/README.md) is incorporated into `ryan-tools`, retaining `tuflow-initialiser init|build|catchments`. [#312](https://github.com/Chain-Frost/ryan-tools/issues/312) coordinates development and engineering acceptance; [#247](https://github.com/Chain-Frost/ryan-tools/issues/247) tracks the authorised archive/private closeout. The [separate July 2027 review](https://github.com/Chain-Frost/ryan-tools/issues/314) tracks conditional deletion readiness.
 
 `ryan-tools` is a collection of Python utilities for TUFLOW, RORB, 12D, GDAL, QGIS and general data-processing
-workflows. Reusable code lives in `ryan_library`; files under `ryan-scripts` are human-facing wrappers and standalone
-utilities.
+workflows. The `ryan_library` package exposes reusable APIs and consumer-owned integrations.
+Files under `ryan-scripts` are human-facing wrappers and standalone utilities.
 
 The distribution is named `ryan-tools`, while maintained imports use `ryan_library`. The wheel also installs
 `ryan-scripts` beside `ryan_library`, so MCP workflows do not require a Git checkout.
@@ -17,7 +35,7 @@ on 18 October 2026. Import maintained modules directly instead (breaking change)
 
 ## Project status
 
-Python 3.11–3.14 remains the supported development, installation and CI baseline. Python 3.14 remains the preferred development interpreter. Maintained library code, orchestrators and unversioned wrappers follow the current
+Python 3.11–3.15 is the supported runtime target. Python 3.14 remains the preferred development interpreter. Routine PR runtime CI uses 3.11; main and release validation use the 3.11/3.15 endpoints, and dependency changes have a focused Windows 3.15 check. Maintained library code, orchestrators and unversioned wrappers follow the current
 repository standards; older standalone, versioned and compatibility files remain where they still support migration or
 narrow workflows.
 
@@ -35,11 +53,11 @@ Start with:
 
 ```text
 ryan-tools/
-|-- ryan_library/              # Maintained Python package
-|   |-- classes/               # Configuration, metadata and filename parsing
-|   |-- functions/             # Reusable algorithms and focused I/O helpers
+|-- ryan_library/              # Consumer package and compatibility imports
+|   |-- classes/               # Consumer classes and forwarded domain APIs
+|   |-- functions/             # Local helpers and forwarded APIs
 |   |-- orchestrators/         # Complete workflow controllers
-|   `-- processors/            # Stateful processors for supported result formats
+|   `-- processors/            # Processor APIs, including TUFLOW forwarders
 |-- ryan-scripts/              # Human-facing wrappers and standalone utilities
 |-- docs/                      # Development guidance, plans and setup documentation
 |-- examples/                  # Example notebooks and supporting demonstrations
@@ -48,7 +66,6 @@ ryan-tools/
 |   `-- test_data/             # Required synthetic test-data submodule
 |-- excel-resources/           # Excel workbook resources submodule
 |-- qgis-resources/            # QGIS resources submodule
-|-- QGIS-TUFLOW-Plugin/        # Optional TUFLOW QGIS plugin source submodule
 |-- unsorted/                  # Separate holding-area submodule
 |-- pyproject.toml             # Package metadata and tool configuration
 `-- setup.py                   # Setuptools hook that stages QGIS styles into wheels
@@ -70,17 +87,14 @@ selected test or build needs them. The hosted test suite uses:
 git submodule update --init tests/test_data qgis-resources
 ```
 
-Initialise `excel-resources` separately when working with its workbook resources.
-Initialise `QGIS-TUFLOW-Plugin` separately only when working on the optional TUFLOW plugin;
-its pinned source tracks [the ARR2019 dialog feature branch](https://github.com/Chain-Frost/QGIS-TUFLOW-Plugin/pull/1)
-and is not installed through pip or included in the ryan-tools wheel. For source-only automation where Git
+Initialise `excel-resources` separately when working with its workbook resources. For source-only automation where Git
 LFS is installed, set `GIT_LFS_SKIP_SMUDGE=1` for checkout and submodule commands, then restore the prior environment
 setting afterwards. This leaves LFS pointers available without downloading optional binaries.
 
 Git LFS binary downloads are **not required for routine source and CI checks**. Install Git LFS when you need an LFS-tracked workbook, then retrieve only the resources required for that task (for example, `git -C excel-resources lfs pull --include="*.xlsx"`). Avoid unconditional `git lfs pull` in every checkout: repeated downloads consume the account's LFS bandwidth allowance.
 
 The test suite requires `tests/test_data`; it does not download or substitute those fixtures automatically. Because
-`run_hy8` and `culvert_solver` are independent PyPI dependencies (`run-hy8` and `ryan-culverts`), not Git submodules or bundled code. Install `ryan-tools` with pip to resolve supported dependencies automatically. Python 3.11–3.14 is the supported runtime for `ryan-tools` and its published dependencies; Dependency Python metadata remains enforced.
+`run_hy8` and `culvert_solver` are independent PyPI dependencies (`run-hy8` and `ryan-culverts`), not Git submodules or bundled code. Install `ryan-tools` with pip to resolve supported dependencies automatically. Python 3.11–3.15 is the supported runtime target for `ryan-tools`; dependency Python metadata remains enforced.
 
 Install the repository requirements into the user's normal Python 3.14 installation. `ryan-tools` does not require or
 assume that users know how to create or activate a virtual environment:
@@ -94,8 +108,9 @@ py -3.14 -m pip install -r requirements.txt
 ```
 
 `requirements.txt` installs the checkout and development tools into that Python installation. Installing the project is
-important when running wrappers copied outside the repository because they import the shared implementation from the
-installed `ryan-tools` distribution. The dependency bootstrap installs binary Fiona, Rasterio and GDAL packages
+important when running wrappers copied outside the repository because they import `ryan_library` from the selected
+Python installation. The editable install also resolves the published specialist dependencies. The dependency bootstrap
+installs binary Fiona, Rasterio and GDAL packages
 from the configured geospatial wheel index, avoiding a local source build on Windows.
 The parser-only replacement handles incompatible PyTUFLOW builds with the same
 version number; the following requirements install resolves dependencies normally.
@@ -104,7 +119,7 @@ for the dependency and public-API checks.
 
 ## Build and install
 
-After changing `ryan_library` or package metadata, rebuild from the repository root:
+After changing consumer-owned Python code in `ryan_library` or package metadata, rebuild from the repository root.
 
 ```powershell
 python repo-scripts/build_library.py
@@ -113,9 +128,14 @@ python repo-scripts/build_library.py
 By default, the build script advances the normalized calendar version in `pyproject.toml`. Use `--no-bump` to rebuild
 and verify the current version without changing it, `--skip-pip` when the build dependency is already installed, or
 `--skip-artifacts` in an environment that cannot create or retain wheel artifacts. The wheel is built in temporary
-storage, checked against the project metadata and bundled resource sources, and only then promoted into `dist/`; a
+storage, checked against the project metadata, Python sources and bundled resources, and only then promoted into `dist/`; a
 failed build or verification leaves the previous wheel and package version intact. Wheel builds require the QGIS
 resource submodule because `setup.py` stages the pinned TUFLOW QML styles into the package.
+
+For automation that imported a TUFLOW wrapper through `culvert_results`, `gis_processing`, `log_processing`,
+`model_management`, `po_and_timeseries` or `raster_processing`, use the relevant `ryan_library` API or copy the
+reviewed wrapper with `ryan-scripts copy`. The installed `tuflow-runner` command and
+`python -m model_management.run_tuflow_simulations` continue to use the same runner.
 
 To re-check the retained wheel without rebuilding it:
 
@@ -133,7 +153,7 @@ Windows convenience entry points are:
 
 `install-ryan-tools.bat` installs the latest published `ryan-tools[mcp]` release
 directly from PyPI, along with upstream QGIS MCP and the [locally vendored PyTuflow dependency wheel](repo-scripts/pytuflow-requirement.txt)
-built from exact contributor commit `4ca2dbe35c1d` proposed in upstream PR #17. The verified
+from fork revision `14b4bc08fe01` with the `mesh` extra for PyVista and VTK. The verified
 dependency wheel is distinct from the built `ryan-tools` wheel.
 It keeps the binary GIS bootstrap, replaces incompatible same-version PyTUFLOW
 builds, and checks installed dependencies and the public validation API before
@@ -144,7 +164,8 @@ the repository requirements when the accepted fork is needed. If Codex is detect
 configures the QGIS and ryan-tools MCP servers only as needed, preserving other
 settings and backing up any changed Codex configuration. `install-from-pypi.bat` is the explicit PyPI entry point;
 `install-ryan-tools.bat` forwards to it.
-The installers select the highest installed Python 3 release through the Windows launcher; override with `RYAN_TOOLS_PYTHON` to select a particular interpreter. Pip enforces Python-version metadata. Python versions below 3.11 are unsupported. The PyPI installer also recognises the `openai.chatgpt` Codex extension in VS Code, even without the Codex CLI.
+The installers select the highest installed Python 3 release through the Windows launcher; override with `RYAN_TOOLS_PYTHON` to select a particular interpreter.
+On Python 3.15, the normal installation uses binary lazrs and h5py packages, with an additional h5py wheel candidate from the existing GIS wheel provider's release because the index does not list it. Pip selects the compatible version from the available candidates. A dependency fix in a checkout does not change the PyPI installer until the corrected distribution is published. Pip enforces Python-version metadata. Python versions below 3.11 are unsupported. The PyPI installer also recognises the `openai.chatgpt` Codex extension in VS Code, even without the Codex CLI.
 For developers, `build-and-install-local-wheel.bat` builds and installs a local wheel, including
 installing or updating its dependencies and the QGIS MCP bridge.
 `build-and-force-reinstall-local-wheel.bat` builds locally and forcibly reinstalls only that wheel
@@ -155,6 +176,10 @@ Both use the local `dist/` wheel for `ryan-tools`; dependencies may still be dow
 `build-local-wheel.bat` builds and verifies a local wheel without installing it.
 The ambiguous installer and packager filenames have been renamed; update saved shortcuts accordingly.
 QGIS itself and its QGIS MCP desktop plugin must be installed separately.
+
+For a forwarded implementation, change and validate it in the owning repository. Use the compatible specialist
+release or candidate wheel alongside the consumer when checking an installed workflow. See the
+[installed-package validation guide](docs/ENVIRONMENTS.md#installed-package-and-copied-wrappers).
 
 ## License
 
@@ -188,8 +213,10 @@ for proportional validation expectations.
 | Need | Start here |
 | --- | --- |
 | Run or adapt a human-facing script | [`ryan-scripts/README.md`](ryan-scripts/README.md) |
+| Fit flood frequency models to annual maxima | Install [FFA Toolkit](https://github.com/Chain-Frost/ffa-toolkit) separately and run `ffa --help` or `ffa examples`. |
 | Process TUFLOW results with maintained wrappers | [`ryan-scripts/TUFLOW-python/README.md`](ryan-scripts/TUFLOW-python/README.md) |
-| Extend the TUFLOW processor framework | [`ryan_library/processors/tuflow/README.md`](ryan_library/processors/tuflow/README.md) |
+| Choose a TUFLOW result wrapper or use the processor API | [TUFLOW result wrappers and compatibility APIs](ryan_library/processors/tuflow/README.md) |
+| Extend the TUFLOW processor framework | [Processor development in `ryan-tuflow`](https://github.com/Chain-Frost/ryan-tuflow/blob/main/docs/PROCESSORS.md) |
 | Use reusable Python APIs directly | [`examples/README.md`](examples/README.md) |
 | Run maintained GDAL workflows | [`ryan-scripts/gdal-python/README.md`](ryan-scripts/gdal-python/README.md) |
 | Convert geospatial, point-cloud, CAD or model files | [Supported file converters and formats](#supported-file-converters-and-formats) |
@@ -216,7 +243,7 @@ print(parser.tp)
 ```
 
 The authoritative suffix registry is
-[`ryan_library/classes/tuflow_results_validation_and_datatypes.json`](ryan_library/classes/tuflow_results_validation_and_datatypes.json).
+[owned by `ryan-tuflow`](https://github.com/Chain-Frost/ryan-tuflow/blob/main/src/ryan_tuflow/classes/tuflow_results_validation_and_datatypes.json).
 It contains both processor-backed tabular types and raster classifications used for discovery.
 
 ### Load TUFLOW data for exploration
@@ -238,7 +265,24 @@ maximums = collection.combine_1d_maximums()
 ```
 
 Processor-backed types currently include `POMM`, `PO`, `Cmx`, `Nmx`, `Chan`, `ccA`, `RLL_Qmx`, `Q`, `H`, `CF`,
-`V`, `EOF` and `TLF`. Use the processor development notes for combination behavior, caching and extension guidance.
+`V`, `EOF` and `TLF`. See the [compatibility guide](ryan_library/processors/tuflow/README.md) for combination behaviour and caching.
+
+### Run TUFLOW models
+
+Use the installed [TUFLOW runner](ryan-scripts/TUFLOW-python/README.md#simulation-runner-inputs-and-launch-settings)
+for model batches, GPU allocation, input checks and Resume. Agents can preview
+the exact selection from the project directory without writing a launcher.
+
+```powershell
+tuflow-runner --tcf "runs/Model_~e1~_~s1~.tcf" --e1 Q20 Q100 --s1 EXG DES --gpu 0 1 --dry-run --compact --json
+```
+
+This previews four simulations. `--compact` hides the run list and dashboard.
+Use it alone for a short text summary or with `--json` for agents. Omit
+`--compact` to review the ordered runs. Use `--gpu 0 1` for two parallel runs or
+`--gpu "0,1"` for one run at a time using both GPUs. For an existing BAT/CMD/TXT
+selection use `--input-file runs.bat`. Check the plan before replacing `--dry-run`
+with `--run-simulations`, which may consume licences and overwrite results.
 
 ### Run a ready-made TUFLOW workflow
 

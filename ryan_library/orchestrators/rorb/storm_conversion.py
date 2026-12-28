@@ -95,10 +95,11 @@ def prepare_single(
     model_name: str | None = None,
     run_increments: int = DEFAULT_RUN_INCREMENTS,
     terminal_zero: TerminalZeroPolicy = "auto",
+    gross_rainfall: bool = False,
 ) -> PreparedJob:
     """Validate one rainfall CSV, without writing files."""
     input_csv = input_csv.absolute()
-    series = read_rainfall_series(input_csv, column, terminal_zero=terminal_zero)
+    series = read_rainfall_series(input_csv, column, terminal_zero=terminal_zero, gross_rainfall=gross_rainfall)
     selected_model = model_name if model_name is not None else infer_model_name(input_csv)
     filename = output_filename(input_csv, series.column_name, override=output_name)
     text = build_stm(selected_model, series, run_increments)
@@ -159,6 +160,7 @@ def prepare_batch(
     model_name: str | None = None,
     run_increments: int = DEFAULT_RUN_INCREMENTS,
     terminal_zero: TerminalZeroPolicy = "auto",
+    gross_rainfall: bool = False,
     input_template: str = DEFAULT_INPUT_TEMPLATE,
     output_template: str = DEFAULT_OUTPUT_TEMPLATE,
     column_template: str = DEFAULT_COLUMN_TEMPLATE,
@@ -223,7 +225,9 @@ def prepare_batch(
             if output_path.exists() and not overwrite:
                 message = f"Output already exists: {output_path} (use --overwrite)."
                 raise ConversionError(message)
-            series = read_rainfall_series(input_path, column, terminal_zero=terminal_zero)
+            series = read_rainfall_series(
+                input_path, column, terminal_zero=terminal_zero, gross_rainfall=gross_rainfall
+            )
             stm_text = build_stm(model_name, series, run_increments)
             jobs.append(PreparedJob(input_path, column, output_path, stm_text, table_line=line, output_root=output_dir))
         except ValueError as exc:

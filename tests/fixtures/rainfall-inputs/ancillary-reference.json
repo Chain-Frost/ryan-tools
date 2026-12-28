@@ -1,0 +1,223 @@
+{
+  "arf_source": "ARR Book 2 v4.2 Table 2.4.2, printed p65",
+  "licence": "ARR data \u00a9 Commonwealth of Australia (Geoscience Australia), CC BY 4.0; see source notices",
+  "limitations": [
+    "Not a combined site package; distinct captures.",
+    "No new rainfall service request or region geometry verification.",
+    "No WA, legacy ARR87 archival or MAR retrieval qualification."
+  ],
+  "public_html_source": "https://data.arr-software.org/?All=on&lat_coord=-29.573&lon_coord=152.648",
+  "public_html_time_accessed_display": "03 December 2026 03:03AM (timezone unspecified)",
+  "reader": "PyTUFLOW 1.3.1 @ 0121101650fd8e931af8d09cadb23bd43f6fefbd",
+  "reader_wheel_sha256": "b223a803d5c900b85c50855fc18128855dde016ac60e191de63043b440538fc3",
+  "regional_tp_reference": {
+    "aep_percent": 1,
+    "areal_duration_min": 720,
+    "areal_tp_ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "increment_units": "percent",
+    "location": null,
+    "point_duration_min": 60,
+    "point_tp_ids": [
+      4360,
+      4405,
+      4463,
+      4555,
+      4556,
+      4557,
+      4558,
+      4559,
+      4560,
+      4561
+    ],
+    "provider_version": null,
+    "region": "East Coast (South)",
+    "retrieval_date": null,
+    "test_area_km2": 100
+  },
+  "review_date": "2026-12-03",
+  "ryan_tools_commit": "575409ad2a3f0be69ebdd052b54b8fd4aeec2480",
+  "source_sha256": {
+    "areal.csv": "43c7ce57e20f0813cf99e7f44144c4a7a55f6ae03839da1269afcf8b7c4b3541",
+    "baseline.json": "2481b795fa075fafbbf687290608fc1b614d69a89fab158a36feffc6c6fe8284",
+    "climate.json": "88c7a873dc84e369d569b6efbb839c60905b86ebb05c14b56f8e0f7073e30a42",
+    "point.csv": "56a148fea729bcd7bb19cde4293814863aad9ea515a1c2984bfa8cb26acb45d4",
+    "results(2).json": "ccbcf3a9a9966ce511d753d30ea175fa21e5f23aea17df67becf1213ed5cab68"
+  },
+  "status": "reference_only",
+  "unlocated_climate_diagnostic": {
+    "cl_factor": 1.06,
+    "factor_axis_hours": [
+      1.0,
+      1.5,
+      2.0,
+      3.0,
+      4.5,
+      6.0,
+      9.0,
+      12.0,
+      18.0,
+      24.0
+    ],
+    "factor_axis_note": "Reader maps open-ended <1 and >24 hour labels to 1 and 24; not exact duration claims",
+    "factor_units": "dimensionless multiplier",
+    "il_factor": 1.03,
+    "location": null,
+    "provider_version": null,
+    "rainfall_factors": [
+      1.27,
+      1.24,
+      1.23,
+      1.21,
+      1.19,
+      1.18,
+      1.17,
+      1.16,
+      1.15,
+      1.14
+    ],
+    "retrieval_date": null,
+    "scenario": "SSP2-4.5",
+    "year": 2050
+  },
+  "unversioned_baseline": {
+    "arf_coefficients": [
+      0.327,
+      0.241,
+      0.448,
+      0.36,
+      0.00096,
+      0.48,
+      -0.21,
+      0.012,
+      -0.0013
+    ],
+    "arf_zone": "East Coast North",
+    "layer_versions_as_displayed": {
+      "ARFParams": "2016_v1",
+      "NewStormLosses": "2026_v1"
+    },
+    "location_echo": [
+      -29.573,
+      152.648
+    ],
+    "provider_version": null,
+    "retrieval_date": null,
+    "storm_loss_columns": [
+      "AEP percent",
+      "preburst percentile",
+      "storm IL mm",
+      "CL mm/h"
+    ],
+    "storm_loss_region": "Northern Rivers",
+    "storm_loss_rows": [
+      [
+        "1%",
+        "75%",
+        20,
+        1.0
+      ],
+      [
+        "2%",
+        "75%",
+        20,
+        1.25
+      ],
+      [
+        "5%",
+        "75%",
+        20,
+        1.65
+      ],
+      [
+        "10%",
+        "75%",
+        20,
+        2.0
+      ],
+      [
+        "20%",
+        "50%",
+        20,
+        2.2
+      ],
+      [
+        "50%",
+        "50%",
+        20,
+        2.75
+      ]
+    ],
+    "superseded_storm_loss": [
+      66,
+      4.4
+    ]
+  },
+  "versioned_reference": {
+    "aeps_percent": [
+      50,
+      20,
+      10,
+      5,
+      2,
+      1
+    ],
+    "burst_loss_mm_or_marker": [
+      16.3,
+      17.2,
+      14.8,
+      8.9,
+      9.6,
+      "Use PB TP"
+    ],
+    "capture_utc": "2026-11-28T12:18:59Z",
+    "coordinate_convention": "EPSG:4283 assumed, not confirmed",
+    "datum_verified": false,
+    "duration_min": 60,
+    "lat": -29.573,
+    "layer_versions": {
+      "BurstLossesNew": "2026_v1",
+      "RecPreburst": "2026_v1 NSW",
+      "RecPreburstTP": "2026_v1 NSW"
+    },
+    "lon": 152.648,
+    "preburst_pattern_ids": [
+      26262,
+      44942,
+      26262,
+      25594,
+      26262,
+      43252
+    ],
+    "preburst_ratios": [
+      0.1,
+      0.057,
+      0.09,
+      0.166,
+      0.132,
+      0.455
+    ],
+    "preburst_replay": {
+      "computed_depth_mm": 40.1765,
+      "current_2030_point_depth_mm": 88.3,
+      "display_depth_mm": 40.2,
+      "duration_min": 380,
+      "event_id": 43252,
+      "increments": 76,
+      "timestep_min": 5
+    },
+    "provider_version": "2026v1",
+    "received_date": "2026-12-01",
+    "retrieval_date": "2026-11-28"
+  }
+}

@@ -1,0 +1,5 @@
+ryan-core==26.12.28.1 --hash=sha256:831810de3690eebd8470d8cfc2567c524a0a9e283f003d898c0f50aa56565f5f
+ryan-hydrology==26.12.28.1 --hash=sha256:51452c2b388c541302cddcb8f88937eebed3a6b06efdeafb485f7ec8a934696f
+ryan-crossings==26.12.28.1 --hash=sha256:6381850ab7e90002dee21f7bfd93f356adf6f09cfe4c450f8a7ab22faa7fea61
+ryan-spatial==26.12.28.1 --hash=sha256:b0dcd2c00c9934b013f2f32bc4f2c2dcb5562354f59d30211a3cde5deecfffda
+ryan-tuflow==26.12.28.1 --hash=sha256:e921a47a8d0933af5b0ee5ff51ebc41b6b7408914380c00b29e0d2784eca135f

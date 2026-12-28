@@ -220,6 +220,8 @@ notes = "Concept design"
 
 [[crossings]]
 name = "Existing"
+source = "Crossing schedule"
+notes = "Existing works"
 [[crossings.groups]]
 name = "Pipes"
 quantity = 2
@@ -255,6 +257,10 @@ right_side_slope_h_to_v = 2.0
 
     assert project.schema_version == 1
     assert project.source == "Design brief"
+    assert project.notes == "Concept design"
+    assert project.crossings[0].source == "Crossing schedule"
+    assert project.crossings[0].notes == "Existing works"
+    assert project.scenarios[0].source == "External hydrology"
     assert project.scenarios[0].aep_percent == 1.0
     assert isinstance(project.scenarios[0].tailwater, ManningChannelTailwater)
 
@@ -286,3 +292,49 @@ def test_load_project_rejects_version_and_unknown_fields(
 
     with pytest.raises(ValueError, match=message):
         load_project_json(path)
+
+
+def test_csp_default_and_source_round_trip(tmp_path: Path) -> None:
+    path = tmp_path / "project.json"
+    barrel: dict[str, object] = {
+        "shape": "circular",
+        "diameter_mm": 1200,
+        "length_m": 40,
+        "inlet_invert_elevation_m": 10,
+        "outlet_invert_elevation_m": 9.5,
+        "material": "corrugated_steel",
+        "csp_corrugation": "75x25",
+    }
+    payload = {
+        "schema_version": 1,
+        "name": "CSP",
+        "crossings": [{"name": "Crossing", "groups": [{"name": "Pipe", "barrel": barrel}]}],
+        "scenarios": [{"name": "Design", "discharge_m3s": 1, "tailwater": {"type": "fixed", "elevation_m": 10}}],
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    project = load_project_json(path)
+    definition = project.crossings[0].groups[0].barrel
+    assert isinstance(definition, CircularBarrelDefinition)
+    assert definition.roughness is None
+    assert definition.csp_corrugation == "75x25"
+    target = tmp_path / "round_trip.json"
+    export_project_json(project, target)
+    assert load_project_json(target) == project
+
+    barrel["roughness_manning_n"] = 0.031
+    barrel["roughness_source"] = {
+        "source_id": "manufacturer",
+        "publication": "Pipe data",
+        "edition": "1",
+        "locator": "Table 1",
+        "applicability": "Project pipe",
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    overridden = load_project_json(path)
+    definition = overridden.crossings[0].groups[0].barrel
+    assert isinstance(definition, CircularBarrelDefinition)
+    assert definition.roughness == 0.031
+    assert definition.roughness_source is not None
+    assert definition.roughness_source.source_id == "manufacturer"
+    export_project_json(overridden, target)
+    assert load_project_json(target) == overridden

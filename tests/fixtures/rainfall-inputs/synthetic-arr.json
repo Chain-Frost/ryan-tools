@@ -1,0 +1,13 @@
+{
+  "datahub_version": "2026v1",
+  "input_data": {"Latitude": -30.0, "Longitude": 120.0, "Centroid_Used": "True Centroid"},
+  "layers": {
+    "AllIFDDatasets": {
+      "BoM IFD Depths": {
+        "index": [30, 60],
+        "columns": [10, 1],
+        "data": [[12, 24], [20, 40]]
+      }
+    }
+  }
+}
