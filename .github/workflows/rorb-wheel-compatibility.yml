@@ -41,7 +41,8 @@ jobs:
           git diff --exit-code -- pyproject.toml
       - uses: ./.github/actions/migration-wheels
         with:
-          profile: core
+          # The STM converter reads the TUFLOW run name even in the RORB-only wheel probe.
+          profile: tuflow
       - name: Exercise retained pre-namespace installation and upgrades
         shell: pwsh
         run: |
