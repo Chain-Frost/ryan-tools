@@ -2,6 +2,63 @@
 
 Use the [generated reference](methods/regional-reference.md) for method IDs, equations, applicability limits, units and numerical conventions. These are comparison results. The engineer decides which methods and estimates to adopt. Geographic eligibility alone does not establish calibration or project suitability.
 
+## Declaring and converting units
+
+Regional equations use their published units. For example, the ARR1987 Pilbara index flood equation expects
+area in km² and mean annual rainfall in mm/year. Entering hectares in the area field changes the answer even
+though the number might fall inside the calibration range. Confirm units from the source before calculating.
+A numeric value alone cannot establish its unit.
+
+The ARR1987, Kimberley and Wheatbelt screens accept equivalent spellings of their supported units
+automatically, including `km2`, `km^2`, `km**2` and `km²`. Explicitly convert a value when its
+unit requires a different numerical scale. For example, `Quantity(100, "km2")` is accepted as 100 km²,
+whereas `Quantity(100, "ha")` must be converted before submission to a method requiring km².
+Existing imports of `Quantity` from those screens remain valid.
+
+```python
+from ryan_library.functions.hydrology.units import Quantity, convert_value
+
+area = Quantity(10_000, "ha").to("km²")
+slope = Quantity(0.3, "%").to("m/km")
+rainfall = Quantity(0.3, "m/year").to("mm/year")
+assert (area.value, slope.value, rainfall.value) == (100, 3, 300)
+assert area.supplied == Quantity(10_000, "ha")
+assert convert_value(250, "L/s", "m³/s") == 0.25
+```
+
+Use these quantities in the review's `area_km2`, `eas_m_per_km` and `mar_mm` fields.
+Leinster also accepts labelled inputs through `Review.from_quantities`. The existing numeric constructor
+expects km², km and m/km. The shared units module delegates conversion to Pint and rejects incompatible engineering unit families
+and nonfinite values. The original declaration is retained when an alias or conversion is used.
+Annual rainfall, event intensity and depth are distinct. Converting an intensity to a depth requires a
+duration. Changing an ARI to an AEP requires a frequency convention.
+
+### Alternate Pilbara CSV headers
+
+Keep the standard headers for data already in the documented units. If a source reports hectares, use a
+distinct column in place of `area_km2` and give the source of the declaration. The other columns stay unchanged.
+
+```python
+from pathlib import Path
+
+from ryan_library.orchestrators.hydrology.regional_batch import pilbara_sites
+from ryan_library.orchestrators.hydrology.regional_flow_workflow import CatchmentColumn
+
+sites = pilbara_sites(
+    Path("catchments.csv"),
+    columns={"area_km2": CatchmentColumn("area_ha", "ha", "Survey data dictionary, column 4")},
+)
+```
+
+The same mapping is available to `read_catchments` and `run_workflow`. Supplying both area columns is ambiguous
+and stops import. Alternative mappings also cover mainstream length, equal-area slope, mean annual rainfall
+and 12-hour and 24-hour rainfall depths. Coordinates and datum retain their separate validation rules.
+
+The batch workbook shows supplied and effective values in **Inputs** and identifies units for known
+**Calculation Trace** terms. Use the source reference to check empirical coefficients. The result
+`flow_m3s` is in m³/s. Use `result.flow_in("L/s")` for an explicit discharge conversion. The result label cannot detect an equation implemented with an incorrect scale
+factor. Independent numerical reference tests check this separately.
+
 ## Batch example
 
 Run from the checkout with the matching Ryan Tools package. Start with the [synthetic Pilbara CSV](../tests/fixtures/regional-flow/synthetic_catchments.csv). Supply your own reviewed catchment data for real work.
@@ -35,6 +92,8 @@ print([(row.catchment_id, row.method, row.error) for row in rows if row.error])
 ```
 
 The example applies the first site's choices across the batch to demonstrate manual selection. Omit `methods` for suggestions by site and specify `mode="applicable"`, `"nearby"` or `"both"` to calculate. For regional data outside the Pilbara CSV schema, construct `BatchSite` records with method-specific inputs and documented region evidence. Set a nearby distance in kilometres. A missing method input leaves the corresponding flow blank with a reason. Invalid shared settings, duplicate identities and publication errors stop the run.
+
+In the batch workbook, filter **References** by catchment, method and source ARI to find the equation or table used for a calculated result alongside its input references. Rows with a method alone describe the catalogue. A blocked calculation has no result-specific equation entry. See **Results** for the reason.
 
 The [shared workbook exporter](../ryan_library/functions/excel_export.md#engineering-workbooks) verifies saved tables before publication. Use a new filename on a filesystem supporting hard links. The chart uses unrounded annual AEP in percent. Source ARI remains the equation input. Methods with unresolved frequency conventions stay off the chart unless the caller supplies a documented basis. Historical ARR87 inputs must retain their calibration vintage.
 

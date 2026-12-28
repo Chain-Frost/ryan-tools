@@ -12,12 +12,13 @@ from culvert_solver import (
     PIPE_CMP_LOSS_HEADWALL,
     PIPE_CMP_LOSS_PROJECTING,
 )
+from run_hy8 import CulvertCrossing as Hy8Crossing
 from run_hy8 import CulvertMaterial as Hy8Material
 from run_hy8 import Hy8ResultRow, HydraulicsResult
 from run_hy8.hydraulics import FlowSearchError
+from ryan_crossings.functions.culvert import tuflow_engines as engine_module
 
 from ryan_library.classes.culvert import CulvertMaterialName
-from ryan_library.functions.culvert import tuflow_engines as engine_module
 from ryan_library.functions.culvert.tuflow_configuration import (
     CircularCulvertConfiguration,
     CircularInletConfiguration,
@@ -312,7 +313,7 @@ def test_adverse_slope_dispatch_is_engine_specific(
     )
     method = "q_from_hw" if inverse else "hw_from_q"
     dispatch = MagicMock(return_value=result)
-    monkeypatch.setattr(engine_module.Hy8Crossing, method, dispatch)
+    monkeypatch.setattr(Hy8Crossing, method, dispatch)
     for engine in (CulvertEngine.HY8, CulvertEngine.RYAN_CULVERTS):
 
         def solve(engine: CulvertEngine = engine) -> engine_module.CulvertEngineResult:

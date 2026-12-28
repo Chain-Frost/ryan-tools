@@ -24,8 +24,10 @@ else:
     # while keeping direct Python helpers usable without the MCP extra.
     _overview_validation = Strict()
 
+from ryan_tuflow.functions.tuflow.tuflow_common import _result_status  # pyright: ignore[reportPrivateUsage]
+
+from ..classes.suffixes_and_dtypes import Config
 from ..classes.tuflow_string_classes import TuflowStringParser
-from ..functions.tuflow.tuflow_common import _result_status  # pyright: ignore[reportPrivateUsage]
 from ..processors.tuflow.base_processor import BaseProcessor
 from ..processors.tuflow.processor_collection import ProcessorCollection
 from .registry import WorkflowRegistry, WorkflowRegistryError
@@ -174,6 +176,26 @@ def _apply_time_bounds(
     }
 
 
+def _unit_metadata(processor: BaseProcessor) -> dict[str, object]:
+    """Return compact schema expectations and actually declared source units separately."""
+    definition = Config.get_instance().data_types.get(processor.data_type)
+    columns = {str(column) for column in processor.df.columns}
+    expected: dict[str, str] = {}
+    measurement_columns: list[str] = []
+    measurement_units: dict[str, str] = {}
+    if definition is not None:
+        expected = {key: value for key, value in definition.expected_column_units.items() if key in columns}
+        measurement_columns = [key for key in definition.measurement_unit_columns if key in columns]
+        if measurement_columns and "Type" in columns:
+            measurement_units = dict(definition.expected_measurement_units)
+    return {
+        "expected_column_units": expected,
+        "expected_measurement_units": measurement_units,
+        "measurement_unit_columns": measurement_columns,
+        "source_column_units": processor.source_column_units.copy(),
+    }
+
+
 def _processor_summary(
     processor: BaseProcessor,
     *,
@@ -193,6 +215,7 @@ def _processor_summary(
         "rejected_samples": processor.rejected_samples,
         "rejection_reasons": dict(processor.rejection_reasons),
         "applied_entity_filter": sorted(processor.applied_entity_filter or ()),
+        "unit_metadata": _unit_metadata(processor),
         **_dataframe_summary(processor.df, sample_rows=sample_rows),
     }
     if time_filter is not None:
@@ -471,6 +494,12 @@ def tuflow_processor_guidance_resource() -> str:
             "time_semantics": (
                 "minimum_time and maximum_time apply to the numeric Time column produced by a processor, normally "
                 "simulation time in hours. Filename duration is separate metadata returned by parse_tuflow_filename."
+            ),
+            "unit_semantics": (
+                "Per-processor unit_metadata separates expected SI/model-hour column units and Type-keyed mixed "
+                "measurement units from explicitly observed source_column_units. Missing entries mean unknown or "
+                "not registered, not verified SI. Samples and combined frames are not unit-qualified solely by this "
+                "metadata. Do not pool incompatible quantities or infer unsupported units from numeric magnitudes."
             ),
             "python_api": {
                 "single_file_import": ("from ryan_library.processors.tuflow.base_processor import BaseProcessor"),

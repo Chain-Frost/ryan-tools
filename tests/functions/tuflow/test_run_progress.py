@@ -6,10 +6,12 @@
 from __future__ import annotations
 
 import ctypes
+import importlib
 import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from io import FileIO
 from pathlib import Path
@@ -17,15 +19,13 @@ from types import ModuleType, SimpleNamespace
 from typing import cast
 
 import pytest
-
-from ryan_library.functions.tuflow import run_progress as progress
+from ryan_tuflow.functions.tuflow import run_progress as progress
 
 _LAUNCH = datetime(2024, 12, 3, 19, 22, 25).timestamp()
 _HEADER = "Simulation Started: 2024-Dec-03 19:22\n"
 _HPC_HEADER = (
     "HPC version 3.40.0 (Aug 9 2024 11:50:24)\nStart Time = 0:00:00\niStep time maxNu maxNc maxNd nWet vol dt Eff\n"
 )
-_FIXTURES = Path(__file__).absolute().parents[2] / "test_data" / "tuflow"
 
 
 def _write(path: Path, text: str, *, modified: float = _LAUNCH + 1) -> None:
@@ -124,7 +124,7 @@ def test_missing_filename_slot_fails_without_importing_parser(tmp_path: Path, mo
     def unexpected_import(_name: str) -> ModuleType:
         pytest.fail("Missing filename flags should be rejected before parser import")
 
-    monkeypatch.setattr(progress.importlib, "import_module", unexpected_import)
+    monkeypatch.setattr(importlib, "import_module", unexpected_import)
     result = progress.RunProgressResolver().resolve(path, {"s1": "EXG"})
     assert result.tlf_path is None
     assert "No value for ~s2~" in result.detail
@@ -169,7 +169,7 @@ def test_unavailable_parser_and_unresolved_path_are_advisory(tmp_path: Path, mon
         message = "PyTUFLOW is unavailable"
         raise ImportError(message)
 
-    monkeypatch.setattr(progress.importlib, "import_module", missing)
+    monkeypatch.setattr(importlib, "import_module", missing)
     result = progress.RunProgressResolver().resolve(path, {})
     assert result.tlf_path is None
     assert "ImportError" in result.detail
@@ -185,7 +185,7 @@ def test_unavailable_parser_and_unresolved_path_are_advisory(tmp_path: Path, mon
     def importer(_name: str) -> SimpleNamespace:
         return SimpleNamespace(TCF=factory, FileResolution=SimpleNamespace(DEFERRED="deferred"))
 
-    monkeypatch.setattr(progress.importlib, "import_module", importer)
+    monkeypatch.setattr(importlib, "import_module", importer)
     result = progress.RunProgressResolver().resolve(path, {})
     assert result.tlf_path is None
     assert "resolve all variables" in result.detail
@@ -219,7 +219,7 @@ def test_resolver_caches_model_and_keeps_isodate_unknown(tmp_path: Path, monkeyp
     def importer(_name: str) -> SimpleNamespace:
         return SimpleNamespace(TCF=factory, FileResolution=SimpleNamespace(DEFERRED="deferred"))
 
-    monkeypatch.setattr(progress.importlib, "import_module", importer)
+    monkeypatch.setattr(importlib, "import_module", importer)
     resolver = progress.RunProgressResolver()
     for event in ("a", "b"):
         result = resolver.resolve(path, {"e1": event})
@@ -528,10 +528,10 @@ def test_model_record_split_between_contiguous_windows_is_retained(tmp_path: Pat
         ("TUFLOW_Example_Model_Dataset/log/EG06_004.tlf", 1, 3),
     ],
 )
-def test_real_fixture_replay(tmp_path: Path, relative: str, start: float, end: float) -> None:
-    original = _FIXTURES / relative
-    if not original.is_file():
-        pytest.skip("The scoped TUFLOW test-data submodule is unavailable")
+def test_real_fixture_replay(
+    tmp_path: Path, relative: str, start: float, end: float, project_test_data: Callable[[str], Path]
+) -> None:
+    original = project_test_data(f"tuflow/{relative}")
     path = tmp_path / original.name
     text = re.sub(r"Simulation Started:[^\n]*\n", _HEADER, original.read_text(encoding="utf-8"), count=1)
     _write(path, text)
@@ -763,10 +763,10 @@ def test_sharing_conflicts_retain_verified_telemetry_and_original_age(
         ("tutorials/Module_11/runs/log/M11_5m_002.tlf", 0.845, -0.20),
     ],
 )
-def test_real_fixture_final_telemetry(tmp_path: Path, relative: str, timestep: float, mass_error: float) -> None:
-    original = _FIXTURES / relative
-    if not original.is_file():
-        pytest.skip("The scoped TUFLOW test-data submodule is unavailable")
+def test_real_fixture_final_telemetry(
+    tmp_path: Path, relative: str, timestep: float, mass_error: float, project_test_data: Callable[[str], Path]
+) -> None:
+    original = project_test_data(f"tuflow/{relative}")
     path = tmp_path / original.name
     text = re.sub(r"Simulation Started:[^\n]*\n", _HEADER, original.read_text(encoding="utf-8"), count=1)
     _write(path, text)
@@ -777,10 +777,10 @@ def test_real_fixture_final_telemetry(tmp_path: Path, relative: str, timestep: f
     assert result.final_mass_error_percent == pytest.approx(mass_error)
 
 
-def test_real_fixture_phase_transitions_precede_final_mass_error(tmp_path: Path) -> None:
-    original = _FIXTURES / "tutorials/Module_11/runs/log/M11_5m_001.tlf"
-    if not original.is_file():
-        pytest.skip("The scoped TUFLOW test-data submodule is unavailable")
+def test_real_fixture_phase_transitions_precede_final_mass_error(
+    tmp_path: Path, project_test_data: Callable[[str], Path]
+) -> None:
+    original = project_test_data("tuflow/tutorials/Module_11/runs/log/M11_5m_001.tlf")
     text = re.sub(r"Simulation Started:[^\n]*\n", _HEADER, original.read_text(encoding="utf-8"), count=1)
     path = tmp_path / original.name
     first_sim = text.index("\nSIM:") + 1
@@ -885,7 +885,7 @@ def test_windows_open_flags_and_handle_ownership(tmp_path: Path, monkeypatch: py
     monkeypatch.setattr(module, "open_osfhandle", transfer, raising=False)
     monkeypatch.setitem(sys.modules, "msvcrt", module)
     monkeypatch.setattr(ctypes, "WinDLL", load_kernel, raising=False)
-    monkeypatch.setattr(progress.sys, "platform", "win32")
+    monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(os, "O_BINARY", 0x8000, raising=False)
     monkeypatch.setattr(os, "O_NOINHERIT", 0x0080, raising=False)
     if failure == "file_object":

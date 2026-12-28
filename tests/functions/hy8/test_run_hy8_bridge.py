@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
-from run_hy8 import Hy8FileWriter, RoadwayShape, load_project_from_hy8
+from run_hy8 import Hy8FileWriter, RoadwayShape, UnitSystem, load_project_from_hy8
 
 from ryan_library.functions.hy8 import run_hy8_bridge
 
@@ -208,6 +208,32 @@ def _box(**overrides: object) -> dict[str, object]:
         "pBlockage": 0,
         **overrides,
     }
+
+
+def test_maximums_display_units_do_not_change_si_authoring(tmp_path: Path) -> None:
+    maximums = pd.DataFrame([_box()])
+    projects = [
+        run_hy8_bridge.maximums_dataframe_to_project(
+            maximums, project_title="Display test", options=run_hy8_bridge.Hy8CulvertOptions(display_units=display)
+        )
+        for display in (None, UnitSystem.SI, UnitSystem.ENGLISH)
+    ]
+    texts: list[list[str]] = []
+    for index, project in enumerate(projects):
+        assert project.units is UnitSystem.SI
+        path = Hy8FileWriter(project).write(tmp_path / f"display-{index}.hy8")
+        saved = load_project_from_hy8(path, preserve_display_units=True)
+        assert saved.units is UnitSystem.SI
+        assert saved.display_units is project.effective_display_units
+        assert saved.crossings[0].flow.design == pytest.approx(0.001, abs=2e-8)
+        assert saved.crossings[0].culverts[0].span == pytest.approx(3.0, abs=2e-7)
+        texts.append([line for line in path.read_text().splitlines() if not line.startswith(("UNITS", "PROJDATE"))])
+    assert texts[0] == texts[1] == texts[2]
+
+    with pytest.raises(ValueError, match="requires SI units"):
+        run_hy8_bridge.maximums_dataframe_to_project(
+            maximums, project_title="Invalid", options=run_hy8_bridge.Hy8CulvertOptions(units=UnitSystem.ENGLISH)
+        )
 
 
 def test_box_geometry_small_design_flow_and_notes_round_trip(tmp_path: Path) -> None:

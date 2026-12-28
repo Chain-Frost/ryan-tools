@@ -58,7 +58,7 @@ Source ARI controls the calculation. Annual exceedance probability controls the 
 
 ### aep_from_one_in_x
 
-`ryan_library.functions.hydrology.event_frequency.aep_from_one_in_x`
+`ryan_hydrology.functions.hydrology.event_frequency.aep_from_one_in_x`
 
 ```text
 Convert an annual 1 in X denominator to AEP percent.
@@ -86,7 +86,7 @@ Examples
 
 ### one_in_x_from_aep
 
-`ryan_library.functions.hydrology.event_frequency.one_in_x_from_aep`
+`ryan_hydrology.functions.hydrology.event_frequency.one_in_x_from_aep`
 
 ```text
 Convert AEP percent to the denominator of annual 1 in X.
@@ -114,7 +114,7 @@ Examples
 
 ### aep_from_ari
 
-`ryan_library.functions.hydrology.event_frequency.aep_from_ari`
+`ryan_hydrology.functions.hydrology.event_frequency.aep_from_ari`
 
 ```text
 Map a source interval to the common annual probability axis.
@@ -147,7 +147,7 @@ Examples
 
 ### ari_from_aep
 
-`ryan_library.functions.hydrology.event_frequency.ari_from_aep`
+`ryan_hydrology.functions.hydrology.event_frequency.ari_from_aep`
 
 ```text
 Return the interval in years for the specified sampling convention.
@@ -177,7 +177,7 @@ Examples
 
 ### aep_1_in_x_from_ari
 
-`ryan_library.functions.hydrology.event_frequency.aep_1_in_x_from_ari`
+`ryan_hydrology.functions.hydrology.event_frequency.aep_1_in_x_from_ari`
 
 ```text
 Return X in annual '1 in X' notation, using the source ARI convention.
@@ -202,7 +202,7 @@ Examples
 
 ### ey_from_aep
 
-`ryan_library.functions.hydrology.event_frequency.ey_from_aep`
+`ryan_hydrology.functions.hydrology.event_frequency.ey_from_aep`
 
 ```text
 Recover Poisson exceedances per year from 0 < AEP (%) < 100.
@@ -230,7 +230,7 @@ Examples
 
 ### aep_from_ey
 
-`ryan_library.functions.hydrology.event_frequency.aep_from_ey`
+`ryan_hydrology.functions.hydrology.event_frequency.aep_from_ey`
 
 ```text
 Convert independent Poisson exceedances per year to annual probability (%).
@@ -260,7 +260,7 @@ Examples
 
 ### method_catalogue
 
-`ryan_library.functions.hydrology.regional_methods.method_catalogue`
+`ryan_hydrology.functions.hydrology.regional_methods.method_catalogue`
 
 ```text
 All implemented local calculation IDs, independent of catchment and event.
@@ -268,7 +268,7 @@ All implemented local calculation IDs, independent of catchment and event.
 
 ### method_info
 
-`ryan_library.functions.hydrology.method_reference.method_info`
+`ryan_hydrology.functions.hydrology.method_reference.method_info`
 
 ```text
 Look up one implemented ID without site data.
@@ -297,7 +297,7 @@ Examples
 
 ### method_bounds
 
-`ryan_library.functions.hydrology.method_reference.method_bounds`
+`ryan_hydrology.functions.hydrology.method_reference.method_bounds`
 
 ```text
 Return numerical screens. Empty events means every supported ARI. Empty bounds mean no verified envelope.
@@ -305,7 +305,7 @@ Return numerical screens. Empty events means every supported ARI. Empty bounds m
 
 ### method_requirements
 
-`ryan_library.functions.hydrology.method_reference.method_requirements`
+`ryan_hydrology.functions.hydrology.method_reference.method_requirements`
 
 ```text
 Return physical and input evidence required for one calculation ID.
@@ -313,7 +313,7 @@ Return physical and input evidence required for one calculation ID.
 
 ### map_regions
 
-`ryan_library.functions.hydrology.regional_methods.map_regions`
+`ryan_hydrology.functions.hydrology.regional_methods.map_regions`
 
 ```text
 Measure whole-catchment coverage and edge separation.
@@ -351,7 +351,7 @@ map_regions(basin, zones, source="reviewed map", crs="EPSG:7850")
 
 ### suggest_methods
 
-`ryan_library.functions.hydrology.regional_methods.suggest_methods`
+`ryan_hydrology.functions.hydrology.regional_methods.suggest_methods`
 
 ```text
 List geographic candidates without calculating flows.
@@ -386,7 +386,7 @@ Examples
 
 ### available_methods
 
-`ryan_library.functions.hydrology.regional_methods.available_methods`
+`ryan_hydrology.functions.hydrology.regional_methods.available_methods`
 
 ```text
 Preflight the input evidence for one original source event.
@@ -424,7 +424,7 @@ available_methods(site, regions, 20, nearby_km=5)
 
 ### compare_methods
 
-`ryan_library.functions.hydrology.regional_methods.compare_methods`
+`ryan_hydrology.functions.hydrology.regional_methods.compare_methods`
 
 ```text
 Suggest or calculate regional comparisons for a single event.
@@ -548,7 +548,7 @@ OSError
 
 ### index_flood
 
-`ryan_library.functions.hydrology.arr1987.equations.index_flood`
+`ryan_hydrology.functions.hydrology.arr1987.equations.index_flood`
 
 ```text
 Estimate a WA ARR1987 index flood at the nominated source ARI.
@@ -596,7 +596,7 @@ round(index_flood(review, "ARR1987_PILBARA_IFM", 20).flow_m3s, 1) gives 326.3.
 
 ### rainfall_requests
 
-`ryan_library.functions.hydrology.arr1987.rainfall.rainfall_requests`
+`ryan_hydrology.functions.hydrology.arr1987.rainfall.rainfall_requests`
 
 ```text
 Build the exact historical centroid requests before acquiring intensity.
@@ -637,7 +637,7 @@ For A=100 km² this gives about 3.22 hours.
 
 ### rational
 
-`ryan_library.functions.hydrology.arr1987.equations.rational`
+`ryan_hydrology.functions.hydrology.arr1987.equations.rational`
 
 ```text
 Calculate a historical WA Probabilistic Rational Method comparison.
@@ -694,7 +694,7 @@ Multiply by 0.278 A and the verified 2-year intensity.
 
 ### calculate
 
-`ryan_library.functions.hydrology.regional_flow.methods.calculate`
+`ryan_hydrology.functions.hydrology.regional_flow.methods.calculate`
 
 ```text
 Evaluate a complete Pilbara RFFP source series for one catchment.
@@ -734,7 +734,7 @@ calculate(c, METHODS[0]).flows[50] uses 1.88 * Q20 at that node.
 
 ### Regression.evaluate
 
-`ryan_library.functions.hydrology.regional_flow.methods.Regression.evaluate`
+`ryan_hydrology.functions.hydrology.regional_flow.methods.Regression.evaluate`
 
 ```text
 Evaluate one Pilbara power-law coefficient row.
@@ -765,7 +765,7 @@ REGRESSIONS[METHODS[0]][2].evaluate(1000 * 2**0.5, 22.5, 118.5, 2.5)
 
 ### frequency_factor
 
-`ryan_library.functions.hydrology.regional_flow.methods.frequency_factor`
+`ryan_hydrology.functions.hydrology.regional_flow.methods.frequency_factor`
 
 ```text
 Read or interpolate a Pilbara Q50/Q20 or Q100/Q20 ratio.
@@ -804,7 +804,7 @@ Examples
 
 ### leinster
 
-`ryan_library.functions.hydrology.flavell.leinster`
+`ryan_hydrology.functions.hydrology.flavell.leinster`
 
 ```text
 Estimate a Leinster flood using the nominated Flavell regression.
@@ -848,7 +848,7 @@ leinster(review, "GF-L12-S", 10) applies the 10-year coefficient row.
 
 ### kimberley
 
-`ryan_library.functions.hydrology.flavell.kimberley`
+`ryan_hydrology.functions.hydrology.flavell.kimberley`
 
 ```text
 Evaluate one rugged inland Kimberley comparison or its paired maximum.
@@ -893,7 +893,7 @@ kimberley(review, k.SLOPE, 5) uses that predictor without rainfall.
 
 ### wheatbelt
 
-`ryan_library.functions.hydrology.flavell.wheatbelt`
+`ryan_hydrology.functions.hydrology.flavell.wheatbelt`
 
 ```text
 Calculate the Flavell cleared agricultural Wheatbelt comparison.
@@ -940,7 +940,7 @@ At 150 km² compare both growth choices explicitly.
 
 ### interpolate
 
-`ryan_library.functions.hydrology.regional_comparison.interpolate`
+`ryan_hydrology.functions.hydrology.regional_comparison.interpolate`
 
 ```text
 No extrapolation. Semi-log uses log area and linear factor.
@@ -1436,7 +1436,7 @@ def _index_factors(method: str, d: dict[str, float], ari: int) -> tuple[int, flo
         case "jarrah_laterite" | "low_jarrah_sand":
             cl = d["clearing_percent"]
             index = 8.22e-9 * a**0.73 * p**2.22 * d["length_times_eas_m"] ** 0.28 * 10 ** (0.0064 * cl)
-            factor = _lookup(JARRAH, cl, j, "linear")
+            factor = _lookup(JARRAH, cl, j, "linear", axis_unit="%")
         case "karri_loam" if method == "ARR1987_SW_KARRI_LOAM_IFM":
             index = 6.01e-9 * a**0.87 * p**2.41
             factor = _fixed((1.0, 1.51, 1.94, 2.40, 3.05)[j])
@@ -1446,7 +1446,7 @@ def _index_factors(method: str, d: dict[str, float], ari: int) -> tuple[int, flo
         case "loam" if method == "ARR1987_PILBARA_IFM":
             ref = 5
             index = 0.000673 * a**0.72 * p**1.51
-            factor = _lookup(PILBARA, a, j)
+            factor = _lookup(PILBARA, a, j, axis_unit="km²")
         case "loam" if method == "ARR1987_WB_LOAM_CLEARED_IFM":
             ref = 5
             index = 2.77e-6 * a**0.52 * p**2.12
@@ -1457,7 +1457,7 @@ def _index_factors(method: str, d: dict[str, float], ari: int) -> tuple[int, flo
             factor = _fixed((0.50, 1.0, 1.76, 3.05, 5.65)[j])
         case "mixed_sand_loam_rock":
             index = 9.34 * a**0.56
-            factor = _lookup(KIMBERLEY, a, j)
+            factor = _lookup(KIMBERLEY, a, j, axis_unit="km²")
         case _:
             msg = "Unsupported index equation"
             raise ValueError(msg)
@@ -1476,7 +1476,7 @@ def _runoff(method: str, d: dict[str, float], j: int) -> tuple[int, float, Facto
             if cl < C_JARRAH[0][0]:
                 msg = "Unverified zero-clearing C ratio row"
                 raise ValueError(msg)
-            return 10, c, _lookup(C_JARRAH, cl, j, "linear")
+            return 10, c, _lookup(C_JARRAH, cl, j, "linear", axis_unit="%")
         case "karri_loam" if method == "ARR1987_SW_KARRI_LOAM_PRM":
             return 10, 0.0656 * d["area_km2"] ** 0.22, _fixed((0.79, 0.91, 1.0, 1.08, 1.16)[j])
         case "karri_loam" | "jarrah_loam":
@@ -1494,7 +1494,7 @@ def _runoff(method: str, d: dict[str, float], j: int) -> tuple[int, float, Facto
                 _fixed((0.43, 0.67, 1.0, 1.45, 1.98)[j]),
             )
         case "mixed_sand_loam_rock" | "mitchell_plateau":
-            return 10, 0.77 * length**-0.23, _lookup(C_KIMBERLEY, length, j)
+            return 10, 0.77 * length**-0.23, _lookup(C_KIMBERLEY, length, j, axis_unit="km")
         case _:
             msg = "Unsupported runoff equation"
             raise ValueError(msg)

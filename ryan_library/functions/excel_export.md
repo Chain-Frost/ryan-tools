@@ -91,10 +91,34 @@ Neither callback should write external files. Failure of either callback
 prevents publication of the entire staged batch. Domain-specific checks
 remain the caller's responsibility.
 
-Workbook options require Excel output for every requested report. Parquet-only
-mode and oversized frames that would trigger fallback raise before writing.
-Use `both` for companion Parquet files. Omit workbook options to retain the
-original fallback behaviour.
+For an independently established homogeneous column unit, declare
+`ColumnDefinition("Q", "Discharge", "float", unit="m³/s")` in the project
+registry. The optional `unit` data-dictionary column appears only when at
+least one selected column definition specifies a unit. Other rows are blank.
+Sheet-specific definitions override the complete base definition, including
+the unit; an omitted unit remains unknown. Generated prefix definitions never
+inherit units, and no unit is inferred from column names or descriptions.
+This is report metadata, not source-unit validation or numerical conversion.
+For columns combining quantities of different units, keep the measurement
+discriminator and use a workflow-specific lookup rather than declaring one
+fixed unit. The shipped default dictionary and data worksheets remain unchanged.
+
+Use `literal_text=True` on either export method for imported identifiers.
+Headers, data and dictionary strings such as `=1+1` and `#N/A` are stored as
+text in Excel. Numeric and Boolean cells keep their types. This setting
+also works with Parquet-only output and automatic oversize fallback.
+Trusted workbook customisation can still add intentional formulas.
+
+Workbook options require Excel output for every requested report by default.
+Enable `allow_oversize_fallback` to keep the standard Parquet and CSV fallback
+for oversized reports while using literal text and workbook callbacks for
+reports that fit. Use `both` for companion Parquet files. Parquet-only mode
+requires omitting workbook options.
+
+POMM and culvert peak workbooks preserve literal identifiers in summaries and
+optional raw sheets. The exporter reads back staged summary tables to verify
+text, counts, measures and blanks before publishing. Preset and single-selection
+reports retain oversize fallback. Named comparisons require XLSX output.
 
 ## Raw tables accompanying reports
 
@@ -104,7 +128,8 @@ original fallback behaviour.
 staging and publication batch as the formatted reports. `export_mode` selects
 the formatted reports; it does not disable explicitly supplied raw tables.
 CSV omits the index, while raw Parquet retains pandas' default index
-representation and uses the batch's `parquet_compression`. Existing report
+representation and uses the batch's `parquet_compression`. Pass `parquet_index=False`
+on a raw table to omit its index, as in RORB closure exports. Existing report
 Parquet files continue to omit the index. DataFrames are not copied to plan
 these outputs.
 

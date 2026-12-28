@@ -283,9 +283,12 @@ def test_qa_hold_warning_preserved(source: Path, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("field", ["geometry_source", "slope_source"])
-def test_declared_snapshot_hold_blocks_stale_calculated_rows(source: Path, tmp_path: Path, field: str) -> None:
+@pytest.mark.parametrize("marker", ["Engineering Hold;", "engineering hold", "ENGINEERING_HOLD:"])
+def test_declared_snapshot_hold_blocks_stale_calculated_rows(
+    source: Path, tmp_path: Path, field: str, marker: str
+) -> None:
     inputs = csv_read(source / "catchments.csv")
-    inputs[0][field] = "Engineering Hold; synthetic stale calculated data"
+    inputs[0][field] = f"{marker} synthetic stale calculated data"
     csv_write(source / "catchments.csv", inputs, tuple(inputs[0]))
     records: list[dict[str, object]] = json.loads((source / "calculation_records.json").read_text(encoding="utf-8"))
     for record in records:

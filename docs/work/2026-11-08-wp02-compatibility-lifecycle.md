@@ -25,7 +25,7 @@ The record below preserves the original implementation, testing and review histo
 ## Outcome and bounded scope
 
 Reconcile [issue #98](https://github.com/Chain-Frost/ryan-tools/issues/98) and the
-[historical August lifecycle audit](../audits/2026-08-08-ryan-library-lifecycle-plan.md)
+[historical August lifecycle audit](https://github.com/Chain-Frost/ryan-tools/blob/83f5afd8f32512cbe2fb130d08d2038eda846b8c/docs/audits/2026-08-08-ryan-library-lifecycle-plan.md)
 with actual current namespaces and supported workflows. The [compatibility policy](../COMPATIBILITY_POLICY.md)
 owns the authoritative removals, replacement paths, dates and retained deprecated APIs.
 [Issue #240](https://github.com/Chain-Frost/ryan-tools/issues/240) delegates this work as WP02.

@@ -96,7 +96,7 @@ def test_combined_workbook(tmp_path: Path) -> None:
         unit="m",
         cases=("EX", "P"),
     )
-    observed = Observation(asset="A", metric="afflux", case="P", unit="m", value=0.15, source="=run")
+    observed = Observation(asset="A", metric="afflux", case="P", unit="metre", value=0.15, source="=run")
     tables = review_peak_ensemble(_rorb(), model="RORB", durations_min=PLAN, tps=TPS)
     tables["Criteria"] = criteria_table(assess_project([rule], [observed]))
     target = tmp_path / "review.xlsx"
@@ -111,6 +111,7 @@ def test_combined_workbook(tmp_path: Path) -> None:
         assert book["Criteria"]["M2"].value == "fail"
         assert book["Criteria"]["N3"].value is None
         assert book["Criteria"]["J3"].data_type == "s"
+        assert book["Criteria"]["O3"].value == "metre"
     finally:
         book.close()
     original = target.read_bytes()

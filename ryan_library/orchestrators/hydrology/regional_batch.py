@@ -5,19 +5,21 @@ from dataclasses import dataclass, replace
 from math import isfinite
 from pathlib import Path
 
-from ...functions.hydrology.event_frequency import Basis
-from ...functions.hydrology.kimberley_screening import Rainfall
-from ...functions.hydrology.regional_flow.methods import ARIS
-from ...functions.hydrology.regional_methods import (
+from ryan_hydrology.functions.hydrology.regional_methods import (
     Inputs,
     Mode,
     Outcome,
     Region,
-    compare_methods,
+    _compare_methods,  # pyright: ignore[reportPrivateUsage]
+    _PilbaraRuns,  # pyright: ignore[reportPrivateUsage]
     suggest_methods,
     validate_selection,
 )
-from .regional_flow_workflow import read_catchments, write_rows
+
+from ...functions.hydrology.event_frequency import Basis
+from ...functions.hydrology.kimberley_screening import Rainfall
+from ...functions.hydrology.regional_flow.methods import ARIS
+from .regional_flow_workflow import CatchmentColumn, read_catchments, write_rows
 
 
 @dataclass(frozen=True)
@@ -58,8 +60,8 @@ class BatchRow:
         }
 
 
-def pilbara_sites(path: Path) -> list[BatchSite]:
-    """Read the existing reviewed Pilbara CSV. Never infer a region from coordinates."""
+def pilbara_sites(path: Path, *, columns: Mapping[str, CatchmentColumn] | None = None) -> list[BatchSite]:
+    """Read reviewed Pilbara sites with the optional alternate columns accepted by read_catchments."""
     return [
         BatchSite(
             Inputs(c.identifier, pilbara_site=c),
@@ -69,7 +71,7 @@ def pilbara_sites(path: Path) -> list[BatchSite]:
                 ),
             ),
         )
-        for c in read_catchments(path)
+        for c in read_catchments(path, columns=columns)
     ]
 
 
@@ -252,14 +254,21 @@ def compare_catchments(  # noqa: C901 - retain the benchmarked workflow order
                 continue
         else:
             keys = tuple(methods)
+        pilbara_runs: _PilbaraRuns = {}
         for y in aris:
             if not keys:
                 rows.append(BatchRow(cid, y, "", None, "No candidates in requested geographic scope"))
             for key in keys:
                 try:
                     inputs = _for_event(site, key, y)
-                    (outcome,) = compare_methods(
-                        inputs, site.regions, y, nearby_km=nearby_km, methods=(key,), mode=mode
+                    (outcome,) = _compare_methods(
+                        inputs,
+                        site.regions,
+                        y,
+                        nearby_km=nearby_km,
+                        methods=(key,),
+                        mode=mode,
+                        pilbara_runs=pilbara_runs,
                     )
                 except Exception as exc:  # noqa: BLE001 - isolate failures by site, method and event
                     # One method at one site and ARI is the recovery boundary.

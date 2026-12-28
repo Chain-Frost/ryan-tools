@@ -310,7 +310,7 @@ deferred until PR #137 merges; TUFLOW TLF-run discovery is independent.
 
 The [experimental nested storm wrapper](hydrology-python/generate_nested_storms.py) supports two modes:
 
-- `--config events.json` for [normalized event JSON](../docs/work/2026-11-28-nested-frequency-storms.md).
+- `--config events.json` for [normalized event JSON](../docs/work/2026-12-07-nested-storm-batch.md#experimental-cli--normalized-json-mode).
   Preview by default; supply `--output gross.csv --write` to create a new CSV.
 - `--catchment-files`, `--catchment-json` or `--search-directories` for multiple TUFLOW active
   2d_code polygon footprints. See the [batch worked example](../docs/work/2026-12-07-nested-storm-batch.md)

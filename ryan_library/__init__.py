@@ -15,14 +15,13 @@ if TYPE_CHECKING:
     from loguru import Record
 
 
+_PACKAGE_ROOTS = frozenset({__name__, "ryan_core", "ryan_spatial", "ryan_hydrology", "ryan_crossings", "ryan_tuflow"})
+
+
 def _include_default_stderr_record(record: Record) -> bool:
-    """Keep warnings and errors from this package and all unrelated records."""
+    """Keep warnings and errors from Ryan packages and all unrelated records."""
     name = record["name"]
-    return (
-        record["level"].no >= logging.WARNING
-        or name is None
-        or (name != __name__ and not name.startswith(f"{__name__}."))
-    )
+    return record["level"].no >= logging.WARNING or name is None or name.partition(".")[0] not in _PACKAGE_ROOTS
 
 
 def _quiet_default_stderr() -> None:

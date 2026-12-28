@@ -427,8 +427,10 @@ def method_notes(has_comparison: bool) -> Sheet:
         (
             "Rainfall",
             "D",
-            "Historical 12 h and 24 h 50-year ARI depths; optional 2000 proxy for 2006. "
-            "Supplied out-of-range MAR or depths can hold results.",
+            (
+                "Historical 12 h and 24 h 50-year ARI depths; optional 2000 proxy for 2006. "
+                "Supplied out-of-range MAR or depths can hold results."
+            ),
             None,
             "mm",
             "",

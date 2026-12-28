@@ -10,6 +10,7 @@ import pandas as pd
 from loguru import logger
 from pandas import DataFrame
 
+from ..numeric_validation import finite_float
 from ._pyrorb import require_result_readers
 
 
@@ -83,6 +84,15 @@ def _location_name(column: str) -> str:
     return label
 
 
+def validate_flow_thresholds(thresholds: Iterable[float]) -> list[float]:
+    """Materialise the requested finite thresholds without reordering or dropping any."""
+    values = [finite_float(value, "Flow threshold") for value in thresholds]
+    if not values:
+        msg = "At least one threshold is required"
+        raise ValueError(msg)
+    return values
+
+
 def analyze_hydrograph(
     aep: str,
     duration: str,
@@ -97,6 +107,7 @@ def analyze_hydrograph(
     of zero when the threshold is never exceeded. This retains the full
     temporal-pattern population needed by the summary statistics.
     """
+    thresholds = validate_flow_thresholds(thresholds)
     hydrograph: DataFrame = read_hydrograph_csv(filepath=csv_path)
     if hydrograph.empty:
         return pd.DataFrame()

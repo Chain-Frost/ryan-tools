@@ -280,6 +280,7 @@ def check_timeseries_stability(  # noqa: C901 - dashboard handles each terminal 
                         output_directory=output_dir,
                         export_mode=export_mode,
                         parquet_compression="gzip",
+                        literal_text=True,
                         include_data_dictionary=True,
                         data_dictionary_metadata={"Workflow": "Timeseries stability"},
                     )

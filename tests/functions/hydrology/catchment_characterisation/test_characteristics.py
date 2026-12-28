@@ -38,6 +38,37 @@ def test_analytic_profiles() -> None:
             assert metrics.eas_m_per_m == pytest.approx(float(row["expected_eas_m_per_m"]), abs=1e-12), row["case"]
 
 
+def test_equivalent_profile_unit_spellings() -> None:
+    canonical = [(0.0, 100.0), (100.0, 90.0), (300.0, 120.0)]
+    expected = profile_metrics(canonical, orientation="outlet_first")
+    assert (
+        profile_metrics(canonical, orientation="outlet_first", distance_unit="metre", elevation_unit="meter")
+        == expected
+    )
+
+
+def test_explicit_profile_units() -> None:
+    expected = profile_metrics([(0.0, 100.0), (100.0, 90.0), (300.0, 120.0)], orientation="outlet_first")
+    converted = profile_metrics(
+        [(0.0, 100_000.0), (0.1, 90_000.0), (0.3, 120_000.0)],
+        orientation="outlet_first",
+        distance_unit="km",
+        elevation_unit="mm",
+    )
+    assert converted == expected
+
+
+@pytest.mark.parametrize(("distance_unit", "elevation_unit"), [("m²", "m"), ("m", "mm/h"), ("unknown", "m")])
+def test_incompatible_profile_units(distance_unit: str, elevation_unit: str) -> None:
+    with pytest.raises(ValueError, match=r"Unknown unit|Incompatible units"):
+        profile_metrics(
+            [(0, 100), (100, 101)],
+            orientation="outlet_first",
+            distance_unit=distance_unit,
+            elevation_unit=elevation_unit,
+        )
+
+
 def test_depression_is_signed_and_datum_invariant() -> None:
     samples = [(0.0, 100.0), (100.0, 90.0), (300.0, 120.0)]
     answer = profile_metrics(samples, orientation="outlet_first")

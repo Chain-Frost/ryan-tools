@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable
+from importlib.util import find_spec
 from pathlib import Path
 from typing import cast
 
@@ -74,7 +75,15 @@ def test_run_and_reexport(tmp_path: Path) -> None:
     }
     (project / "study.json").write_text(json.dumps(config), encoding="utf-8")
     invoke(tmp_path, "run_regional_hydrology", "--config", str(project / "study.json"))
-    assert (project / "results" / "integration_manifest.json").is_file()
+    manifest = json.loads((project / "results" / "integration_manifest.json").read_text(encoding="utf-8"))
+    spec = find_spec("ryan_hydrology.functions.hydrology.regional_methods")
+    assert spec is not None
+    assert spec.origin is not None
+    implementation = Path(spec.origin)
+    assert manifest["component_source_hashes"]["ryan_library.functions.hydrology.regional_methods"] == {
+        implementation.name: hashlib.sha256(implementation.read_bytes()).hexdigest()
+    }
+    assert manifest["engineering_status"] == "REVIEW_ONLY_NO_DESIGN_ACCEPTANCE"
     assert list((project / "results" / "excel").glob("*.xlsx")) == [
         project / "results" / "excel" / "regional_hydrology_consolidated.xlsx"
     ]

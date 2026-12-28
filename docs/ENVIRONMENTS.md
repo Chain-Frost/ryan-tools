@@ -8,7 +8,9 @@ with the normal Python installation does not prove that it works inside those ap
 
 ## Distribution migration
 
-The distribution is now named `ryan-tools`; maintained Python imports remain `ryan_library`.
+The consumer distribution is `ryan-tools`, with maintained Python imports under `ryan_library`.
+A normal installation resolves the exact declared versions of the five specialist distributions from PyPI.
+See the [compatibility map](../repo-scripts/migration/API.md) for modules supplied by those dependencies.
 The PyPI and local-wheel installers automatically migrate an existing `ryan_functions` installation.
 They validate the replacement first (verify the local wheel, or resolve the PyPI install with pip's `--dry-run`),
 run any dependency bootstrap commands, then uninstall the old distribution immediately before reinstalling `ryan-tools`.
@@ -38,8 +40,9 @@ py -3.14 -c "from ryan_library.functions.tuflow.pytuflow_compatibility import re
 ```
 
 `requirements.txt` installs the repository in editable mode with its development and MCP dependencies, plus
-the current QGIS MCP Python bridge from upstream GitHub main. Python then imports the current checkout while developers and agents
-edit `ryan_library`. The dependency-only command installs binary Fiona, Rasterio and GDAL packages from the
+the current QGIS MCP Python bridge from upstream GitHub main. Consumer-owned imports use the checkout and
+forwarded imports load the installed specialist packages. Use the owning repository's development instructions
+when changing a specialist implementation. The dependency-only command installs binary Fiona, Rasterio and GDAL packages from the
 configured geospatial wheel index. It supersedes the former single-package batch installers and can be previewed with
 `--dry-run`. The parser-only reinstall replaces an incompatible official PyTUFLOW build even when its version matches
 the accepted source; the following requirements install resolves all dependencies normally. The final checks verify
@@ -53,7 +56,7 @@ For an end user, double-click [install-from-pypi.bat](../install-from-pypi.bat)
 .\install-ryan-tools.bat
 ```
 
-This installs the current published `ryan-tools[mcp]` package from PyPI,
+This installs the current published `ryan-tools[mcp]` package and its declared specialist releases from PyPI,
 the upstream QGIS MCP Python bridge and the [verified, local PyTuflow wheel](../repo-scripts/pytuflow-requirement.txt),
 built from fork commit `14b4bc08fe01` with the `mesh` extra (PyVista and VTK),
 using the highest installed Python 3 by default (overrideable with `RYAN_TOOLS_PYTHON`). Pip enforces Python-version metadata; Python versions below 3.11 are unsupported.
@@ -135,13 +138,14 @@ Windows PowerShell, and an `OSGeo4W Cmd` profile is available for workflows that
 
 ## Installed package and copied wrappers
 
-Wrappers copied into project folders import the installed `ryan-tools` distribution. They do not add the repository
-to `sys.path`, so the package must be installed into the same Python installation used to run the wrapper.
+Wrappers copied into project folders import `ryan_library` from the selected Python installation.
+Install the consumer wheel and its five matching specialist packages in that Python environment.
 
 Maintained wrappers print both their embedded wrapper version and the installed library version. This helps distinguish
 an older copied wrapper from an older installed package.
 
-After changing `ryan_library` or package metadata, rebuild and install before validating a copied-wrapper workflow:
+After changing consumer-owned Python code in `ryan_library` or package metadata, rebuild and install before
+validating a copied-wrapper workflow.
 
 ```powershell
 .\build-and-install-local-wheel.bat
@@ -164,6 +168,17 @@ The retained wheel can be checked independently with:
 ```powershell
 py -3.14 repo-scripts\verify_wheel.py
 ```
+
+For a specialist change, build and validate the candidate in the owning repository. To check cross-repository
+integration, install the consumer wheel with the matching specialist wheels and the native dependencies required
+by the workflow. Run `python -m pip check` in that environment to confirm the wheel versions satisfy the consumer's
+declared dependencies.
+
+Run the copied wrapper from a directory outside both source trees with the intended installed interpreter.
+The [import provenance smoke check](../repo-scripts/check_compatibility_imports.py) accepts
+`--expected-root <site-packages>` and checks that the legacy path module identifies the installed Core module.
+The [hosted package job](../.github/workflows/ci.yml) uses an isolated install target, stages the consumer and all
+five specialist packages in that target, and passes the target to its wheel and copied-wrapper smoke checks.
 
 ## GitHub Actions CI
 
@@ -257,16 +272,17 @@ the first failure. Reruns collect all failures in the selected preflight suite. 
 
 For each selected Python version, three Windows jobs start after preflight. Routing tests exercise real Git
 comparisons in parallel with the two hosted jobs. Reproduce routing with the helper profile and
-`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`. The command excludes the parent test-data hook.
+`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`. This command works in a source-only checkout.
 
 ```powershell
 python -m pytest -q tests/repo_scripts/test_ci_scope.py `
-  --confcutdir=tests/repo_scripts -rs `
+  -rs `
   --junitxml=ci-scope.xml
 ```
 
 Each hosted job checks out only the required submodules (`qgis-resources` and `tests/test_data`), installs the
-full hosted profile after GIS bootstrap and checks Windows MCP exports before the main tests. The TUFLOW job
+full hosted profile after GIS bootstrap and checks Windows MCP exports before the main tests. The hosted test
+command uses `--require-test-data` to check the fixture submodule before collection. The TUFLOW job
 runs the `tuflow` subdirectories of functions, processors, orchestrators and scripts plus `tests/culvert`.
 The general job runs all other hosted tests, including newly added directories, and checks MCP profiling.
 The TUFLOW job runs the additional pandas 2.3.3 checks after the default environment where supported.
@@ -276,7 +292,7 @@ routing or hosted matrices and requires MCP evidence.
 Reproduce both hosted selections together with `MPLBACKEND=Agg` after creating `test-results` using the following commands.
 
 ```powershell
-python -m pytest tests `
+python -m pytest tests --require-test-data `
   --ignore=tests/repo_scripts/test_ci_scope.py `
   --ignore=tests/functions/gdal `
   --ignore=tests/orchestrators/gdal `
@@ -319,7 +335,10 @@ application-specific GDAL workflow is supported. Historical independent-workflow
 
 [`tuflow-input-validation.yml`](../.github/workflows/tuflow-input-validation.yml) keeps its targeted PR paths and
 manual trigger. The full 161-TCF regression starts only after the public-API and incompatible-parser rejection
-checks pass. Each dependency profile has a distinct pip-cache hash; lightweight jobs cannot freeze the native GIS
+checks pass. The jobs import the checkout directly. They install the approved parser together with the
+Windows h5py requirements from project metadata. The native job also checks that GDAL and h5py import
+in the same process. Python CI exercises installed and editable Ryan Tools packages separately.
+Each dependency profile has a distinct pip-cache hash; lightweight jobs cannot freeze the native GIS
 profile's cache before its wheels are downloaded. Superseded PR runs are cancelled. All model reports remain
 available, with seven-day artifact retention; this exhaustive regression does not stop at the first finding.
 
@@ -364,8 +383,9 @@ specific workbook task needs it. For source-only automation, set `GIT_LFS_SKIP_S
 and restore the prior environment setting afterwards. Fetch a needed LFS asset explicitly, for example
 `git -C excel-resources lfs pull --include="*.xlsx"`; do not download every reference binary for routine CI.
 
-`tests/test_data` is required for the broad hosted suite. Tests do not automatically download unavailable proprietary
-data, and new committed fixtures should be synthetic unless sharing the source data is permitted.
+`tests/test_data` is required for the broad hosted suite. Fixture-dependent tests fail if their required inputs
+are missing. Source-only tests can use the normal pytest configuration with no submodules. Tests do not automatically
+download fixture data, and new committed fixtures should be synthetic unless sharing the source data is permitted.
 
 Never initialise, inspect or validate the `unsorted` submodule. Recursive submodule checkout is prohibited because it
 would include that excluded repository.

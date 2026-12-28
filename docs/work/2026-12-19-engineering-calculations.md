@@ -5,10 +5,59 @@
 | Status | Active |
 | Owner | Unassigned |
 | Created | 2026-12-19 |
-| Updated | 2026-12-21 |
+| Updated | 2026-12-29 |
 | Next review | 2027-01-02 |
 | Baseline | Ryan Tools main 46cf27f5, improvement-opportunities fd5678b9, hydrology-datapack 9a2e2f97 |
 | Tracking | [#406](https://github.com/Chain-Frost/ryan-tools/issues/406) |
+
+## Pint-backed regional units, 2026-12-27
+
+- The regional units API now delegates scale conversion to Pint while retaining an engineering unit-family
+  check. The decision supersedes the earlier dependency-free conversion table below. Keep annual rainfall,
+  storm intensity and velocity distinct. Keep probability and coordinate transformations outside this helper.
+- Accept equivalent spellings automatically at regional screening and reporting boundaries. Retain explicit
+  conversion for values requiring rescaling, preserving the original declaration. No result-class redesign.
+- Require Pint 0.25.2 or newer. Pip resolves a compatible version on Python 3.11 and newer interpreters.
+  The Windows 3.15 dependency workflow now checks the installed units API and focused regressions.
+  #542 continues to track other unit import boundaries.
+
+## Regional units review, 2026-12-26
+
+- RT-U1 to RT-U3. Three screening modules duplicated quantity records. Pilbara and Leinster used numeric fields.
+  Retain strict screening and share explicit conversions in `functions/hydrology/units.py`. Keep annual rainfall
+  distinct from intensity even though both represent length per time.
+- RT-U2 benchmark on Linux Python 3.12. Median of five loops of 10,000 conversions of 10,000 ha to km²,
+  with units prepared outside the loop, was 53 ms for the local converter, 73 ms for Pint 0.26.2
+  `registry.convert` and 180 ms for Pint quantity construction and conversion. Registry setup took 243 ms.
+  These are historical scalar timings. The original implementation used a local table. See the subsequent
+  Pint adoption above.
+- RT-U4 to RT-U6. See [regional input and output conventions](../REGIONAL_HYDROLOGY.md). The reference case
+  converts 10,000 ha and 0.3 m/year and checks 326.30079895603944 m³/s at 20 years. Preserve held rows.
+- RT-U7. BoM grid and ARR87 adapters already check receipt units. Culvert project keys and uncertainty
+  bounds use the solver's own unit contract. Floodway calculations distinguish unit discharge in m²/s and
+  slope in m/m. TUFLOW peak reports retain source columns such as Q and V. Keep conversions at reviewed
+  imports. [#542](https://github.com/Chain-Frost/ryan-tools/issues/542) tracks further qualification.
+
+## RT18-D evidence review, 2026-12-26
+
+[PR #533](https://github.com/Chain-Frost/ryan-tools/pull/533) merged at `26172a46` and addresses the regional workbook part of [#518](https://github.com/Chain-Frost/ryan-tools/issues/518).
+
+- The existing TUFLOW processors retain source identity, run information and input health. Peak selection retains its policy and duration tables. No processor or persistence changes are needed for this report.
+- The batch workbook now carries `Comparison.source_locator` into References by catchment, method and native ARI. The regression reads the saved workbook for calculated and blocked rows. The compact CSV and comparison-only status are unchanged.
+- Under #406, [culvert audit workbooks](../CULVERT_WORKFLOW.md) now expose verified scenario inputs and saved uncertainty percentiles with separate population counts. Design assessments retain check values and ranking keys at the point of use. Reports preserve legacy runs without reconstructing missing evidence. Desktop Excel and SMB qualification remain separate.
+
+## Regional inputs and batch comparisons, 2026-12-23
+
+- RT25-A. Interpret legacy engineering holds consistently for catchment, slope,
+  method, comparison and project inputs. A populated held row remains held.
+  Check valid shared geometry for conflicts. Invalid length blocks Pilbara
+  2000 and retains the direct Pilbara 2006 warning and result.
+- RT26-B. Reuse Pilbara series within a single site, method and geographic
+  context. The 100-site synthetic regression compares every row with the
+  single-event API. It expects 200 series calls, 1,194 results and six local
+  failures. Keep event-specific Kimberley rainfall separate.
+- Continue independent method evidence under #406. The consolidated project
+  workbook in #456 has a separate review.
 
 ## Outcome and scope
 
@@ -25,7 +74,10 @@ Apply the [engineering calculation standard](../ENGINEERING_CALCULATION_STANDARD
 
 ## Next action
 
-Review the consolidated regional workbook candidate (branch `feat/regional-consolidated-workbook`) against #406. Confirm native Excel presentation, installed-package replay and engineering acceptance before changing the existing project or batch defaults. The original two exports remain available.
+Review the reconciled [consolidated regional workbook candidate #456](https://github.com/Chain-Frost/ryan-tools/pull/456)
+against #406. Verify the default consolidated project workbook and the explicit legacy report
+in the installed distribution. Native Excel and SMB checks and independent engineering acceptance
+remain open.
 
 Use the [native handoff](https://github.com/Chain-Frost/ryan-tools/issues/240#issuecomment-7882066919) for workbook and filesystem checks. Compare floodway zone selections to independent project references. Keep live provider, routing and spatial qualification separate.
 
@@ -228,7 +280,7 @@ approved method selection. See the [candidate boundary review guide](../methods/
 The first hosted run (50998244330) failed the documentation-index preflight
 because that guide was not indexed; subsequent hosted suites did not run.
 
-Reconcile the existing draft branch against main
+The earlier reconciliation used main
 `ad5e597a2f34e51efa0b8010733675aabc3af431`, preserving both parents and all
 upstream changes. The sole directly overlapping path was this work register's
 index; retain the main register entries and the regional review row. Register
@@ -245,8 +297,7 @@ Ruff lint/format and strict Pyright on the changed production files passed.
 Scoped documentation links and the new index entry were checked using the
 repository checker. Require full hosted CI on the reconciled head, maintainer
 review, native Excel/Windows/share checks and independent approved geographic,
-rainfall and catchment evidence. Keep PR #456 in draft; no release or design
-adoption is authorised.
+rainfall and catchment evidence. Release and design adoption require separate authorisation.
 
 ### 2026-12-23 — PR #456 strict typing follow-up
 
@@ -269,5 +320,27 @@ on the reconstructed checkout. This is not native Windows or Excel acceptance.
 Incorporate main `47196ce5e72f3d2d4663d2212405484d6f913ea4` without
 force-pushing; preserve the independent PO cache changes and both work-register
 entries. Require the exact new head's hosted Policy and runtime results before
-declaring CI resolved. Keep the PR in draft; all engineering and workstation
-acceptance gates remain open.
+declaring CI resolved. Engineering and workstation acceptance gates remain open.
+
+
+### 2026-12-29 — Reconciliation after the package split
+
+[PR #456](https://github.com/Chain-Frost/ryan-tools/pull/456) at
+`e23c562bdcf5710e569178ca6ce9dc75f2e6376a` was reconciled against Ryan Tools main
+`82cbb856ca1a0df6833c34d082c1af2ddff748f4`. The project checks hash the
+installed hydrology implementation consistently before calculation and after
+reporting, including when a compatibility import resolves to its owner after
+first use. The manifest retains its existing component keys and also binds the
+specialist methods, rainfall adapters and units used by partially forwarded
+packages. The integration retains the current supplied and effective units,
+source locators, dictionary and both project-report formats. Legacy RFFP
+comparisons retain their original event bases and comparison-only status.
+
+Linux Python 3.11 passed 177 targeted tests with two optional skips. The
+Python 3.15 project and wrapper suite passed 55 tests with one optional GRASS
+skip. Strict Pyright and the pinned Ruff checks passed on the changed files.
+The no-bump consumer wheel built and passed the package verifier.
+
+Hosted checks of the reconciled head, native Windows with Excel, SMB output
+publication and independent review of authorised geographic, rainfall and
+catchment evidence remain open.

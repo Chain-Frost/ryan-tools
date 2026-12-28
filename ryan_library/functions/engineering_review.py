@@ -1,7 +1,6 @@
 """Export optional storm and project checks without changing existing model reports."""
 
 from collections.abc import Mapping, Sequence
-from importlib import import_module
 from itertools import chain
 from math import isclose
 from pathlib import Path
@@ -14,6 +13,7 @@ from .dependency_revisions import RevisionReview as DependencyReview
 from .excel_export import ExcelExporter, WorkbookOptions
 from .project_criteria import Assessment
 from .result_revisions import RevisionReview as ResultReview
+from .workbook_verification import read_saved_workbook, verify_saved_rows
 
 _FIELDS = {
     "frequent_run": "Run with the larger AEP in an adjacent pair.",
@@ -164,7 +164,8 @@ _FIELDS = {
     "clause": "Source document and clause supplied by the reviewer.",
     "asset": "Asset or receptor identifier.",
     "metric": "Scalar assessed without unit conversion.",
-    "unit": "Common unit of the observation and limit.",
+    "unit": "Unit of the adopted limit and scale used for the comparison.",
+    "observed_unit": "Original unit declaration of the observed scalar; equivalent labels retain the same scale.",
     "operator": "Exact comparison against the supplied limit.",
     "limit": "Adopted limit, in the stated unit.",
     "case": "Planned case identifier.",
@@ -200,6 +201,7 @@ def criteria_table(assessments: Sequence[Assessment]) -> DataFrame:
                     "reason": check.reason,
                     "rule_status": result.status,
                     "governing": None if result.unverified_cases else check.case in result.governing_cases,
+                    "observed_unit": observation.unit if observation else None,
                 }
             )
     if not rows:
@@ -221,17 +223,12 @@ def _matches(actual: object, expected: object) -> bool:
 
 
 def _verify(path: Path, tables: Mapping[str, DataFrame]) -> None:
-    book = import_module("openpyxl").load_workbook(path, read_only=True, data_only=False)
-    try:
+    with read_saved_workbook(path) as book:
         for name, frame in tables.items():
             records = chain([tuple(frame.columns)], frame.itertuples(index=False, name=None))
-            for saved, expected in zip(book[name].iter_rows(), records, strict=True):
-                for cell, value in zip(saved, expected, strict=True):
-                    if cell.data_type in ("e", "f") or not _matches(cell.value, value):
-                        msg = f"Workbook differs from source in {name}"
-                        raise ValueError(msg)
-    finally:
-        book.close()
+            verify_saved_rows(
+                book[name].iter_rows(), records, matches=_matches, mismatch=f"Workbook differs from source in {name}"
+            )
 
 
 def _format(book: Any) -> None:

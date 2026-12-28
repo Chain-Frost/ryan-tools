@@ -1,9 +1,9 @@
 """Check documentation values against the existing numerical kernels, not vice versa."""
 
 import pytest
+from ryan_hydrology.functions.hydrology.arr1987 import equations as eq
 
 from ryan_library.functions.hydrology.arr1987 import catalogue as a
-from ryan_library.functions.hydrology.arr1987 import equations as eq
 from ryan_library.orchestrators.hydrology.regional_equation_notes import INDEX, RUNOFF
 
 

@@ -4,6 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
+from ryan_hydrology.functions.hydrology.rainfall_inputs import bom_grid
 
 from ryan_library.functions.hydrology.rainfall_inputs import (
     Event,
@@ -11,7 +12,6 @@ from ryan_library.functions.hydrology.rainfall_inputs import (
     IFDRow,
     Location,
     Receipt,
-    bom_grid,
 )
 from ryan_library.functions.hydrology.rainfall_inputs.bom_grid import (
     SOURCE_KEY,

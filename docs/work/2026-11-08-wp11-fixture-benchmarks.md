@@ -2,10 +2,10 @@
 
 | Field | Value |
 | --- | --- |
-| Status | #228 closed. #229 active after #433 and #441 |
+| Status | #228 closed. #229 resource scaling and #529 retained-cache refresh/active-reader qualification remain open |
 | Owner | WP11 implementation / maintainer |
 | Created | 2026-11-08 |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-26 |
 | Next review | 2026-12-27 |
 | Baseline | #251 feature branch fix/tlf-hyphenated-variables-239 at dc6d74455e092d3611b975f0fc3975a977578ecc |
 | Tracking | [WP11 in #240](https://github.com/Chain-Frost/ryan-tools/issues/240), [fixtures #228](https://github.com/Chain-Frost/ryan-tools/issues/228), [scalability #229](https://github.com/Chain-Frost/ryan-tools/issues/229) |

@@ -125,6 +125,7 @@ class Hy8CulvertOptions:
     default_inlet_edge_type: int = 0
     default_inlet_edge_type71: int = 0
     default_improved_inlet_edge_type: int = 0
+    display_units: UnitSystem | None = field(default=None, kw_only=True)
 
 
 @dataclass(slots=True)
@@ -277,9 +278,16 @@ def maximums_dataframe_to_project(
     m³/s, and DS_h as a constant level in metres. The project requires every
     source row and a unique crossing name per row. Inspect crossing notes for
     defaults before use. Custom builders are explicit user overrides.
+    The optional display_units changes only HY-8 display, never SI source values.
     """
     cfg: Hy8CulvertOptions = options or Hy8CulvertOptions()
-    project = Hy8Project(title=project_title, designer=designer, units=cfg.units, notes=project_notes or "")
+    project = Hy8Project(
+        title=project_title,
+        designer=designer,
+        units=cfg.units,
+        notes=project_notes or "",
+        display_units=cfg.display_units,
+    )
     project.crossings.extend(maximums_dataframe_to_crossings(maximums, options=cfg))
     if not project.crossings or len(project.crossings) != len(maximums):
         msg = "HY-8 export requires a valid crossing for every Maximums row. Check logged omissions."

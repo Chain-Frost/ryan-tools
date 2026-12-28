@@ -1,21 +1,41 @@
 # WP15 — culvert / HY-8 engineering evidence and ellipse integration gates
 
+<!-- check-work-register -->
+
 | Field | Value |
 | --- | --- |
-| Status | Authorised assumed circular EG11 comparison executed with limitations; source-equivalent #102/#103 acceptance remains blocked |
-| Owner | WP15 allocation agent / maintainer |
-| Created / updated | 2026-11-08 / 2026-11-09 |
-| Next review | 2026-11-15 or earlier if blockers resolve |
+| Status | Blocked — source-equivalent HY-8 and blockage acceptance |
+| Owner | WP15 / maintainer |
+| Created | 2026-11-08 |
+| Updated | 2026-12-23 |
+| Next review | 2027-01-06 |
 | Issues | [#102](https://github.com/Chain-Frost/ryan-tools/issues/102), [#103](https://github.com/Chain-Frost/ryan-tools/issues/103), [#101](https://github.com/Chain-Frost/ryan-tools/issues/101) |
 | Allocation | [#240](https://github.com/Chain-Frost/ryan-tools/issues/240) / WP15 |
-| Assessed refs | main `8de77a67fb614ad32cd3c151a338f23eeb871412`; PR #251 `dc6d74455e092d3611b975f0fc3975a977578ecc` |
-| Delivery | #282 integrated into draft #251 at 63c7da77. New scoped docs/wp15-assumed-eg11-20261109 branch preserves prior evidence and adds conditional executable results; no parent/main merge. |
+| Delivery | [#251](https://github.com/Chain-Frost/ryan-tools/pull/251) merged to main at `23fca34f378adf27f744675ebaea89ceaaf1e601` with #282, #297, #298 and #300 integrated |
+
+## 2026-12-23 — delivery and engineering gates reconciled
+
+Verified [#282](https://github.com/Chain-Frost/ryan-tools/pull/282), [#297](https://github.com/Chain-Frost/ryan-tools/pull/297),
+[#298](https://github.com/Chain-Frost/ryan-tools/pull/298) and [#300](https://github.com/Chain-Frost/ryan-tools/pull/300)
+merged through #251, with [successful main CI](https://github.com/Chain-Frost/ryan-tools/actions/runs/42549217862).
+The bounded native concrete ellipse slice is delivered. #101 remains open for the broader cross-engine integration assessment.
+
+The retained four forward cases explain the elevated-tailwater velocity difference through the reported outlet depths and
+wetted areas. Independent review of the competing HY-8 shallow outlet and native hydraulic-jump treatments remains open.
+The old low-flow inverse returned 0.05 m³/s from an under-resolved search. #300 adopted the published fail-closed search and
+verified downstream failed-row reporting. The native result of 0.149541 m³/s remains a conditional comparison value.
+
+For #102, the maintainer or model owner needs to supply a matched source model, physical material/inlet mapping, actual
+0.9 contraction and adjusted losses, boundary/roadway inputs and agreed comparison tolerances. Review jump selection against
+that evidence. #103 separately needs a representative active blockage matrix, nominal/effective EOF dimensions, regime-dependent
+ELM/RAM and full-closure cases. Revisit when the source or agreed tolerances arrive, or on the scheduled review date. The dated
+sections below retain the original evidence and staged delivery history. No solver or unchanged acceptance campaign was rerun.
 
 ## Scope decision
 
 This is the **first required evidence delivery**, not approval of ellipse numerical support or closure of the three issues. The accepted circular-only migration [PR #100](https://github.com/Chain-Frost/ryan-tools/pull/100), its [validation record](2026-10-08-tuflow-culvert-engines-99.md) and historical [AB-023](../audits/2026-10-22-script-remediation-backlog.md) remain intact. The initial assessment changed documentation only. The Windows continuation below adds a bounded native project API and updates the published dependency minimum; TUFLOW wrappers and production sources remain unchanged.
 
-**Historical initial package assessment (superseded by the Windows verification below):** merged upstream source does **not** establish published installed-package availability. [run-hy8 PR #7](https://github.com/Chain-Frost/run-hy8/pull/7) merged; verified published [run-hy8 `2026.10.18.2`](https://pypi.org/project/run-hy8/2026.10.18.2/) supports its bounded HY-8 8.0.1.2 ellipse catalogue. [ryan-culverts PR #29](https://github.com/Chain-Frost/ryan-culverts/pull/29) merged on 18 October, but latest verified [ryan-culverts `26.10.16.1`](https://pypi.org/project/ryan-culverts/) was published **15 October**, before that merge. Current `ryan-tools` bounds (`run-hy8>=2026.10.16.1`, `ryan-culverts>=26.10.16.1`) do not guarantee the new native ellipse API is installed. Do not import unpublished symbols or silently substitute a source checkout/`PYTHONPATH` for supported installed-wheel operation.
+**Historical initial package assessment (superseded by the Windows verification below):** merged upstream source does **not** establish published installed-package availability. [run-hy8 PR #7](https://github.com/Chain-Frost/run-hy8/pull/7) merged; verified published [run-hy8 `2026.10.18.2`](https://pypi.org/project/run-hy8/2026.10.18.2/) supports its bounded HY-8 8.0.1.2 ellipse catalogue. [ryan-culverts PR #29](https://github.com/Chain-Frost/ryan-culverts/pull/29) merged on 18 October, but latest verified [ryan-culverts `26.10.16.1`](https://pypi.org/project/ryan-culverts/) was published **15 October**, before that merge. The original `ryan-tools` bounds (`run-hy8>=2026.10.16.1`, `ryan-culverts>=26.10.16.1`) did not guarantee the new native ellipse API was installed. Do not import unpublished symbols or silently substitute a source checkout/`PYTHONPATH` for supported installed-wheel operation.
 
 ## Retained hydraulic evidence (not rerun here)
 
@@ -27,7 +47,7 @@ This is the **first required evidence delivery**, not approval of ellipse numeri
 
 These figures are **upstream historical evidence**, not new WP15 test results. Do not tune coefficients, widen tolerances or replay all upstream HY-8 acceptance to manufacture parity.
 
-## Current supported shape / inlet / material matrix — #101
+## Initial shape / inlet / material assessment — #101
 
 | Path | Supported evidence | Excluded or fail-closed |
 | --- | --- | --- |

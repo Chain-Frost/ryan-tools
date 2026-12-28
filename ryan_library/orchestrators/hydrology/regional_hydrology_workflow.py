@@ -8,6 +8,7 @@ import re
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
+from importlib import import_module
 from importlib.util import find_spec
 from math import isfinite
 from pathlib import Path
@@ -305,8 +306,8 @@ def geometry_holds(path: Path) -> dict[str, str]:
             msg = "Missing or duplicate catchment ID"
             raise ValueError(msg)
         seen.add(cid.casefold())
-        evidence = row["geometry_source"] + " | " + row["slope_source"]
-        if "ENGINEERING HOLD" in evidence:
+        evidence = regional_schema.geometry_hold_evidence(row["geometry_source"], row["slope_source"])
+        if evidence is not None:
             if any(row[key].strip() for key in INPUT_FIELDS - {"catchment_id", "geometry_source", "slope_source"}):
                 msg = f"Held geometry enriched: {cid}"
                 raise ValueError(msg)
@@ -455,6 +456,12 @@ def module_hashes(module: str) -> dict[str, str]:
     spec = find_spec(module)
     if spec is None or spec.origin is None:
         msg = f"Required component not installed: {module}"
+        raise ValueError(msg)
+    # Compatibility modules can replace themselves with the owner's module on
+    # import. Fingerprint the implementation consistently before and after reporting.
+    spec = import_module(module).__spec__
+    if spec is None or spec.origin is None:
+        msg = f"Required component has no source: {module}"
         raise ValueError(msg)
     if spec.submodule_search_locations is None:
         source = Path(spec.origin)
@@ -611,6 +618,10 @@ def _run_staged(config_path: Path, config: Config, output: Path, *, legacy_repor
         "ryan_library.functions.hydrology.wheatbelt_screening",
         "ryan_library.functions.hydrology.catchment_characterisation",
         "ryan_library.functions.hydrology.rainfall_inputs",
+        "ryan_hydrology.functions.hydrology.arr1987",
+        "ryan_hydrology.functions.hydrology.rainfall_inputs",
+        "ryan_hydrology.functions.hydrology.regional_flow.methods",
+        "ryan_hydrology.functions.hydrology.units",
     ]
     if not legacy_report:
         modules.extend(

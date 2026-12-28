@@ -15,10 +15,16 @@ from loguru import logger
 from pandas import DataFrame
 
 from ...functions import ensemble_settings as params
+from ...functions.excel_export import ExcelExporter, RawTableExport
 from ...functions.loguru_helpers import LogQueue, finish_worker_pool, setup_logger, worker_initializer
 from ...functions.pandas.median_calc import closure_policy, summarise_closure_group
 from ...functions.RORB._pyrorb import require_result_readers
-from ...functions.RORB.read_rorb_files import analyze_hydrograph, find_batch_files, parse_batch_output
+from ...functions.RORB.read_rorb_files import (
+    analyze_hydrograph,
+    find_batch_files,
+    parse_batch_output,
+    validate_flow_thresholds,
+)
 
 
 @dataclass(slots=True, frozen=True)
@@ -58,7 +64,7 @@ def _build_jobs(batch_df: pd.DataFrame, thresholds: list[float]) -> list[Hydrogr
     if "csv" not in batch_df or batch_df["csv"].isna().any():
         msg = "Missing or ambiguous RORB CSV associations; inspect the batch before analysis"
         raise ValueError(msg)
-    threshold_values = tuple(float(value) for value in thresholds)
+    threshold_values = tuple(thresholds)
     return [
         HydrographJob(
             aep=str(row.AEP),
@@ -194,7 +200,7 @@ def run_closure_durations(
 
     Args:
         paths: Roots searched recursively. Defaults to the working directory.
-        thresholds: Flow thresholds. Defaults to the maintained ascending set.
+        thresholds: A nonempty sequence of finite flow thresholds. Defaults to the maintained ascending set.
         log_level: Minimum console log level.
         pool_size: Worker count, or ``None`` to select one automatically.
         median_rank: Legacy default for both the statistic and the representative.
@@ -206,12 +212,7 @@ def run_closure_durations(
         median_rank, statistic=statistic, representative=representative, critical_ranking=critical_ranking
     )
     search_paths: list[Path] = list(paths) if paths is not None else [Path.cwd()]
-    threshold_values: list[float] = (
-        _default_thresholds() if thresholds is None else [float(value) for value in thresholds]
-    )
-    if not threshold_values:
-        msg = "At least one threshold is required"
-        raise ValueError(msg)
+    threshold_values = validate_flow_thresholds(_default_thresholds() if thresholds is None else thresholds)
 
     require_result_readers()
     with setup_logger(console_log_level=log_level) as log_queue:
@@ -221,7 +222,6 @@ def run_closure_durations(
             return
 
         timestamp = datetime.now().strftime("%Y%m%d-%H%M")
-        batch_df.to_csv(path_or_buf=f"{timestamp}_batchouts.csv", index=False)
 
         result_df: DataFrame = _process_hydrographs(
             batch_df=batch_df,
@@ -233,8 +233,6 @@ def run_closure_durations(
             logger.warning("No RORB hydrograph data processed.")
             return
 
-        result_df.to_parquet(path=f"{timestamp}_durex.parquet.gzip", compression="gzip", index=False)
-        result_df.to_csv(path_or_buf=f"{timestamp}_durex.csv", index=False)
         summary_df: DataFrame = _summarise_results(
             df=result_df,
             statistic=policy.statistic,
@@ -251,7 +249,16 @@ def run_closure_durations(
         )
         summary_df = summary_df.drop(columns="AEP_sort_key")
         summary_path = f"{timestamp}_QvsTexc.csv"
-        summary_df.to_csv(path_or_buf=summary_path, index=False)
+        ExcelExporter().export_dataframes(
+            {},
+            raw_exports=(
+                RawTableExport(f"{timestamp}_batchouts.csv", batch_df, "csv"),
+                RawTableExport(f"{timestamp}_durex.parquet.gzip", result_df, "parquet", parquet_index=False),
+                RawTableExport(f"{timestamp}_durex.csv", result_df, "csv"),
+                RawTableExport(summary_path, summary_df, "csv"),
+            ),
+            parquet_compression="gzip",
+        )
         logger.info(
             "{} reports {} closure hours and an optional {} temporal pattern. Critical duration ranks by {}. "
             "Zeroes count and non-finite results are excluded. "

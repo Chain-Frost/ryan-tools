@@ -119,6 +119,35 @@ requires a representative. Record both values and the rule used.
 | Mean with a run at or above it | `mean` | `at_or_above` | `statistic` |
 | Mean only, without a run | `mean` | `none` | `statistic` |
 
+### Check the temporal patterns in a peak report
+
+Set `EXPECTED_TPS` in a copied POMM or culvert mean or median script, or pass the full
+study list after `--expected-tps`. For example, a three-pattern study could use
+
+```sh
+python create_pomm_mean_peak_report.py --expected-tps TP01 TP02 TP03 --no-pause
+```
+
+In Python, pass `expected_tps=["TP01", "TP02", "TP03"]` to the peak selection or
+comparison function. This list supplies the expected count for POMM mean coverage.
+Without it, a matching file count alone leaves membership `UNCHECKED`. Each duration
+reports observed rows (`count_total`), finite contributors (`count_TP` for POMM or
+`count` for culverts) and distinct IDs (`count_distinct_TP`). A repeated TP09 in place
+of TP10 gives ten rows and nine IDs. The report flags the duplicate even without a
+schedule and identifies the missing TP10 with a ten-pattern schedule.
+Membership and selected peaks use the text TP label first and the numeric
+TP identifier when the label is missing. A supplied schedule is listed in
+the POMM mean coverage dictionary alongside its expected count.
+
+Review `tp_membership_warning` on each duration before adopting a result. On critical
+sheets `tp_membership_status` describes the selected duration, while `tp_coverage_status`
+and `tp_coverage_warning` cover all durations in the same group. Warnings
+retain observations for investigation. Use separate run variants for intentional
+replicates. `MATCHED` confirms IDs only. Check `tp_population_status` for unusable
+hydraulic values and use the POMM `PopulationPlan` to check full runs and sources.
+All three Excel paths store identifiers as literal text and verify staged summary
+sheets before publication.
+
 ### Compare named selections in one peak report
 
 Use [the culvert peak wrapper](culvert_results/create_mean_culvert_peak_report.py) or [the POMM peak wrapper](po_and_timeseries/create_pomm_mean_peak_report.py)
@@ -142,6 +171,13 @@ bin and `critical-duration` for the winner within each selection. Use
 when one is requested. The ranking column records the value that governs the
 duration. Population counts record which observations contributed. The raw peak
 table can be included once with the wrapper's existing raw-output setting.
+
+POMM mean, single-policy and named comparison workbooks record the expected
+storm count and standard duration schedule in `data-dictionary`. Check those
+settings before comparing coverage. The PO peak and stability, POMM, culvert
+peak and closure workbooks preserve imported labels such as `001`, `=1+1` and
+`#N/A` as literal text. Parquet and large-table fallback remain available
+where the workflow offers them.
 
 For a loaded DataFrame, call `compare_culvert_peaks` from
 `ryan_library.functions.tuflow.culvert_peaks` or
@@ -1469,6 +1505,8 @@ unreported negative minimum. Peak reports retain that measurement distinction;
 they must not be interpreted as proving the two input quantities have
 identical sampling semantics.
 
+The [native POMM/Cmx and UNC receipt](https://github.com/Chain-Frost/ryan-tools/pull/267#issuecomment-6711270903) and [RLL follow-up](https://github.com/Chain-Frost/ryan-tools/pull/267#issuecomment-6717348747) retain the accepted boundaries: real RLL hydraulic values were tested with synthetic TP/duration labels; authentic original RLL TP/duration provenance remained unverified and was accepted as a limitation, not as a passing native test.
+
 ### Finite TP populations, counts and source provenance
 
 POMM median and mean statistics rank only finite hydraulic values; valid zero
@@ -1485,8 +1523,10 @@ For ten finite TP records the median is the sixth sorted record (upper-middle
 rule), not the arithmetic midpoint of ranks five and six. The mean
 representative is the *observed* event closest to the arithmetic mean, and
 the final mean peak chooses the largest of these duration-level representative
-values. Mean-distance ties select the lower observed value; ties on the
-same value use increasing TP identifier, then run name/source filename.
+values. The default selects the lower value at a midpoint, including a
+midpoint that rounds onto one of two adjacent floating-point values.
+Equal values use TP identifier, run name, filename and available source
+paths in order. Identical keys retain input order.
 The selected `mean_TP`, `mean_Duration`, `mean_PeakFlow`,
 `mean_internalName` and `mean_file` all come from the same input row.
 Median `internalName` and `file` likewise refer to the upper-middle
@@ -1497,9 +1537,12 @@ Culvert discharge reports also require finite `Q`; a geometry-only
 `Height` field cannot become the governing peak metric. Duration-level
 culvert `count` represents finite-Q contributing observations,
 `count_total` the observed input rows and `count_unusable` their difference.
-The independent per-field maxima contract is unchanged: adopted flow,
-velocity and water levels are values from the selected representative run,
-not reconstructed coincident-timestep peak measurements.
+The selected run supplies independent maxima for flow, velocity and water
+levels. They can occur at different timesteps. When source records are
+available, `adopted_discharge_file` and `adopted_discharge_path` identify
+the file supplying the run's maximum Q. Other fields may come from
+complementary files. For equal maximum Q within a run and channel, the
+first source path in lexical order supplies the discharge reference.
 
 ### Mean peak coverage findings
 

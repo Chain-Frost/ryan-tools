@@ -1,5 +1,13 @@
 # RT2-G — Roadway closure and AATOC (#92, #249)
 
+## Sample spacing, 2026-12-23
+
+RT25-D allows round-off from the two stored timestamps, subtraction and
+declared maximum spacing, capped relative to the cadence. Tests cover regular
+1, 5, 6 and 10-minute series, missing samples, reversed or duplicate times,
+overruns and large clock offsets. Threshold comparisons and interval endpoints
+are unchanged. Representative project checks remain under #249.
+
 ## RT7-B — Multiple road sites in one table (#249)
 
 **2026-12-22, in review.** The Python API accepts one event per wide, UTF-8
@@ -24,13 +32,27 @@ sites = {
     ),
 }
 results = assess_closure_table(
-    Path("roads.tsv"), sites, time_column="min", time_to_hours=1 / 60,
+    Path("roads.tsv"), sites, time_column="min", time_unit="min",
+    column_units={"Q": "m³/s", "H": "m", "V": "m/s"},
     delimiter="\t", max_gap_hours=0.5, no_data_values=(-999.0,),
     scenario="Design", aep="01p", duration="0060m", tp="TP01",
 )
 for result in results.values():
     print(closure_summary_record(result))
 ```
+
+The time unit and hydraulic column units are explicit caller declarations, not
+inferred from headers or values. Equivalent labels and supported alternative
+scales (e.g. L/s, cm, km/h) are converted before calculation. Supply exactly
+one of `time_unit` and the legacy `time_to_hours`. If supplied, `column_units`
+must cover exactly the selected hydraulic columns; otherwise they retain the
+legacy SI assumption. Thresholds and maximum supported gap remain in
+canonical units, while no-data markers apply to original source values.
+Each site's typed input-unit evidence records source column, declared label
+(or unknown for legacy assumptions), effective unit, and conversion factor
+once; detailed `closure_records` includes this evidence without changing the
+legacy summary or sampled-state schema. AATOC frequency bases still require
+an explicit semantic choice; they are not physical unit conversions.
 
 With samples at 0, 30 and 60 minutes, zero endpoints and middle values
 Q = −10, H = 1 and V = −2, linear interpolation gives East 0.5 h and

@@ -6,6 +6,29 @@ Follow the [development guide](DEVELOPMENT_GUIDE.md) and [wrapper standard](../r
 
 ## Start with the existing implementation
 
+Check the [compatibility map](../repo-scripts/migration/compatibility-map.tsv) when an existing calculation is
+accessed through a forwarded `ryan_library` import. Make changes to reusable calculations and their focused tests
+in the owning package. Verify any changed consumer reports or wrappers against the matching installed release.
+
+Use the [regional units guidance](REGIONAL_HYDROLOGY.md#declaring-and-converting-units) for explicit conversions.
+Use the shared Pint-backed unit helper for supported conversions. Accept equivalent spellings without rescaling.
+Require explicit conversion for a different numerical scale and preserve engineering distinctions even for
+quantities with identical physical dimensions. Declare each empirical equation's input and output units. Keep its calibrated coefficients and units together.
+Preserve the original value, unit and source when converting. Check a canonical case, an equivalent conversion
+and a rejected incompatible unit. Test the numerical result against a reference independent of the conversion code.
+
+[`ryan_core.functions.engineering_units`](https://github.com/Chain-Frost/ryan-core/blob/main/src/ryan_core/functions/engineering_units.py)
+owns shared conversions. Ryan Tools scripts can use `ryan_library.functions.engineering_units`, and the
+original hydrology import remains compatible. Validate and convert at external inputs and equation boundaries. Keep numeric arrays and table columns
+in their documented canonical scale during calculation. Store homogeneous column/band units once; if a value column
+contains multiple quantities, key unit metadata by the existing measurement discriminator instead of copying a label
+into every row. Record schema expectations separately from observed declarations; unknown is not an SI declaration.
+Compatible units do not establish compatible engineering meanings (depth versus elevation, hazard versus unit
+discharge, or probability versus frequency). Preserve CRS, datum, frequency basis and other semantic metadata
+independently.
+
+Keep result types specific to the calculation. There is no repository-wide result class or mandatory serializer. Before changing a producer, check which evidence the detailed report and its manifest already preserve. If the report drops a required field, carry it through from the existing result. For large tables, keep shared source details once and link rows by a stable identifier where practical.
+
 1. Identify the function, dataset, external model or maintained package that owns the result. Check its actual inputs, outputs, units and failure behaviour. Locate its reference tests.
 2. Reuse that implementation. When information is available internally but missing at the boundary, extend the existing result, add an opt-in inspection function or carry an existing receipt forward. Keep old signatures, output schemas and defaults compatible unless a migration is documented.
 3. Keep equations and lookup tables in their owning library. Orchestrators coordinate steps. Wrappers expose settings. Reports read saved results without recalculating engineering values. A separate implementation is appropriate for an independent test oracle.
@@ -41,7 +64,7 @@ For batch comparisons keep the user's selection across sites. Record failures at
 
 ## Frequency and event identity
 
-Use [event_frequency.py](../ryan_library/functions/hydrology/event_frequency.py). Store the original label, notation, numeric value when available, basis and conversion assumption alongside any derived AEP. Use percent internally for fields named `aep_percent`. An AEP of 1% is stored as 1.
+Use the [event frequency helpers in `ryan-hydrology`](https://github.com/Chain-Frost/ryan-hydrology/blob/main/src/ryan_hydrology/functions/hydrology/event_frequency.py). Store the original label, notation, numeric value when available, basis and conversion assumption alongside any derived AEP. Use percent internally for fields named `aep_percent`. An AEP of 1% is stored as 1.
 
 | Source notation | Annual exceedance probability in percent | Example |
 | --- | --- | --- |
@@ -73,7 +96,8 @@ Validate the saved workbook against authoritative records, including identifiers
 
 ## Ensemble statistics and event selection
 
-Use [ensemble_statistics.py](../ryan_library/functions/ensemble_statistics.py) for scalar duration bins.
+Use the [ensemble statistics helpers in `ryan-core`](https://github.com/Chain-Frost/ryan-core/blob/main/src/ryan_core/functions/ensemble_statistics.py)
+for scalar duration bins.
 Group comparable simulations first. Check the location, units, event identity, frequency, time basis and
 planned TP membership in the calling workflow. A count alone cannot detect duplicate or substituted TPs.
 Report the calculated value, the selected source if any, and which value determines critical duration.
@@ -112,6 +136,15 @@ restrict selection to one side of the statistic. These directional rules take th
 among equal values. `lower_middle` and `upper_middle` take the actual sorted rank, independent
 of weighting. Stable input order resolves equal values at a rank. Preorder by TP or source as required.
 `none` leaves the index and selected value absent.
+
+For scalar and tabular peaks, compare the bracketing flows at calculation precision.
+An exact observed value takes priority. Close to an arithmetic midpoint, account for
+the rounding residual of the mean with compensated summation. Treat distances as tied
+when they differ by at most two floating-point steps at the smaller distance. Never round values to report precision to
+choose a representative. For example, five values of 0.3 and five of 0.9 give an arithmetic
+mean of 0.6 and a lower representative of 0.3. Against a second duration with a constant
+0.5, ranking by the statistic selects the first duration and ranking by the representative
+selects the second.
 
 The [worked example and comparison export](../ryan-scripts/TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic)
 show a 60-minute critical duration by median and a 90-minute critical duration by adopted peak.
