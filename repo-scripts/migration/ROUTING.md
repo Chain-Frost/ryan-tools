@@ -1,6 +1,26 @@
-# Open pull requests during the Ryan Tools split
+# Routing legacy pull requests after the package split
 
-Authenticated GitHub review against [legacy main `28ea377a`](https://github.com/Chain-Frost/ryan-tools/commit/28ea377ac759845e9d0ec039b5754648ad40224e). All eight PRs are open against `main`, marked ready for review in GitHub, and reported as non-mergeable at this baseline. Several descriptions request draft treatment pending acceptance. The rows below record recommended dispositions. Each head link pins the exact source revision, and the PR link provides its file list and discussion.
+[Ryan Tools #561](https://github.com/Chain-Frost/ryan-tools/pull/561) shipped the five-package integration
+in [26.12.29.1](https://github.com/Chain-Frost/ryan-tools/releases/tag/v26.12.29.1). Use the
+[compatibility map](compatibility-map.tsv) and [release checks](API.md) before editing a legacy path.
+
+## Integration order
+
+| Work | Where to make the next change |
+| --- | --- |
+| [#390](https://github.com/Chain-Frost/ryan-tools/pull/390) | Qualify the released PyRORB prepared reader and shared loss settings in Ryan Tools. Preserve both fallback policies and the installed comparison evidence. |
+| [#357](https://github.com/Chain-Frost/ryan-tools/pull/357) and [#456](https://github.com/Chain-Frost/ryan-tools/pull/456) | Keep the stage-discharge script and regional workbook integration here. Review each against its own project evidence. |
+| [#371](https://github.com/Chain-Frost/ryan-tools/pull/371) and [#368](https://github.com/Chain-Frost/ryan-tools/pull/368) | Reuse Spatial for single-project repair. Keep batch orchestration here. Land the selected converter once in qgis-resources and review child repository pins separately. |
+| [#356](https://github.com/Chain-Frost/ryan-tools/pull/356) and [#167](https://github.com/Chain-Frost/ryan-tools/pull/167) | Move reusable ASC operations and timestep checks to ryan-tuflow. Keep scripts, workflow orchestration and installed acceptance here. |
+| [#119](https://github.com/Chain-Frost/ryan-tools/pull/119) | Put general VRT and raster helpers in ryan-spatial. Keep the RTIO workflow here, independent of #356. |
+
+Update each source branch against current main and rerun its checks before merging. Preserve author attribution,
+owner PR links and the original review history. Check the issue and PR discussions for newer decisions.
+
+## Pre-cutover evidence
+
+The following table records the original comparison against [legacy main](https://github.com/Chain-Frost/ryan-tools/commit/28ea377ac759845e9d0ec039b5754648ad40224e).
+Commit distances, dependencies and acceptance notes apply to that snapshot. Recheck mergeability on GitHub.
 
 | Legacy PR | Verified head, files, commits behind main | File ownership after the split | Disposition and acceptance |
 | --- | --- | --- | --- |

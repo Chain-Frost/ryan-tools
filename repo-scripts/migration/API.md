@@ -1,6 +1,16 @@
 # Legacy import compatibility
 
-Run these commands from the consumer checkout with Python 3.11 or later.
+The [map](compatibility-map.tsv) routes 196 legacy paths to the specialist implementations at the first
+published split. Existing callers may continue using those imports. Change the implementation and its tests
+at the owner first. Test a compatible wheel in Ryan Tools before switching the released dependency.
+
+## Updating a forwarding contract
+
+Use Python 3.11 or later. The default source layout places the consumer beside directories named
+`core`, `crossings`, `hydrology`, `spatial` and `tuflow` containing the matching owner checkouts.
+For clones named `ryan-<name>`, use an explicit source directory with these short names, as the
+[CI action](../../.github/actions/migration-wheels/action.yml) does for extracted wheels.
+Run from the consumer root. Check for drift first and use the write command only for an intentional update.
 
 ```console
 python repo-scripts/migration/generate_compatibility.py --check
@@ -11,8 +21,7 @@ The check is read-only. It exits with status 1 for a missing file, a mismatch, o
 an undeclared stub under `ryan_library`. Use `--write` after an intentional change
 and review the forwarding code, stubs and [public API manifest](public-api.tsv)
 together. The generator reads source using Python's AST and requires no domain
-dependencies. It expects sibling `core`, `crossings`, `hydrology`, `spatial` and
-`tuflow` checkouts containing their `src` packages. Use `--consumer-root` and
+dependencies. Use `--consumer-root` and
 `--sources-root` to point at checkouts in another location.
 
 The [compatibility map](compatibility-map.tsv) declares each generated
@@ -37,7 +46,7 @@ from an environment containing the installed consumer and its five sibling wheel
 The legacy entry file must exist in the requested root before forwarding. After
 import, path utilities must share the exact Core object and its physical file
 under that same root. The source-checkout test uses the installed Core distribution
-for the owner path. An isolated CI target must stage Core alongside the consumer.
+for the owner path. The focused path check needs Core. The full consumer smoke target stages all five packages.
 
 ## Installing the consumer
 

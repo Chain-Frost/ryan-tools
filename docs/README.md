@@ -56,7 +56,7 @@ These documents stay near the code they describe so that browsing a target direc
 | TUFLOW culvert engines | [Selectable TUFLOW culvert engines](TUFLOW_CULVERT_ENGINES.md) | TUFLOW Maximums/1d_nwk ingestion, HY-8 vs ryan-culverts dispatch, output and ownership boundaries |
 | Hydraulic PO placement | [2D flow lines](TUFLOW_PO_PLACEMENT.md) | Trial configuration, geometry checks, station labels and GIS outputs |
 | TUFLOW initialiser | [Initialiser implementation](../ryan_library/orchestrators/tuflow/initialiser/README.md) | Maintained CLI, shared hydrology/project boundaries and #312 engineering framework |
-| TUFLOW processors | [Processor development notes](../ryan_library/processors/tuflow/README.md) | Processor lifecycle, collections, combinations, filtering, caching and extension |
+| TUFLOW processors | [Processor development notes](../ryan_library/processors/tuflow/README.md) | Report selection and use. See [ryan-tuflow processor development](https://github.com/Chain-Frost/ryan-tuflow/blob/main/docs/PROCESSORS.md) for implementation. |
 | RORB Python scripts | [Calibration](../ryan-scripts/RORB-python/README.md#rorb-command-line-calibration), [storm conversion](../ryan-scripts/RORB-python/README.md#tuflow-rainfall-csv-to-rorb-stm) | RORB_CMD calibration, archive scoring and TUFLOW STEPPED rainfall conversion |
 | TUFLOW wrappers | [TUFLOW Python wrappers](../ryan-scripts/TUFLOW-python/README.md) | Maintained entry points, shared CLI behavior and wrapper selection |
 | Hydraulic trials | [Profiles and terrain](../ryan-scripts/TUFLOW-python/raster_processing/longitudinal_and_terrain_review.md) | Station plots, sampled road sags, paired terrain differences and volumes |
@@ -73,7 +73,7 @@ These documents stay near the code they describe so that browsing a target direc
 | DataFrame examples | [DataFrame examples](../examples/dataframes/README.md) | Table assembly and Excel/Parquet export helpers |
 | Rock-protection lookup data | [Outlet rock-protection data](../ryan_library/functions/data/README.md) | Source, interpretation and limits of the bundled multi-pipe lookup tables |
 | Migration | [Compatibility map and build instructions](../repo-scripts/migration/API.md) | Package boundaries and generated imports |
-| Migration review | [Open PR routing](../repo-scripts/migration/ROUTING.md) | Ownership and acceptance before cutover |
+| Migration review | [Open PR routing](../repo-scripts/migration/ROUTING.md) | Post-split owners, open acceptance checks and historical PR evidence |
 | Maintenance benchmarks | [Benchmark guide](../repo-scripts/benchmarks/README.md) | Running and interpreting file-collection or DataFrame backend benchmarks |
 | Accepted temporary PyTuflow wheel | [Vendored PyTuflow wheel and provenance](../repo-scripts/wheels/pytuflow/14b4bc08fe016c1f5af28be49954008a56d23e64/README.md) | Immutable third-party parser wheel, checksum verification, GitHub Actions build provenance and retirement policy |
 | Superseded PyTuflow 1.3.1 wheel | [Prior 4ca2dbe provenance](../repo-scripts/wheels/pytuflow/4ca2dbe35c1d7e6a1c7b7150fbea622b1aa0ddb0/README.md) | Retained historical artifact; no longer selected for installation |
@@ -117,7 +117,7 @@ but they are not current architectural policy when they conflict with the canoni
 | Document | Scope and status |
 | --- | --- |
 | [Engineering calculation adoption](work/2026-12-19-engineering-calculations.md) | Shared frequency, Excel, regional methods and phased adoption under #406 |
-| [Hydrology and crossing calculation ownership](work/2026-12-21-hydrology-ownership.md) | #449 and #406 compatibility inventory, Windows test cost and ownership decision |
+| [Hydrology and crossing calculation ownership](work/2026-12-21-hydrology-ownership.md) | Historical compatibility inventory and Windows test costs. Ownership recommendations superseded by [#561](https://github.com/Chain-Frost/ryan-tools/pull/561). |
 | [Storm sensitivity and engineering review](work/2026-12-20-ensemble-review.md) | Optional RORB and TUFLOW rankings, criterion checks and report reconciliation |
 | [Hydraulic review trials](work/2026-12-22-hydraulic-trials.md) | Worked synthetic project, flood timing, grid checks and experiment outcomes |
 | [Raster source provenance and duration styles](work/2026-12-07-raster-provenance-qgis.md) | Optional source rasters, duration styles, validation and separate resource/repather handoff |

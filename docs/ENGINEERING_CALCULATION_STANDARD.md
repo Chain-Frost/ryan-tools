@@ -6,6 +6,10 @@ Follow the [development guide](DEVELOPMENT_GUIDE.md) and [wrapper standard](../r
 
 ## Start with the existing implementation
 
+Check the [compatibility map](../repo-scripts/migration/compatibility-map.tsv) when an existing calculation is
+accessed through a forwarded `ryan_library` import. Make changes to reusable calculations and their focused tests
+in the owning package. Verify any changed consumer reports or wrappers against the matching installed release.
+
 Use the [regional units guidance](REGIONAL_HYDROLOGY.md#declaring-and-converting-units) for explicit conversions.
 Use the shared Pint-backed unit helper for supported conversions. Accept equivalent spellings without rescaling.
 Require explicit conversion for a different numerical scale and preserve engineering distinctions even for
@@ -13,8 +17,9 @@ quantities with identical physical dimensions. Declare each empirical equation's
 Preserve the original value, unit and source when converting. Check a canonical case, an equivalent conversion
 and a rejected incompatible unit. Test the numerical result against a reference independent of the conversion code.
 
-Use `ryan_library.functions.engineering_units` for shared conversions; the original hydrology import remains
-compatible. Validate and convert at external inputs and equation boundaries. Keep numeric arrays and table columns
+[`ryan_core.functions.engineering_units`](https://github.com/Chain-Frost/ryan-core/blob/main/src/ryan_core/functions/engineering_units.py)
+owns shared conversions. Ryan Tools scripts can use `ryan_library.functions.engineering_units`, and the
+original hydrology import remains compatible. Validate and convert at external inputs and equation boundaries. Keep numeric arrays and table columns
 in their documented canonical scale during calculation. Store homogeneous column/band units once; if a value column
 contains multiple quantities, key unit metadata by the existing measurement discriminator instead of copying a label
 into every row. Record schema expectations separately from observed declarations; unknown is not an SI declaration.
@@ -59,7 +64,7 @@ For batch comparisons keep the user's selection across sites. Record failures at
 
 ## Frequency and event identity
 
-Use [event_frequency.py](../ryan_library/functions/hydrology/event_frequency.py). Store the original label, notation, numeric value when available, basis and conversion assumption alongside any derived AEP. Use percent internally for fields named `aep_percent`. An AEP of 1% is stored as 1.
+Use the [event frequency helpers in `ryan-hydrology`](https://github.com/Chain-Frost/ryan-hydrology/blob/main/src/ryan_hydrology/functions/hydrology/event_frequency.py). Store the original label, notation, numeric value when available, basis and conversion assumption alongside any derived AEP. Use percent internally for fields named `aep_percent`. An AEP of 1% is stored as 1.
 
 | Source notation | Annual exceedance probability in percent | Example |
 | --- | --- | --- |
@@ -91,7 +96,8 @@ Validate the saved workbook against authoritative records, including identifiers
 
 ## Ensemble statistics and event selection
 
-Use [ensemble_statistics.py](../ryan_library/functions/ensemble_statistics.py) for scalar duration bins.
+Use the [ensemble statistics helpers in `ryan-core`](https://github.com/Chain-Frost/ryan-core/blob/main/src/ryan_core/functions/ensemble_statistics.py)
+for scalar duration bins.
 Group comparable simulations first. Check the location, units, event identity, frequency, time basis and
 planned TP membership in the calling workflow. A count alone cannot detect duplicate or substituted TPs.
 Report the calculated value, the selected source if any, and which value determines critical duration.
