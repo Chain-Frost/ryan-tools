@@ -24,9 +24,10 @@ else:
     # while keeping direct Python helpers usable without the MCP extra.
     _overview_validation = Strict()
 
+from ryan_tuflow.functions.tuflow.tuflow_common import _result_status  # pyright: ignore[reportPrivateUsage]
+
 from ..classes.suffixes_and_dtypes import Config
 from ..classes.tuflow_string_classes import TuflowStringParser
-from ..functions.tuflow.tuflow_common import _result_status  # pyright: ignore[reportPrivateUsage]
 from ..processors.tuflow.base_processor import BaseProcessor
 from ..processors.tuflow.processor_collection import ProcessorCollection
 from .registry import WorkflowRegistry, WorkflowRegistryError

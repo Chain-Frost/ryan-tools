@@ -254,7 +254,7 @@ def test_arr_adapter_calls_existing_reader(monkeypatch: pytest.MonkeyPatch) -> N
         return args
 
     def fake_import(name: str) -> SimpleNamespace:
-        assert name == "ryan_library.functions.hydrology.spatial_ifd"
+        assert name == "ryan_hydrology.functions.hydrology.spatial_ifd"
         return SimpleNamespace(Point=record_args, IFDSource=record_args, parse_ifd=parse)
 
     monkeypatch.setattr(qualification, "import_module", fake_import)

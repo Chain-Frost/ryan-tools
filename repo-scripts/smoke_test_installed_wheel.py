@@ -270,10 +270,9 @@ def _check_installed_tuflow_wrappers(expected_root: Path, work: Path) -> None:
             raise RuntimeError(msg)
 
     command_file = work / "tuflow_model_selections.txt"
-    command_file.write_text(
-        'TUFLOW.exe -e1 Synthetic "C:\\models\\Missing.tcf"\n',
-        encoding="utf-8",
-    )
+    model = Path(r"C:\models\Missing.tcf") if os.name == "nt" else work / "Missing.tcf"
+    solver = Path(r"C:\not-installed\TUFLOW_iSP_w64.exe") if os.name == "nt" else work / "TUFLOW_iSP_w64.exe"
+    command_file.write_text(f'TUFLOW.exe -e1 Synthetic "{model}"\n', encoding="utf-8")
     original = command_file.read_bytes()
     result = _run_installed_wrapper(
         "TUFLOW-python/model_management/run_tuflow_simulations.py",
@@ -285,7 +284,7 @@ def _check_installed_tuflow_wrappers(expected_root: Path, work: Path) -> None:
         str(command_file),
         "--no-tcf",
         "--solver-exe",
-        r"C:\not-installed\TUFLOW_iSP_w64.exe",
+        str(solver),
         "--export-only",
         "--no-pause",
     )
@@ -454,6 +453,19 @@ def _check_installed_script_help() -> None:
             raise RuntimeError(msg)
 
 
+def _check_sibling_wheels(expected_root: Path) -> None:
+    """Reject missing sibling distributions, wrong versions or accidental global imports."""
+    requirements = importlib.metadata.requires("ryan-tools") or []
+    for sibling in ("core", "crossings", "hydrology", "spatial", "tuflow"):
+        name = f"ryan-{sibling}"
+        distribution = importlib.metadata.distribution(name)
+        marker = Path(str(distribution.locate_file(f"ryan_{sibling}/py.typed")))
+        require_installed_below(str(marker), expected_root, name)
+        if not marker.is_file() or f"{name}[full]=={distribution.version}" not in requirements:
+            msg = f"Missing typing marker or unmatched sibling release for {name} {distribution.version}"
+            raise RuntimeError(msg)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Verify metadata, import locations, resources and small public operations."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -481,6 +493,7 @@ def main(argv: list[str] | None = None) -> int:
         ):
             require_installed_below(module_file, expected_root, package)
 
+        _check_sibling_wheels(expected_root)
         _check_installed_import_isolation(expected_root)
         check_installed_rorb_readers(expected_root)
 

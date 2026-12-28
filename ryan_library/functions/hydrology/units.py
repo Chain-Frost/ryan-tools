@@ -1,5 +1,6 @@
-"""Compatibility exports for the shared engineering unit utility."""
+"""Preserve the legacy module and its object identities."""
 
-from ..engineering_units import Quantity, convert_value, is_known_unit
+import sys
+from importlib import import_module
 
-__all__ = ["Quantity", "convert_value", "is_known_unit"]
+sys.modules[__name__] = import_module("ryan_hydrology.functions.hydrology.units")

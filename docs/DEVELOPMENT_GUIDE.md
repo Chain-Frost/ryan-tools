@@ -1,5 +1,10 @@
 # Development guide
 
+Ryan Tools keeps existing `ryan_library` imports and moves their implementations into
+`ryan-core`, `ryan-spatial`, `ryan-hydrology`, `ryan-crossings` and `ryan-tuflow`.
+Use the [compatibility map and build instructions](../repo-scripts/migration/API.md)
+before changing a forwarded module. The standard installation resolves all five releases from PyPI.
+
 This document explains how to classify, change and validate code in `ryan-tools`. It is the canonical repository-wide
 reference for architecture, code lifecycle and development environments. Mandatory instructions for automated agents
 remain in [`../AGENTS.md`](../AGENTS.md).
