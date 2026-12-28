@@ -252,6 +252,31 @@ irrespective of any edited defaults in a copied wrapper.
 
 ## QGIS project path repair (separate script)
 
+Use [other/replace_qgis_project_paths.py](other/replace_qgis_project_paths.py) to
+preview a drive replacement across multiple projects on Windows. It defaults to
+`Q:` to `W:` and uses the same Ryan Spatial repair API as the single-project
+wrapper. Install Ryan Tools before running a copied wrapper.
+
+```powershell
+python .\ryan-scripts\other\replace_qgis_project_paths.py --working-directory "P:\Project\GIS" --no-pause
+python .\ryan-scripts\other\replace_qgis_project_paths.py --working-directory "P:\Project\GIS" --project A.qgs B.qgz --write --no-pause
+```
+
+Omit `--project` to scan the target folder, or add `--recursive` to scan its
+subfolders. Pass `--old-drive` and `--new-drive` to change the mapping. Only
+explicit absolute layer-source references under the old drive are eligible.
+Relative sources, remote sources and free text are left as supplied. The
+wrapper reports changes and failures per project and keeps its working
+directory.
+
+Use `--write` to create a separate `<project>_repathed.qgs/.qgz` beside each
+changed input. The shared writer protects existing output paths, copies QGS
+auxiliary and attachment companions, and preserves QGZ member contents other
+than the edited QGS XML. QGZ archive comments are omitted. Close the projects
+in QGIS before writing and reopen the copies to confirm the replacement
+sources. Exit codes are 0 for success, 1 for processing failure and 2 for
+invalid CLI syntax. The batch wrapper is repository-only.
+
 [`other/repair_qgis_project_paths.py`](other/repair_qgis_project_paths.py)
 creates a **new QGS/QGZ copy by default** when source-path changes are needed,
 without altering the input project or referenced datasets. It is separately
