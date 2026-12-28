@@ -18,6 +18,8 @@ from ryan_library.orchestrators.tuflow.asc_to_asc_batch import (
     run_raster_operation_stage,
 )
 
+from ...functions.tuflow.asc_to_asc_raster_operations import source_output_paths
+
 
 @dataclass(slots=True, frozen=True)
 class MaxSearch:
@@ -66,7 +68,30 @@ def build_max_searches(
     return tuple(searches)
 
 
-def discover_max_jobs(*, search_root: Path, searches: Sequence[MaxSearch]) -> list[RasterOperationJob]:
+def _excluded_output_paths(
+    planned_outputs: Sequence[tuple[MaxSearch, Path]], seen_outputs: set[Path], *, write_source: bool
+) -> set[Path]:
+    """Reserve all generated paths before collecting inputs for the batch."""
+    # A broad glob can match another job's old maximum as well as its source IDs.
+    # All jobs in this stage must read only the original inputs, even on reruns.
+    excluded_outputs = seen_outputs.copy()
+    for _, output_file in planned_outputs:
+        source_path, legend_path = source_output_paths(str(output_file))
+        for generated in (source_path, legend_path):
+            resolved = generated.resolve()
+            if write_source and resolved in excluded_outputs:
+                msg = f"Multiple raster products target the same output: {generated}"
+                raise ValueError(msg)
+            excluded_outputs.add(resolved)
+    return excluded_outputs
+
+
+def discover_max_jobs(
+    *,
+    search_root: Path,
+    searches: Sequence[MaxSearch],
+    write_source: bool = False,
+) -> list[RasterOperationJob]:
     """Resolve each configured glob into an independent maximum job."""
     if not search_root.is_dir():
         msg = f"Search root was not found: {search_root}"
@@ -75,7 +100,7 @@ def discover_max_jobs(*, search_root: Path, searches: Sequence[MaxSearch]) -> li
         msg = "No maximum searches were configured"
         raise ValueError(msg)
 
-    jobs: list[RasterOperationJob] = []
+    planned_outputs: list[tuple[MaxSearch, Path]] = []
     seen_outputs: set[Path] = set()
     for search in searches:
         if Path(search.input_glob).is_absolute():
@@ -88,12 +113,16 @@ def discover_max_jobs(*, search_root: Path, searches: Sequence[MaxSearch]) -> li
             msg = f"Multiple searches produce the same output: {output_file}"
             raise ValueError(msg)
         seen_outputs.add(normalized_output)
+        planned_outputs.append((search, output_file))
 
+    excluded_outputs = _excluded_output_paths(planned_outputs, seen_outputs, write_source=write_source)
+    jobs: list[RasterOperationJob] = []
+    for search, output_file in planned_outputs:
         input_files: tuple[Path, ...] = tuple(
             sorted(
                 path
                 for path in search_root.glob(search.input_glob)
-                if path.is_file() and path.resolve() != normalized_output
+                if path.is_file() and path.resolve() not in excluded_outputs
             )
         )
         if not input_files:
@@ -105,6 +134,7 @@ def discover_max_jobs(*, search_root: Path, searches: Sequence[MaxSearch]) -> li
                 operation="-statMax",
                 input_files=input_files,
                 output_file=output_file,
+                write_source=write_source,
             )
         )
     return jobs
@@ -116,6 +146,7 @@ def run_max_workflow(
     searches: Sequence[MaxSearch],
     workers: int | None = None,
     dry_run: bool = False,
+    write_source: bool = False,
     use_live_dashboard: bool = True,
     live_refresh_per_second: float = 2.0,
     live_max_rows: int = 10,
@@ -129,13 +160,19 @@ def run_max_workflow(
         print("ERROR: dashboard refresh and row values must be greater than zero")
         return 1
     try:
-        jobs: list[RasterOperationJob] = discover_max_jobs(search_root=search_root, searches=searches)
+        jobs: list[RasterOperationJob] = discover_max_jobs(
+            search_root=search_root,
+            searches=searches,
+            write_source=write_source,
+        )
     except (FileNotFoundError, ValueError) as error:
         print(f"ERROR: {error}")
         return 1
 
     for job in jobs:
         print(f"{job.label}: {len(job.input_files)} rasters; output = {job.output_file.name}")
+        if job.write_source:
+            print(f"{job.label}: source raster and legend will also be exported")
     if dry_run:
         print(f"Dry run complete: {len(jobs)} maximum jobs resolved.")
         return 0

@@ -1,33 +1,18 @@
-"""Original RORBWin 6.52 reader acceptance via retained test-data submodule.
-
-This test does not copy native files or launch any RORB executable. It runs
-only when the pinned project fixture submodule is checked out.
-"""
+"""Published PyRORB smoke tests for a 6.52 report and batch via the legacy imports."""
 
 from __future__ import annotations
 
 import hashlib
-from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 
-import pytest
-
-from ryan_library.functions.RORB.associations import associate_batch_csvs
 from ryan_library.functions.RORB.readers import read_rorb_file
 
 _FIXTURE_ROOT = Path(__file__).parents[2] / "test_data" / "RORB" / "12hr-areal-example"
 
 
-def _original(name: str) -> Path:
-    path = _FIXTURE_ROOT / name
-    if not path.is_file():
-        pytest.skip("Pinned RORBWin 6.52 test-data submodule was not checked out")
-    return path
-
-
 def test_original_652_301_row_ordinary_report_keeps_source_clock() -> None:
-    path = _original("Fig6_7_ aep0p2EY_du12hourtp1.out")
+    path = _FIXTURE_ROOT / "Fig6_7_ aep0p2EY_du12hourtp1.out"
     document = read_rorb_file(path)
     section = document.section("hydrographs_1")
     original_bytes = path.read_bytes()
@@ -51,7 +36,7 @@ def test_original_652_301_row_ordinary_report_keeps_source_clock() -> None:
 
 
 def test_original_652_80_row_batch_preserves_events_and_eight_native_refs() -> None:
-    path = _original("Fig6_7_batch.out")
+    path = _FIXTURE_ROOT / "Fig6_7_batch.out"
     document = read_rorb_file(path)
     run_table = document.section("runs")
     refs = document.section("representatives")
@@ -71,31 +56,3 @@ def test_original_652_80_row_batch_preserves_events_and_eight_native_refs() -> N
     assert len({str(row["reference"]) for row in refs.rows}) == 8
     assert str(refs.rows[0]["reference"]) == "dur12hour_aep50tp5.out"
     assert str(refs.rows[-1]["reference"]) == "dur12hour_aep1tp4.out"
-
-
-@pytest.mark.parametrize(
-    ("directory", "expected_rows"),
-    [
-        ("12hr-areal-example", 80),
-        ("24hr-areal-example", 80),
-        ("48hr-areal-example", 480),
-    ],
-)
-def test_original_652_all_batch_csv_associations(directory: str, expected_rows: int) -> None:
-    """Recheck all accessible original 6.52 event/TP companions using the canonical API.
-
-    This is 640 public examples across three original batch summaries, NOT the
-    separately retained private 6.45 population of 420 pairs.
-    """
-    path = _FIXTURE_ROOT.parent / directory / "Fig6_7_batch.out"
-    if not path.is_file():
-        pytest.skip("Pinned public RORBWin 6.52 test-data submodule was not checked out")
-    batch = read_rorb_file(path)
-    assert batch.status == "partial"
-    assert batch.section("runs").valid
-    assert len(batch.section("runs").rows) == expected_rows
-    result = associate_batch_csvs(batch, max_runs=500)
-    counts = Counter(str(item["status"]) for item in result.rows)
-    assert len(result.rows) == expected_rows
-    assert counts == {"corroborated": expected_rows}, counts
-    assert result.valid

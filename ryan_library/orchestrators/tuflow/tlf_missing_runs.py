@@ -51,7 +51,7 @@ def orchestrate_ensemble_scan(
         dashboard.set_tasks(labels=[path.name for path in paths], files=paths)
         dashboard.set_phase("Verifying log status")
         if not use_live_dashboard:
-            logger.success("Checking {} selected TLF logs", len(paths))
+            logger.info("Checking {} selected TLF logs", len(paths))
 
     def progress(index: int, path: Path, status: VerificationStatus) -> None:
         if status == "RUNNING":
@@ -94,7 +94,7 @@ def orchestrate_ensemble_scan(
 
 def _log_scan_progress(index: int, total: int, use_live_dashboard: bool) -> None:
     if not use_live_dashboard and (index % 25 == 0 or index == total):
-        logger.success("Checked {} / {} logs", index, total)
+        logger.info("Checked {} / {} logs", index, total)
 
 
 def _export_summary(

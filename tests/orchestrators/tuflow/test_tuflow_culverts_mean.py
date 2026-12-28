@@ -9,11 +9,11 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 import pytest
 
+from ryan_library.functions.tuflow.culvert_peaks import group_key_values as _group_key_values
+from ryan_library.functions.tuflow.culvert_peaks import preferred_metric_column as _preferred_metric_column
 from ryan_library.orchestrators.tuflow.tuflow_culverts_mean import (
     _find_culvert_aep_dur_statistic,
     _find_culvert_aep_statistic_max,
-    _group_key_values,
-    _preferred_metric_column,
     _run_culvert_statistic_report,
     find_culvert_aep_dur_mean,
     find_culvert_aep_dur_median,

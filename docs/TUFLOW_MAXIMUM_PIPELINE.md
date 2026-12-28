@@ -2,7 +2,7 @@
 
 The script `ryan-scripts/TUFLOW-python/raster_processing/tuflow_maximum_pipeline.py`, backed by `ryan_library.orchestrators.tuflow.maximum_rasters`, constructs cell-wise maximum rasters from TUFLOW result grids, clips them to polygons, writes compressed GeoTIFFs, optionally builds external overviews, and creates a job report.
 
-The processing is performed by the **Python GDAL bindings** (`from osgeo import gdal, ogr, osr`). This pipeline requires **GDAL 3.12 or later** to use the built-in maximum pixel function in `BuildVRT`. The supported desktop environment is QGIS 4; QGIS 3 compatibility is not planned. See [GDAL support policy](GDAL_SUPPORT.md).
+The processing is performed by the **Python GDAL bindings** (`from osgeo import gdal, ogr, osr`). This pipeline requires **GDAL 3.12 or later** to use the built-in maximum pixel function in `BuildVRT`. The supported desktop environment is QGIS 4; QGIS 3 compatibility is not planned. Install the Ryan Tools wheel with its declared Ryan Spatial dependency before running the copied wrapper. See [GDAL support policy](GDAL_SUPPORT.md).
 
 ## Drop-in defaults (no CLI arguments)
 
@@ -69,4 +69,4 @@ python tuflow_maximum_pipeline.py `
 
 ## Validation status
 
-Source parsing and new unit tests cover default names, composite discovery, missing group sources, customised group mappings, output-name collisions, GDAL virtual path support, source CRS assumptions, publication rollback, known conflicting CRSs and true overlap maximums. Actual GDAL tests require a runner with GDAL Python bindings 3.12+. Real-project validation of v06/v07 grids, their output-zone GeoPackages, output naming parity and retained prior output values is still required before declaring a production drop-in replacement.
+Ryan Spatial tests cover the shared VRT builder, including mosaic precedence, virtual paths and pixel-function overlap maxima. Ryan Tools tests cover project defaults, group discovery, path collisions, source CRS checks, explicit masks and TIFF, overview and report publication safeguards. The pixel-function tests require GDAL 3.12+. Final acceptance requires the installed Windows workflow, authorised RTIO v06/v07 grids and zone GeoPackages with independent references, and publication and rerun checks on the target share.

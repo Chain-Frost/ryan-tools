@@ -2,27 +2,30 @@
 
 Converts TUFLOW culvert maximums exports into an HY-8 project file.
 
-Note:
-    This bridge has a known limitation where it primarily supports mapping
-    circular ("C") and rectangular ("R") box culverts. Other shapes may require
-    manual adjustment in HY-8 after export.
+Export unblocked circular and rectangular crossings in SI units. Inspect
+crossing notes for assumptions before using the screening model. An existing
+project is preserved. Example from a folder containing the copied wrapper:
+
+    python tuflow_to_hy8.py -i Maximums.csv -o review.hy8 --no-pause
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 from pathlib import Path
 
 import pandas as pd
 from loguru import logger
-from run_hy8 import Hy8FileWriter, Hy8Project
+from run_hy8 import Hy8FileWriter, Hy8Project, UnitSystem
 
-WRAPPER_VERSION = "2026-11-07.1"
+WRAPPER_VERSION = "2026-12-27.1"
 
 CONSOLE_LOG_LEVEL = "INFO"
 WORKING_DIR: Path = Path(__file__).absolute().parent
+DISPLAY_UNITS: UnitSystem | None = None  # None uses SI display; ENGLISH does not change SI input values.
 
-from ryan_library.functions.hy8 import maximums_dataframe_to_project
+from ryan_library.functions.hy8 import Hy8CulvertOptions, maximums_dataframe_to_project
 from ryan_library.functions.loguru_helpers import configure_serial_logging
 from ryan_library.functions.wrapper_utils import (
     CommonWrapperOptions,
@@ -39,6 +42,7 @@ def main(
     output_hy8: Path,
     project_title: str,
     *,
+    display_units: UnitSystem | None = None,
     console_log_level: str | None = None,
     working_directory: Path | None = None,
 ) -> int:
@@ -48,6 +52,7 @@ def main(
         input_csv: Path to the TUFLOW culvert maximums CSV export.
         output_hy8: Path to write the .hy8 project file.
         project_title: The title of the HY-8 project.
+        display_units: Optional HY-8 display setting; TUFLOW values remain SI.
         console_log_level: Overrides the CONSOLE_LOG_LEVEL constant.
         working_directory: Overrides the default WORKING_DIR.
     """
@@ -70,16 +75,24 @@ def main(
 
     try:
         logger.info("Reading TUFLOW culvert maximums from {}...", input_csv)
-        df = pd.read_csv(input_csv)
+        with input_csv.open(encoding="utf-8-sig", newline="") as stream:
+            header = next(csv.reader(stream))
+            if len(set(header)) != len(header):
+                msg = "Duplicate Maximums CSV column names"
+                raise ValueError(msg)
+            stream.seek(0)
+            df = pd.read_csv(stream, dtype=str, keep_default_na=False)
+        logger.warning("Screening export. Review the assumed roadway, material, inlet and losses in crossing notes.")
 
         logger.info("Converting DataFrame to HY-8 project...")
         hy8_project: Hy8Project = maximums_dataframe_to_project(
             maximums=df,
             project_title=project_title,
+            options=Hy8CulvertOptions(display_units=display_units),
         )
 
         logger.info("Saving HY-8 project to {}...", output_hy8)
-        written_path: Path = Hy8FileWriter(hy8_project).write(output_hy8)
+        written_path: Path = Hy8FileWriter(hy8_project).write(output_hy8, overwrite=False)
         logger.success("Successfully generated {}", written_path)
 
     except Exception:
@@ -104,7 +117,7 @@ def _parse_cli_arguments() -> tuple[argparse.Namespace, CommonWrapperOptions]:
         "--output-hy8",
         type=Path,
         required=True,
-        help="Path to save the generated .hy8 project file.",
+        help="New .hy8 project path. Existing files are refused.",
     )
     parser.add_argument(
         "-t",
@@ -112,6 +125,14 @@ def _parse_cli_arguments() -> tuple[argparse.Namespace, CommonWrapperOptions]:
         type=str,
         default="TUFLOW Culverts Export",
         help="Title of the HY-8 project.",
+    )
+
+    parser.add_argument(
+        "--display-units",
+        type=UnitSystem.from_label,
+        default=DISPLAY_UNITS,
+        metavar="SI|EN",
+        help="HY-8 display units only (default: SI). Maximums values remain SI.",
     )
 
     add_common_cli_arguments(parser=parser)
@@ -125,6 +146,7 @@ if __name__ == "__main__":
         input_csv=args.input_csv,
         output_hy8=args.output_hy8,
         project_title=args.title,
+        display_units=args.display_units,
         console_log_level=common_options.console_log_level,
         working_directory=common_options.working_directory,
     )

@@ -15,7 +15,6 @@ import pytest
 gdal = pytest.importorskip("osgeo.gdal", reason="Requires QGIS 4/Python GDAL bindings")
 osr = pytest.importorskip("osgeo.osr")
 
-from ryan_library.functions.gdal.raster_processing import build_vrt
 from ryan_library.orchestrators.tuflow import maximum_rasters
 
 SCRIPT = (
@@ -201,41 +200,6 @@ def test_custom_non_fg_composite_discovery(tmp_path: Path) -> None:
     assert jobs[0].zones.field_name == "Area"
     assert len(jobs[0].sources) == 2
     assert jobs[0].discovery_error is None
-
-
-def test_default_vrt_mosaic_retains_last_source_precedence(tmp_path: Path) -> None:
-    first, second = tmp_path / "a.tif", tmp_path / "b.tif"
-    make_raster(first, np.array([[2, -9999], [5, 7]]), origin_x=0)
-    make_raster(second, np.array([[9, 3], [1, 10]]), origin_x=1)
-    result = tmp_path / "mosaic.vrt"
-    build_vrt([first, second], result, source_nodata=-9999.0, vrt_nodata=-9999.0)
-    dataset = gdal.Open(str(result))
-    assert dataset is not None
-    np.testing.assert_array_equal(dataset.ReadAsArray(), np.array([[2, 9, 3], [5, 1, 10]], dtype=np.float32))
-    dataset = None
-
-
-def test_pixel_function_is_maximum_not_last_source_mosaic(tmp_path: Path) -> None:
-    if int(gdal.VersionInfo("VERSION_NUM")) < 3120000:
-        pytest.skip("GDAL 3.12+ required")
-    first, second = tmp_path / "a.tif", tmp_path / "b.tif"
-    make_raster(first, np.array([[2, -9999], [5, 7]]), origin_x=0)
-    make_raster(second, np.array([[9, 3], [1, 10]]), origin_x=1)
-    result = tmp_path / "maximum.vrt"
-    build_vrt(
-        [first, second],
-        result,
-        source_nodata=-9999.0,
-        vrt_nodata=-9999.0,
-        pixel_function="max",
-        resolution="highest",
-        strict=True,
-    )
-    dataset = gdal.Open(str(result))
-    assert dataset is not None
-    np.testing.assert_array_equal(dataset.ReadAsArray(), np.array([[2, 9, 3], [5, 7, 10]], dtype=np.float32))
-    assert dataset.GetGeoTransform() == (0.0, 1.0, 0.0, 2.0, 0.0, -1.0)
-    dataset = None
 
 
 @pytest.mark.parametrize(("nodata", "byte"), [(-9999.0, False), (float("nan"), False), (255.0, True)])
@@ -456,25 +420,6 @@ def test_destination_hard_link_to_unselected_source_is_refused(tmp_path: Path) -
             output_template="{model}_{grid}.tif",
         )
     assert other.read_bytes() == output.read_bytes() == b"unselected source"
-
-
-def test_shared_vrt_builder_preserves_vsimem_identifier(tmp_path: Path) -> None:
-    if int(gdal.VersionInfo("VERSION_NUM")) < 3120000:
-        pytest.skip("GDAL 3.12+ required")
-    path = tmp_path / "a.tif"
-    make_raster(path, np.array([[7, 8], [9, 10]]), origin_x=0)
-    vrt_name = "/vsimem/test_maximum_vrt_no_windows_drive.vrt"
-    try:
-        build_vrt([path], vrt_name, source_nodata=-9999.0, vrt_nodata=-9999.0, pixel_function="max")
-        dataset = gdal.Open(vrt_name)
-        assert dataset is not None
-        np.testing.assert_array_equal(
-            dataset.ReadAsArray(),
-            np.array([[7, 8], [9, 10]], dtype=np.float32),
-        )
-        dataset = None
-    finally:
-        gdal.Unlink(vrt_name)
 
 
 def test_local_crs_assumption_is_not_copied_from_zone_crs(tmp_path: Path) -> None:

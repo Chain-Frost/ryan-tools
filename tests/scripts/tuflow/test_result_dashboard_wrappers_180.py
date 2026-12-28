@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import runpy
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -13,16 +14,18 @@ from unittest.mock import Mock
 
 import pytest
 
+from ryan_library.functions import ensemble_settings as params
 from ryan_library.functions.wrapper_utils import parse_common_cli_arguments
+from ryan_library.orchestrators.tuflow import tuflow_culverts_mean
 
 ROOT = Path(__file__).absolute().parents[3] / "ryan-scripts" / "TUFLOW-python"
 WRAPPERS = (
-    ("culvert_results/combine_culvert_maximums.py", "main_processing", "merge"),
-    ("culvert_results/combine_culvert_timeseries.py", "main_processing", "merge"),
+    ("culvert_results/combine_culvert_maximums.py", "combine_culvert_maximums", "merge"),
+    ("culvert_results/combine_culvert_timeseries.py", "combine_culvert_timeseries", "merge"),
     ("culvert_results/create_mean_culvert_peak_report.py", "run_culvert_mean_report", "mean"),
     ("culvert_results/create_median_culvert_peak_report.py", "run_culvert_median_report", "mean"),
-    ("po_and_timeseries/combine_po_results.py", "main_processing", "po"),
-    ("po_and_timeseries/combine_pomm_results.py", "main_processing", "po"),
+    ("po_and_timeseries/combine_po_results.py", "combine_po_results", "po"),
+    ("po_and_timeseries/combine_pomm_results.py", "combine_pomm_results", "po"),
 )
 
 
@@ -235,8 +238,8 @@ def test_result_wrapper_configuration_error_does_not_change_directory(
 @pytest.mark.parametrize(
     ("path", "entry", "paths_key"),
     [
-        ("po_and_timeseries/check_po_timeseries_peaks.py", "main_processing", "paths_to_process"),
-        ("po_and_timeseries/check_timeseries_stability.py", "main_processing", "paths_to_process"),
+        ("po_and_timeseries/check_po_timeseries_peaks.py", "check_po_timeseries_peaks", "paths_to_process"),
+        ("po_and_timeseries/check_timeseries_stability.py", "check_timeseries_stability", "paths_to_process"),
         ("po_and_timeseries/calculate_po_closure_durations.py", "run_closure_durations", "paths"),
     ],
 )
@@ -271,8 +274,74 @@ def test_log_summary_expands_home_for_working_directory_and_log(
     change_directory = Mock(return_value=True)
     worker = Mock(return_value=True)
     monkeypatch.setattr(module, "change_working_directory", change_directory)
-    monkeypatch.setattr(module, "main_processing", worker)
+    monkeypatch.setattr(module, "create_log_summary_report", worker)
     main = cast("Callable[..., int]", module.main)
     assert main(working_directory=Path("~/job"), log_file=Path("~/detail.log")) == 0
     change_directory.assert_called_once_with(target_dir=tmp_path / "job")
     assert worker.call_args.kwargs["log_file"] == str(tmp_path / "detail.log")
+
+
+def test_culvert_mean_wrapper_normalises_editable_text_and_checks_bad_choices(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    module = _load_wrapper("culvert_results/create_mean_culvert_peak_report.py")
+    worker = Mock(return_value=True)
+    change_directory = Mock(return_value=True)
+    monkeypatch.setattr(module, "run_culvert_mean_report", worker)
+    monkeypatch.setattr(module, "change_working_directory", change_directory)
+    monkeypatch.setattr(module, "MEAN_REPRESENTATIVE", "AT_OR_BELOW")
+    monkeypatch.setattr(module, "CRITICAL_RANKING", "representative")
+    main = cast("Callable[..., int]", module.main)
+
+    assert main(working_directory=tmp_path) == 0
+    assert worker.call_args.kwargs["mean_representative"] is params.MEAN.AT_OR_BELOW
+    assert worker.call_args.kwargs["critical_ranking"] is params.RANK.REPRESENTATIVE
+    assert main(working_directory=tmp_path, mean_representative=params.MEAN.NEAREST_UPPER) == 0
+    assert worker.call_args.kwargs["mean_representative"] is params.MEAN.NEAREST_UPPER
+
+    worker.reset_mock()
+    change_directory.reset_mock()
+    monkeypatch.setattr(module, "MEAN_REPRESENTATIVE", "unavailable")
+    assert main(working_directory=tmp_path) == 1
+    assert "unavailable" in capsys.readouterr().err
+    worker.assert_not_called()
+    change_directory.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("script_name", "entry", "arguments", "expected"),
+    [
+        (
+            "create_mean_culvert_peak_report.py",
+            "run_culvert_mean_report",
+            ["--mean-representative", "at_or_above", "--critical-ranking", "representative"],
+            {"mean_representative": params.MEAN.AT_OR_ABOVE, "critical_ranking": params.RANK.REPRESENTATIVE},
+        ),
+        (
+            "create_median_culvert_peak_report.py",
+            "run_culvert_median_report",
+            ["--median-rank", "lower_middle"],
+            {"median_rank": params.MIDDLE.LOWER_MIDDLE},
+        ),
+    ],
+)
+def test_culvert_cli_passes_explicit_choices(
+    script_name: str,
+    entry: str,
+    arguments: list[str],
+    expected: dict[str, object],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = ROOT / "culvert_results" / script_name
+    worker = Mock(return_value=True)
+    monkeypatch.setattr(tuflow_culverts_mean, entry, worker)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", [str(source), "--working-directory", str(tmp_path), "--no-pause", *arguments])
+    with pytest.raises(SystemExit) as error:
+        runpy.run_path(str(source), run_name="__main__")
+    assert error.value.code == 0
+    for option, choice in expected.items():
+        assert worker.call_args.kwargs[option] is choice

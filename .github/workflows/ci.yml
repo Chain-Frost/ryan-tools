@@ -29,7 +29,9 @@ jobs:
     outputs:
       full: ${{ steps.scope.outputs.full }}
       has_types: ${{ steps.scope.outputs.type_files != '[]' }}
+      nested_storm_compatibility: ${{ steps.nested-storm-scope.outputs.run }}
       runtime_versions: ${{ steps.runtime-matrix.outputs.versions }}
+      cache_smoke: ${{ steps.runtime-matrix.outputs.cache_smoke }}
     steps:
       - name: Checkout repository with comparison history
         uses: actions/checkout@v6
@@ -58,6 +60,28 @@ jobs:
           CI_SCOPE_PATH: ${{ runner.temp }}/ci-scope.json
         run: python repo-scripts/ci_scope.py
 
+      - name: Select nested storm Shapely compatibility coverage
+        id: nested-storm-scope
+        if: steps.scope.outputs.full != 'false'
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || format('{0}^', github.sha) }}
+          COMPARISON_AVAILABLE: ${{ steps.scope.outputs.comparison_available }}
+        run: |
+          if [[ "$EVENT_NAME" != workflow_dispatch && "$COMPARISON_AVAILABLE" == true ]] &&
+             git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- \
+               .github/workflows/ci.yml pyproject.toml \
+               repo-scripts/ci-test-requirements.txt repo-scripts/pytuflow-requirement.txt \
+               ryan_library/functions/hydrology \
+               ryan_library/orchestrators/hydrology/nested_storm_batch.py \
+               ryan-scripts/hydrology-python/generate_nested_storms.py \
+               tests/functions/hydrology/test_nested_storm_batch.py tests/functions/hydrology/fixtures/arr_cached; then
+            echo 'run=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Select supported runtime qualification matrix
         id: runtime-matrix
         shell: bash
@@ -73,6 +97,13 @@ jobs:
             echo 'versions=["3.11","3.15"]' >> "$GITHUB_OUTPUT"
           else
             echo 'versions=["3.11"]' >> "$GITHUB_OUTPUT"
+            # Include the latest runtime for changes to PO cache identity without duplicating the full matrix.
+            if ! git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- \
+              ryan_library/functions/file_verification.py ryan_library/functions/file_publication.py \
+              ryan_library/functions/tuflow/{_cache_policy,po_measurement_cache,po_timeseries_checks}.py \
+              tests/functions/tuflow/test_po_measurement_cache.py; then
+              echo 'cache_smoke=true' >> "$GITHUB_OUTPUT"
+            fi
           fi
 
       - name: Check patch whitespace
@@ -107,6 +138,27 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m ruff format --check -- $pythonFiles
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Fail early on syntax, GIS bootstrap, wheel and installer regressions
+        if: steps.scope.outputs.full != 'false'
+        shell: bash
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+          PYTEST_ADDOPTS: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 && '--maxfail=1' || '' }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || format('{0}^', github.sha) }}
+          COMPARISON_AVAILABLE: ${{ steps.scope.outputs.comparison_available }}
+        run: |
+          python -m compileall -q ryan_library
+          python -m pip install -r repo-scripts/ci-helper-requirements.txt
+          checks=(tests/repo_scripts/test_ci_gis_bootstrap.py tests/repo_scripts/test_vendor_pytuflow_wheel.py)
+          # Include the offline pip exercise only for installer-related PRs or an unknown comparison.
+          if [[ "$GITHUB_EVENT_NAME" != pull_request || "$COMPARISON_AVAILABLE" != true ]] ||
+             ! git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- \
+               .github/workflows/ci.yml pyproject.toml requirements.txt 'install*.bat' \
+               repo-scripts tests/repo_scripts; then
+            checks+=(tests/repo_scripts/test_install_from_pypi.py tests/repo_scripts/test_install_latest_wheel.py)
+          fi
+          python -m pytest -q "${checks[@]}"
 
       - name: Check GitHub Actions workflows
         shell: bash
@@ -174,13 +226,13 @@ jobs:
 
       - name: Test CAD SQLite publication on POSIX
         # These tests exercise real SQLite locks/journals without GDAL or fixtures.
-        run: python -m pytest -q tests/test_cad_to_gpkg.py -k overwrite --noconftest
+        run: python -m pytest -q tests/test_cad_to_gpkg.py -k overwrite
 
       - name: Test descriptor-based staging and cleanup
         # The regular hosted suite runs on Windows, where these POSIX-only
         # regression tests would otherwise be skipped. These tests need no
         # GIS dependencies or large test-data submodules.
-        run: python -m pytest -q tests/mcp/test_installed_scripts.py --confcutdir=tests/mcp
+        run: python -m pytest -q tests/mcp/test_installed_scripts.py
 
   policy:
     needs: [fast-checks]
@@ -229,6 +281,9 @@ jobs:
           CI_SCOPE_PATH: ${{ runner.temp }}/ci-scope.json
         run: python repo-scripts/ci_scope.py
 
+      - uses: ./.github/actions/migration-wheels
+        if: needs.fast-checks.outputs.has_types == 'true'
+
       - name: Check changed Python types in the Windows import environment
         if: needs.fast-checks.outputs.has_types == 'true'
         shell: pwsh
@@ -238,9 +293,15 @@ jobs:
           if ($pythonFiles.Count -eq 0) { throw 'Expected Python inputs from successful preflight.' }
           python repo-scripts/ci_gis_bootstrap.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m pip install -r repo-scripts/ci-policy-requirements.txt
+          $siblings = @(Get-ChildItem "$env:RUNNER_TEMP/siblings/*.whl" | ForEach-Object { $_.FullName })
+          if ($siblings.Count -ne 5) { throw "Expected five reviewed migration wheels." }
+          python -m pip install -r repo-scripts/ci-policy-requirements.txt @siblings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python repo-scripts/vendor_pytuflow_wheel.py --installed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from importlib.util import find_spec; assert all(find_spec(n) is None for n in ('pyvista', 'vtk', 'vtkmodules'))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Ruff, workflow syntax, documentation and logging already passed preflight.
           # Large configuration changes can select every file. Bound command-line
@@ -282,11 +343,73 @@ jobs:
           test "$HOSTED_RESULT" = success
           test "$MCP_CONTRACTS" = true
 
+  routing-tests:
+    needs: [fast-checks]
+    # Unknown scope requests full validation; a failed required preflight blocks merging.
+    if: ${{ !cancelled() && needs.fast-checks.result == 'success' && needs.fast-checks.outputs.full != 'false' }}
+    name: Routing tests (${{ matrix.python-version }})
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      # A rerun of the same PR revision keeps complete diagnostics without a new push.
+      PYTEST_ADDOPTS: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 && '--maxfail=1' || '' }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # Minimum on ordinary PRs; qualify changed CI and main at both endpoints.
+        python-version: ${{ fromJSON(needs.fast-checks.outputs.runtime_versions) }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up selected Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install pytest only
+        run: python -m pip install -r repo-scripts/ci-helper-requirements.txt
+
+      - name: Exercise real Git comparisons without GIS or fixture dependencies
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: python -m pytest -q tests/repo_scripts/test_ci_scope.py -rs --junitxml=ci-scope.xml
+
+      - name: Preserve routing results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-scope-${{ matrix.python-version }}
+          retention-days: 7
+          path: ci-scope.xml
+
+      - name: Set up Windows Python 3.15 for PO cache changes
+        if: needs.fast-checks.outputs.cache_smoke == 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.15'
+
+      - uses: ./.github/actions/migration-wheels
+        if: needs.fast-checks.outputs.cache_smoke == 'true'
+
+      - name: Check PO cache identity and concurrent publication
+        if: needs.fast-checks.outputs.cache_smoke == 'true'
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: |
+          $siblings = @(Get-ChildItem "$env:RUNNER_TEMP/siblings/*.whl" | ForEach-Object { $_.FullName })
+          if ($siblings.Count -ne 5) { throw "Expected five reviewed migration wheels." }
+          python -m pip install --only-binary=:all: pytest loguru numpy pandas pyarrow -r repo-scripts/migration/smoke-siblings.txt @siblings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pytest -q tests/functions/tuflow/test_po_measurement_cache.py
+
   hosted-test-versions:
     needs: [fast-checks]
     # Unknown scope requests full validation; a failed required preflight blocks merging.
     if: ${{ !cancelled() && needs.fast-checks.result == 'success' && needs.fast-checks.outputs.full != 'false' }}
-    name: Hosted tests (${{ matrix.python-version }})
+    name: Hosted tests (${{ matrix.python-version }}, ${{ matrix.suite }})
     outputs:
       mcp_contracts: ${{ steps.mcp-contracts.outputs.passed }}
     runs-on: windows-latest
@@ -299,6 +422,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        suite: [tuflow, general]
         # Minimum on ordinary PRs; qualify changed CI and main at both endpoints.
         python-version: ${{ fromJSON(needs.fast-checks.outputs.runtime_versions) }}
 
@@ -326,26 +450,6 @@ jobs:
         shell: pwsh
         run: python -m compileall -q ryan_library
 
-      - name: Install lightweight CI-helper test dependency
-        shell: pwsh
-        run: python -m pip install -r repo-scripts/ci-helper-requirements.txt
-
-      - name: Test CI scope before fixtures and native installation
-        # These real-Git tests need no project imports or fixture submodules.
-        # Run once here; the later broad suite ignores only this exact file.
-        # Main/manual runs and PR reruns still collect the remaining diagnostics.
-        id: ci-scope-tests
-        continue-on-error: ${{ github.event_name != 'pull_request' || github.run_attempt != 1 }}
-        shell: pwsh
-        env:
-          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
-        run: |
-          New-Item -ItemType Directory -Force -Path test-results | Out-Null
-          python -m pytest -q tests/repo_scripts/test_ci_scope.py `
-            --confcutdir=tests/repo_scripts -rs `
-            --junitxml=test-results/ci-scope.xml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: Initialise required test submodules
         shell: pwsh
         run: |
@@ -360,13 +464,17 @@ jobs:
           python repo-scripts/ci_gis_bootstrap.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - uses: ./.github/actions/migration-wheels
+
       - name: Install runtime, MCP and hosted-test dependencies
         shell: pwsh
         run: |
           $h5pyOptions = @(python -c "import sys; sys.path.insert(0, 'repo-scripts'); from install_latest_wheel import python315_h5py_options; print('\n'.join(python315_h5py_options()))")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $h5pyOptions = @($h5pyOptions | Where-Object { $_ })
-          python -m pip install --only-binary=h5py --only-binary=lazrs @h5pyOptions -r repo-scripts/ci-test-requirements.txt
+          $siblings = @(Get-ChildItem "$env:RUNNER_TEMP/siblings/*.whl" | ForEach-Object { $_.FullName })
+          if ($siblings.Count -ne 5) { throw "Expected five reviewed migration wheels." }
+          python -m pip install --only-binary=h5py --only-binary=lazrs @h5pyOptions -r repo-scripts/ci-test-requirements.txt @siblings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify installed parser wheel origin and SHA-256
@@ -374,41 +482,15 @@ jobs:
         run: |
           python repo-scripts/vendor_pytuflow_wheel.py --installed
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Run hosted test boundary
-        # Temporarily exclude two slow sweeps; see docs/work/2026-10-15-release-automation.md.
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path test-results | Out-Null
-          python -m pytest tests `
-            --ignore=tests/repo_scripts/test_ci_scope.py `
-            --ignore=tests/functions/gdal `
-            --ignore=tests/orchestrators/gdal `
-            --ignore=tests/scripts/gdal/test_gdal_flood_extent.py `
-            --ignore=tests/scripts/gdal/test_cutline_publication_200.py `
-            --ignore=tests/scripts/test_promoted_utilities.py `
-            --ignore=tests/scripts/test_archive_compress.py `
-            -m "not gdal and not gui and not external" `
-            --deselect=tests/floodway/test_sweep.py::test_discharge_sweep_detects_overtopping_and_retains_non_aep_interior_states `
-            --deselect=tests/floodway/test_sweep.py::test_discharge_sweep_honours_explicit_minimum_bound `
-            -rs `
-            --durations=15 `
-            --junitxml=test-results/hosted-tests.xml
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from importlib.util import find_spec; assert all(find_spec(n) is None for n in ('pyvista', 'vtk', 'vtkmodules'))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Require CI-scope success after collecting applicable diagnostics
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        env:
-          CI_SCOPE_OUTCOME: ${{ steps.ci-scope-tests.outcome }}
-        run: |
-          if ($env:CI_SCOPE_OUTCOME -ne 'success') {
-            throw "CI-scope tests did not pass: $env:CI_SCOPE_OUTCOME"
-          }
-
       - name: Preserve the focused profiling regression excluded by the broad GIS boundary
+        if: matrix.suite == 'general'
         shell: pwsh
-        run: python -m pytest -q tests/functions/gdal/test_profiling.py -m "not gui and not external" --junitxml=test-results/mcp-profiling.xml
+        run: python -m pytest -q tests/functions/gdal/test_profiling.py -m "not gui and not external" --junitxml=mcp-profiling.xml
 
       - name: Verify Windows MCP module import and tool exports
         id: mcp-contracts
@@ -421,13 +503,37 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "passed=true" >> $env:GITHUB_OUTPUT
 
+      - name: Run hosted test boundary
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path test-results/current | Out-Null
+          # One list defines both halves. New directories default to general.
+          $domains = @('tests/functions/tuflow', 'tests/processors/tuflow', 'tests/orchestrators/tuflow', 'tests/scripts/tuflow', 'tests/culvert')
+          $selection = $domains
+          if ('${{ matrix.suite }}' -eq 'general') {
+            $selection = @('tests') + @($domains | ForEach-Object { "--ignore=$_" })
+          }
+          python -m pytest @selection --require-test-data `
+            --ignore=tests/repo_scripts/test_ci_scope.py `
+            --ignore=tests/functions/gdal `
+            --ignore=tests/orchestrators/gdal `
+            --ignore=tests/scripts/gdal/test_gdal_flood_extent.py `
+            --ignore=tests/scripts/gdal/test_cutline_publication_200.py `
+            --ignore=tests/scripts/test_promoted_utilities.py `
+            --ignore=tests/scripts/test_archive_compress.py `
+            -m "not gdal and not gui and not external" `
+            -rs `
+            --durations=15 `
+            --junitxml=test-results/current/hosted-tests.xml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       # #227: a second pandas major series must preserve POMM/culvert
       # numeric values, representative-event identity and XLSX schemas.
       # Keep the default-environment suite and MCP acceptance above as the primary gates.
       - name: Run focused POMM compatibility tests with pandas 2.3.3
         # pandas 2.3.3 has no CPython 3.15 wheel. The 3.11 lane still runs
         # this regression on every full PR/main run; 3.15 runs the default suite.
-        if: matrix.python-version != '3.15'
+        if: matrix.suite == 'tuflow' && matrix.python-version != '3.15'
         shell: pwsh
         run: |
           python -m pip install --only-binary=:all: "pandas==2.3.3"
@@ -445,17 +551,58 @@ jobs:
             tests/orchestrators/tuflow/test_tuflow_culverts_mean.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Run nested storm batch compatibility tests with Shapely 2.2.0 and 2.0.7
+        # Reuse the hosted environment after the full default-dependency suite.
+        if: matrix.suite == 'general' && matrix.python-version == '3.11' && needs.fast-checks.outputs.nested_storm_compatibility == 'true'
+        shell: pwsh
+        run: |
+          $deprecation = "error:The 'shapely.ops.transform()' function is deprecated:DeprecationWarning"
+          foreach ($version in @('2.2.0', '2.0.7')) {
+            $packages = @("shapely==$version")
+            if ($version -eq '2.0.7') {
+              # GeoPandas 1.2 requires Shapely 2.1 or later.
+              $packages += 'geopandas==1.1.4'
+            }
+            python -m pip install --only-binary=:all: @packages
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -m pip check
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -c "import h5py, shapely, sys; assert shapely.__version__ == sys.argv[1], shapely.__version__; print('Shapely', shapely.__version__)" $version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -m pytest -q -rs -W $deprecation tests/functions/hydrology/test_nested_storm_batch.py --junitxml="test-results/current/nested-storm-shapely-$version.xml"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Summarise test time by package
+        if: always()
+        shell: pwsh
+        run: |
+          $report = 'test-results/current/hosted-tests.xml'
+          if (!(Test-Path $report)) { exit 0 }
+          [xml]$junit = Get-Content -Raw -Encoding utf8 $report
+          $rows = $junit.SelectNodes('//testcase') | Group-Object {
+            ($_.classname -split '\.' | Select-Object -First 3) -join '.'
+          } | ForEach-Object {
+            $seconds = ($_.Group | Measure-Object -Property time -Sum).Sum
+            [pscustomobject]@{ Package = $_.Name; Tests = $_.Count; Seconds = [math]::Round($seconds, 2) }
+          }
+          "### Slowest test groups (summed case durations)" >> $env:GITHUB_STEP_SUMMARY
+          $rows | Sort-Object Seconds -Descending | Select-Object -First 15 | Format-Table | Out-String |
+            ForEach-Object { $_ -split "`n" | ForEach-Object { "    $_" } } >> $env:GITHUB_STEP_SUMMARY
+
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: hosted-test-report-${{ matrix.python-version }}
+          name: hosted-test-report-${{ matrix.python-version }}-${{ matrix.suite }}
           retention-days: 7
-          path: test-results/*.xml
+          path: |
+            test-results/current/*.xml
+            mcp-profiling.xml
           if-no-files-found: warn
 
   hosted-tests:
-    needs: [fast-checks, hosted-test-versions]
+    needs: [fast-checks, routing-tests, hosted-test-versions]
     if: ${{ !cancelled() && needs.fast-checks.result == 'success' && needs.fast-checks.outputs.full != 'false' }}
     name: Hosted tests
     runs-on: ubuntu-latest
@@ -465,9 +612,11 @@ jobs:
     steps:
       - name: Require every selected Python version and its MCP contracts
         env:
+          ROUTING_RESULT: ${{ needs.routing-tests.result }}
           MATRIX_RESULT: ${{ needs.hosted-test-versions.result }}
           MCP_CONTRACTS: ${{ needs.hosted-test-versions.outputs.mcp_contracts }}
         run: |
+          test "$ROUTING_RESULT" = success
           test "$MATRIX_RESULT" = success
           test "$MCP_CONTRACTS" = true
 
@@ -499,6 +648,8 @@ jobs:
           cache-dependency-path: |
             pyproject.toml
             repo-scripts/wheel-smoke-requirements.txt
+
+      - uses: ./.github/actions/migration-wheels
 
       - name: Install packaging and smoke-test dependencies
         shell: pwsh
@@ -538,7 +689,9 @@ jobs:
           python -m pip install --no-deps --target $target $wheel[0].FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # The ryan-tools wheel no longer contains these separately published packages.
-          python -m pip install --no-deps --target $target "run-hy8>=2026.11.24.1" "ryan-culverts>=26.11.24.1"
+          $siblings = @(Get-ChildItem "$env:RUNNER_TEMP/siblings/*.whl" | ForEach-Object { $_.FullName })
+          if ($siblings.Count -ne 5) { throw "Expected five reviewed migration wheels." }
+          python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --no-deps --target $target -r repo-scripts/migration/smoke-siblings.txt "run-hy8>=2026.12.27.3" "ryan-culverts>=26.12.21.4" @siblings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --target $target pyrorb
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

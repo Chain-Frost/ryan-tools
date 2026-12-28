@@ -8,9 +8,9 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
+from ryan_tuflow.functions.tuflow import tuflow_common
 
 from ryan_library.classes.suffixes_and_dtypes import SuffixesConfig
-from ryan_library.functions.tuflow import tuflow_common
 from ryan_library.processors.tuflow.processor_collection import BaseProcessor, ProcessorCollection
 
 

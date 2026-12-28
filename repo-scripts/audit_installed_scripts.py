@@ -376,7 +376,6 @@ def documentation_index_findings(root: Path, report: dict[str, Any]) -> list[str
     selected = report["selected_file_count"]
     expected = (
         (Path("docs/README.md"), f"All {tracked} source paths; {selected} selected and {tracked - selected} excluded"),
-        (Path("docs/work/README.md"), f"{tracked}-file lifecycle audit"),
     )
     findings: list[str] = []
     for relative, phrase in expected:

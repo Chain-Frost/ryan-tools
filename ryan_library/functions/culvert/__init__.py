@@ -1,5 +1,8 @@
 """Reusable helpers for culvert project workflows."""
 
+from importlib import import_module
+from typing import TYPE_CHECKING
+
 from .adapter import build_solver_barrel, build_solver_crossing, build_solver_group, build_solver_roadway
 from .assessment import assess_scenario
 from .candidate_generation import generate_circular_candidates, generate_rectangular_candidates
@@ -23,17 +26,6 @@ from .export import (
     export_scenario_results_json,
     scenario_result_record,
 )
-from .plotting import plot_longitudinal_profile, plot_rating_curve, save_figure
-from .tuflow_attributes import (
-    TuflowCulvertAttributes,
-    inlet_from_mapping,
-    load_tuflow_culvert_attributes,
-    losses_from_mapping,
-    material_from_mapping,
-    parse_culvert_material,
-    resolve_circular_configuration,
-    resolve_tuflow_losses,
-)
 from .tuflow_configuration import (
     CircularCulvertConfiguration,
     CircularInletConfiguration,
@@ -41,13 +33,6 @@ from .tuflow_configuration import (
     TuflowLossParameters,
     parse_circular_inlet_configuration,
     parse_tuflow_shape,
-)
-from .tuflow_engines import (
-    CulvertEngine,
-    CulvertEngineResult,
-    TuflowCircularCulvert,
-    solve_tuflow_culvert_forward,
-    solve_tuflow_culvert_inverse,
 )
 from .uncertainty import generate_study_samples
 from .uncertainty_evaluation import evaluate_crossing_sample, sampled_crossing_inputs
@@ -60,6 +45,51 @@ from .uncertainty_export import (
     uncertainty_result_record,
 )
 from .uncertainty_statistics import aggregate_study_evaluations
+
+if TYPE_CHECKING:
+    from . import plotting as plotting
+    from . import tuflow_attributes as tuflow_attributes
+    from . import tuflow_engines as tuflow_engines
+    from .plotting import plot_longitudinal_profile, plot_rating_curve, save_figure
+    from .tuflow_attributes import (
+        TuflowCulvertAttributes,
+        inlet_from_mapping,
+        load_tuflow_culvert_attributes,
+        losses_from_mapping,
+        material_from_mapping,
+        parse_culvert_material,
+        resolve_circular_configuration,
+        resolve_tuflow_losses,
+    )
+    from .tuflow_engines import (
+        CulvertEngine,
+        CulvertEngineResult,
+        TuflowCircularCulvert,
+        solve_tuflow_culvert_forward,
+        solve_tuflow_culvert_inverse,
+    )
+
+# Keep these package-level exports available without importing workflow adapters
+# when callers use the numerical assessment APIs.
+_LAZY_EXPORTS = {
+    "plot_longitudinal_profile": ".plotting",
+    "plot_rating_curve": ".plotting",
+    "save_figure": ".plotting",
+    "TuflowCulvertAttributes": ".tuflow_attributes",
+    "inlet_from_mapping": ".tuflow_attributes",
+    "load_tuflow_culvert_attributes": ".tuflow_attributes",
+    "losses_from_mapping": ".tuflow_attributes",
+    "material_from_mapping": ".tuflow_attributes",
+    "parse_culvert_material": ".tuflow_attributes",
+    "resolve_circular_configuration": ".tuflow_attributes",
+    "resolve_tuflow_losses": ".tuflow_attributes",
+    "CulvertEngine": ".tuflow_engines",
+    "CulvertEngineResult": ".tuflow_engines",
+    "TuflowCircularCulvert": ".tuflow_engines",
+    "solve_tuflow_culvert_forward": ".tuflow_engines",
+    "solve_tuflow_culvert_inverse": ".tuflow_engines",
+}
+_LAZY_SUBMODULES = {"plotting", "tuflow_attributes", "tuflow_engines"}
 
 __all__: list[str] = [
     "SCHEMA_VERSION",
@@ -118,3 +148,21 @@ __all__: list[str] = [
     "uncertainty_result_record",
     "uncertainty_study_record",
 ]
+
+
+def __getattr__(name: str) -> object:
+    """Resolve a plotting or TUFLOW integration export on first access."""
+    if name in _LAZY_SUBMODULES:
+        return import_module(f".{name}", __name__)
+    if name in _LAZY_EXPORTS:
+        module = import_module(_LAZY_EXPORTS[name], __name__)
+        obj = getattr(module, name)
+        globals()[name] = obj
+        return obj
+    msg = f"module {__name__!r} has no attribute {name!r}"
+    raise AttributeError(msg)
+
+
+def __dir__() -> list[str]:
+    """Include lazy exports in package discovery."""
+    return sorted(set(globals()).union(__all__, _LAZY_SUBMODULES))

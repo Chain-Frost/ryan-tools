@@ -9,8 +9,12 @@ current CSV inventory, ingest settings and processor identity before reading it.
 One figure is created per location and measurement type, with simulation time in
 hours. Set SHOW_PLOTS=False and EXPORT_PNG=True for bounded headless PNG output;
 an existing PNG is never overwritten unless OVERWRITE_PNG=True. No TUFLOW
-simulation is launched. Do not treat reserved PO no-data values as valid peaks:
-their shared normalization is tracked separately in issue #219.
+simulation is launched. Water-level -99999 samples remain in the raw cache
+and appear as gaps in the plotted series. Signed flows are retained.
+
+Use EXPECTED_RUNS to detect entirely absent inputs. Each selected run must
+cover all configured sites and the measurements compared at each site.
+AEP controls colour, with line patterns and markers separating coincident colours.
 """
 
 from __future__ import annotations
@@ -27,7 +31,6 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, cast
 
-import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -40,6 +43,7 @@ from matplotlib.figure import Figure
 from pandas import DataFrame, Series
 
 from ryan_library.functions.loguru_helpers import configure_serial_logging
+from ryan_library.functions.tuflow.sample_validity import clean_hydraulic_samples
 from ryan_library.functions.wrapper_utils import print_wrapper_banner
 from ryan_library.processors.tuflow.base_processor import BaseProcessor
 from ryan_library.processors.tuflow.other_processors.POProcessor import POProcessor
@@ -54,6 +58,7 @@ LOAD_FROM_PARQUET = True  # Set True to bypass CSV processing and load from PARQ
 FILE_PATTERN = "*_08M_PO.csv"
 LOCATION_FILTER: set[str] | None = None  # e.g. {"SW_159", "SW_059"} to trim while loading
 INTERNAL_NAME_FILTER = "08M"
+EXPECTED_RUNS: set[str] | None = None  # Exact internalName IDs required after filtering. Extra runs are allowed.
 PLOT_LOCATIONS: list[str] = ["SW_159", "SW_059"]
 SCENARIO_DIMENSIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("AEP", ("aep_text", "AEP", "aep_numeric")),
@@ -64,7 +69,7 @@ SCENARIO_DIMENSION_MAP: dict[str, tuple[str, ...]] = dict(SCENARIO_DIMENSIONS)
 SCENARIO_VALUE_PLACEHOLDER = "Unknown"
 SCENARIO_LEGEND_TITLE = "Scenario (AEP | TP | DUR)"
 COLORBAR_LABEL = "AEP"
-SCRIPT_VERSION = "2026-11-18.1"
+SCRIPT_VERSION = "2026-12-21.1"
 CONSOLE_LOG_LEVEL = "INFO"
 REPLACE_PARQUET_CACHE = False  # Explicit opt-in to replace an existing cache after complete processing.
 MEASUREMENT_TYPES: list[str] | None = None  # e.g. ["Flow"]; None plots every type separately.
@@ -103,7 +108,8 @@ def process_files_sequentially(files: list[Path]) -> ProcessorCollection:
                 collection.add_processor(processor=processor)
                 logger.success("({}/{}) Processed {}", index, total, processor.log_path)
             elif processor.filtered_empty:
-                logger.info("({}/{}) No selected PO locations in {}", index, total, file_path)
+                if INTERNAL_NAME_FILTER.casefold() in processor.name_parser.raw_run_code.casefold():
+                    failures.append((file_path, "no requested PO locations"))
             else:
                 failures.append((file_path, "processor produced no usable data"))
         except Exception as exc:
@@ -145,6 +151,18 @@ def filter_internal_name(df: pd.DataFrame) -> pd.DataFrame:
     return filtered
 
 
+def _require_locations(df: pd.DataFrame, locations: frozenset[str], setting: str) -> None:
+    """Check each selected run before a filter can remove all its evidence."""
+    if not locations:
+        return
+    pairs = df[["internalName", "Location"]].drop_duplicates()
+    for run, group in pairs.groupby("internalName", observed=True):
+        missing = locations.difference(group["Location"].astype("string").str.strip())
+        if missing:
+            msg = f"{setting} missing PO locations in {run}: {sorted(missing)!r}"
+            raise ValueError(msg)
+
+
 def filter_locations(df: pd.DataFrame) -> pd.DataFrame:
     """Apply identical selected locations to source and cache results."""
     locations = BaseProcessor.normalize_locations(LOCATION_FILTER)
@@ -153,6 +171,7 @@ def filter_locations(df: pd.DataFrame) -> pd.DataFrame:
     if "Location" not in df.columns:
         msg = "LOCATION_FILTER requires the Location column."
         raise KeyError(msg)
+    _require_locations(df, locations, "LOCATION_FILTER")
     filtered: DataFrame = df.loc[df["Location"].astype("string").str.strip().isin(locations)].copy()
     if filtered.empty:
         msg = f"LOCATION_FILTER matched no PO locations: {sorted(locations)!r}"
@@ -349,7 +368,7 @@ def build_scenario_labels(df: pd.DataFrame, dimension_columns: dict[str, str] | 
     labels: Series | None = None
     for display_name, _ in SCENARIO_DIMENSIONS:
         column_name: str = resolved_columns[display_name]
-        values: Series = df[column_name].fillna(SCENARIO_VALUE_PLACEHOLDER).astype(str)
+        values: Series = df[column_name].astype("string").fillna(SCENARIO_VALUE_PLACEHOLDER)
         component: Series = display_name + "=" + values
         labels = component if labels is None else labels + " | " + component
     if labels is None:
@@ -398,7 +417,7 @@ def create_aep_colorizer(
             meta = {"type": "numeric", "norm": norm, "cmap": cmap, "column": source_column, "label": COLORBAR_LABEL}
             return colorize, meta
 
-    aep_strings: Series = df[aep_label_column].fillna(SCENARIO_VALUE_PLACEHOLDER).astype(str)
+    aep_strings: Series = df[aep_label_column].astype("string").fillna(SCENARIO_VALUE_PLACEHOLDER)
     unique_values: pd.Index = pd.Index(sorted(aep_strings.unique()))
     total = max(len(unique_values), 1)
     cmap = plt.get_cmap("viridis", total)
@@ -468,8 +487,10 @@ def _draw_measurement_plot(
 ) -> None:
     fig, ax = _new_plot_figure()
     try:
-        fig.subplots_adjust(left=0.067, bottom=0.133, right=0.717, top=0.91)
+        fig.subplots_adjust(left=0.09, bottom=0.30, right=0.96, top=0.91)
         series_handles: dict[str, Any] = {}
+        colour_counts: dict[str, int] = {}
+        patterns = ("-", "--", "-.", ":")
         for (scenario, run_code), series in measured.groupby(
             ["scenario_label", "internalName"], observed=True, sort=True
         ):
@@ -477,8 +498,24 @@ def _draw_measurement_plot(
             label = f"{scenario} | Run={run_code} | Type={measurement}"
             aep_value: Any = series[str(color_meta["column"])].iloc[0]
             color = colorize_aep(aep_value)
+            colour_key = str(color)
+            ordinal = colour_counts.get(colour_key, 0)
+            colour_counts[colour_key] = ordinal + 1
+            marker_index, pattern_index = divmod(ordinal, len(patterns))
+            marker = f"${marker_index + 1}$" if marker_index else None
+            values, reasons = clean_hydraulic_samples(ordered["Value"], measurement=measurement)
+            if dry_count := reasons.get("no_data"):
+                label += f" | dry={dry_count}/{len(values)}"
+                # A wet reading between two gaps otherwise has no visible line segment.
+                marker = marker or ("o", "s", "^", "D")[pattern_index]
             (line,) = ax.plot(  # pyright: ignore[reportUnknownMemberType]
-                ordered["Time"], ordered["Value"], label=label, color=color
+                ordered["Time"],
+                values,
+                label=label,
+                color=color,
+                linestyle=patterns[pattern_index],
+                marker=marker,
+                markevery=1 if reasons else max(1, len(values) // 15),
             )
             series_handles[label] = line
 
@@ -488,33 +525,21 @@ def _draw_measurement_plot(
         ax.grid(visible=True)  # pyright: ignore[reportUnknownMemberType]
 
         labels = sorted(series_handles)
-        legend = ax.legend(  # pyright: ignore[reportUnknownMemberType]
+        fig.legend(  # pyright: ignore[reportUnknownMemberType]
             handles=[series_handles[label] for label in labels],
             labels=labels,
             title=SCENARIO_LEGEND_TITLE + " | Run | Type",
-            loc="upper left",
-            bbox_to_anchor=(1.02, 1),
+            loc="upper center",
+            bbox_to_anchor=(0.5, 0.19),
         )
-        ax.add_artist(legend)
 
-        if color_meta["type"] == "numeric":
+        if color_meta["type"] == "numeric" and len(colour_counts) > 1:
             scalar_mappable = ScalarMappable(norm=color_meta["norm"], cmap=color_meta["cmap"])
             scalar_mappable.set_array([])
             colorbar = fig.colorbar(  # pyright: ignore[reportUnknownMemberType]
                 scalar_mappable, ax=ax, fraction=0.046, pad=0.01
             )
             colorbar.set_label(color_meta.get("label", COLORBAR_LABEL))  # pyright: ignore[reportUnknownMemberType]
-        else:
-            aep_handles = [
-                mpatches.Patch(color=colorize_aep(value), label=str(value)) for value in color_meta["values"]
-            ]
-            aep_legend = ax.legend(  # pyright: ignore[reportUnknownMemberType]
-                handles=aep_handles,
-                title=f"{COLORBAR_LABEL} colours",
-                loc="lower left",
-                bbox_to_anchor=(1.02, 0),
-            )
-            ax.add_artist(aep_legend)
 
         if EXPORT_PNG:
             _save_plot(fig, str(location), str(measurement))
@@ -530,30 +555,29 @@ def plot_timeseries(df: pd.DataFrame) -> None:
         msg = "No PO data to plot after preparation."
         raise RuntimeError(msg)
 
-    if MEASUREMENT_TYPES:
-        plot_df = plot_df.loc[plot_df["Type"].isin(MEASUREMENT_TYPES)].copy()
-        if plot_df.empty:
-            msg = f"MEASUREMENT_TYPES matched no PO types: {MEASUREMENT_TYPES!r}"
-            raise ValueError(msg)
-
-    if PLOT_LOCATIONS:
-        available = [loc for loc in PLOT_LOCATIONS if loc in plot_df["Location"].unique()]
-        if not available:
-            msg = f"PLOT_LOCATIONS matched no PO locations: {PLOT_LOCATIONS!r}"
-            raise ValueError(msg)
-    else:
-        available = sorted(plot_df["Location"].unique().tolist())
-
+    runs = set(plot_df["internalName"].unique())
+    if EXPECTED_RUNS and (missing := EXPECTED_RUNS.difference(runs)):
+        msg = f"EXPECTED_RUNS missing PO runs: {sorted(missing)!r}"
+        raise ValueError(msg)
+    _require_locations(plot_df, frozenset(PLOT_LOCATIONS or ()), "PLOT_LOCATIONS")
+    available = PLOT_LOCATIONS or sorted(plot_df["Location"].unique().tolist())
     subset: DataFrame = plot_df.loc[plot_df["Location"].isin(available)].copy()
+    # Preflight every requested figure before writing even the first PNG.
+    coverage = subset[["Location", "Type", "internalName"]].drop_duplicates()
+    for location, group in coverage.groupby("Location", observed=True):
+        for measurement in MEASUREMENT_TYPES or group["Type"].unique():
+            absent = runs.difference(group.loc[group["Type"] == measurement, "internalName"])
+            if absent:
+                msg = f"MEASUREMENT_TYPES missing {measurement} at {location} for runs: {sorted(absent)!r}"
+                raise ValueError(msg)
+    if MEASUREMENT_TYPES:
+        subset = subset.loc[subset["Type"].isin(MEASUREMENT_TYPES)].copy()
     dimension_columns = resolve_dimension_columns(subset)
     subset["scenario_label"] = build_scenario_labels(subset, dimension_columns)
     colorize_aep, color_meta = create_aep_colorizer(subset, dimension_columns)
 
     for location in available:
         location_subset = subset.loc[subset["Location"] == location]
-        if location_subset.empty:
-            logger.warning("Configured location {} has no data.", location)
-            continue
         for measurement in sorted(location_subset["Type"].unique()):
             measured: DataFrame = cast("DataFrame", location_subset.loc[location_subset["Type"] == measurement])
             _draw_measurement_plot(measured, str(location), str(measurement), colorize_aep, color_meta)

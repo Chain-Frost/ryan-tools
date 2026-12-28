@@ -16,10 +16,12 @@ validates the input and preserves rainfall depth and individual interval timing.
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-28.1"
+WRAPPER_VERSION = "2026-12-21.1"
 DEFAULT_OUTPUT_DIR = Path()
 DEFAULT_RUN_INCREMENTS = 200  # RORBwin 6.52 default; review routing tail.
 DEFAULT_CLIMATE_SUFFIX = "2030_SSP3-7.0"
+DEFAULT_TERMINAL_ZERO = "auto"
+DEFAULT_GROSS_RAINFALL = False
 
 import argparse
 import sys
@@ -69,8 +71,17 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--terminal-zero",
         choices=("auto", "keep", "drop"),
-        default="auto",
-        help="Auto removes only a zero beyond the named storm duration; keep/drop override for non-standard series",
+        default=DEFAULT_TERMINAL_ZERO,
+        help=(
+            "Auto removes only a zero beyond the named storm duration. "
+            "Choose keep or drop for dry-ending Time_hours exports without a duration in the filename."
+        ),
+    )
+    parser.add_argument(
+        "--gross-rainfall",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_GROSS_RAINFALL,
+        help="Confirm the selected PyRORB Time_hours series was exported as gross rainfall",
     )
     parser.add_argument(
         "--input-template",
@@ -118,6 +129,7 @@ def _run_batch(
         model_name=args.model_name,
         run_increments=run_increments,
         terminal_zero=terminal_zero,
+        gross_rainfall=args.gross_rainfall,
         input_template=args.input_template,
         output_template=args.output_template,
         column_template=args.column_template,
@@ -163,6 +175,7 @@ def _run_single(
         model_name=args.model_name,
         run_increments=run_increments,
         terminal_zero=terminal_zero,
+        gross_rainfall=args.gross_rainfall,
     )
     if job.output_path.exists() and not args.overwrite:
         message = f"Output exists: {job.output_path} (pass --overwrite)."

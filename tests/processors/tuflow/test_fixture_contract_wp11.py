@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -42,9 +43,8 @@ def test_contract_is_bounded_explicit_and_unambiguous() -> None:
 
 
 @pytest.fixture(scope="module")
-def fixture_root() -> Path:
-    # The repository conftest already mandates an initialised, pinned test-data submodule.
-    return Path(__file__).parents[2] / "test_data" / "tuflow" / "TUFLOW_Example_Model_Dataset"
+def fixture_root(project_test_data: Callable[[str], Path]) -> Path:
+    return project_test_data("tuflow/TUFLOW_Example_Model_Dataset")
 
 
 @pytest.mark.parametrize("case", load_contract()["cases"], ids=lambda item: item["id"])

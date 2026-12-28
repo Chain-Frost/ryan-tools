@@ -1,20 +1,6 @@
-"""Typed culvert design candidate definitions."""
+"""Preserve the legacy module and its object identities."""
 
-from dataclasses import dataclass
+import sys
+from importlib import import_module
 
-from .crossing import CrossingDefinition
-
-
-@dataclass(frozen=True, slots=True)
-class DesignCandidate:
-    """One named crossing configuration considered by a design search."""
-
-    name: str
-    crossing: CrossingDefinition
-
-    def __post_init__(self) -> None:
-        name = self.name.strip()
-        if not name:
-            msg = "name must be nonempty text."
-            raise ValueError(msg)
-        object.__setattr__(self, "name", name)
+sys.modules[__name__] = import_module("ryan_crossings.classes.culvert.candidate")

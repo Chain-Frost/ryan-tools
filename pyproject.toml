@@ -15,6 +15,12 @@ classifiers = [
   "Operating System :: Microsoft :: Windows",
 ]
 dependencies = [
+  "ryan-core[full]==26.12.28.1",
+  "ryan-hydrology[full]==26.12.28.1",
+  "ryan-crossings[full]==26.12.28.1",
+  "ryan-spatial[full]==26.12.29.1",
+  "ryan-tuflow[full]==26.12.29.1",
+
   "typing_extensions>=4.12",
   # Retain the validated Windows GDAL/HDF5 combination through Python 3.14.
   "h5py>=3.14,<3.16; sys_platform == 'win32' and python_version < '3.15'",
@@ -22,6 +28,7 @@ dependencies = [
   "numpy",
   "pandas",
   "scipy",
+  "pint>=0.25.2",
   "bottleneck",
   "pyshp",
   "geopandas",
@@ -48,8 +55,8 @@ dependencies = [
   "ezdxf",
   "rich",
   "pytuflow>=1.2",
-  "run-hy8>=2026.11.24.1",
-  "ryan-culverts>=26.11.24.1",
+  "run-hy8>=2026.12.27.3",
+  "ryan-culverts>=26.12.21.4",
   "pyrorb",
 ]
 description = "Collection of TUFLOW and data processing functions."
@@ -57,7 +64,7 @@ license = "SUL-1.0"
 name = "ryan-tools"
 readme = "README.md"
 requires-python = ">=3.11"
-version = "26.12.4.1"
+version = "26.12.28.1"
 
 [project.optional-dependencies]
 dev = [
@@ -81,8 +88,10 @@ mcp = [
 ]
 
 [project.scripts]
+ryan-tools = "ryan_library.cli.catalogue:main"
 ryan-mcp = "ryan_library.mcp.server:main"
 ryan-scripts = "ryan_library.mcp.installed_scripts:main"
+tuflow-runner = "model_management.run_tuflow_simulations:cli"
 tuflow-initialiser = "ryan_library.orchestrators.tuflow.initialiser.cli:main"
 
 [project.urls]
@@ -92,6 +101,7 @@ Repository = "https://github.com/Chain-Frost/ryan-tools"
 include-package-data = true
 
 [tool.setuptools.package-data]
+"ryan_library.functions" = ["data/agrd05b_figure_3_17.csv", "data/rock_classes.csv"]
 "ryan_library.classes" = ["*.json"]
 "ryan_library.resources.mcp" = ["*.json"]
 "ryan_library.functions.RORB" = ["README.md"]
@@ -122,18 +132,7 @@ exclude = [
   "tests.*",
 ]
 include = [
-  "culvert_results",
-  "culvert_results.*",
-  "gis_processing",
-  "gis_processing.*",
-  "log_processing",
-  "log_processing.*",
   "model_management",
-  "model_management.*",
-  "po_and_timeseries",
-  "po_and_timeseries.*",
-  "raster_processing",
-  "raster_processing.*",
   "ryan_library",
   "ryan_library.*",
   "vendor",
@@ -144,6 +143,9 @@ include = [
 ]
 namespaces = true
 where = [".", "ryan-scripts/TUFLOW-python"]
+
+[tool.setuptools.exclude-package-data]
+"model_management" = ["*"]
 
 [tool.pyright]
 extraPaths = ["vendor", "ryan-scripts/RORB-python"]

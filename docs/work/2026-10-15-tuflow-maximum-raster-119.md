@@ -1,8 +1,8 @@
 # TUFLOW maximum raster pipeline (PR #119)
 
-**Status:** Windows synthetic acceptance passed on earlier head; PAM correction locally checked; final hosted review and RTIO evidence pending.
+**Status:** Split reconciliation in review; native Windows and project acceptance pending.
 **Owner:** ChatGPT / maintainer review
-**Updated:** 2026-12-20
+**Updated:** 2026-12-29
 **Next review:** 2027-01-03
 **Delivery:** [PR #119](https://github.com/Chain-Frost/ryan-tools/pull/119); original [PR #112](https://github.com/Chain-Frost/ryan-tools/pull/112) closed without merging as superseded.
 
@@ -30,7 +30,7 @@
 ## Remaining merge gates
 
 1. **CI:** Ruff, strict Pyright, focused tests and package checks at the latest head. Confirm the hosted GDAL tests are actually executed; tests skipped for absent `osgeo` do not establish numerical correctness.
-2. **Installed-wheel compatibility:** the copied wrapper requires a matching `ryan-tools` package containing the new `build_vrt` API and orchestrator. The repository's updated release automation no longer tracks a wheel in Git: build and verify a matching source wheel in CI; the automatic release allocator will select an unused version newer than v26.10.18.2 in the supported CI/Windows packaging flow, and smoke-test the copied wrapper against that installed wheel. Do not distribute the copied wrapper with an older package.
+2. **Installed-wheel compatibility:** build and verify the Ryan Spatial wheel containing the enhanced `build_vrt` API. Verify the Ryan Tools wheel against that declared dependency and smoke-test the copied repository wrapper in the installed environment.
 3. **Real-project validation:** run the script under QGIS 4 Python GDAL 3.12+ against representative v06/v07 RTIO results and both GeoPackages. Compare cell values, validity masks, affine transforms, CRS, output paths, overview levels and report sheets with independent expected outputs.
 4. **Alignment policy:** an opt-in `--strict-grid-alignment` setting now rejects differing pixel size/phase; the original nearest-neighbour default remains for drop-in behaviour. Confirm whether this default is appropriate on representative composite RTIO sources.
 5. **Incremental metadata:** existing source signature uses path/size/mtime, not a content hash. Check unchanged-source and changed-source reruns on the actual results.
@@ -84,3 +84,18 @@ The review on `b6e04de980a5e401816dd0f1a47b6ac3a89af5ea` reproduced an old PAM `
 - Native Linux Python 3.13 / GDAL 3.10.3: 13 focused tests passed, including eight new destination/staged PAM, existing/orphaned and overwrite/non-overwrite cases. Actual GDAL readback confirmed the PAM geotransform override; refusal preserved all test-file bytes. The rollback and original mask refusal checks also passed. The 24 other tests were deselected; native pixel-function maxima need GDAL 3.12+.
 - Ruff lint and format, and Python compilation passed on both modified Python files. Strict Pyright unavailable in the connected environment. No-bump package build attempted but blocked by the missing build frontend; the source overlay is not a full checkout. Hosted CI and final compatible Windows/native installed-wheel checks remain required.
 - Continue the existing PR without merging until its documented project-data and final qualification gates are satisfied. Obtain original RTIO v06/v07 inputs, zone GeoPackages and independent references; no production or Windows parity is claimed for this correction.
+
+## Package ownership reconciliation — 2026-12-29
+
+The split carries forward source head `c8c7da263a2bca6cbc1a5e0c5ba355f26320916f`.
+Ryan Spatial owns the enhanced `build_vrt` API and its focused VRT tests. Ryan Tools
+owns the RTIO wrapper, workflow, and publication and source-mask regressions. The
+compatibility module continues to forward to Ryan Spatial. The RTIO workflow is
+independent of PR #356.
+
+Earlier Windows NTFS and SMB synthetic evidence applies to its recorded source
+revision. Final qualification still requires GDAL 3.12+ against the installed
+candidate packages on Windows, authorised RTIO inputs and independent expected
+outputs, and publication and rerun checks on the target Windows share.
+
+Linux Python 3.13 / GDAL 3.10.3 source verification passed 55 Ryan Tools tests (including inventory and compatibility checks) and four Ryan Spatial tests. Four GDAL 3.12+ pixel-function cases were skipped. Both no-bump candidate wheels built, and an outside-checkout replay against the installed wheels passed 35 focused tests with the same four skips. The copied wrapper's help and the shared helper's import identity were verified in that installation.

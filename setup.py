@@ -1,23 +1,72 @@
 """Setuptools entry point and wheel resource staging."""
 
+# pyright: reportMissingModuleSource=false
+# Setuptools can be installed only in the isolated build environment.
+
 import json
 import shutil
+from functools import cached_property
 from pathlib import Path
 from typing import cast
 
-from setuptools import setup  # pyright: ignore[reportMissingModuleSource]
-from setuptools.command.build_py import build_py  # pyright: ignore[reportMissingModuleSource]
+from setuptools import setup
+from setuptools.command.build_py import build_py
+
+PROJECT_ROOT = Path(__file__).absolute().parent
+SCRIPTS_SOURCE = PROJECT_ROOT / "ryan-scripts"
 
 
 class _BuildPyWithQgisStyles(build_py):
     """Stage QGIS styles and the standalone script tree in the wheel."""
 
+    @cached_property
+    def _script_policy(self) -> tuple[tuple[str, ...], frozenset[str]]:
+        manifest = PROJECT_ROOT / "ryan_library" / "resources" / "mcp" / "installed_scripts.json"
+        raw_policy: object = json.loads(manifest.read_text(encoding="utf-8"))
+        if not isinstance(raw_policy, dict):
+            msg = f"Invalid installed script manifest: {manifest}"
+            raise RuntimeError(msg)
+        policy = cast("dict[str, object]", raw_policy)
+
+        def entries(key: str) -> tuple[str, ...]:
+            raw: object = policy.get(key)
+            values = cast("list[object]", raw) if isinstance(raw, list) else []
+            if not values or not all(isinstance(item, str) for item in values) or len(values) != len(set(values)):
+                msg = f"Duplicate or invalid {key!r} in {manifest}"
+                raise RuntimeError(msg)
+            return tuple(cast("list[str]", values))
+
+        installed = entries("installed_files")
+        importable = frozenset(entries("importable_tuflow_files"))
+        if policy.get("schema_version") != 1 or not importable <= set(installed):
+            msg = f"Invalid installed script manifest: {manifest}"
+            raise RuntimeError(msg)
+        return installed, importable
+
+    def find_package_modules(self, package: str, package_dir: str) -> list[tuple[str, str, str]]:
+        """Retain only explicitly selected modules in the console script's package."""
+        modules = cast(
+            "list[tuple[str, str, str]]",
+            super().find_package_modules(package, package_dir),  # pyright: ignore[reportUnknownMemberType]
+        )
+        if package != "model_management":
+            return modules
+        _, importable = self._script_policy
+        selected = [
+            module
+            for module in modules
+            if Path(module[2]).absolute().relative_to(SCRIPTS_SOURCE).as_posix() in importable
+        ]
+        if len(selected) != len(importable):
+            msg = "An importable TUFLOW script is missing from the model_management package."
+            raise RuntimeError(msg)
+        return selected
+
     def run(self) -> None:
         """Build Python modules, then stage QML files from the resource submodule."""
         super().run()
 
-        project_root: Path = Path(__file__).absolute().parent
-        source_dir: Path = project_root / "qgis-resources" / "styles" / "TUFLOW"
+        source_dir: Path = PROJECT_ROOT / "qgis-resources" / "styles" / "TUFLOW"
         qml_files: list[Path] = sorted(source_dir.glob("*.qml"))
         if not qml_files:
             message: str = (
@@ -31,33 +80,18 @@ class _BuildPyWithQgisStyles(build_py):
         for qml_file in qml_files:
             shutil.copy2(src=qml_file, dst=target_dir / qml_file.name)
 
-        scripts_source = project_root / "ryan-scripts"
-        manifest = project_root / "ryan_library" / "resources" / "mcp" / "installed_scripts.json"
-        raw_policy: object = json.loads(manifest.read_text(encoding="utf-8"))
-        if not isinstance(raw_policy, dict):
-            msg = f"Invalid installed script manifest: {manifest}"
-            raise RuntimeError(msg)
-        policy = cast("dict[str, object]", raw_policy)
-        raw_entries: object = policy.get("installed_files")
-        entries = cast("list[object]", raw_entries) if isinstance(raw_entries, list) else []
-        if policy.get("schema_version") != 1 or not entries:
-            msg = f"Invalid installed script manifest: {manifest}"
-            raise RuntimeError(msg)
-        if not all(isinstance(item, str) for item in entries) or len(entries) != len(set(entries)):
-            msg = f"Duplicate or invalid script paths in {manifest}"
-            raise RuntimeError(msg)
-
+        entries, _ = self._script_policy
         # A previous build may have staged additional scripts. Remove only the
         # build output copy, never the authoritative source tree.
         target_root = Path(self.build_lib) / "ryan-scripts"
         if target_root.exists():
             shutil.rmtree(target_root)
-        for item in cast("list[str]", entries):
+        for item in entries:
             relative = Path(item)
             if relative.is_absolute() or not relative.parts or ".." in relative.parts:
                 msg = f"Unsafe installed script manifest path: {item}"
                 raise RuntimeError(msg)
-            source = scripts_source / relative
+            source = SCRIPTS_SOURCE / relative
             if not source.is_file() or source.is_symlink():
                 msg = f"Missing or symlinked installed script: {source}"
                 raise RuntimeError(msg)

@@ -10,3 +10,5 @@
 -e .[mcp]
 # The external interactive qgis-mcp bridge remains in requirements.txt for
 # developer installations; hosted tests do not import or launch that bridge.
+# Exercise editable engineering review tables in hosted tests.
+python-docx

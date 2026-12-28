@@ -17,16 +17,16 @@ from typing import cast
 from urllib.parse import urlsplit
 from urllib.request import url2pathname  # pyright: ignore[reportDeprecated] -- Python 3.11 lacks Path.from_uri.
 
-SOURCE_COMMIT = "0121101650fd8e931af8d09cadb23bd43f6fefbd"
+SOURCE_COMMIT = "14b4bc08fe016c1f5af28be49954008a56d23e64"
 SOURCE_REPOSITORY = "https://github.com/Chain-Frost/PyTuflow"
 SOURCE_ARCHIVE = f"{SOURCE_REPOSITORY}/archive/{SOURCE_COMMIT}.zip"
 WHEEL_NAME = "pytuflow-1.3.1-py3-none-any.whl"
-WHEEL_SHA256 = "b223a803d5c900b85c50855fc18128855dde016ac60e191de63043b440538fc3"
-WHEEL_BYTES = 978_076
+WHEEL_SHA256 = "faa1fd2fb4a7ce6903a668852e76b1383764f9fc529c7239426ca24820401726"
+WHEEL_BYTES = 978_155
 WHEEL_DIR = Path(__file__).absolute().parent / "wheels" / "pytuflow" / SOURCE_COMMIT
 WHEEL_PATH = WHEEL_DIR / WHEEL_NAME
 MANIFEST_PATH = WHEEL_DIR / "provenance.json"
-ACCEPTANCE_JOBS: tuple[str, ...] = ()  # Current-head CI links are recorded in the consumer PR.
+ACCEPTANCE_JOBS = (f"{SOURCE_REPOSITORY}/actions/runs/50648260031",)
 ACCEPTANCE_REFERENCES = (
     f"{SOURCE_REPOSITORY}/blob/{SOURCE_COMMIT}/tests/test_batch_validation_mvp.py",
     f"{SOURCE_REPOSITORY}/blob/{SOURCE_COMMIT}/tests/tmf/test_database.py",
@@ -70,6 +70,12 @@ def _verify_contents(archive: zipfile.ZipFile) -> None:
     entry_points = archive.read(dist + "entry_points.txt").decode("utf-8")
     if "Name: pytuflow\n" not in dist_metadata or "Version: 1.3.1\n" not in dist_metadata:
         message = "PyTuflow wheel has incorrect package metadata"
+        raise ValueError(message)
+    if (
+        "Provides-Extra: mesh" not in dist_metadata
+        or "Requires-Dist: pyvista>=0.48.2; extra == 'mesh'" not in dist_metadata
+    ):
+        message = "Expected the accepted wheel to provide optional PyVista via the mesh extra"
         raise ValueError(message)
     if "pytuflow-project" not in entry_points or "pytuflow-arr" not in entry_points:
         message = "PyTuflow wheel lacks supported CLI entry points"
