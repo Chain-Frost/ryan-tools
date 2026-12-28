@@ -1,16 +1,23 @@
 # Hydrology and crossing calculation ownership review
 
+> **Historical assessment.** [Ryan Tools #561](https://github.com/Chain-Frost/ryan-tools/pull/561)
+> superseded the recommendations to keep the calculation packages together. Use the
+> [current compatibility map](../../repo-scripts/migration/compatibility-map.tsv) to identify each implementation.
+> [Hydrology](https://github.com/Chain-Frost/ryan-hydrology) owns the rainfall and regional calculations.
+> [Crossings](https://github.com/Chain-Frost/ryan-crossings) owns crossing assessments and solver adapters.
+> Ryan Tools retains the complete installation, wrappers, integration reports, project workflows and MCP.
+> The inventories, benchmark timings and solver observations below describe the pre-split baseline.
+
 | Field | Value |
 | --- | --- |
-| Status | In review |
-| Owner | Repository maintainer for the ownership decision |
+| Status | Superseded by the published split |
+| Owner | Ryan Tools maintainers |
 | Created | 2026-12-21 |
-| Updated | 2026-12-21 |
-| Next review | 2027-01-04 |
+| Updated | 2026-12-29 |
 | Baseline | [Ryan Tools main `4f01eaa`](https://github.com/Chain-Frost/ryan-tools/tree/4f01eaa79571cdfe940f2fb369edbb52b1681822) |
 | Tracking | [#449 architecture review](https://github.com/Chain-Frost/ryan-tools/issues/449) and [#406 engineering evidence](https://github.com/Chain-Frost/ryan-tools/issues/406) |
 
-## Decision for review
+## Original proposal before extraction
 
 Keep the hydrology calculations in Ryan Tools. Regional arithmetic has a credible small dependency boundary, but the
 current CI evidence gives little reason to add a release for it. The regional implementation also gained a single
@@ -23,7 +30,7 @@ methods, nested storms and rainfall loss screening retain their existing enginee
 status. This review requests a maintainer decision on ownership. Implementation, repository provisioning and package
 publication require separate approval.
 
-## Current dependency and compatibility inventory
+## Pre-split dependency and compatibility inventory
 
 Module names in the first two columns are relative to `ryan_library.functions.hydrology` unless qualified.
 The listed symbols are observed compatibility surfaces, with representative consumers and tests. Package-level

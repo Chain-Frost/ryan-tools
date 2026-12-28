@@ -11,6 +11,14 @@ Keep the smallest useful set of records. Do not duplicate issue and PR history i
 | Canonical/local documentation and tests | Lasting behaviour, engineering methodology, validation vectors and source provenance. |
 | [Documentation index](README.md) | Links to repository-owned Markdown that is still retained. |
 
+## Routing work after the package split
+
+Look up the implementation in the [compatibility map](../repo-scripts/migration/compatibility-map.tsv).
+Use the implementation repository for a single-package change. Transfer an existing issue with its history
+when ownership moves. Link the new address from active trackers and preserve older evidence links.
+Keep installed workflows and cross-package acceptance in Ryan Tools. Link a focused owner issue only
+when the package has concrete work to do. A merged implementation can still require project evidence.
+
 ## Starting, reviewing and handing off
 
 1. Consult the register, current issues/PRs and relevant local evidence. Recheck current branch, commit, validation

@@ -1,9 +1,9 @@
 # Development guide
 
-Ryan Tools keeps existing `ryan_library` imports and moves their implementations into
+Ryan Tools owns the consumer package, Windows installers, wrappers, MCP integration and retained workflows.
+The `ryan_library` package provides consumer-owned APIs and compatibility imports for implementations in
 `ryan-core`, `ryan-spatial`, `ryan-hydrology`, `ryan-crossings` and `ryan-tuflow`.
-Use the [compatibility map and build instructions](../repo-scripts/migration/API.md)
-before changing a forwarded module. The standard installation resolves all five releases from PyPI.
+Use the [compatibility map](../repo-scripts/migration/compatibility-map.tsv) to locate an implementation before editing it.
 
 This document explains how to classify, change and validate code in `ryan-tools`. It is the canonical repository-wide
 reference for architecture, code lifecycle and development environments. Mandatory instructions for automated agents
@@ -30,14 +30,14 @@ folder README and Git history before deciding to restructure it.
 
 | Category | Typical location | Purpose and change policy |
 | --- | --- | --- |
-| Maintained library code | `ryan_library/functions`, `classes` | Reusable behaviour. Keep APIs typed, composable and independent of interactive process behaviour. |
-| Processor | `ryan_library/processors` | Stateful handling of a recognised input or result format. Follow the processor factory and lifecycle documented locally. |
-| Orchestrator | `ryan_library/orchestrators` | Coordinates a complete workflow: discovery, processing, logging, multiprocessing and export. Delegate reusable algorithms to functions or processors. |
+| Maintained library code | Owner package, or `ryan_library/functions` and `ryan_library/classes` for consumer-owned APIs | Reusable behaviour. Keep APIs typed, composable and independent of interactive process behaviour. |
+| Processor | Owner package, including [`ryan-tuflow`](https://github.com/Chain-Frost/ryan-tuflow/blob/main/docs/PROCESSORS.md) for TUFLOW result formats | Stateful handling of a recognised format. Follow the owning processor factory and lifecycle. |
+| Orchestrator | `ryan_library/orchestrators` for consumer workflows | Coordinates discovery, processing, logging, multiprocessing and export. Delegate reusable algorithms to functions or processors. |
 | Maintained library-backed wrapper | Unversioned files under `ryan-scripts` | Human-editable entry point calling functions/processors directly, or an orchestrator if coordination is complex. Preserve editable defaults, CLI overrides, banners, working-directory handling, exit codes and optional pause. |
 | Maintained standalone script | Commonly under `ryan-scripts` | Supported self-contained tool: apply the shared version, CLI, safety, path and validation principles without requiring a library split or orchestrator. |
 | Legacy/project-specific standalone utility | Commonly under `ryan-scripts` | Narrow or historical code; preserve intentional behaviour and modernise only when requested and justified. |
 | Project-specific script | `ryan-scripts` or a project checkout | Encodes project naming, paths, globs or output templates. Keep those choices visible rather than presenting them as universal library rules. |
-| Legacy or compatibility code | Versioned scripts and explicitly retained compatibility modules | Keeps narrowly scoped old behaviour. `ryan_library/scripts` was removed on 2026-10-18; do not restore it. |
+| Legacy or compatibility code | Versioned scripts and retained `ryan_library` imports | Retain compatibility for existing callers. Edit compatibility forwarders through the generator when their contract changes. `ryan_library/scripts` was removed on 2026-10-18. |
 | Experimental or reference code | `ryan-scripts/python-not-polished`, files labelled accordingly | Example, incomplete or superseded material without a stability promise. Review carefully before operational use. |
 | Vendored or submodule content | `vendor`, `tests/test_data`, resource and holding-area submodules | Independently maintained code or data. Do not refactor it as if it were ordinary first-party package code. |
 
@@ -91,23 +91,31 @@ For engineering calculations, source adapters and derived reports, apply the
 
 ## Where new code belongs
 
+Find the owner before changing shared behaviour. Core owns general engineering and infrastructure helpers.
+Spatial owns shared GIS and terrain processing. Hydrology owns reusable hydrologic methods.
+Crossings owns reusable crossing and culvert workflows. TUFLOW owns reusable model-result processing.
+Ryan Tools integrates those packages and keeps its scripts, installers, MCP integration and retained workflows.
+Use the [compatibility map](../repo-scripts/migration/compatibility-map.tsv) for exact module routing.
+For a cross-repository change, validate the implementation at the owner first, then validate the consumer
+against the compatible dependency release or candidate wheel.
+
 Use these questions in order:
 
 1. Can the maintained task be understood, configured, tested and run cleanly
    as one standalone script? Keep it self-contained and apply common safety/CLI
    conventions. Do not extract code simply to give it a library-backed label.
 2. Is processing, discovery, validation or focused I/O reused by other scripts
-   or Python callers? Put that shared part in `ryan_library/functions`;
-   the entry point may call it directly.
+   or Python callers? Put that shared part in the appropriate owning package.
+   The entry point may call the shared API directly.
 3. Does the task need a stateful format-specific processor? Use or extend a
-   processor only when that lifecycle adds value.
+   processor in the format's owning package when that lifecycle adds value.
 4. Is there substantial, independently reusable multi-step workflow
-   coordination? Use `ryan_library/orchestrators` in that case, not for a
-   one-step call or simple dispatch.
+   coordination? Use a consumer orchestrator for retained Ryan Tools workflows and
+   an owning package for specialist workflows. Keep simple dispatch in the entry point.
 5. Keep project configuration, CLI, logging configuration, user-visible
    reporting, pause and `SystemExit` in the entry-point script.
-6. Is the module only preserving a deprecated import? Keep any compatibility
-   forwarding minimal; do not recreate removed legacy APIs.
+6. Does the module preserve an existing import? Keep compatibility forwarding minimal and follow the
+   [generator instructions](../repo-scripts/migration/API.md) for changes to the forwarding surface.
 
 For example, a project-specific TUFLOW filename pattern belongs in the script;
 a generic source-path resolver is a shared function; combining many independent
@@ -172,15 +180,18 @@ but removing a test dependency requires Windows collection, skip-reason and capa
 ### Repository development
 
 Development uses the user's normal Python 3.14 installation, with the project installed through `requirements.txt`.
-Users are not expected to create or activate a virtual environment. Imports should resolve to the current worktree
-during development. After package changes, rebuild the package before validating a copied wrapper or another workflow
-that imports the installed wheel.
+Users are not expected to create or activate a virtual environment. During development, consumer code resolves
+from the editable worktree and forwarded imports load the installed specialist packages. After changing the consumer,
+build its wheel before installed-package validation. For a specialist change, build and validate the specialist
+candidate in its own repository first.
 
 ### Installed package and copied wrappers
 
-Wrappers may be copied into project folders. They must not depend on repository-relative `sys.path` changes. The matching
-`ryan-tools` wheel or editable package must be installed, and the wrapper should report both its embedded version and
-the installed library version.
+Wrappers may be copied into project folders. They use the Python installation's `ryan-tools` package and declared
+dependencies without adding the checkout to `sys.path`. The wrapper should report both its embedded version and
+the installed library version. For installed acceptance, install the consumer wheel and all five specialist
+wheels into the same environment and run the copied wrapper outside the checkout. See the
+[environment guide](ENVIRONMENTS.md#installed-package-and-copied-wrappers) for provenance checks.
 
 ### QGIS, OSGeo4W and GDAL
 
@@ -224,18 +235,18 @@ ask for more or less than this baseline.
 
 | Change | Baseline validation |
 | --- | --- |
-| Library function, class or processor | Ruff format, strict Pyright on modified files, focused tests or a representative smoke check, then package build. |
-| Orchestrator | Ruff format, strict Pyright, focused workflow validation, then package build. |
+| Library function, class or processor | Ruff format, strict Pyright on modified files, focused tests or a representative smoke check, then build the owning package. If consumer behaviour changes, validate the installed consumer workflow. |
+| Orchestrator | Ruff format, strict Pyright, focused workflow validation, then build the owning package. |
 | Maintained library-backed wrapper | Ruff format/lint, strict Pyright, compilation, `--help`, focused success/failure and dry-run checks, and an installed-wheel copied-wrapper check if shared library code changed. |
 | Maintained standalone script | Ruff format/lint, strict Pyright on changed maintained code, compilation, `--help` when present, and focused success/failure tests appropriate to its risk and environment; no mandatory library build or orchestration layer. |
 | Legacy, archived or project-specific utility | Compilation and focused smoke check proportional to changed behaviour; do not mandate a wholesale structural migration. |
 | Documentation-only change | Check links, commands, filenames and claims against current code; no Python test run is normally required. |
-| Compatibility layer | Verify forwarding and deprecation behaviour without treating the legacy API as the main behavioural contract. |
+| Compatibility layer | Verify generated forwarders, installed import provenance, module identity where promised, and deprecation behaviour where applicable. |
 | Submodule or vendored content | Validate using that component's own instructions and keep the parent repository's pinned state explicit. |
 
 Do not run an unrelated full test suite merely as ritual. Do run focused tests when changing behaviour that has relevant
-coverage, when adding tests, or when the user requests them. Tests should target active `ryan_library` APIs rather than
-repository-owned deprecated wrappers.
+coverage, when adding tests, or when the user requests them. Exercise specialist behaviour in the owning package
+and consumer integration through the active Ryan Tools entry points.
 
 For README-only changes, run `python repo-scripts/check_documentation.py` from the repository root. It checks the seven
 repository-owned READMEs for unresolved relative Markdown links and unambiguous inline file references without entering
@@ -285,7 +296,9 @@ policy here rather than in a historical plan.
 | Ruff lint and format configuration | [`../ruff.toml`](../ruff.toml) |
 | Shared maintained-script principles and standalone contract | [`../ryan-scripts/README.md`](../ryan-scripts/README.md) |
 | Library-backed maintained wrapper contract | [`../ryan-scripts/WRAPPER_STANDARD.md`](../ryan-scripts/WRAPPER_STANDARD.md) |
-| TUFLOW processor implementation | [`../ryan_library/processors/tuflow/README.md`](../ryan_library/processors/tuflow/README.md) and local workflow documentation |
+| Forwarded import and implementation ownership | [Compatibility map and generator](../repo-scripts/migration/API.md) |
+| TUFLOW result wrappers and compatibility examples | [Ryan Tools TUFLOW guide](../ryan_library/processors/tuflow/README.md) |
+| TUFLOW processor implementation | [Processor development in `ryan-tuflow`](https://github.com/Chain-Frost/ryan-tuflow/blob/main/docs/PROCESSORS.md) |
 | Test fixture contents and provenance | [Test-data repository README](https://github.com/Chain-Frost/ryan-tools-test-data/blob/main/README.md) and dataset-local documentation; available without initialising the submodule |
 | Current proposals and unfinished work | Roadmaps, audits and implementation plans; these are informative, not architectural authority |
 
