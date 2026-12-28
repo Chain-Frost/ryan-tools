@@ -1,5 +1,19 @@
 # GDAL Python wrappers
 
+## Convert selected QGIS FLT layers to COG TIFF
+
+Use the [selected-layer converter](https://github.com/Chain-Frost/qgis-resources/blob/ed16518527c51250604bdbcdab2762f650f8aac9/scripts/qgis_convert_selected_flt_to_tif.py)
+in the QGIS Python console. Initialise the resource checkout with
+`git submodule update --init qgis-resources` from the repository root.
+This utility ships in QGIS Resources and is excluded from the Ryan Tools wheel.
+
+Preview the selection first. Check source CRS, destination conflicts and
+renderer settings before enabling conversion. The selected-layer tool preserves
+the source FLT and PRJ and leaves project saving to the operator. The active
+and loaded variants can change source projection metadata to EPSG:28350.
+[Native acceptance](https://github.com/Chain-Frost/qgis-resources/issues/10)
+remains open for Windows and network shares.
+
 ## FLT/TIFF migration audit
 
 `check_flt_tif.py` scans selected roots recursively for missing, ambiguous,
