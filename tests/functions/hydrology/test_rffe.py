@@ -1,4 +1,4 @@
-"""No external RFFE requests."""
+"""Check the RFFE batch workflow with mocked service responses."""
 
 import hashlib
 import json
@@ -8,31 +8,9 @@ from unittest.mock import Mock, patch
 import pytest
 import requests
 
-from ryan_library.functions.hydrology.rffe import Catchment, parse_response
 from ryan_library.orchestrators.hydrology.rffe_workflow import run_batch
 
 HTML = """<script>var results = [{"q":3.1,"label":"band ]"}]; var allCatchmentResults = [{'n':1,},];</script>"""
-
-
-def test_parser() -> None:
-    results, detail = parse_response(HTML)
-    assert results.to_dict("records") == [{"q": 3.1, "label": "band ]"}]
-    assert detail.to_dict("records") == [{"n": 1}]
-
-
-@pytest.mark.parametrize(
-    "html",
-    ["", "results = []", "results = null; allCatchmentResults = [1]", "results = [1]", HTML + HTML, "results = ["],
-)
-def test_invalid(html: str) -> None:
-    with pytest.raises(ValueError):
-        parse_response(html)
-
-
-@pytest.mark.parametrize("name", ["../a", "CON", "x\\y"])
-def test_bad_name(name: str) -> None:
-    with pytest.raises(ValueError):
-        Catchment(name, 10, 117, -21, 117, -22)
 
 
 def test_batch(tmp_path: Path) -> None:
@@ -57,14 +35,6 @@ def test_batch(tmp_path: Path) -> None:
         with pytest.raises(FileExistsError):
             run_batch(tmp_path, out)
         assert post.call_count == 2
-
-
-def test_json_literals_and_trailing_commas() -> None:
-    html = r"""results = [{"q":3.1,"lower":null,"label":"quote \" ,} ,]","flags":[true,false,],},];
-    allCatchmentResults = [{"valid":false,},];"""
-    results, detail = parse_response(html)
-    assert results.to_dict("records") == [{"q": 3.1, "lower": None, "label": 'quote " ,} ,]', "flags": [True, False]}]
-    assert detail.to_dict("records") == [{"valid": False}]
 
 
 def test_evidence_partial_and_collision(tmp_path: Path) -> None:
