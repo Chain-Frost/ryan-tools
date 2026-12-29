@@ -1,0 +1,76 @@
+name: Specialist test ownership
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tests/**/*.py'
+      - 'repo-scripts/migration/compare_test_ownership.py'
+      - '.github/workflows/test-ownership.yml'
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tests
+            repo-scripts/migration
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: .baseline
+          sparse-checkout: tests
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: Chain-Frost/ryan-tuflow
+          ref: main
+          path: .owners/tuflow
+          sparse-checkout: tests
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: Chain-Frost/ryan-hydrology
+          ref: main
+          path: .owners/hydrology
+          sparse-checkout: tests
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: Chain-Frost/ryan-spatial
+          ref: main
+          path: .owners/spatial
+          sparse-checkout: tests
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: Chain-Frost/ryan-core
+          ref: main
+          path: .owners/core
+          sparse-checkout: tests
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: Chain-Frost/ryan-crossings
+          ref: main
+          path: .owners/crossings
+          sparse-checkout: tests
+          persist-credentials: false
+      - name: Record revisions and compare definitions
+        run: |
+          for repo in . .baseline .owners/*; do
+            echo "$repo $(git -C "$repo" rev-parse HEAD)"
+          done | tee revisions.txt
+          python repo-scripts/migration/compare_test_ownership.py .owners .baseline
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-ownership
+          path: |
+            revisions.txt
+            test-ownership.csv
