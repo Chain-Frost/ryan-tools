@@ -138,7 +138,8 @@ def _check_front_page(document: Path, text: str) -> list[DocumentationIssue]:
     """Keep user installation and Python examples aligned with declared packages."""
     project = tomllib.loads((document.parent / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     issues: list[DocumentationIssue] = []
-    for group in re.findall(r"ryan-tools\[([a-zA-Z0-9_,.-]+)\]", text):
+    name = re.escape(project.get("name", "ryan-tools"))
+    for group in re.findall(rf"{name}\[([a-zA-Z0-9_,.-]+)\]", text):
         for extra in group.split(","):
             if extra not in project.get("optional-dependencies", {}):
                 issues.append(DocumentationIssue(document, "package extra", extra))
@@ -147,6 +148,18 @@ def _check_front_page(document: Path, text: str) -> list[DocumentationIssue]:
     for block in re.findall(r"```python\n(.*?)```", text, re.DOTALL):
         if re.search(r"\bmain_processing\b", block):
             issues.append(DocumentationIssue(document, "legacy API", "main_processing"))
+    return issues
+
+
+def check_specialist(root: Path) -> list[DocumentationIssue]:
+    """Check a specialist checkout as data, without loading or running its examples."""
+    readme = root / "README.md"
+    text = readme.read_text(encoding="utf-8")
+    issues = _check_front_page(readme, text)
+    for page in (readme, *sorted((root / "docs").rglob("*.md"))):
+        issues.extend(check_document(page, check_inline_paths=False))
+    if "## Validation and related projects" not in text:
+        issues.append(DocumentationIssue(readme, "section", "Validation and related projects"))
     return issues
 
 
@@ -248,12 +261,18 @@ def parse_arguments() -> argparse.Namespace:
         action="store_true",
         help="Check Markdown links but skip heuristic validation of inline-code file references.",
     )
+    parser.add_argument("--specialist", type=Path, help="Check one specialist checkout instead of the consumer.")
     return parser.parse_args()
 
 
 def main() -> int:
     """Run documentation checks and return a process exit code."""
     args: argparse.Namespace = parse_arguments()
+    if args.specialist is not None:
+        for_specialist = check_specialist(args.specialist.absolute())
+        for issue in for_specialist:
+            print(f"{issue.document}: unresolved {issue.kind}: {issue.reference}")
+        return int(bool(for_specialist))
     using_default_documents = not args.documents
     requested: list[Path] = args.documents or list(DEFAULT_DOCUMENTS)
     documents: list[Path] = [path if path.is_absolute() else REPO_ROOT / path for path in requested]

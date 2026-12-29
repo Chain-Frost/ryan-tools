@@ -93,7 +93,7 @@ jobs:
             throw "PyRORB published wheel SHA-256 or size mismatch: $digest"
           }
           Write-Host "Authenticated PyPI wheel: $($wheel.Name) SHA-256 $digest"
-          python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: $wheel.FullName pytest
+          python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: $wheel.FullName pytest loguru
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify installed reader provenance, compatibility and representative 6.45/6.52 files

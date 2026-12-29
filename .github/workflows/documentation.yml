@@ -1,0 +1,64 @@
+name: Engineering documentation
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/documentation.yml'
+      - 'repo-scripts/*documentation.py'
+      - 'ryan_library/cli/**'
+      - 'ryan_library/mcp/**'
+      - 'ryan_library/resources/mcp/**'
+      - 'examples/engineering/**'
+      - 'docs/**'
+      - 'README.md'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/documentation.yml'
+      - 'repo-scripts/*documentation.py'
+      - 'ryan_library/cli/**'
+      - 'ryan_library/mcp/**'
+      - 'ryan_library/resources/mcp/**'
+      - 'examples/engineering/**'
+      - 'docs/**'
+      - 'README.md'
+
+permissions:
+  contents: read
+
+jobs:
+  guides:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Check specialist documentation at recorded revisions
+        run: |
+          for owner in core crossings hydrology spatial tuflow; do
+            dest="$RUNNER_TEMP/ryan-$owner"
+            git clone --quiet --depth 1 --branch main "https://github.com/Chain-Frost/ryan-$owner.git" "$dest"
+            echo "$owner $(git -C "$dest" rev-parse HEAD)"
+            python repo-scripts/check_documentation.py --specialist "$dest"
+          done
+      - name: Install example and reference dependencies
+        run: |
+          python -m pip install -r repo-scripts/migration/smoke-siblings.txt -r repo-scripts/wheel-smoke-requirements.txt \
+            -r repo-scripts/pytuflow-requirement.txt Markdown geopandas rasterio pyproj shapely xlsxwriter
+      - name: Verify numerical examples and generate Pages files
+        env:
+          PYTHONPATH: .
+        run: |
+          python examples/engineering/catchment_to_regional_flow.py
+          python examples/engineering/tuflow_critical_event_report.py
+          python repo-scripts/build_documentation.py "$RUNNER_TEMP/engineering" --revision "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engineering-pages
+          path: ${{ runner.temp }}/engineering
+          if-no-files-found: error
+          include-hidden-files: true

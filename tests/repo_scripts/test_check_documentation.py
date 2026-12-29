@@ -46,3 +46,16 @@ def test_front_page_contracts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         ("versioned installation link", "https://pypi.org/project/ryan-core/1.2/"),
         ("legacy API", "main_processing"),
     ]
+
+
+def test_specialist_contracts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "path", [str(Path(__file__).absolute().parents[2] / "repo-scripts"), *sys.path])
+    check = import_module("check_documentation")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname="ryan-demo"\n[project.optional-dependencies]\nanalysis=[]', encoding="utf-8"
+    )
+    page = tmp_path / "README.md"
+    page.write_text("ryan-demo[analysis]\n## Validation and related projects", encoding="utf-8")
+    assert not check.check_specialist(tmp_path)
+    page.write_text("ryan-demo[missing]\n[Install](#invalid)", encoding="utf-8")
+    assert {item.kind for item in check.check_specialist(tmp_path)} == {"package extra", "heading", "section"}

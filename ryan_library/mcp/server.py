@@ -30,6 +30,7 @@ from ..classes.suffixes_and_dtypes import Config
 from ..classes.tuflow_string_classes import TuflowStringParser
 from ..processors.tuflow.base_processor import BaseProcessor
 from ..processors.tuflow.processor_collection import ProcessorCollection
+from .guides import ENGINEERING_URI, START_URI, engineering_guide, start_guide
 from .registry import WorkflowRegistry, WorkflowRegistryError
 from .rorb import RORB_GUIDANCE_URI, inspect_rorb_file, rorb_reader_guidance_resource
 
@@ -66,6 +67,7 @@ if MCPServer is not None:
     mcp = MCPServer(
         "ryan-tools",
         instructions=(
+            "Call check_repo_health() for the active source and read ryan-tools://guidance/start for documentation. "
             "When the domain is unclear, start with list_workflows(overview=True) for compact domain counts and up to "
             "three examples each; otherwise search directly. Use list_workflows(domain='gdal', query='crop') to narrow "
             "results and follow next_offset for more pages. Call get_workflow('clip_rasters_to_polygon') for selected "
@@ -438,6 +440,7 @@ def check_repo_health() -> dict[str, Any]:
     available: dict[str, Any] = REGISTRY.list_workflows(include_unavailable=False)
     package_directory: Path = Path(__file__).resolve().parent.parent
     return {
+        "documentation": {"start": START_URI, "engineering": ENGINEERING_URI, "cli": "ryan-tools guide"},
         "python_version": sys.version,
         "python_executable": sys.executable,
         "ryan_library_version": _distribution_version("ryan-tools"),
@@ -540,6 +543,10 @@ if mcp is not None:
     mcp.tool()(check_repo_health)
     mcp.tool()(list_workflows)
     mcp.tool()(get_workflow)
+    mcp.resource(START_URI, name="agent_guide", description=start_guide.__doc__, mime_type="text/markdown")(start_guide)
+    mcp.resource(
+        ENGINEERING_URI, name="engineering_guide", description=engineering_guide.__doc__, mime_type="text/markdown"
+    )(engineering_guide)
     mcp.resource(
         "ryan-tools://workflows/catalogue",
         name="workflow_catalogue",

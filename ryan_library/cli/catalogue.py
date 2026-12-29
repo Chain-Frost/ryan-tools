@@ -9,6 +9,7 @@ import shlex
 import subprocess
 from typing import Any
 
+from ..mcp.guides import engineering_guide, start_guide
 from ..mcp.registry import WorkflowRegistry, WorkflowRegistryError
 
 
@@ -45,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
     """Search the same profile-aware catalogue used by MCP."""
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
+    guide = actions.add_parser("guide", help="Read packaged guidance offline.")
+    guide.add_argument("topic", choices=("start", "engineering"), default="start", nargs="?")
     for action, help_text in (
         ("list", "List workflow IDs and titles."),
         ("search", "Match all words against IDs, titles, descriptions and keywords."),
@@ -59,6 +62,9 @@ def main(argv: list[str] | None = None) -> int:
             if action == "search":
                 command.add_argument("terms", nargs="+")
     args = parser.parse_args(argv)
+    if args.action == "guide":
+        print(engineering_guide() if args.topic == "engineering" else start_guide(), end="")
+        return 0
     try:
         registry = WorkflowRegistry()
         if args.action == "describe":
