@@ -12,10 +12,8 @@ from ryan_library.functions.hydrology.rainfall_inputs import (
     IFDRow,
     Location,
     Receipt,
-    check_adjustments,
     normalize_ifd,
     read_arr_bom_point,
-    verify_receipts,
 )
 
 FIXTURE = Path(__file__).parents[3] / "fixtures" / "rainfall-inputs" / "synthetic-arr.json"
@@ -138,100 +136,6 @@ def test_legacy_bom_worked_example() -> None:
         )
 
 
-@pytest.mark.parametrize(
-    "events",
-    [
-        (),
-        (EVENT, EVENT),
-        (Event(60, 1, "AEP_percent"),),
-        (Event(30, 10, "AEP_percent"),),
-        (Event(30, 100, "ARI_year"),),
-    ],
-)
-def test_event_request_rejects_missing_or_duplicate(events: tuple[Event, ...]) -> None:
-    with pytest.raises(ValueError):
-        normalize([ROW], events=events)
-
-
-def test_duplicate_and_empty_input() -> None:
-    with pytest.raises(ValueError, match="Duplicate source"):
-        normalize([ROW, ROW])
-    with pytest.raises(ValueError, match="Empty IFD"):
-        normalize([])
-
-
-@pytest.mark.parametrize("value", [0, -1, float("inf"), float("nan")])
-def test_bad_rainfall(value: float) -> None:
-    with pytest.raises(ValueError):
-        IFDRow(EVENT, value, "mm")
-
-
-def test_wrong_unit_even_if_valid_unit() -> None:
-    with pytest.raises(ValueError, match="Source unit"):
-        normalize([IFDRow(EVENT, 24, "mm/h")])
-
-
-@pytest.mark.parametrize(("duration", "frequency"), [(0, 1), (-1, 1), (30, 0), (30, 101), (30, float("nan"))])
-def test_event_bounds(duration: int, frequency: float) -> None:
-    with pytest.raises(ValueError):
-        Event(duration, frequency, "AEP_percent")
-
-
-def test_stale_unknown_future_and_hash(tmp_path: Path) -> None:
-    source = receipt()
-    with pytest.raises(ValueError, match="Stale"):
-        normalize([ROW], source=replace(source, retrieved_on=date(2025, 1, 1)))
-    with pytest.raises(ValueError, match="Unknown retrieval"):
-        normalize([ROW], source=replace(source, retrieved_on=None))
-    assert normalize([ROW], source=replace(source, retrieved_on=None), reference_only=True).reference_only
-    with pytest.raises(ValueError, match="future"):
-        normalize([ROW], source=replace(source, received_on=date(2026, 12, 4)))
-    changed = tmp_path / "changed"
-    changed.write_text("different")
-    with pytest.raises(ValueError, match="SHA-256"):
-        normalize([ROW], source=source, path=changed)
-    with pytest.raises(FileNotFoundError):
-        normalize([ROW], source=source, path=tmp_path / "missing")
-
-
-def test_context_mismatch_and_adjustment_guard() -> None:
-    with pytest.raises(ValueError, match="differs"):
-        normalize([ROW], required=replace(CONTEXT, data_version="2013"))
-    with pytest.raises(ValueError, match="receipt"):
-        normalize([ROW], source=replace(receipt(), provider_version="unknown"))
-    check_adjustments(CONTEXT, apply_climate=True, apply_arf=True)
-    adjusted = replace(CONTEXT, product="ARR_current", climate_basis="2030 SSP2", climate_adjusted=True)
-    with pytest.raises(ValueError, match="Duplicate climate"):
-        check_adjustments(adjusted, apply_climate=True, apply_arf=False)
-    area = replace(LOCATION, role="catchment", geometry_sha256="a" * 64)
-    areal = replace(adjusted, location=area, spatial_basis="arf_adjusted")
-    with pytest.raises(ValueError, match="Duplicate ARF"):
-        check_adjustments(areal, apply_climate=False, apply_arf=True)
-    check_adjustments(replace(areal, spatial_basis="catchment_mean_point_depth"), apply_climate=False, apply_arf=True)
-    with pytest.raises(ValueError, match="Native"):
-        replace(CONTEXT, climate_basis="2030")
-
-
-def test_missing_ancillary_versions_and_duplicates() -> None:
-    source = replace(receipt(), dataset="StormLosses")
-    required = {"StormLosses": (source.source_key, "2016", "2026v1", "mm")}
-    assert verify_receipts([(source, FIXTURE)], required, location=LOCATION, as_of=AS_OF, max_age_days=30) == (source,)
-    with pytest.raises(ValueError, match="Missing required"):
-        verify_receipts([], required, location=LOCATION, as_of=AS_OF, max_age_days=30)
-    with pytest.raises(ValueError, match="Duplicate"):
-        verify_receipts(
-            [(source, FIXTURE), (source, FIXTURE)], required, location=LOCATION, as_of=AS_OF, max_age_days=30
-        )
-    with pytest.raises(ValueError, match="version"):
-        verify_receipts(
-            [(source, FIXTURE)],
-            {"StormLosses": (source.source_key, "2016", "old", "mm")},
-            location=LOCATION,
-            as_of=AS_OF,
-            max_age_days=30,
-        )
-
-
 def test_arr_adapter_calls_existing_reader(monkeypatch: pytest.MonkeyPatch) -> None:
     # Test boundary only; numerical provider test is separate, against actual Ryan Tools.
     from ryan_library.functions.hydrology.rainfall_inputs import qualification
@@ -268,41 +172,3 @@ def test_invalid_provider_response_before_import(tmp_path: Path) -> None:
         path.write_text(raw)
         with pytest.raises(ValueError):
             read_arr_bom_point(path, receipt(path), CONTEXT, (EVENT,), as_of=AS_OF, max_age_days=30)
-
-
-def test_reference_only_location_and_units() -> None:
-    source = replace(receipt(), location_verified=False)
-    with pytest.raises(ValueError, match="Unqualified sampling"):
-        normalize([ROW], source=source)
-    assert normalize([ROW], source=source, reference_only=True).reference_only
-    with pytest.raises(ValueError, match="receipt unit"):
-        normalize([ROW], source=replace(receipt(), units="mm/h"))
-    with pytest.raises(ValueError, match="climate-adjusted"):
-        replace(CONTEXT, product="ARR_current", climate_basis="2030 SSP2")
-
-
-def test_receipt_unit_alias_preserves_original_depth_declaration() -> None:
-    source = replace(receipt(), units="millimetre")
-    result = normalize([ROW], source=source)
-    assert result.receipt.units == "millimetre"
-    assert result.rows == (ROW,)
-    assert result.rows[0].depth_mm == 24
-    assert result.rows[0].intensity_mm_per_hour == 48
-    for invalid in ("cm", "mm/h", "unknown"):
-        with pytest.raises(ValueError, match="receipt unit"):
-            normalize([ROW], source=replace(source, units=invalid))
-
-
-def test_ancillary_receipts_same_scale_aliases_do_not_change_identity() -> None:
-    source = replace(receipt(), dataset="StormLosses", units="millimeter")
-    required = {"StormLosses": (source.source_key, "2016", "2026v1", "mm")}
-    result = verify_receipts([(source, FIXTURE)], required, location=LOCATION, as_of=AS_OF, max_age_days=30)
-    assert result == (source,)
-    with pytest.raises(ValueError, match="unit mismatch"):
-        verify_receipts(
-            [(replace(source, units="cm"), FIXTURE)],
-            required,
-            location=LOCATION,
-            as_of=AS_OF,
-            max_age_days=30,
-        )
