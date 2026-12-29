@@ -507,35 +507,14 @@ ignore = [
 "tests/processors/tuflow/module11_logging_harness.py" = [
     "ARG001", # level is retained for parity between the serial and threaded harness entry points
 ]
-"tests/processors/tuflow/maximums_1d/test_cmx_processor.py" = [
-    "ARG002", # stacked patch arguments preserve the processor pipeline order even when an early stage aborts
-]
-"tests/processors/tuflow/maximums_1d/test_nmx_processor.py" = [
-    "ARG002", # stacked patch arguments preserve the processor pipeline order across success and failure branches
-]
-"tests/processors/tuflow/other_processors/test_chan_processor.py" = [
-    "ARG002", # stacked patch arguments preserve the processor pipeline order across branch-specific assertions
-]
-"tests/processors/tuflow/other_processors/test_eof_processor.py" = [
-    "ARG002", # stacked patch arguments retain the complete processing pipeline signature
-]
 "tests/processors/tuflow/other_processors/test_po_processor_coverage.py" = [
     "ARG002", # patched CSV reader remains injected while the tests replace the downstream parser directly
-]
-"tests/processors/tuflow/other_processors/test_pomm_processor.py" = [
-    "ERA001", # commented pandas operations explain how the synthetic raw POMM frame represents source layout
-]
-"tests/processors/tuflow/other_processors/test_rll_qmx_processor.py" = [
-    "ARG002", # stacked patch arguments preserve the processor pipeline order across branch-specific assertions
 ]
 "tests/processors/tuflow/test_base_processor.py" = [
     "ARG002", # autouse parser patches retain fixture setup even where a branch exits before parser assertions
 ]
 "tests/processors/tuflow/test_robustness.py" = [
     "BLE001", # robustness sweep records every unexpected processor exception as data instead of aborting early
-]
-"tests/processors/tuflow/timeseries_1d/test_h_processor.py" = [
-    "ARG002", # header-check patch remains injected although the empty-data branch exits before using it
 ]
 "tests/functions/RORB/test_read_rorb_files.py" = [
     "ERA001", # parser trace comments document the positional mutation represented by the synthetic run line
