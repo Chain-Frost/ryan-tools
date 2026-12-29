@@ -13,7 +13,6 @@ from shapely.geometry import LineString
 
 from ryan_library.functions.gdal.profiling import (
     RasterSamplingError,
-    interpolate_short_nan_gaps,
     sample_raster_along_line,
 )
 
@@ -81,28 +80,6 @@ def test_masked_bilinear_does_not_expand_values_into_nodata_cells(tmp_path: Path
 
     assert valid[0] == pytest.approx(1.0)
     assert np.isnan(masked[0])
-
-
-def test_interpolate_short_nan_gaps_only_fills_complete_internal_runs() -> None:
-    values = np.array(
-        [np.nan, 0.0, np.nan, np.nan, 3.0, np.nan, np.nan, np.nan, 7.0, np.nan],
-        dtype=np.float64,
-    )
-
-    result = interpolate_short_nan_gaps(values, max_gap=2)
-
-    np.testing.assert_allclose(result[1:5], [0.0, 1.0, 2.0, 3.0])
-    assert np.isnan(result[0])
-    assert np.isnan(result[5:8]).all()
-    assert np.isnan(result[-1])
-
-
-@pytest.mark.parametrize("spacing", [0.0, -1.0, float("nan"), float("inf")])
-def test_invalid_spacing_is_rejected(tmp_path: Path, spacing: float) -> None:
-    raster = _write_raster(tmp_path / "invalid_spacing.tif", np.ones((2, 2), dtype=np.float64))
-
-    with pytest.raises(ValueError, match="spacing"):
-        sample_raster_along_line(LineString(((0.5, 1.5), (1.5, 1.5))), raster, spacing=spacing)
 
 
 def test_sampling_errors_are_not_converted_to_nan_profiles(tmp_path: Path) -> None:

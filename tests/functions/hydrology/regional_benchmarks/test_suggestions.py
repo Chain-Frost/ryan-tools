@@ -5,11 +5,6 @@ from pathlib import Path
 from ryan_library.functions.hydrology.regional_methods import Inputs, Region, compare_methods
 from ryan_library.orchestrators.hydrology.regional_flow_workflow import read_catchments
 
-# Shared by test_batch.py and test_reference.py.
-REGIONS = (Region("pilbara", "map", True), Region("wheatbelt", "map", False, 5), Region("kimberley", "map", False, 10))
-KEY = "ARR1987_PILBARA_IFM"
-OTHER = "ARR1987_WB_LOAM_LATERITE_IFM"
-
 
 def test_existing_pilbara() -> None:
     source = Path(__file__).parents[3] / "fixtures" / "regional-flow" / "synthetic_catchments.csv"

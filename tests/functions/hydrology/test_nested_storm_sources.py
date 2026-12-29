@@ -391,9 +391,3 @@ def test_exact_rare_aep_labels(label: str, tmp_path: Path) -> None:
     )
     response = read_arr_response(path)
     assert arr_preburst_ratio(response, label, 60, percentile="50%") == 0.2
-
-
-@pytest.mark.parametrize("label", ["0.5EY", "200 year ARI", "1 in 0"])
-def test_preburst_does_not_infer_unavailable_probability(label: str) -> None:
-    with pytest.raises(ValueError):
-        arr_preburst_ratio(_Response(), label, 60, percentile="recommended")

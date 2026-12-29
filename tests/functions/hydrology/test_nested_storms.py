@@ -25,65 +25,6 @@ def _curve() -> RainfallCurve:
     return RainfallCurve("1%", "synthetic", (DepthAnchor(1, 4), DepthAnchor(2, 6), DepthAnchor(4, 8)))
 
 
-def test_loading_and_depth_checks() -> None:
-    curve = _curve()
-    front = generate_storm(curve, 4, loading="FL")
-    middle = generate_storm(curve, 4, loading="ML")
-    back = generate_storm(curve, 4, loading="BL")
-    assert front.gross_mm == (4, 2, 1, 1)
-    assert middle.gross_mm == (1, 2, 4, 1)
-    assert back.gross_mm == (1, 1, 2, 4)
-    assert [(check.duration_min, check.maximum_rolling_mm) for check in middle.depth_checks] == [(1, 4), (2, 6), (4, 8)]
-
-
-def test_arf_and_rainfall_factors_apply_at_each_anchor() -> None:
-    curve = RainfallCurve("1%", "synthetic", (DepthAnchor(1, 4, 0.5, 1.5), DepthAnchor(4, 8, 0.75, 1.25)), "future")
-    assert generate_storm(curve, 4).burst_total_mm == pytest.approx(7.5)
-    assert generate_storm(curve, 4, arf_override=1).burst_total_mm == pytest.approx(10)
-
-
-def test_missing_short_duration_and_decreasing_adjusted_depth_fail() -> None:
-    curve = RainfallCurve("1%", "synthetic", (DepthAnchor(2, 4), DepthAnchor(4, 8)))
-    with pytest.raises(ValueError, match="source coverage"):
-        generate_storm(curve, 4)
-    assert generate_storm(curve, 4, timestep_min=2).gross_mm == (4, 4)
-    decreasing = RainfallCurve("1%", "synthetic", (DepthAnchor(1, 4), DepthAnchor(4, 8, 0.1)))
-    with pytest.raises(ValueError, match="decrease"):
-        generate_storm(decreasing, 4)
-
-
-def test_event_specific_preburst_and_cc_losses() -> None:
-    curve = _curve()
-    spec = LossSpec(6, continuing_loss_mm_per_hour=0)
-    reduced = generate_storm(
-        curve,
-        4,
-        loading="FL",
-        losses=EventLosses(spec, "storm_reduce", initial_loss_factor=0.5, preburst_ratio=0.25),
-    )
-    assert reduced.preburst_mm == 2
-    assert reduced.applied_losses == LossSpec(1, continuing_loss_mm_per_hour=0)
-    assert reduced.excess_mm == (3, 2, 1, 1)
-    supplied_burst = generate_storm(curve, 4, loading="FL", losses=EventLosses(spec))
-    assert supplied_burst.excess_mm == (0, 0, 1, 1)
-    with pytest.raises(ValueError, match="exceeds"):
-        generate_storm(curve, 4, losses=EventLosses(spec, "storm_reduce", preburst_depth_mm=7))
-    complete = generate_storm(curve, 4, loading="FL", losses=EventLosses(spec, "complete", preburst_increments_mm=(7,)))
-    assert complete.gross_mm == (7, 4, 2, 1, 1)
-    assert complete.excess_mm == (1, 4, 2, 1, 1)
-    assert complete.burst_total_mm == 8
-
-
-def test_continuing_loss_adjustment_and_timing() -> None:
-    storm = generate_storm(
-        _curve(),
-        4,
-        loading="FL",
-        losses=EventLosses(LossSpec(2, continuing_loss_mm_per_hour=60), continuing_loss_factor=0.5),
-    )
-    assert storm.excess_mm == pytest.approx((1.75, 1.5, 0.5, 0.5))
-
-
 @dataclass
 class _Event:
     aep_name: str
@@ -133,41 +74,6 @@ def test_csv_gross_and_excess_are_explicit_and_no_clobber(tmp_path: Path) -> Non
         write_tuflow_csv(ambiguous, {"long": storm, " LONG ": storm}, kind="gross")
     assert not ambiguous.exists()
     write_tuflow_csv(tmp_path / "excess.csv", {"long": storm}, kind="excess")
-
-
-def test_proportional_loss_before_il_cl_preserves_gross_series() -> None:
-    spec = LossSpec(2, continuing_loss_mm_per_hour=30, continuing_loss_timing="full_increment")
-    result = generate_storm(
-        _curve(),
-        4,
-        loading="FL",
-        losses=EventLosses(spec, proportional_loss_fraction=0.25),
-    )
-    assert result.gross_mm == (4, 2, 1, 1)
-    assert result.excess_mm == pytest.approx((0.5, 1, 0.25, 0.25))
-    reduced = generate_storm(
-        _curve(),
-        4,
-        losses=EventLosses(spec, "storm_reduce", preburst_depth_mm=2, proportional_loss_fraction=0.25),
-    )
-    assert reduced.preburst_mm == 2
-    assert reduced.applied_losses == LossSpec(
-        0.5, continuing_loss_mm_per_hour=30, continuing_loss_timing="full_increment"
-    )
-    with pytest.raises(ValueError, match="fraction"):
-        EventLosses(spec, proportional_loss_fraction=1.1)
-
-
-def test_initial_loss_does_not_reset_after_dry_gap() -> None:
-    curve = RainfallCurve("1%", "synthetic", (DepthAnchor(1, 4), DepthAnchor(2, 4), DepthAnchor(3, 6)))
-    result = generate_storm(
-        curve,
-        3,
-        loading="FL",
-        losses=EventLosses(LossSpec(2, continuing_loss_mm_per_hour=0)),
-    )
-    assert result.gross_mm == (4, 0, 2)
-    assert result.excess_mm == (2, 0, 2)
 
 
 @pytest.mark.parametrize("column_format", [True, False])

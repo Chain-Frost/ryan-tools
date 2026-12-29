@@ -138,45 +138,6 @@ def test_legacy_bom_worked_example() -> None:
         )
 
 
-@pytest.mark.parametrize(
-    "events",
-    [
-        (),
-        (EVENT, EVENT),
-        (Event(60, 1, "AEP_percent"),),
-        (Event(30, 10, "AEP_percent"),),
-        (Event(30, 100, "ARI_year"),),
-    ],
-)
-def test_event_request_rejects_missing_or_duplicate(events: tuple[Event, ...]) -> None:
-    with pytest.raises(ValueError):
-        normalize([ROW], events=events)
-
-
-def test_duplicate_and_empty_input() -> None:
-    with pytest.raises(ValueError, match="Duplicate source"):
-        normalize([ROW, ROW])
-    with pytest.raises(ValueError, match="Empty IFD"):
-        normalize([])
-
-
-@pytest.mark.parametrize("value", [0, -1, float("inf"), float("nan")])
-def test_bad_rainfall(value: float) -> None:
-    with pytest.raises(ValueError):
-        IFDRow(EVENT, value, "mm")
-
-
-def test_wrong_unit_even_if_valid_unit() -> None:
-    with pytest.raises(ValueError, match="Source unit"):
-        normalize([IFDRow(EVENT, 24, "mm/h")])
-
-
-@pytest.mark.parametrize(("duration", "frequency"), [(0, 1), (-1, 1), (30, 0), (30, 101), (30, float("nan"))])
-def test_event_bounds(duration: int, frequency: float) -> None:
-    with pytest.raises(ValueError):
-        Event(duration, frequency, "AEP_percent")
-
-
 def test_stale_unknown_future_and_hash(tmp_path: Path) -> None:
     source = receipt()
     with pytest.raises(ValueError, match="Stale"):

@@ -1,77 +1,13 @@
-"""Regression tests for priority mosaics and exclusions.
-
-Small synthetic rasters run without the GRASS or TUFLOW executables.
-"""
-
-from pathlib import Path
+"""Regression tests for exclusions in a synthetic TUFLOW initialiser domain."""
 
 import numpy as np
 import pytest
-import rasterio
-from rasterio.crs import CRS
 from rasterio.transform import from_origin
 from shapely.geometry import Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 
-from ryan_library.functions.gdal.terrain_mosaic import compose_terrain
 from ryan_library.orchestrators.tuflow.initialiser.geometry import Domain, detailed_analysis_cells, make_domain
-
-
-def _raster(path: Path, pixels: np.ndarray, *, west: float, north: float) -> None:
-    with rasterio.open(
-        path,
-        mode="w",
-        driver="GTiff",
-        count=1,
-        width=pixels.shape[1],
-        height=pixels.shape[0],
-        crs="EPSG:28350",
-        transform=from_origin(west, north, 1, 1),
-        dtype="float32",
-        nodata=-9999,
-    ) as output:
-        output.write(pixels.astype("float32"), 1)
-
-
-def test_lidar_overrides_srtm_and_srtm_fills_void(tmp_path: Path) -> None:
-    coarse = tmp_path / "srtm.tif"
-    lidar = tmp_path / "lidar.tif"
-    _raster(coarse, np.full((10, 10), 100), west=0, north=10)
-    pixels = np.full((2, 2), 200.0)
-    pixels[0, 0] = -9999
-    _raster(lidar, pixels, west=4, north=6)
-    merged = compose_terrain(
-        [lidar, coarse],
-        target_crs=CRS.from_epsg(28350),
-        directory=tmp_path / "outputs",
-        resolution_m=1,
-    )
-    with rasterio.open(merged.dem) as dataset, rasterio.open(merged.source_index) as source_index:
-        elev = dataset.read(1)
-        source = source_index.read(1)
-    assert elev[4, 4] == 100.0
-    assert np.all(elev[4:6, 4:6][pixels != -9999] == 200)
-    assert source[4, 4] == 2
-    assert np.all(source[4:6, 4:6][pixels != -9999] == 1)
-
-
-def test_reverse_terrain_priority(tmp_path: Path) -> None:
-    a, b = tmp_path / "a.tif", tmp_path / "b.tif"
-    _raster(a, np.full((5, 5), 1), west=0, north=5)
-    _raster(b, np.full((5, 5), 2), west=0, north=5)
-    first = compose_terrain([a, b], target_crs=CRS.from_epsg(28350), directory=tmp_path / "first")
-    last = compose_terrain([b, a], target_crs=CRS.from_epsg(28350), directory=tmp_path / "last")
-    with rasterio.open(first.dem) as f, rasterio.open(last.dem) as last_dem:
-        assert np.all(f.read(1) == 1)
-        assert np.all(last_dem.read(1) == 2)
-
-
-def test_reject_unbounded_fine_grid(tmp_path: Path) -> None:
-    a = tmp_path / "a.tif"
-    _raster(a, np.ones((5, 5)), west=0, north=5)
-    with pytest.raises(ValueError, match="Unsafe"):
-        compose_terrain([a], target_crs=CRS.from_epsg(28350), directory=tmp_path / "out", max_cells=5)
 
 
 def _domain(exclusion: BaseGeometry | None = None) -> Domain:

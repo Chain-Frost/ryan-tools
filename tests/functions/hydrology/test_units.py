@@ -11,9 +11,7 @@ from ryan_library.functions.hydrology.arr1987.rainfall import rainfall_requests
 from ryan_library.functions.hydrology.flavell import kimberley as kimberley_flow
 from ryan_library.functions.hydrology.flavell import wheatbelt as wheatbelt_flow
 from ryan_library.functions.hydrology.units import Quantity
-from tests.functions.hydrology.regional_benchmarks.test_inputs import PRM, scenario
-from tests.functions.hydrology.test_kimberley_screening import example as kimberley_example
-from tests.functions.hydrology.test_wheatbelt_screening import example as wheatbelt_example
+from tests.functions.hydrology.regional_benchmarks.examples import PRM, kimberley_example, scenario, wheatbelt_example
 
 
 def test_arr1987_request_and_index_flood_use_calculation_units() -> None:
