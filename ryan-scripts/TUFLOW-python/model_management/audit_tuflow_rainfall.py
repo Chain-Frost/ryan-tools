@@ -12,13 +12,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-30.5"
+WRAPPER_VERSION = "2026-12-29.1"
 RUN_FILES: list[Path] = []  # e.g. [Path('run_tuflow_simulations.txt')]
 WORKING_DIR: Path | None = None
 TCF: Path | None = None  # Optional fallback TCF for bare command rows.
 INPUT_ENCODING = "utf-8-sig"
 INPUT_SYNTAX = "auto"
 JSON_REPORT: Path | None = None  # New exclusive-create JSON file; None prints only.
+RAINFALL_MANIFESTS: list[Path] = []  # Explicitly trusted local generation manifests.
 # Optional CHECK-GRID co-location input; matched rasters alone cannot prove
 # which TUFLOW run produced them. Supply GRID_RUN_INDEX for multi-run plans.
 GRD_CHECK_GIS: Path | None = None  # Native TUFLOW _grd_check GPKG/SHP, alternative to raster pairs.
@@ -47,6 +48,7 @@ from ryan_library.orchestrators.tuflow.rainfall_input_audit import (
     factor_groups,
     forcing_groups,
 )
+from ryan_library.orchestrators.tuflow.rainfall_regions import RegionLayer
 
 
 def _arguments() -> argparse.Namespace:
@@ -58,6 +60,16 @@ def _arguments() -> argparse.Namespace:
     p.add_argument("--syntax", choices=("auto", "batch", "commands"))
     p.add_argument("--json-report", type=Path, help="Create new, never-overwritten full audit JSON.")
     p.add_argument("--no-json-report", action="store_true", help="Disable the editable JSON_REPORT.")
+    p.add_argument(
+        "--region-layer",
+        action="append",
+        nargs=4,
+        metavar=("PURPOSE", "FILE", "LAYER", "FIELD"),
+        help="Review sampling locations against a local polygon layer. Repeat for other regions.",
+    )
+    p.add_argument(
+        "--rainfall-manifest", type=Path, action="append", help="Repeat trusted local rainfall generation manifests."
+    )
     p.add_argument(
         "--grd-check", type=Path, help="Native TUFLOW _grd_check GPKG/SHP with Material/Soil_ID (or Soil_ID_L1)/Code."
     )
@@ -113,7 +125,28 @@ def _print_report(report: object) -> None:
             c.print(f"  Soil {soil.soil_id} (defined only): {soil.method} {dict(soil.parameters)}, {soil.status}")
         for finding in run.findings:
             c.print(f"  {finding.code}: {finding.detail}")
+    _print_generation(c, report)
     _print_groups(c, report)
+
+
+def _print_generation(c: Console, report: RainfallAudit) -> None:
+    generation = report.rainfall_generation
+    if generation is None:
+        return
+    for diagnostic in generation.manifest_diagnostics:
+        c.print(f"  Rainfall generation manifest rejected: {diagnostic}", markup=False)
+    for curve in generation.curves.values():
+        if curve.get("region_labels"):
+            c.print(f"  {curve['source']} | provider regions: {curve['region_labels']}", markup=False)
+    for review in generation.region_reviews:
+        curve = generation.curves[review.curve_id]
+        c.print(
+            f"  {curve['source']} ({curve['aep']}, {curve.get('scenario')}), {review.purpose}: {review.detail}",
+            markup=False,
+        )
+    for link in generation.links:
+        detail = f" ({link.detail})" if link.detail else ""
+        c.print(f"  Run {link.run_index}, RF {link.boundary}: generation evidence {link.status}{detail}", markup=False)
 
 
 def _print_groups(c: Console, report: RainfallAudit) -> None:
@@ -155,7 +188,15 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
             syntax=options.syntax if options.syntax is not None else INPUT_SYNTAX,
             encoding=options.encoding if options.encoding is not None else INPUT_ENCODING,
         )
-        report = audit_command_plan(plan)
+        manifests: list[Path] = (
+            options.rainfall_manifest if options.rainfall_manifest is not None else RAINFALL_MANIFESTS
+        )
+        selected_layers: list[list[str]] = options.region_layer or []
+        layers = [RegionLayer(purpose, base / file, layer, field) for purpose, file, layer, field in selected_layers]
+        if layers and not manifests:
+            message = "Supply --rainfall-manifest with --region-layer"
+            raise ValueError(message)
+        report = audit_command_plan(plan, rainfall_manifests=[base / path for path in manifests], region_layers=layers)
         _print_report(report)
         grd_source = options.grd_check if options.grd_check is not None else GRD_CHECK_GIS
         grd_layer = options.grd_check_layer if options.grd_check_layer is not None else GRD_CHECK_LAYER

@@ -3,9 +3,11 @@
 # Tests deliberately exercise internal validation and use of private helpers.
 # pyright: reportPrivateUsage=false
 
+import json
 import sys
 from collections.abc import Iterator
 from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from types import ModuleType
 from typing import ClassVar, Self
@@ -15,6 +17,7 @@ import pytest
 
 import ryan_library.orchestrators.tuflow.rainfall_input_audit as audit_module
 from ryan_library.functions.tuflow.command_plan import CommandPlan, PlannedRun
+from ryan_library.orchestrators.tuflow.rainfall_generation_evidence import associate_generation
 from ryan_library.orchestrators.tuflow.rainfall_input_audit import (
     _material_definition,
     _soil_definition,
@@ -456,3 +459,146 @@ def test_installed_none_soil_method_is_not_missing(tmp_path: Path) -> None:
     none = next(row for row in rows if row.soil_id == 3)
     assert none == audit_module.SoilDefinition(3, "NONE", (), "defined")
     assert not findings
+
+
+def _generation_record_id(record: dict[str, object]) -> str:
+    return sha256(json.dumps(record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _generation_manifest(csv_path: Path, *, wrong_state: bool = False) -> dict[str, object]:
+    curves: dict[str, dict[str, object]] = {}
+    events: dict[str, dict[str, object]] = {}
+    columns: dict[str, dict[str, str]] = {}
+    for column, token, duration, aep, scenario, arf, factor, upstream, kind in (
+        ("Rainfall", "base", 30, "1%", None, 1, 1, False, "gross"),
+        ("future", "future", 60, "2%", "2040", 0.85, 1.1, True, "excess"),
+    ):
+        curve: dict[str, object] = {
+            "source": "source rainfall data",
+            "aep": aep,
+            "scenario": scenario,
+            "climate_input_adjusted": upstream,
+            "location": {"latitude": -27.4, "longitude": 153.1, "crs": "EPSG:4283", "role": "point"},
+            "anchors": [{"duration_min": duration, "point_depth_mm": 10, "arf": arf, "rainfall_factor": factor}],
+        }
+        curve_id = _generation_record_id(curve)
+        event: dict[str, object] = {
+            "aep": aep,
+            "scenario": scenario,
+            "duration_min": duration,
+            "timestep_min": 1,
+            "rainfall_kind": kind,
+            "curve": curve_id,
+            "loading": "ML",
+            "temporal_pattern": {"method": "nested_frequency", "loading": "ML"},
+            "arf": {"target_factor": arf, "applied": arf != 1},
+            "climate": {
+                "input_adjusted": upstream,
+                "target_factor": factor,
+                "applied_during_generation": factor != 1,
+            },
+            "losses_applied": (kind == "excess") ^ wrong_state,
+        }
+        event_id = _generation_record_id(event)
+        columns[column] = {"event": token, "evidence": event_id}
+        curves[curve_id] = curve
+        events[event_id] = event
+    return {
+        "native_qualified": False,
+        "rainfall_provenance": {
+            "schema_version": 1,
+            "units": {"time": "h", "rainfall": "mm/interval", "anchor_depth": "mm"},
+            "files": {csv_path.name: {"sha256": sha256(csv_path.read_bytes()).hexdigest(), "columns": columns}},
+            "events": events,
+            "curves": curves,
+        },
+    }
+
+
+def _generation_run(csv_path: Path, column: str, token: str, index: int = 1) -> audit_module.RunAudit:
+    boundary = audit_module.RainfallBoundary(
+        "RF1",
+        str(csv_path),
+        column,
+        "1.2",
+        "0.2",
+        "1.5",
+        None,
+        12.2,
+        None,
+        "bc-adjusted-only",
+        bc_adjusted_series=((0.0, 0.0), (1.0, 12.2)),
+        resolved_sources=(str(csv_path),),
+    )
+    return audit_module.RunAudit(index, "a.tcf", (("e1", token),), "runs.txt:1", (boundary,), (), (), ())
+
+
+def test_generation_evidence_is_exact_and_shared(tmp_path: Path) -> None:
+    csv_path = tmp_path / "model.csv"
+    csv_path.write_text("Time,Rainfall,future\n0,0,0\n1,10,15\n", encoding="utf-8")
+    receipt = tmp_path / "manifest.json"
+    receipt.write_text(json.dumps(_generation_manifest(csv_path)), encoding="utf-8")
+    runs = (
+        _generation_run(csv_path, "Rainfall", "base"),
+        _generation_run(csv_path, "future", "future", 2),
+        *(_generation_run(csv_path, "Rainfall", "base", index) for index in range(3, 50)),
+    )
+    legacy = audit_module.RainfallAudit(runs)
+    assert "rainfall_generation" not in legacy.to_dict()
+    report = associate_generation(runs, (receipt,))
+    audit = audit_module.RainfallAudit(runs, report)
+    assert len(report.files) == 1
+    assert len(report.events) == len(report.curves) == 2
+    assert all(link.status == "verified" for link in report.links)
+    assert report.links[0].event == report.links[-1].event
+    assert {event["rainfall_kind"] for event in report.events.values()} == {"gross", "excess"}
+    assert {event["duration_min"] for event in report.events.values()} == {30, 60}
+    assert all(
+        curve["location"] == {"latitude": -27.4, "longitude": 153.1, "crs": "EPSG:4283", "role": "point"}
+        for curve in report.curves.values()
+    )
+    assert audit.to_dict()["runs"] == legacy.to_dict()["runs"]
+    assert factor_groups(audit) == factor_groups(legacy)
+    assert forcing_groups(audit) == forcing_groups(legacy)
+    exported = json.loads(json.dumps(report.to_dict()))
+    assert len(exported["datasets"]) == 1
+    for key, row in exported["curves"].items():
+        dataset = exported["datasets"][row.pop("dataset")]
+        assert {**dataset, **row} == report.curves[key]
+    serialized = json.dumps(audit.to_dict(), sort_keys=True)
+    assert serialized == json.dumps(json.loads(serialized), sort_keys=True)
+
+
+def test_generation_evidence_reports_rejected_and_missing_claims(tmp_path: Path) -> None:
+    csv_path = tmp_path / "model.csv"
+    csv_path.write_text("Time,Rainfall,future\n0,0,0\n1,10,15\n", encoding="utf-8")
+    receipt = tmp_path / "manifest.json"
+    document = _generation_manifest(csv_path)
+    receipt.write_text(json.dumps(document), encoding="utf-8")
+    first = _generation_run(csv_path, "Rainfall", "base")
+    second = _generation_run(csv_path, "future", "base", 2)
+    other = _generation_run(tmp_path / "unlisted.csv", "future", "future", 3)
+    assert [link.status for link in associate_generation((first, second, other), (receipt,)).links] == [
+        "verified",
+        "rejected",
+        "unknown",
+    ]
+    duplicate = associate_generation((first,), (receipt, receipt))
+    assert duplicate.links[0].status == "rejected"
+    assert duplicate.links[0].detail is not None
+    assert "found 2" in duplicate.links[0].detail
+    receipt.write_text('{"rainfall_provenance": {}, "rainfall_provenance": {}}', encoding="utf-8")
+    malformed = associate_generation((first,), (receipt,))
+    assert malformed.links[0].status == "unknown"
+    assert "Duplicate JSON key" in malformed.manifest_diagnostics[0]
+    receipt.write_text(json.dumps(_generation_manifest(csv_path, wrong_state=True)), encoding="utf-8")
+    invalid = associate_generation((first,), (receipt,))
+    assert invalid.links[0].status == "rejected"
+    assert invalid.links[0].detail is not None
+    assert "adjustment states" in invalid.links[0].detail
+    receipt.write_text(json.dumps(document), encoding="utf-8")
+    csv_path.write_text("Time,Rainfall,future\n0,0,0\n1,11,15\n", encoding="utf-8")
+    stale = associate_generation((first,), (receipt,))
+    assert stale.links[0].status == "rejected"
+    assert stale.links[0].detail is not None
+    assert "SHA-256 mismatch" in stale.links[0].detail
