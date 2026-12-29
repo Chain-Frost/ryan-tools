@@ -189,3 +189,56 @@ the published package through the six existing import paths, checks representati
 preserves DataFrame errors, nulls, clocks, saved settings and workflow behaviour. Its dedicated reader
 workflow checks out four public files at the pinned revision. The broader integration suite still uses
 the test-data submodule, including a real 80-event batch for closure analysis.
+
+## Shared rainfall and ensemble APIs
+
+For a BoM design rainfall CSV, install `ryan-hydrology` with the shared
+reader. Reading a table requires only the base package and Python. The table
+retains the source bytes, units, frequency labels and SHA-256.
+
+```python
+from pathlib import Path
+
+from ryan_hydrology.bom_ifd import read_bom_ifd_csv
+
+table = read_bom_ifd_csv(Path("ifd.csv"))
+event = table.probability("1% AEP")
+depth_mm = table.depth_mm_at(30, event, convert_intensity=True)
+```
+
+Use a duration and label present in the file. For nested storms or loss
+screening, install `ryan-hydrology[rainfall]`. Ryan Tools includes these
+dependencies. The screening wrapper uses Hydrology's `read_bom_source`
+adapter so it also works on previous releases. When upgrading PyRORB, change reader
+imports from `pyrorb.bom_ifd` to `ryan_hydrology.bom_ifd`.
+
+| Owner | Responsibility |
+| --- | --- |
+| [PyRORB](https://github.com/Chain-Frost/pyrorb) | RORB readers, prepared gross STEPPED boundaries, comparable RORB populations and event ties |
+| [Ryan Core](https://github.com/Chain-Frost/ryan-core) | Generic unit conversion, numeric bounds, file fingerprints, staged publication and scalar ensemble statistics |
+| [Ryan Hydrology](https://github.com/Chain-Frost/ryan-hydrology) | BoM CSV grammar, source evidence, exact depth conversion, nested storms, loss screening and sensitivity to leaving out a run |
+| Ryan Tools | Installed workflows, gross rainfall confirmation, conversion to STM and compatibility imports |
+
+An intensity in mm/h needs a duration to obtain an interval depth. In a
+STEPPED CSV, the initial zero is an anchor. A final zero may be a physical
+dry interval. Use the source clock and the terminal-zero policy in
+[storm_files.py](storm_files.py) when converting the boundary back to STM.
+
+A scalar representative and an adopted event are different outputs. For
+five peaks of 0.1 and five of 0.2 m³/s, the engineering mean with
+`nearest_upper` selects 0.1 under PyRORB's rounded midpoint comparison
+and 0.2 under Core's standard arithmetic tie handling. PyRORB retains
+all five tied candidates and leaves the event unselected. Neither
+selection establishes RORBwin behaviour.
+
+The [installed compatibility workflow](../../../.github/workflows/rorb-wheel-compatibility.yml)
+runs the [shared hydrology probe](../../../repo-scripts/smoke_shared_hydrology.py)
+after upgrading PyRORB. The probe supports upgrading Hydrology first while
+an older PyRORB still has its own reader. Once `pyrorb.ryan_hydrology`
+is available, it verifies reader identity, the absence of a reverse PyRORB
+dependency, Core's `selection="rounded_midpoint"` policy and the PyRORB
+adapters for gross boundaries and sensitivity review.
+
+To require all those checks before release, install the coordinated wheels
+together with the consumer wheel. Run the probe by absolute path from
+outside the checkout with `--candidate`.

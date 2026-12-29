@@ -35,8 +35,8 @@ EVENTS = (Event(30, 0.5, "EY"), Event(60, 0.5, "AEP_percent"), Event(30, 50, "AE
 
 
 @pytest.fixture
-def source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Receipt, SimpleNamespace]:
-    """Portable boundary test double; true parser replay is a separate acceptance script."""
+def raw_source(tmp_path: Path) -> tuple[Path, Receipt]:
+    """Use invalid bytes to isolate metadata tests and exercise parser refusal."""
     path = tmp_path / "synthetic.csv"
     raw = b"synthetic reader interface test"
     path.write_bytes(raw)
@@ -51,11 +51,18 @@ def source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Recei
         ISSUED,
         AS_OF,
         sha256(raw).hexdigest(),
-        "synthetic PyRORB boundary",
+        "synthetic BoM boundary",
         ("Assumed synthetic datum; unadjusted annual values",),
         "mm",
         True,
     )
+    return path, receipt
+
+
+@pytest.fixture
+def source(raw_source: tuple[Path, Receipt], monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Receipt, SimpleNamespace]:
+    path, receipt = raw_source
+    raw = path.read_bytes()
     table = SimpleNamespace(
         source_system=CONTEXT.provider_version,
         sha256=receipt.raw_sha256,
@@ -76,7 +83,7 @@ def source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Recei
         values=((Decimal(10), Decimal(30), Decimal(12)), (Decimal(20), Decimal(45), Decimal(24))),
     )
 
-    def parse(raw_bytes: bytes, *, source_unit: str):
+    def parse(raw_bytes: bytes, *, source_unit: str) -> SimpleNamespace:
         assert raw_bytes == raw
         assert source_unit == table.rainfall_unit
         return table
@@ -84,7 +91,10 @@ def source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Recei
     def reader_module(_: str) -> SimpleNamespace:
         return SimpleNamespace(parse_bom_ifd_csv=parse)
 
-    monkeypatch.setattr(bom_point, "import_module", reader_module)
+    if hasattr(bom_point, "_parse_bom_ifd_csv"):
+        monkeypatch.setattr(bom_point, "_parse_bom_ifd_csv", parse)
+    else:
+        monkeypatch.setattr(bom_point, "import_module", reader_module)
     return path, receipt, table
 
 
@@ -208,8 +218,15 @@ def test_no_missing_event_or_stale_capture(source: tuple[Path, Receipt, SimpleNa
     assert reference.manifest()["status"] == "reference_only"
 
 
-def test_missing_reader(source: tuple[Path, Receipt, SimpleNamespace], monkeypatch: pytest.MonkeyPatch) -> None:
-    path, receipt, _ = source
+def test_reject_unreadable_input(raw_source: tuple[Path, Receipt], monkeypatch: pytest.MonkeyPatch) -> None:
+    path, receipt = raw_source
+    if hasattr(bom_point, "_parse_bom_ifd_csv"):
+        # The parser now ships in the Hydrology base package.
+        with pytest.raises(ValueError):
+            read_bom_point_csv(
+                path, receipt, CONTEXT, EVENTS, requested=REQUEST, issued_on=ISSUED, as_of=AS_OF, max_age_days=30
+            )
+        return
 
     def unavailable(_: str) -> None:
         msg = "missing PyRORB"
