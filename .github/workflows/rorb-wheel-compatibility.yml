@@ -50,7 +50,8 @@ jobs:
           $wheels = @(Get-ChildItem -LiteralPath dist -Filter "ryan_tools-*.whl" -File)
           if ($wheels.Count -ne 1) { throw "Expected one verified Ryan Tools wheel." }
           # Only dependencies used by the focused installed probe are needed here.
-          python -m pip install --only-binary=:all: pandas loguru "pyrorb==26.11.29.2"
+          # Unit conversion requires Pint even when the Core wheel has no mandatory dependencies.
+          python -m pip install --only-binary=:all: pandas loguru "pint>=0.25.2" "pyrorb==26.11.29.2"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip install --no-deps $wheels[0].FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

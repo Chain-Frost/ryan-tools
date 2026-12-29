@@ -13,7 +13,7 @@ Examples:
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-12-29.1"
+WRAPPER_VERSION = "2026-12-29.2"
 
 WORKING_DIR: Path = Path(__file__).absolute().parent
 SOURCE = "arr"  # "arr" downloads ARR Data Hub 2026; "bom" uses the original BoM IFD CSV.
@@ -91,6 +91,7 @@ from ryan_library.functions.hydrology.arr_user_climate_losses import (
     native_omitted_preburst_adjustments,
     user_loss_adjustments,
 )
+from ryan_library.functions.hydrology.nested_storm_sources import read_bom_source
 from ryan_library.functions.hydrology.rainfall_loss_screening import (
     LossSpec,
     LossTiming,
@@ -1381,9 +1382,7 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - coordin
             if ifd_path is None or not ifd_path.is_file():
                 message = "BoM mode needs a readable --ifd depths_all_design.csv."
                 raise _error(message)
-            reader_name: str = "read_bom_ifd_csv"
-            reader = cast("Callable[[Path], Any]", getattr(import_module("pyrorb.bom_ifd"), reader_name))
-            imported: Any = reader(ifd_path)
+            imported: Any = read_bom_source(ifd_path)
             aeps = _aep_selection([p.label for p in imported.probabilities], aep_chosen, aep_mode)
             durations = _durations(list(imported.durations_min), duration_chosen, arr=False)
             if latitude is None and longitude is None:

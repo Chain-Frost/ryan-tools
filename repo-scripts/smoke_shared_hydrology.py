@@ -3,7 +3,8 @@
 import argparse
 from decimal import Decimal
 from importlib import import_module
-from importlib.metadata import version
+from importlib.metadata import requires, version
+from importlib.util import find_spec
 from pathlib import Path
 from statistics import fmean
 from sysconfig import get_path
@@ -24,7 +25,10 @@ def _rainfall(folder: Path, *, candidate: bool) -> None:
         b"30 min,30,24,28\r\n1 hour,60,18,20\r\n"
     )
     table = nested_storm_sources.read_bom_source(source)
-    if not isinstance(table, bom_ifd.BoMIFD) or table.sha256 != file_verification.sha256_file(source):
+    # Hydrology can be upgraded before PyRORB. During that transition the
+    # two readers return distinct Python classes for the same CSV.
+    owner = import_module("ryan_hydrology.bom_ifd") if find_spec("ryan_hydrology.bom_ifd") else bom_ifd
+    if not isinstance(table, owner.BoMIFD) or getattr(table, "sha256", None) != file_verification.sha256_file(source):
         msg = "Nested storms did not retain the canonical BoM IFD type and fingerprint"
         raise RuntimeError(msg)
     curve = nested_storm_sources.curve_from_bom_file(source, "1% AEP", arf_override=1)
@@ -36,7 +40,7 @@ def _rainfall(folder: Path, *, candidate: bool) -> None:
         depths_mm=(tuple(Decimal(str(value)) for value in storm.gross_mm),),
     )
     if candidate:
-        adapter = import_module("ryan_hydrology.functions.hydrology.pyrorb_integration")
+        adapter = import_module("pyrorb.ryan_hydrology")
         if adapter.build_gross_boundary({"Catchment_mm": storm}) != boundary:
             msg = "Nested storm export differs from the PyRORB gross rainfall boundary"
             raise RuntimeError(msg)
@@ -57,7 +61,7 @@ def _rainfall(folder: Path, *, candidate: bool) -> None:
         model.interval_depths_mm != (Decimal(12), Decimal(6))
         or model.timestep_hours != Decimal("0.5")
         or series.timestep_hours != engineering_units.convert_value(storm.timestep_min, "min", "h")
-        or source.read_bytes() != table.raw_bytes
+        or source.read_bytes() != getattr(table, "raw_bytes", None)
     ):
         msg = "BoM intensity to STEPPED to STM changed the source, interval depths or clock"
         raise RuntimeError(msg)
@@ -114,7 +118,7 @@ def _ensemble(*, candidate: bool) -> None:
         raise RuntimeError(msg)
     if candidate:
         core = import_module("ryan_core.functions.ensemble_statistics")
-        adapter = import_module("ryan_hydrology.functions.hydrology.pyrorb_integration")
+        adapter = import_module("pyrorb.ryan_hydrology")
         if core is not ensemble_statistics:
             msg = "The ensemble compatibility path did not resolve to the installed Core module"
             raise RuntimeError(msg)
@@ -128,8 +132,13 @@ def _ensemble(*, candidate: bool) -> None:
 def main() -> None:
     """Reject checkout imports and exercise both consumer paths in a wheel installation."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--candidate", action="store_true", help="Also require the new Core and Hydrology adapters.")
+    parser.add_argument(
+        "--candidate",
+        action="store_true",
+        help="Require the shared Hydrology reader, Core selection and PyRORB adapters.",
+    )
     args = parser.parse_args()
+    candidate = args.candidate or find_spec("pyrorb.ryan_hydrology") is not None
     root = Path(get_path("purelib")).resolve()
     for module in (
         arr_result_summary,
@@ -144,15 +153,24 @@ def main() -> None:
         storm_files,
     ):
         require_installed_below(module.__file__, root, module.__name__)
-    if args.candidate:
-        adapter = import_module("ryan_hydrology.functions.hydrology.pyrorb_integration")
-        require_installed_below(adapter.__file__, root, adapter.__name__)
+    if candidate:
+        owner = import_module("ryan_hydrology.bom_ifd")
+        adapter = import_module("pyrorb.ryan_hydrology")
+        for module in (owner, adapter):
+            require_installed_below(module.__file__, root, module.__name__)
+        for name in ("read_bom_ifd_csv", "parse_bom_ifd_csv", "BoMIFD", "BoMProbability"):
+            if getattr(bom_ifd, name) is not getattr(owner, name):
+                msg = f"PyRORB compatibility export differs from Ryan Hydrology: {name}"
+                raise RuntimeError(msg)
+        if any(line.lower().startswith("pyrorb") for line in requires("ryan-hydrology") or ()):
+            msg = "Ryan Hydrology must not require PyRORB, even through an extra"
+            raise RuntimeError(msg)
     for package in ("ryan-tools", "ryan-core", "ryan-hydrology", "pyrorb"):
         print(package, version(package))
     with TemporaryDirectory() as directory:
-        _rainfall(Path(directory), candidate=args.candidate)
-    _ensemble(candidate=args.candidate)
-    print(f"Installed rainfall and engineering ensemble checks passed (candidate={args.candidate}).")
+        _rainfall(Path(directory), candidate=candidate)
+    _ensemble(candidate=candidate)
+    print(f"Installed rainfall and engineering ensemble checks passed (candidate={candidate}).")
 
 
 if __name__ == "__main__":
