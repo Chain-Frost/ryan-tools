@@ -18,6 +18,12 @@ choose the relevant package and follow its instructions for optional dependencie
 
 Contributors can look up individual modules in the [compatibility map](repo-scripts/migration/compatibility-map.tsv).
 
+## Find a workflow
+
+Read the [agent guide](ryan_library/resources/mcp/start.md) or run `ryan-tools guide`.
+For [engineering examples](ryan_library/resources/mcp/engineering.md), run `ryan-tools guide engineering`.
+MCP clients can read `ryan-tools://guidance/start` after calling `check_repo_health()`.
+
 ## Related engineering software
 
 [Choose a workflow](#choose-a-workflow) for examples. The five packages above install with

@@ -33,6 +33,7 @@ import vendor.simil as vendor_simil
 from ryan_library.cli.tuflow_runner import parse_arguments as parse_runner_arguments
 from ryan_library.functions.geometry import find_similarity_transform
 from ryan_library.functions.path_stuff import sanitize_windows_filename
+from ryan_library.mcp.guides import ENGINEERING_URI, START_URI, engineering_guide, start_guide
 from ryan_library.mcp.installed_scripts import available_wrappers, copy_wrapper
 from ryan_library.mcp.registry import WorkflowRegistry
 from ryan_library.mcp.server import REGISTRY as SERVER_REGISTRY
@@ -133,12 +134,22 @@ def _check_installed_keyword_discovery() -> None:
     print("Wheel-only MCP keyword search and domain overview passed.")
 
 
+async def _check_installed_guides(installed_server: Any) -> None:
+    """Read both guides through the installed SDK outside the checkout."""
+    for uri, expected in ((START_URI, start_guide()), (ENGINEERING_URI, engineering_guide())):
+        (entry,) = await installed_server.read_resource(uri)
+        if entry.content != expected or entry.mime_type != "text/markdown":
+            msg = f"Installed MCP guide differs from packaged Markdown at {uri}"
+            raise RuntimeError(msg)
+
+
 async def _check_installed_overview_validation() -> None:
     """Reject coercion at the actual installed tool's SDK validation boundary."""
     if mcp is None:
         msg = "Registered-tool wheel acceptance requires the optional MCP SDK."
         raise RuntimeError(msg)
     installed_server = cast("Any", mcp)
+    await _check_installed_guides(installed_server)
     tools: list[Any] = await installed_server.list_tools()
     tool = next(tool for tool in tools if tool.name == "list_workflows")
     schema = tool.input_schema["properties"]["overview"]

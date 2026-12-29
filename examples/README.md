@@ -13,3 +13,21 @@ the library supplies reusable processing.
   sensitivity study.
 
 Copy an example into project code and replace its paths, filters and output names. Do not edit installed package files.
+
+## Engineering examples
+
+Run the following commands from the Ryan Tools checkout in an environment with the named packages.
+The examples verify their synthetic numerical controls and fail on disagreement.
+Read the [engineering guide](../ryan_library/resources/mcp/engineering.md) for interpretation and limitations.
+
+| Command | Dependencies | Expected control |
+| --- | --- | --- |
+| `python examples/engineering/catchment_to_regional_flow.py` | Ryan Tools including Spatial and Hydrology, with rasterio and pyproj | 1,000 km² catchment, Q100 about 2,080.832 m³/s |
+| `python examples/engineering/compare_frequency.py` | FFA Toolkit CLI and Ryan Hydrology with analysis | 21.675 versus 22.000 m³/s at 1% AEP |
+| `python examples/engineering/check_storm_export.py` | PMP Toolkit with models and PyRORB | 5 mm including a dry interval, equivalent to 5,000 m³ over 1 km² |
+| `python examples/engineering/tuflow_critical_event_report.py` | Ryan Tools with its specialist dependencies | 60 minutes, mean 30 m³/s, selected TP03 peak 20 m³/s |
+
+Use the [PyRomb example](https://github.com/Chain-Frost/pyromb/blob/main/examples/catg_workflow.py)
+from its own checkout with `python examples/catg_workflow.py new-output`. For the
+[culvert comparison](https://github.com/Chain-Frost/ryan-culverts/blob/main/docs/culvert-sizing-example.md),
+use the solver repository's matched inputs. Both projects own their regression evidence.

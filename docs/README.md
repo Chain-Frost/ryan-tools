@@ -10,6 +10,11 @@ Use the workflow guides below for current instructions. Dated records preserve t
 inputs, decisions and limitations of particular runs. Check the
 [active register](work/README.md) before treating a historical action as outstanding.
 
+## Agent and engineering entry points
+
+- [Agent guide](../ryan_library/resources/mcp/start.md) for MCP and command-line discovery.
+- [Engineering workflows](../ryan_library/resources/mcp/engineering.md) for worked examples and validation limits.
+
 ## How to find the relevant document
 
 Use this order when investigating or changing the repository:
@@ -240,3 +245,28 @@ main README links and paths and verifies that every tracked Markdown document is
 - [Python 3.11–3.14 compatibility migration](work/2026-11-24-python311-compatibility.md) — current cross-repository delivery and validation.
 
 - [DXF overlapping TIN cleanup](work/2026-11-30-dxf-overlap-cleanup.md) — standalone terrain-repair workflow, safety and native acceptance.
+
+## Build the documentation site
+
+The [engineering documentation workflow](../.github/workflows/documentation.yml) checks the five
+specialist checkouts and records their commits in the log. It verifies the synthetic
+catchment and TUFLOW examples, then uploads `engineering-pages`. Download and extract
+that artifact to open `index.html` locally. It is also suitable for GitHub Pages.
+Only the four generated HTML files and the empty `.nojekyll` file belong in the site.
+The build uses read-only repository permissions and does not change site settings.
+
+From a configured Ryan Tools checkout with the specialist packages installed, run
+the following in PowerShell. Use a new output directory on each build.
+
+```powershell
+python -m pip install Markdown
+python -m repo-scripts.build_documentation build/engineering --revision (git rev-parse HEAD)
+python repo-scripts/check_documentation.py --specialist ../ryan-hydrology
+```
+
+The reference covers selected public APIs used for discovery and data exchange.
+Signatures and docstrings come from the imported packages. Command help comes from
+the actual parsers. Extend the reviewed lists in the [builder](../repo-scripts/build_documentation.py)
+when adding an entry point. The build renders the same packaged guides used by MCP.
+Version-specific FFA, PMP, native HY-8 and routing acceptance stays with the producer
+repositories. See the [example commands](../examples/README.md#engineering-examples).
