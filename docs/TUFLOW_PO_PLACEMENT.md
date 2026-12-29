@@ -117,7 +117,10 @@ A square site from eastings and northings 0–20 m has an anchor at (10, 10) m. 
 The analytical test uses the same square translated to the origin. It exercises north, east, oblique and reversed vectors as well as rejected and review-required cases. The reader test generates a separate synthetic XMDF, rotated 2DM and multilayer GeoPackage, then reopens the written outputs to check the direction and station outcomes.
 
 ```powershell
-py -3.14 -m pytest tests/functions/tuflow/test_po_placement.py tests/functions/tuflow/test_po_vector_reader.py tests/orchestrators/tuflow/test_po_placement_workflow.py -q
+# From the ryan-tuflow checkout
+py -3.14 -m pytest tests/functions/tuflow/test_po_placement.py -q
+# From the ryan-tools checkout
+py -3.14 -m pytest tests/functions/tuflow/test_po_vector_reader.py tests/orchestrators/tuflow/test_po_placement_workflow.py -q
 ```
 
 Synthetic cases check the software behaviour. Representative coarse-run comparison, native solver ingestion and follow-up discharge qualification require an authorised model and native test environment.
@@ -268,7 +271,10 @@ changes in net and gross flow at the base line's representative time so each dif
 conditions. Review the audit for each variant, especially changes in wet paths and off-end flux.
 
 ```powershell
-py -3.14 -m pytest tests/functions/tuflow/test_po_audit.py tests/functions/tuflow/test_po_vector_reader.py -q
+# From the ryan-tuflow checkout
+py -3.14 -m pytest tests/functions/tuflow/test_po_audit.py -q
+# From the ryan-tools checkout
+py -3.14 -m pytest tests/functions/tuflow/test_po_vector_reader.py -q
 ```
 
 The tests check uniform velocity/depth, bent sections, flow reversal, coincident coverage, separated wet paths, bypass,

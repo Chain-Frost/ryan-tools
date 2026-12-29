@@ -531,10 +531,6 @@ ignore = [
 "tests/processors/tuflow/test_base_processor.py" = [
     "ARG002", # autouse parser patches retain fixture setup even where a branch exits before parser assertions
 ]
-"tests/processors/tuflow/test_processor_collection_persistence.py" = [
-    "ARG001", # storage callbacks and mock constructors retain the third-party call signatures under test
-    "ARG002", # mock processor constructor retains the production entity-filter signature
-]
 "tests/processors/tuflow/test_robustness.py" = [
     "BLE001", # robustness sweep records every unexpected processor exception as data instead of aborting early
 ]
@@ -547,19 +543,12 @@ ignore = [
 "tests/functions/generate_expected_files.py" = [
     "PTH123", # retain the legacy import-time fixture generator unchanged until it is converted to a callable tool
 ]
-"tests/functions/test_dashboard_workflow.py" = [
-    "ARG001", # status and queue callbacks retain the production callable signatures exercised by the workflow
-    "ARG002", # queue adapter preserves Queue.put keyword compatibility
-]
 "tests/functions/test_data_processing.py" = [
     "ERA001", # legacy direct-execution path notes remain pending a dedicated typing cleanup of this older test module
 ]
 "tests/functions/test_file_utils.py" = [
     "ERA001", # legacy direct-execution and optional assertion examples remain in this broad historical test module
     "PTH123", # defer the isolated fixture read until the historical module's existing strict typing debt is addressed
-]
-"tests/functions/test_file_utils_errors.py" = [
-    "ARG002", # patched iterator remains injected while its configured side effect drives the permission-error branch
 ]
 "tests/functions/test_lidar_processing.py" = [
     "ARG001", # fixture injection configures the mocked laspy context used indirectly by the conversion call
