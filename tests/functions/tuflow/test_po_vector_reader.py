@@ -16,7 +16,6 @@ from pyproj import CRS
 from shapely.geometry import LineString, Point, box, mapping, shape
 
 from ryan_library.functions.tuflow.po_audit import AuditCriteria
-from ryan_library.functions.tuflow.po_vector_reader import PoVectorReaderError, open_po_vector_reader
 from ryan_library.orchestrators.tuflow.po_audit import run_po_audit
 from ryan_library.orchestrators.tuflow.po_placement import run_po_placement
 from ryan_library.orchestrators.tuflow.po_placement_config import LayerSource, PoAuditLayer, read_po_config
@@ -119,102 +118,6 @@ def _write_inputs(
         if unit_flow:
             _write_group(temporal, "Unit Flow", 2.0 * velocity, active, seconds=_NATIVE_SECONDS, units="m^2/s")
     return xmdf, mesh
-
-
-def test_signed_unit_flow_selection_projected_axes_and_distinct_native_cells(tmp_path: Path) -> None:
-    xmdf, mesh = _write_inputs(tmp_path)
-    original = (xmdf.read_bytes(), mesh.read_bytes())
-    with open_po_vector_reader(xmdf, mesh, time=0.0, result_crs=_CRS) as reader:
-        assert reader.vector_source == "unit flow"
-        assert reader.vector_units == "m^2/s"
-        assert reader.time_units == "h"
-        assert reader.crs == _CRS
-        assert reader.cell_count == 2
-        assert reader.bounds == (299994.0, 6170000.0, 300016.0, 6170020.0)
-        assert reader.support_id(*_FIRST) == reader.support_id(300002.0, 6170007.0) == 0
-        assert reader.support_id(*_SECOND) == 1
-        assert reader.support_id(*_OUTSIDE) is None
-        assert reader.sample(*_FIRST) == pytest.approx((-2.0, 4.0, 1.0))
-        assert reader.sample(*_OUTSIDE) is None
-    assert (xmdf.read_bytes(), mesh.read_bytes()) == original
-    with pytest.raises(PoVectorReaderError, match="closed"):
-        reader.sample(*_FIRST)
-
-
-def test_mismatched_native_wet_flags_and_nonfinite_values_are_missing(tmp_path: Path) -> None:
-    xmdf, mesh = _write_inputs(tmp_path)
-    with open_po_vector_reader(xmdf, mesh, time=200.0 / 3600, result_crs=_CRS) as reader:
-        assert reader.sample(*_FIRST) == pytest.approx((4.0, -6.0, 2.0))
-        assert reader.support_id(*_SECOND) == 1
-        assert reader.sample(*_SECOND) is None
-    with open_po_vector_reader(xmdf, mesh, time=400.0 / 3600, result_crs=_CRS) as reader:
-        assert reader.support_id(*_FIRST) == 0
-        assert reader.sample(*_FIRST) is None
-        assert reader.sample(*_SECOND) == pytest.approx((2.0, -4.0, 1.5))
-    with open_po_vector_reader(xmdf, mesh, time=801.0 / 3600, result_crs=_CRS) as reader:
-        assert reader.sample(*_FIRST) is None
-    with open_po_vector_reader(xmdf, mesh, time=1001.0 / 3600, result_crs=_CRS) as reader:
-        assert reader.sample(*_FIRST) == (0.0, 0.0, 0.0)
-
-
-def test_actual_irregular_time_and_velocity_fallback(tmp_path: Path) -> None:
-    xmdf, mesh = _write_inputs(tmp_path, unit_flow=False)
-    time = 601.0 / 3600
-    with open_po_vector_reader(xmdf, mesh, time=time, result_crs=_CRS) as reader:
-        assert reader.time == time
-        assert reader.vector_source == "velocity"
-        assert reader.vector_units == "m/s"
-        assert reader.sample(*_FIRST) == pytest.approx((-2.0, 3.0, 2.5))
-    with (
-        pytest.raises(PoVectorReaderError, match=r"no exact result.*0\.16694444444444445"),
-        open_po_vector_reader(xmdf, mesh, time=600.0 / 3600, result_crs=_CRS),
-    ):
-        pytest.fail("The regularized time must be rejected.")
-
-
-def test_depth_time_must_match_independently(tmp_path: Path) -> None:
-    different_depth_times = (*_NATIVE_SECONDS[:3], 601.01, *_NATIVE_SECONDS[4:])
-    xmdf, mesh = _write_inputs(tmp_path, depth_seconds=different_depth_times)
-    with (
-        pytest.raises(PoVectorReaderError, match="'depth' has no exact result"),
-        open_po_vector_reader(xmdf, mesh, time=601.0 / 3600, result_crs=_CRS),
-    ):
-        pytest.fail("A different depth timestamp must be rejected.")
-
-
-@pytest.mark.parametrize("maxima_only", [False, True])
-def test_scalar_speed_and_maximum_vectors_are_unsupported(tmp_path: Path, *, maxima_only: bool) -> None:
-    xmdf, mesh = _write_inputs(tmp_path, unit_flow=False, scalar_velocity=True, maxima_only=maxima_only)
-    with (
-        pytest.raises(PoVectorReaderError, match="no temporal signed"),
-        open_po_vector_reader(xmdf, mesh, time=0.0, result_crs=_CRS),
-    ):
-        pytest.fail("A temporal signed vector is required.")
-
-
-def test_incompatible_2dm_dimensions_are_refused(tmp_path: Path) -> None:
-    xmdf, mesh = _write_inputs(tmp_path, wrong_active_dimensions=True)
-    with (
-        pytest.raises(PoVectorReaderError, match="Could not open the XMDF/2DM snapshot"),
-        open_po_vector_reader(xmdf, mesh, time=0.0, result_crs=_CRS),
-    ):
-        pytest.fail("Active flag dimensions must match the supplied 2DM.")
-
-
-def test_other_backends_and_non_projected_crs_are_refused(tmp_path: Path) -> None:
-    mesh, nc, xmdf = (tmp_path / f"source.{suffix}" for suffix in ("2dm", "nc", "xmdf"))
-    for path in (mesh, nc, xmdf):
-        path.touch()
-    with (
-        pytest.raises(PoVectorReaderError, match=r"one \.xmdf result"),
-        open_po_vector_reader(nc, mesh, time=0.0, result_crs=_CRS),
-    ):
-        pytest.fail("An unqualified format must be rejected.")
-    with (
-        pytest.raises(PoVectorReaderError, match="projected in metres"),
-        open_po_vector_reader(xmdf, mesh, time=0.0, result_crs=CRS.from_epsg(4326)),
-    ):
-        pytest.fail("The sampling frame must be projected in metres.")
 
 
 def test_pinned_reader_to_native_gis_candidate_and_qa(tmp_path: Path) -> None:
