@@ -1,0 +1,49 @@
+name: Test the installed specialist
+description: Run owner tests with skip reports, collect branch coverage once and check the installed consumer last.
+inputs:
+  python:
+    description: Runtime matrix Python version
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Exercise installed owner tests
+      shell: bash
+      env:
+        PYTHON_VERSION: ${{ inputs.python }}
+      run: |
+        set -euo pipefail
+        owner="${GITHUB_REPOSITORY##*/}"
+        options=(-q -rs --durations=10)
+        if [[ "$RUNNER_OS" == Windows && "$PYTHON_VERSION" == 3.11 ]]; then
+          python -m pip install pytest-cov
+          options+=(--cov="${owner//-/_}" --cov-branch --cov-report=term --cov-report=xml:reports/coverage.xml)
+        fi
+        mkdir -p reports
+        selection=(tests)
+        if [[ "$owner" == ryan-tuflow ]]; then
+          # GDAL and h5py can load conflicting HDF5 DLLs in the same Windows process.
+          python -m pytest "${options[@]}" tests/test_po_vector_reader.py --junitxml=reports/xmdf.xml
+          selection+=(--ignore=tests/test_po_vector_reader.py)
+          if [[ "$RUNNER_OS" == Windows && "$PYTHON_VERSION" == 3.11 ]]; then
+            options+=(--cov-append)
+          fi
+        fi
+        python -m pytest "${options[@]}" "${selection[@]}" --junitxml=reports/owner.xml
+    - name: Save results and branch coverage
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: tests-${{ runner.os }}-${{ inputs.python }}-${{ github.run_attempt }}
+        path: reports/*.xml
+        if-no-files-found: warn
+        retention-days: 14
+    - name: Exercise the installed candidate through published Ryan Tools
+      if: runner.os == 'Windows' && inputs.python == '3.11'
+      shell: bash
+      run: |
+        set -euo pipefail
+        # Install last so the consumer cannot supply dependencies to the owner tests.
+        python -m pip install --only-binary=:all: loguru
+        python -m pip install --only-binary=:all: --no-deps ryan-tools
+        python -I "$GITHUB_ACTION_PATH/../../../repo-scripts/migration/check_candidate.py" "${GITHUB_REPOSITORY##*/}" dist/*.whl
