@@ -9,7 +9,6 @@ where pytest
 
 REM Run pytest for a specific test file
 @REM pytest -v  tests/classes/test_tuflow_string_classes.py
-@REM pytest -v  tests/functions/test_file_utils.py
 pytest -v  tests/functions/test_loguru_helpers.py
 
 echo Tests completed.
