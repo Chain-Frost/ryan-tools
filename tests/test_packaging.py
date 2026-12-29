@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
+import tomllib
 import zipfile
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+from packaging.requirements import Requirement
 
 PROJECT_ROOT: Path = Path(__file__).resolve().parents[1]
 
@@ -286,3 +288,27 @@ def test_wheel_script_allowlist_checks_bytes(tmp_path: Path, monkeypatch: pytest
         archive.writestr("ryan-scripts/culvert.py", b"stale")
     with zipfile.ZipFile(wheel) as archive, pytest.raises(ValueError, match="differs from repository"):
         verify_wheel._verify_script_allowlist(archive, set(archive.namelist()))
+
+
+def test_specialist_smoke_requirements_match_runtime_minimums() -> None:
+    """Keep fresh installs and isolated CI resolution on the same compatible versions."""
+    smoke = PROJECT_ROOT / "repo-scripts" / "migration" / "smoke-siblings.txt"
+    entries = [
+        Requirement(line)
+        for line in smoke.read_text(encoding="utf-8").splitlines()
+        if line and not line.startswith("#")
+    ]
+    project = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    runtime = {requirement.name: requirement for requirement in map(Requirement, project["dependencies"])}
+    assert {entry.name for entry in entries} == {
+        "ryan-core",
+        "ryan-hydrology",
+        "ryan-crossings",
+        "ryan-spatial",
+        "ryan-tuflow",
+    }
+    for entry in entries:
+        dependency = runtime[entry.name]
+        assert dependency.extras == {"full"}
+        assert [spec.operator for spec in dependency.specifier] == [">="]
+        assert entry.specifier == dependency.specifier

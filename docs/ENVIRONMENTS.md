@@ -9,7 +9,16 @@ with the normal Python installation does not prove that it works inside those ap
 ## Distribution migration
 
 The consumer distribution is `ryan-tools`, with maintained Python imports under `ryan_library`.
-A normal installation resolves the exact declared versions of the five specialist distributions from PyPI.
+A fresh installation selects the latest compatible specialist releases from PyPI.
+The normal PyPI and local-wheel installers explicitly upgrade all five specialists,
+Ryan Culverts and Run HY-8 in one resolution. The recovery option keeps its existing wheel-only behaviour.
+CI logs the selected wheels and checks previously reviewed hashes before validating the generated imports.
+To refresh those packages in an existing configured environment with pip, run
+
+```powershell
+python -m pip install --upgrade ryan-tools ryan-core ryan-crossings ryan-hydrology ryan-spatial ryan-tuflow ryan-culverts run-hy8
+```
+
 See the [compatibility map](../repo-scripts/migration/API.md) for modules supplied by those dependencies.
 The PyPI and local-wheel installers automatically migrate an existing `ryan_functions` installation.
 They validate the replacement first (verify the local wheel, or resolve the PyPI install with pip's `--dry-run`),
