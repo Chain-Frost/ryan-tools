@@ -9,6 +9,8 @@ import importlib.metadata
 import importlib.resources
 import importlib.util
 import os
+import re
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -22,11 +24,13 @@ import numpy as np
 import run_hy8
 from mcp.server.mcpserver.exceptions import ToolError
 from packaging.requirements import Requirement
+from ryan_hydrology.functions.hydrology.event_frequency import aep_from_one_in_x, aep_percent_to_fraction
 from smoke_test_installed_rorb import check_installed_rorb_readers, require_installed_below
 
 import ryan_library
 import vendor
 import vendor.simil as vendor_simil
+from ryan_library.cli.tuflow_runner import parse_arguments as parse_runner_arguments
 from ryan_library.functions.geometry import find_similarity_transform
 from ryan_library.functions.path_stuff import sanitize_windows_filename
 from ryan_library.mcp.installed_scripts import available_wrappers, copy_wrapper
@@ -454,6 +458,24 @@ def _check_installed_script_help() -> None:
             raise RuntimeError(msg)
 
 
+def _check_documented_workflows() -> None:
+    """Parse the packaged README preview without launching TUFLOW or executing Markdown."""
+    readme = importlib.metadata.distribution("ryan-tools").metadata["Description"]
+    preview = re.search(r"^tuflow-runner (.+)$", readme, re.MULTILINE)
+    if preview is None:
+        msg = "The wheel description is missing the TUFLOW preview example."
+        raise RuntimeError(msg)
+    tokens = shlex.split(preview[1])
+    args = parse_runner_arguments(tokens, installed=True)
+    if "--dry-run" not in tokens or not args.compact or not args.json or args.gpu != ["0", "1"]:
+        msg = "The documented TUFLOW preview must remain a compact, two-GPU JSON dry run."
+        raise RuntimeError(msg)
+    percent = aep_from_one_in_x(100)
+    if percent != 1.0 or aep_percent_to_fraction(percent) != 0.01:
+        msg = "The installed Ryan Hydrology conversion disagrees with the 1% AEP example."
+        raise RuntimeError(msg)
+
+
 def _check_sibling_wheels(expected_root: Path) -> None:
     """Reject missing sibling distributions, wrong versions or accidental global imports."""
     requirements = [Requirement(raw) for raw in importlib.metadata.requires("ryan-tools") or []]
@@ -502,6 +524,7 @@ def main(argv: list[str] | None = None) -> int:
             require_installed_below(module_file, expected_root, package)
 
         _check_sibling_wheels(expected_root)
+        _check_documented_workflows()
         _check_installed_import_isolation(expected_root)
         check_installed_rorb_readers(expected_root)
 
