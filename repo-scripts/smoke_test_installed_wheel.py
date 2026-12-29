@@ -21,6 +21,7 @@ import culvert_solver
 import numpy as np
 import run_hy8
 from mcp.server.mcpserver.exceptions import ToolError
+from packaging.requirements import Requirement
 from smoke_test_installed_rorb import check_installed_rorb_readers, require_installed_below
 
 import ryan_library
@@ -455,13 +456,20 @@ def _check_installed_script_help() -> None:
 
 def _check_sibling_wheels(expected_root: Path) -> None:
     """Reject missing sibling distributions, wrong versions or accidental global imports."""
-    requirements = importlib.metadata.requires("ryan-tools") or []
+    requirements = [Requirement(raw) for raw in importlib.metadata.requires("ryan-tools") or []]
     for sibling in ("core", "crossings", "hydrology", "spatial", "tuflow"):
         name = f"ryan-{sibling}"
         distribution = importlib.metadata.distribution(name)
         marker = Path(str(distribution.locate_file(f"ryan_{sibling}/py.typed")))
         require_installed_below(str(marker), expected_root, name)
-        if not marker.is_file() or f"{name}[full]=={distribution.version}" not in requirements:
+        matches = [req for req in requirements if req.name == name and req.marker is None]
+        if (
+            not marker.is_file()
+            or len(matches) != 1
+            or matches[0].extras != {"full"}
+            or matches[0].url is not None
+            or distribution.version not in matches[0].specifier
+        ):
             msg = f"Missing typing marker or unmatched sibling release for {name} {distribution.version}"
             raise RuntimeError(msg)
 

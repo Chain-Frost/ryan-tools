@@ -1,4 +1,5 @@
 # Shared by normal package CI and PyPI publication's installed-wheel smoke test.
+packaging
 pandas
 pint>=0.25.2
 loguru
