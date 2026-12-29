@@ -507,12 +507,6 @@ ignore = [
 "tests/processors/tuflow/module11_logging_harness.py" = [
     "ARG001", # level is retained for parity between the serial and threaded harness entry points
 ]
-"tests/processors/tuflow/other_processors/test_po_processor_coverage.py" = [
-    "ARG002", # patched CSV reader remains injected while the tests replace the downstream parser directly
-]
-"tests/processors/tuflow/test_base_processor.py" = [
-    "ARG002", # autouse parser patches retain fixture setup even where a branch exits before parser assertions
-]
 "tests/processors/tuflow/test_robustness.py" = [
     "BLE001", # robustness sweep records every unexpected processor exception as data instead of aborting early
 ]

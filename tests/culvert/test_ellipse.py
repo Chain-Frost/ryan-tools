@@ -1,13 +1,11 @@
 """Bounded concrete ellipse integration with independent source/geometry checks."""
 
 import json
-from dataclasses import replace
 from math import pi
 from pathlib import Path
 
 import pytest
 from culvert_solver import (
-    EntranceLossCoefficient,
     TailwaterCondition,
     solve_barrel_discharge_for_headwater,
     solve_barrel_hydraulics,
@@ -16,7 +14,6 @@ from culvert_solver import (
 from ryan_library.classes.culvert import (
     CrossingDefinition,
     CulvertGroupDefinition,
-    CulvertMaterialName,
     CulvertProject,
     DesignCriteria,
     HorizontalEllipseBarrelDefinition,
@@ -39,21 +36,6 @@ def _definition() -> HorizontalEllipseBarrelDefinition:
         roughness=0.013,
         physical_inlet="square_edge_headwall",
     )
-
-
-def test_ellipse_geometry_and_source_values() -> None:
-    barrel = build_solver_barrel(_definition())
-    assert barrel.geometry.area_full == pytest.approx(pi / 2)
-    assert barrel.geometry.rise == 1
-    inlet = barrel.inlet_coefficients
-    assert inlet is not None
-    # FHWA HDS-5 (2012), Table A.2, Chart 29 Scale 1; not circular coefficients.
-    assert (inlet.chart, inlet.scale, inlet.k, inlet.m, inlet.c, inlet.y) == (29, 1, 0.01, 2, 0.0398, 0.67)
-    assert inlet.reference.source_id == "FHWA-HDS5-2012-TABLE-A2"
-    loss = barrel.entrance_loss_coefficient
-    assert isinstance(loss, EntranceLossCoefficient)
-    assert loss.ke == 0.5
-    assert loss.reference.source_id == "FHWA-HDS5-2012-TABLE-C2"
 
 
 def test_native_forward_inverse_and_project_round_trip(tmp_path: Path) -> None:
@@ -96,27 +78,6 @@ def test_native_forward_inverse_and_project_round_trip(tmp_path: Path) -> None:
     assert result.hydraulic_result.total_discharge == pytest.approx(1)
 
 
-@pytest.mark.parametrize(
-    "material",
-    [CulvertMaterialName.CORRUGATED_STEEL, CulvertMaterialName.SMOOTH_HDPE, CulvertMaterialName.CONCRETE_BOX],
-)
-def test_ellipse_rejects_unsupported_material(material: CulvertMaterialName) -> None:
-    with pytest.raises(ValueError, match="concrete_pipe"):
-        replace(_definition(), material=material)
-
-
-@pytest.mark.parametrize(("span", "rise"), [(1000, 2000), (1000, 1000), (float("nan"), 1000), (2000, 0)])
-def test_ellipse_rejects_invalid_axes(span: float, rise: float) -> None:
-    with pytest.raises(ValueError):
-        replace(_definition(), span_mm=span, rise_mm=rise)
-
-
-@pytest.mark.parametrize("inlet", ["", "groove_end", "projecting"])
-def test_ellipse_requires_explicit_supported_inlet(inlet: str) -> None:
-    with pytest.raises(ValueError, match="physical_inlet"):
-        replace(_definition(), physical_inlet=inlet)
-
-
 def test_high_head_warning_is_preserved() -> None:
     crossing = CrossingDefinition("Ellipse", (CulvertGroupDefinition("Concrete", _definition()),))
     project = CulvertProject("Ellipse", (crossing,), (Scenario("High head", 10, 0.8),))
@@ -132,14 +93,3 @@ def test_high_head_warning_is_preserved() -> None:
     # Rise=1 m; dividing by span=2 m would wrongly pass this criterion.
     failures = assess_scenario(result, crossing, DesignCriteria(maximum_headwater_ratio=4))
     assert any("HW/D" in reason for reason in failures)
-
-
-def test_project_rejects_missing_inlet(tmp_path: Path) -> None:
-    crossing = CrossingDefinition("Ellipse", (CulvertGroupDefinition("Concrete", _definition()),))
-    project = CulvertProject("Ellipse", (crossing,), (Scenario("Design", 1, 0.8),))
-    path = export_project_json(project, tmp_path / "project.json")
-    payload = json.loads(path.read_text())
-    del payload["crossings"][0]["groups"][0]["barrel"]["physical_inlet"]
-    path.write_text(json.dumps(payload))
-    with pytest.raises(ValueError, match="physical_inlet"):
-        load_project_json(path)

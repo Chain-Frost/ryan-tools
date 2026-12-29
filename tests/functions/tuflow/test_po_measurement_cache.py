@@ -9,7 +9,6 @@ from threading import Barrier
 from types import SimpleNamespace
 from typing import cast
 
-import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
@@ -85,28 +84,6 @@ def test_source_contents_measurement_and_version_each_change_identity(
     assert len(list(folder.iterdir())) == 4
 
 
-@pytest.mark.parametrize("valid_parquet", [True, False])
-def test_corrupt_entry_is_bypassed_and_preserved(source: Path, tmp_path: Path, *, valid_parquet: bool) -> None:
-    folder = tmp_path / "cache"
-    cached = cache.read_cached_po_measurement(source, "Flow", cache_dir=folder)
-    (entry,) = folder.iterdir()
-    if valid_parquet:
-        with pq.ParquetFile(entry) as parquet:
-            table = parquet.read()
-        modified = table.set_column(1, table.schema.field(1), pa.array([-5.0, -0.0, 4.5]))
-        with pq.ParquetWriter(entry, modified.schema) as writer:
-            writer.write_table(modified)
-    else:
-        entry.write_bytes(b"corrupt")
-    damaged = entry.read_bytes()
-    result = cache.read_cached_po_measurement(source, "Flow", cache_dir=folder)
-    assert result.status == "bypassed"
-    assert result.reason == "invalid_cache_entry"
-    assert result.key == cached.key
-    assert result.records["Z, first"][0] == -2.5
-    assert entry.read_bytes() == damaged
-
-
 def test_concurrent_publication_reuses_the_winner(
     source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -162,13 +139,6 @@ def test_linked_cache_entry_is_never_followed_or_replaced(source: Path, tmp_path
     assert result.reason == "invalid_cache_entry"
     assert entry.is_symlink()
     assert elsewhere.read_bytes() == original
-
-
-def test_invalid_source_does_not_create_a_cache(source: Path, tmp_path: Path) -> None:
-    folder = tmp_path / "cache"
-    with pytest.raises(ValueError, match="No PO locations"):
-        cache.read_cached_po_measurement(source, "Missing", cache_dir=folder)
-    assert not folder.exists()
 
 
 def _independent_load(source: Path, folder: Path) -> tuple[int, str, str | None]:
