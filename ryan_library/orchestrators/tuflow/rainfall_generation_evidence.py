@@ -47,6 +47,7 @@ class RainfallGeneration:
     links: tuple[GenerationLink, ...]
     manifest_diagnostics: tuple[str, ...]
     region_reviews: tuple[RegionReview, ...] = ()
+    catchment_inventory: str | None = None
 
     def to_dict(self) -> JsonObject:
         """Return JSON-ready evidence with one copy of each file, event and curve."""
@@ -79,6 +80,7 @@ class RainfallGeneration:
             "curves": curves,
             "links": [asdict(link) for link in self.links],
             "manifest_diagnostics": list(self.manifest_diagnostics),
+            "catchment_inventory": self.catchment_inventory,
             "region_reviews": [
                 {**asdict(item), "source": {**asdict(item.source), "path": str(item.source.path)}}
                 for item in self.region_reviews
@@ -253,6 +255,25 @@ def _validate_adjustments(event: JsonObject, curve: JsonObject, duration: int) -
         raise ValueError(msg)
 
 
+def _validate_region_labels(curve: JsonObject) -> None:
+    raw = curve.get("region_labels", [])
+    if not isinstance(raw, list):
+        msg = "Expected a list of provider region labels"
+        raise ValueError(msg)
+    seen: set[str] = set()
+    for pair in cast("list[object]", raw):
+        if not isinstance(pair, list) or len(cast("list[object]", pair)) != 2:
+            msg = "Invalid provider region entry"
+            raise ValueError(msg)
+        key, value = cast("list[object]", pair)
+        purpose = _string(key, "region purpose")
+        _string(value, "provider region")
+        if purpose in seen:
+            msg = f"Duplicate provider region purpose {purpose}"
+            raise ValueError(msg)
+        seen.add(purpose)
+
+
 def _validate_location(curve: JsonObject) -> None:
     if (raw := curve.get("location")) is None:
         return
@@ -308,6 +329,7 @@ def _event_and_curve(record: _ManifestFile, column: str) -> tuple[str, str, Json
         msg = "Invalid nested temporal pattern"
         raise ValueError(msg)
     _validate_adjustments(event, curve, duration)
+    _validate_region_labels(curve)
     _validate_location(curve)
     return token, key, event, curve_key, curve
 
@@ -398,7 +420,10 @@ class _GenerationIndex:
 
 
 def associate_generation(
-    runs: Sequence[RunAudit], manifests: Sequence[Path], region_layers: Sequence[RegionLayer] = ()
+    runs: Sequence[RunAudit],
+    manifests: Sequence[Path],
+    region_layers: Sequence[RegionLayer] = (),
+    catchment_inventory: Path | None = None,
 ) -> RainfallGeneration:
     """Verify explicitly supplied receipts without changing any model inputs or series."""
     index = _GenerationIndex(manifests)
@@ -409,5 +434,6 @@ def associate_generation(
         index.curves,
         links,
         tuple(index.diagnostics),
-        review_regions(index.curves, region_layers) if index.curves else (),
+        review_regions(index.curves, region_layers, catchment_inventory) if index.curves else (),
+        str(catchment_inventory) if catchment_inventory is not None else None,
     )

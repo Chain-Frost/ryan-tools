@@ -32,6 +32,7 @@ from ryan_library.functions.hydrology.nested_storm_tuflow import column_bundle_f
 from ryan_library.functions.hydrology.nested_storms import EventLosses, generate_storm
 from ryan_library.functions.hydrology.rainfall_loss_screening import LossSpec
 from ryan_library.orchestrators.hydrology.nested_storm_batch import BatchConfig, prepare_batch, run_batch
+from ryan_library.orchestrators.tuflow.rainfall_regions import RegionLayer, review_regions
 
 FIXTURES = Path(__file__).parent / "fixtures" / "arr_cached"
 WRAPPER = Path(__file__).parents[3] / "ryan-scripts/hydrology-python/generate_nested_storms.py"
@@ -263,6 +264,7 @@ def test_batch_offline_replay_equivalence_and_no_clobber(tmp_path: Path, monkeyp
             "role": "centroid",
             "geometry_sha256": hashlib.sha256(site.geometry.wkb).hexdigest(),
         }
+        _review_exported_inventory(tmp_path, config.output, curve)
     with pytest.raises(FileExistsError):
         prepare_batch(replay)
     receipt = next(config.cache.glob("*.json"))
@@ -638,3 +640,30 @@ def test_cache_cannot_enter_output_through_parent_segments(tmp_path: Path) -> No
     with pytest.raises(ValueError, match="persistent cache"):
         prepare_batch(replace(config, cache=tmp_path / "other" / ".." / "output" / "cache"))
     assert not config.output.exists()
+
+
+def _review_exported_inventory(root: Path, output: Path, curve: dict[str, Any]) -> None:
+    location = curve["location"]
+    x, y = location["longitude"], location["latitude"]
+    layer = RegionLayer("ARFParams.Zone", root / "bands.gpkg", "bands", "zone")
+    with fiona.open(
+        layer.path,
+        "w",
+        driver="GPKG",
+        layer=layer.layer,
+        crs=location["crs"],
+        schema={"geometry": "Polygon", "properties": {"zone": "str"}},
+    ) as stream:
+        for zone, west, east in (("West", x - 1, x), ("East", x, x + 1)):
+            stream.write({"properties": {"zone": zone}, "geometry": mapping(box(west, y - 1, east, y + 1))})
+    inventory = output / "catchment_inventory.gpkg"
+    changed: dict[str, object] = {**curve, "location": {**location, "geometry_sha256": "0" * 64}}
+    result, stale = review_regions({"real": curve, "changed": changed}, [layer], inventory)
+    assert result.footprint is not None, result.footprint_diagnostic
+    assert result.footprint.name == "A"
+    assert result.footprint.status == "crossing"
+    assert len(result.footprint.shares) == 2
+    assert sum(part.percent for part in result.footprint.shares) == pytest.approx(100, abs=0.01)
+    assert stale.footprint is None
+    assert "SHA-256" in str(stale.footprint_diagnostic)
+    assert stale.regions == result.regions

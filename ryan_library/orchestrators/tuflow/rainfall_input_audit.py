@@ -760,6 +760,7 @@ def audit_command_plan(
     model_factory: Callable[[Path], Any] | None = None,
     rainfall_manifests: Sequence[Path] = (),
     region_layers: Sequence[RegionLayer] = (),
+    catchment_inventory: Path | None = None,
 ) -> RainfallAudit:
     """Inspect selected model inputs for each inert planned run, without launching TUFLOW.
 
@@ -767,6 +768,12 @@ def audit_command_plan(
     Failures are retained per run rather than presenting partial evidence as PASS.
     Explicit local rainfall manifests add generation evidence to resolved rainfall only.
     """
+    if catchment_inventory is not None and not region_layers:
+        msg = "Catchment review requires at least one region layer"
+        raise ValueError(msg)
+    if region_layers and not rainfall_manifests:
+        msg = "Region review requires an explicit rainfall manifest"
+        raise ValueError(msg)
     if model_factory is None:
         from pytuflow import TCF
 
@@ -812,7 +819,11 @@ def audit_command_plan(
                 working_directory=str(run.working_directory),
             )
         )
-    generation = associate_generation(audited, rainfall_manifests, region_layers) if rainfall_manifests else None
+    generation = (
+        associate_generation(audited, rainfall_manifests, region_layers, catchment_inventory)
+        if rainfall_manifests
+        else None
+    )
     return RainfallAudit(tuple(audited), generation)
 
 

@@ -228,3 +228,18 @@ check never selects a different pattern or changes a model input.
 In the JSON audit, follow a link's event ID to its curve and the curve's
 `dataset` ID to shared source, location and region fields in `datasets`.
 Each curve ID refers to the complete producer record before this split.
+
+### Review an entire catchment
+
+Add `--catchment-inventory path/to/catchment_inventory.gpkg` to the region
+command above. The batch exporter saves this file at the output root.
+The audit matches the dissolved footprint by its WKB SHA-256 and CRS.
+A changed geometry, missing fingerprint or ambiguous match leaves the
+whole-catchment result unavailable. The point review remains independent.
+
+For each layer, compare the centroid result with the catchment area in
+each named region (km² and percentage of the whole footprint). A boundary
+touch alone contributes no area. Check uncovered and overlapping percentages
+before interpreting the shares. Overlap can cause their sum to exceed 100%.
+These are mapped areas, independent of any adopted ARF area override.
+The audit does not area-weight rainfall factors or change the selected region.

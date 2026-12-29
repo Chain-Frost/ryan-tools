@@ -36,6 +36,7 @@ import argparse
 import json
 import os
 from dataclasses import asdict
+from typing import cast
 
 from rich.console import Console
 from rich.table import Table
@@ -60,6 +61,9 @@ def _arguments() -> argparse.Namespace:
     p.add_argument("--syntax", choices=("auto", "batch", "commands"))
     p.add_argument("--json-report", type=Path, help="Create new, never-overwritten full audit JSON.")
     p.add_argument("--no-json-report", action="store_true", help="Disable the editable JSON_REPORT.")
+    p.add_argument(
+        "--catchment-inventory", type=Path, help="Compare catchment_inventory.gpkg footprints with each --region-layer."
+    )
     p.add_argument(
         "--region-layer",
         action="append",
@@ -136,8 +140,8 @@ def _print_generation(c: Console, report: RainfallAudit) -> None:
     for diagnostic in generation.manifest_diagnostics:
         c.print(f"  Rainfall generation manifest rejected: {diagnostic}", markup=False)
     for curve in generation.curves.values():
-        if curve.get("region_labels"):
-            c.print(f"  {curve['source']} | provider regions: {curve['region_labels']}", markup=False)
+        for purpose, label in cast("list[tuple[str,str]]", curve.get("region_labels", [])):
+            c.print(f"  {curve['source']} | {purpose}: {label}", markup=False)
     for review in generation.region_reviews:
         curve = generation.curves[review.curve_id]
         c.print(
@@ -196,7 +200,13 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
         if layers and not manifests:
             message = "Supply --rainfall-manifest with --region-layer"
             raise ValueError(message)
-        report = audit_command_plan(plan, rainfall_manifests=[base / path for path in manifests], region_layers=layers)
+        inventory = base / options.catchment_inventory if options.catchment_inventory is not None else None
+        report = audit_command_plan(
+            plan,
+            rainfall_manifests=[base / path for path in manifests],
+            region_layers=layers,
+            catchment_inventory=inventory,
+        )
         _print_report(report)
         grd_source = options.grd_check if options.grd_check is not None else GRD_CHECK_GIS
         grd_layer = options.grd_check_layer if options.grd_check_layer is not None else GRD_CHECK_LAYER

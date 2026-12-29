@@ -11,6 +11,8 @@ from typing import Any, cast
 
 from ryan_core.functions.file_verification import sha256_file
 
+from .rainfall_footprints import FootprintReview, measure_footprint, read_footprints, segment_step, transform_geometry
+
 
 @dataclass(frozen=True, slots=True)
 class RegionLayer:
@@ -39,6 +41,8 @@ class RegionReview:
     source: RegionLayer
     sha256: str | None
     provider_region: str | None = None
+    footprint: FootprintReview | None = None
+    footprint_diagnostic: str | None = None
 
 
 def _read(layer: RegionLayer) -> tuple[str, dict[str, Any]]:
@@ -73,7 +77,6 @@ def _read(layer: RegionLayer) -> tuple[str, dict[str, Any]]:
 
 def _measure(location: dict[str, Any], crs: str, polygons: dict[str, Any]) -> tuple[str, tuple[RegionDistance, ...]]:
     from pyproj import CRS, Transformer
-    from shapely import transform
     from shapely.geometry import Point
 
     lon, lat = location["longitude"], location["latitude"]
@@ -88,18 +91,17 @@ def _measure(location: dict[str, Any], crs: str, polygons: dict[str, Any]) -> tu
     local = CRS.from_proj4(f"+proj=aeqd +lat_0={phi} +lon_0={lng} +datum=WGS84 +units=m")
     project = Transformer.from_crs(source, local, always_xy=True, allow_ballpark=False)
     # Densify before projection so sparse polygon chords do not shortcut long borders.
-    step = 0.01 if source.is_geographic else 1000 / source.axis_info[0].unit_conversion_factor
+    step = segment_step(source)
     origin = Point(*project.transform(x, y, errcheck=True))
-
-    def transform_xy(coords: Any) -> Any:
-        result = coords.copy()
-        result[:, 0], result[:, 1] = project.transform(coords[:, 0], coords[:, 1], errcheck=True)
-        return result
 
     rows: list[RegionDistance] = []
     for name, polygon in polygons.items():
         edge = polygon.boundary
-        km = 0.0 if edge.intersects(point) else transform(edge.segmentize(step), transform_xy).distance(origin) / 1000
+        km = (
+            0.0
+            if edge.intersects(point)
+            else transform_geometry(edge.segmentize(step), project).distance(origin) / 1000
+        )
         if not isfinite(km):
             msg = f"Cannot measure distance to {name}"
             raise ValueError(msg)
@@ -128,9 +130,40 @@ def _summary(status: str, rows: tuple[RegionDistance, ...], provider: str | None
     return " | ".join(details)
 
 
-def review_regions(curves: dict[str, dict[str, object]], layers: Sequence[RegionLayer]) -> tuple[RegionReview, ...]:
+class _CatchmentIndex:
+    """Resolve only the recorded footprint in the original sampling datum."""
+
+    def __init__(self, path: Path | None) -> None:
+        self.path = path
+        self.error: str | None = None
+        self.entries: dict[tuple[str, str], tuple[str, Any]] = {}
+        if path is not None:
+            try:
+                self.entries = read_footprints(path)
+            except Exception as exc:  # noqa: BLE001 - retain the independent point review.
+                self.error = str(exc)
+
+    def overlay(
+        self, location: dict[str, Any], crs: str, polygons: dict[str, Any]
+    ) -> tuple[FootprintReview | None, str | None]:
+        if self.path is None or self.error is not None:
+            return None, self.error
+        identity = str(location["crs"]), str(location.get("geometry_sha256"))
+        if identity not in self.entries:
+            return None, "No matching catchment geometry SHA-256 and CRS in the supplied inventory"
+        name, geometry = self.entries[identity]
+        try:
+            return measure_footprint(name, geometry, identity[0], crs, polygons), None
+        except Exception as exc:  # noqa: BLE001 - retain the independent point review.
+            return None, str(exc)
+
+
+def review_regions(
+    curves: dict[str, dict[str, object]], layers: Sequence[RegionLayer], catchment_inventory: Path | None = None
+) -> tuple[RegionReview, ...]:
     """Report geographical context separately from provider choices and generated factors."""
     results: list[RegionReview] = []
+    inventory = _CatchmentIndex(catchment_inventory)
     for layer in layers:
         digest = None
         try:
@@ -140,6 +173,7 @@ def review_regions(curves: dict[str, dict[str, object]], layers: Sequence[Region
             results.extend(RegionReview(key, layer.purpose, "unavailable", (), str(exc), layer, None) for key in curves)
             continue
         cache: dict[tuple[object, ...], tuple[str, tuple[RegionDistance, ...]]] = {}
+        overlays: dict[tuple[object, ...], tuple[FootprintReview | None, str | None]] = {}
         for key, curve in curves.items():
             try:
                 location = cast("dict[str, Any] | None", curve.get("location"))
@@ -153,7 +187,17 @@ def review_regions(curves: dict[str, dict[str, object]], layers: Sequence[Region
                 labels = dict(cast("list[tuple[str, str]]", curve.get("region_labels", [])))
                 provider = labels.get(layer.purpose)
                 detail = _summary(status, rows, provider)
-                results.append(RegionReview(key, layer.purpose, status, rows, detail, layer, digest, provider))
+                footprint_id = location["crs"], str(location.get("geometry_sha256"))
+                if footprint_id not in overlays:
+                    overlays[footprint_id] = inventory.overlay(location, crs, polygons)
+                footprint, reason = overlays[footprint_id]
+                if footprint is not None:
+                    detail += f" | {footprint.detail}"
+                elif reason:
+                    detail += f" | Catchment review unavailable: {reason}"
+                results.append(
+                    RegionReview(key, layer.purpose, status, rows, detail, layer, digest, provider, footprint, reason)
+                )
             except Exception as exc:  # noqa: BLE001 - isolate projection and input failures by site.
                 results.append(RegionReview(key, layer.purpose, "unavailable", (), str(exc), layer, digest))
     return tuple(results)
