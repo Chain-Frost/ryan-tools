@@ -9,6 +9,7 @@ from ryan_library.functions import ensemble_settings as params
 from ryan_library.functions.pandas.median_calc import summarise_closure_group
 from ryan_library.functions.tuflow import pomm_utils
 from ryan_library.orchestrators.tuflow import tuflow_culverts_mean as culverts
+from tests.support.workbooks import read_sheet
 
 PEAKS = [0, 1, 2, 3, 4, 8, 9, 10, 11, 32]
 # Calculated value, followed by nearest lower/upper, at or below/above and both middle ranks.
@@ -90,10 +91,10 @@ def test_both_pomm_exporters_use_requested_measure(tmp_path: Path, preset: str) 
     export(_inputs(), tmp_path, "test", selection=policy)
     path = tmp_path / "test_selection_peaks.xlsx"
     with pd.ExcelFile(path) as book:
-        row = pd.read_excel(book, sheet_name="aep-selection-max").iloc[0]
+        row = read_sheet(book, "aep-selection-max").iloc[0]
         assert row["duration_text"] == "0120m"
         assert row["statistic_value"] == row["representative_value"] == 5
-        assert policy.describe() in pd.read_excel(book, sheet_name="data-dictionary").to_numpy()
+        assert policy.describe() in read_sheet(book, "data-dictionary").to_numpy()
 
 
 @pytest.mark.parametrize("product", ["pomm", "culvert"])
@@ -142,15 +143,15 @@ def test_comparison_uses_one_load_and_matches_single_policies(tmp_path: Path, pr
     assert list(comparison) == list(selections)
     (workbook,) = tmp_path.glob(f"*_{product}_comparison_peaks.xlsx")
     with pd.ExcelFile(workbook) as book:
-        keys = pd.read_excel(book, sheet_name="selections")
+        keys = read_sheet(book, "selections")
         assert keys["selection_name"].tolist() == ["midpoint", "lower-event"]
         assert keys["critical_ranking"].tolist() == ["statistic", "representative"]
-        durations_sheet = pd.read_excel(book, sheet_name="aep-duration")
-        critical_sheet = pd.read_excel(book, sheet_name="critical-duration")
+        durations_sheet = read_sheet(book, "aep-duration")
+        critical_sheet = read_sheet(book, "critical-duration")
         assert len(durations_sheet) == 4
         assert critical_sheet["selection_name"].tolist() == list(selections)
         assert critical_sheet["duration_text"].tolist() == ["0060m", "0120m"]
-        assert len(pd.read_excel(book, sheet_name="raw-peaks")) == len(frame)
+        assert len(read_sheet(book, "raw-peaks")) == len(frame)
 
 
 def test_comparison_settings_validate_and_respect_cli_precedence() -> None:
