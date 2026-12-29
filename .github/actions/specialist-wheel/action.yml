@@ -1,0 +1,27 @@
+name: Build the specialist wheel
+description: Preserve the main version stamp, owner policy and run-specific artifact identity.
+runs:
+  using: composite
+  steps:
+    - name: Stamp the main CI wheel version
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      shell: bash
+      run: python -I ci/auto_release.py "$GITHUB_RUN_NUMBER" --ci
+    - name: Build and check the owner wheel
+      shell: bash
+      run: |
+        set -euo pipefail
+        owner="${GITHUB_REPOSITORY##*/}"
+        python -m pip install build twine
+        python -m build --wheel
+        python -m twine check --strict dist/*
+        python ci/policy.py "$owner" --wheel
+        if [[ "$owner" == ryan-core ]]; then
+          python -I -S ci/stdlib_smoke.py
+        fi
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ${{ github.event.repository.name }}-${{ github.sha }}-${{ github.run_id }}
+        path: ./dist/*.whl
+        if-no-files-found: error
+        overwrite: true
