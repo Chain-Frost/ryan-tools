@@ -1,5 +1,5 @@
-# ryan-scripts\misc-python\dtm_str_converter_to_gpkg.py
-# Updated 2026-05-25
+# ryan-scripts\cad-python\dtm_str_converter_to_gpkg.py
+# Updated 2026-12-30
 """Convert supported Surpac STR and DTM files to GIS-friendly outputs.
 
 What this script does:
@@ -16,11 +16,11 @@ Default behavior:
 - DTM conversion is automatic when a same-basename DTM exists next to the STR.
 
 Common command-line examples:
-    python dtm_str_converter_v3.py --str "path/to/file.str"
-    python dtm_str_converter_v3.py --str "path/to/file.str" --excel
-    python dtm_str_converter_v3.py --str "path/to/file.str" --dtm "path/to/file.dtm"
-    python dtm_str_converter_v3.py --str "path/to/file.str" --no-dtm
-    python dtm_str_converter_v3.py --str "path/to/file.str" --output-dir "path/to/outputs"
+    python dtm_str_converter_to_gpkg.py --str "path/to/file.str"
+    python dtm_str_converter_to_gpkg.py --str "path/to/file.str" --excel
+    python dtm_str_converter_to_gpkg.py --str "path/to/file.str" --dtm "path/to/file.dtm"
+    python dtm_str_converter_to_gpkg.py --str "path/to/file.str" --no-dtm
+    python dtm_str_converter_to_gpkg.py --str "path/to/file.str" --output-dir "path/to/outputs"
 
 For frequent local use, edit the DEFAULT_* constants below. Command-line
 arguments override those defaults.
@@ -539,13 +539,22 @@ def read_dtm_file(dtm_file_path: Path) -> pd.DataFrame:
     return dataframe
 
 
+def _str_points_frame(rows: list[list[Any]]) -> pd.DataFrame:
+    """Pad missing descriptions in the parsed STR rows before constructing the frame."""
+    columns = ["point_number", "group", "string", "y", "x", "z"]
+    width = max(map(len, rows))
+    columns.extend(f"d{i}" for i in range(1, width - len(columns) + 1))
+    for row in rows:
+        row.extend([None] * (width - len(row)))
+    return pd.DataFrame(rows, columns=columns)
+
+
 def read_ascii_str_data(raw_data: bytes, str_file_path: Path) -> pd.DataFrame:
     """Parse an ASCII Surpac STR payload using the established row semantics."""
     data: list[list[Any]] = []
     data_line_numbers: list[int] = []
     current_group: int = 0
     point_counter: int = -1
-    max_description_columns: int = 0
 
     lines: list[str] = decode_ascii_lines(raw_data, str_file_path, "STR")
     if len(lines) < 2:
@@ -565,17 +574,12 @@ def read_ascii_str_data(raw_data: bytes, str_file_path: Path) -> pd.DataFrame:
 
         data.append([point_counter, current_group, *parts])
         data_line_numbers.append(line_number)
-        max_description_columns = max(max_description_columns, len(parts) - 4)
 
     if not data:
         msg = f"No valid point rows found in STR file: {str_file_path}"
         raise ConverterParseError(msg)
 
-    column_names: list[str] = ["point_number", "group", "string", "y", "x", "z"] + [
-        f"d{i}" for i in range(1, max_description_columns + 1)
-    ]
-
-    df_str: pd.DataFrame = pd.DataFrame(data, columns=column_names)
+    df_str: pd.DataFrame = _str_points_frame(data)
     df_str[["string", "x", "y", "z"]] = df_str[["string", "x", "y", "z"]].apply(
         pd.to_numeric,
         errors="coerce",
@@ -682,7 +686,6 @@ def binary_str_records_to_dataframe(
     data: list[list[Any]] = []
     second_header_parts: list[str] = [part.strip() for part in headers[1].strip().split(",")]
     current_group: int = 1 if not second_header_parts or second_header_parts[0] == "0" else 0
-    max_description_columns: int = 0
 
     # ASCII header record 2 consumes point number zero before the first point.
     for point_number, record in enumerate(records, start=1):
@@ -702,16 +705,12 @@ def binary_str_records_to_dataframe(
                 *descriptions,
             ]
         )
-        max_description_columns = max(max_description_columns, len(descriptions))
 
     if not data:
         msg = f"No valid point rows found in STR file: {str_file_path}"
         raise ConverterParseError(msg)
 
-    column_names: list[str] = ["point_number", "group", "string", "y", "x", "z"] + [
-        f"d{i}" for i in range(1, max_description_columns + 1)
-    ]
-    return pd.DataFrame(data, columns=column_names)
+    return _str_points_frame(data)
 
 
 def read_str_file_with_format(str_file_path: Path) -> tuple[pd.DataFrame, str]:

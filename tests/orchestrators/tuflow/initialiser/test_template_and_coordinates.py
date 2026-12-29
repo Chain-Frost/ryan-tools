@@ -4,9 +4,9 @@ import re
 from pathlib import Path
 
 import pytest
-from rasterio.transform import from_origin
 
 from ryan_library.functions.geometry.raster_coordinates import pixel_centre
+from tests.support.rasters import north_up
 
 _TEMPLATE_ROOT = Path(__file__).resolve().parents[4] / "ryan_library" / "resources" / "tuflow_templates"
 
@@ -42,7 +42,7 @@ def test_standard_template_has_active_boundary_read() -> None:
 
 
 def test_pixel_centre_matches_map_coordinates_on_rectangular_grid() -> None:
-    transform = from_origin(100, 200, 2, 3)
+    transform = north_up(100, 200, 2, 3)
     assert pixel_centre(transform, 0, 0) == pytest.approx((101, 198.5))
     assert pixel_centre(transform, 3, 7) == pytest.approx((115, 189.5))
 

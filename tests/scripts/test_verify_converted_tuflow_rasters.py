@@ -18,7 +18,7 @@ from typing import Literal
 import numpy as np
 import pytest
 import rasterio
-from rasterio.transform import from_origin
+from affine import Affine
 
 SCRIPT = (
     Path(__file__).resolve().parents[2]
@@ -57,7 +57,7 @@ def make_pair(
     tif = directory / "Depth.tif"
     array = np.array([[1, 2], [3, nodata]], dtype="float32") if source_values is None else source_values
     arr_tif = array if tif_values is None else tif_values
-    transform = from_origin(100, 200, 5, 5)
+    transform = Affine(5, 0, 100, 0, -5, 200)
     with rasterio.open(
         src,
         "w",
@@ -79,7 +79,7 @@ def make_pair(
         height=2,
         count=1,
         dtype="float32",
-        transform=from_origin(100 + offset, 200, 5, 5),
+        transform=Affine(5, 0, 100 + offset, 0, -5, 200),
         crs=crs,
         nodata=nodata if tif_nodata is None else tif_nodata,
     ) as dst:
@@ -411,7 +411,7 @@ def test_missing_tif_crs_blocks_deletion_when_source_declares_crs(tool: ModuleTy
         height=2,
         count=1,
         dtype="float32",
-        transform=from_origin(100, 200, 5, 5),
+        transform=Affine(5, 0, 100, 0, -5, 200),
         nodata=-9999,
     ) as destination:
         destination.write(np.array([[1, 2], [3, -9999]], dtype="float32"), 1)
@@ -524,7 +524,7 @@ def test_grid_origin_and_cell_size_are_critical(
 ) -> None:
     src, tif = make_pair(tmp_path, suffix=suffix)
     with rasterio.open(tif, "r+") as dataset:
-        dataset.transform = from_origin(origin_easting, 200, cell_width, 5)
+        dataset.transform = Affine(cell_width, 0, origin_easting, 0, -5, 200)
     os.utime(tif, ns=(2_000_000_000, 2_000_000_000))
 
     result = tool.inspect_source(src, tmp_path, tmp_path)
@@ -618,7 +618,7 @@ def test_convert_missing_then_delete_verified_source(
         assert not hdr.exists()
     assert prj.exists() == initial_prj_exists
     with rasterio.open(tif) as output:
-        assert output.transform == from_origin(100, 200, 5, 5)
+        assert output.transform == Affine(5, 0, 100, 0, -5, 200)
         assert output.crs is not None
         assert output.read(1)[0, 0] == 1
     assert report_rows(tmp_path / "tuflow_raster_conversion_errors.csv") == []

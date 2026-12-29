@@ -15,13 +15,13 @@ import numpy as np
 import pytest
 import rasterio
 from matplotlib.figure import Figure
-from rasterio.transform import from_origin
 from shapely.geometry import LineString
 
 mpl.use("Agg")
 
 from ryan_library.orchestrators.tuflow import water_level_profiles as profiles
 from ryan_library.orchestrators.tuflow.water_level_profiles import WaterLevelProfileConfig
+from tests.support.rasters import north_up
 
 
 def _profile_case(
@@ -50,7 +50,7 @@ def _profile_case(
             count=1,
             dtype="float64",
             crs="EPSG:28351",
-            transform=from_origin(0.0, 4.0, 1.0, 1.0),
+            transform=north_up(0.0, 4.0, 1.0, 1.0),
             nodata=-999.0,
         ) as output:
             output.write(np.full((4, 4), value, dtype=np.float64), 1)

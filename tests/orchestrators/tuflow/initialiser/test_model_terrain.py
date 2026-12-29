@@ -11,14 +11,14 @@ import pytest
 import rasterio
 from numpy.typing import NDArray
 from rasterio.crs import CRS
-from rasterio.transform import from_origin
 from shapely.geometry import box
 
 from ryan_library.orchestrators.tuflow.initialiser.model_terrain import set_model_terrain
+from tests.support.rasters import north_up
 
 
 def _terrain(path: Path, epsg: int) -> None:
-    transform = from_origin(115.0, -31.0, 0.0003, 0.0003) if epsg == 4326 else from_origin(300000, 6500000, 30, 30)
+    transform = north_up(115.0, -31.0, 0.0003, 0.0003) if epsg == 4326 else north_up(300000, 6500000, 30, 30)
     with rasterio.open(
         path,
         "w",
@@ -89,7 +89,7 @@ def _native_raster(
         width=values.shape[1],
         count=1,
         crs=CRS.from_epsg(28350),
-        transform=from_origin(*origin, resolution, resolution),
+        transform=north_up(*origin, resolution, resolution),
         dtype="float32",
         nodata=-9999.0,
     ) as dataset:
