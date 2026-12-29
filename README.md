@@ -18,6 +18,44 @@ choose the relevant package and follow its instructions for optional dependencie
 
 Contributors can look up individual modules in the [compatibility map](repo-scripts/migration/compatibility-map.tsv).
 
+## Related engineering software
+
+[Choose a workflow](#choose-a-workflow) for examples. The five packages above install with
+`ryan-tools`. The following tools have different installation requirements.
+
+| Task | Software | Installation |
+| --- | --- | --- |
+| Fit at-site flood frequency models to annual maxima | [FFA Toolkit](https://github.com/Chain-Frost/ffa-toolkit) | Separate alpha package. Run `python -m pip install --pre ffa-toolkit`, then `ffa examples`. |
+| Assess probable maximum precipitation | [PMP Toolkit](https://github.com/Chain-Frost/pmp-toolkit) | Install the [verified release wheel](https://github.com/Chain-Frost/pmp-toolkit/releases/latest) separately and obtain the data below. |
+| Use prepared PMP, GSAM and WA design rainfall data | [Hydrology Datapack](https://github.com/Chain-Frost/hydrology-datapack) | Download the [v1.4.0 complete ZIP](https://github.com/Chain-Frost/hydrology-datapack/releases/tag/v1.4.0) separately. |
+| Build RORB catchments and simulate runoff | [PyRomb](https://github.com/Chain-Frost/pyromb) and [PyRORB](https://github.com/Chain-Frost/pyrorb) | Install PyRomb separately. PyRORB comes with Ryan Tools. Check engine coverage before simulation. |
+| Calculate culvert performance or automate HY-8 | [Ryan Culverts](https://github.com/Chain-Frost/ryan-culverts) and [Run HY-8](https://github.com/Chain-Frost/run-hy8) | Both Python packages are included. Native runs require a separate Windows HY-8 installation. |
+
+For example, use [Ryan Hydrology](https://github.com/Chain-Frost/ryan-hydrology) for a
+[regional estimate](docs/REGIONAL_HYDROLOGY.md), then compare it with a fitted at-site
+discharge using the [FFA comparison example](https://github.com/Chain-Frost/ryan-hydrology/blob/main/docs/ffa-comparison.md).
+Keep the fitted statistic and source units with each result. Compare discharges in m³/s at
+the same annual exceedance probability (AEP). An FFA non-exceedance fraction of 0.99
+corresponds to an AEP fraction of 0.01, or 1% in Ryan Hydrology.
+
+```python
+from ryan_hydrology.functions.hydrology.event_frequency import aep_from_one_in_x, aep_percent_to_fraction
+
+percent = aep_from_one_in_x(100)
+assert percent == 1.0
+assert aep_percent_to_fraction(percent) == 0.01
+```
+
+[PMP Toolkit probability inputs](https://github.com/Chain-Frost/pmp-toolkit/blob/main/docs/COMMON_CONTRACTS.md)
+also use fractions where an annual probability is requested. The conversion above does
+not assign a frequency to PMP or equate rainfall and discharge probabilities.
+Extract the complete ZIP into an empty directory. With PMP Toolkit installed, run
+`pmp-toolkit data verify --config project.json` there for the baseline and
+`pmp-toolkit data verify --config preburst.json` for the historical GSAM pre-burst data.
+Record the release, profile and catchment coverage used in the assessment.
+
+## Project overview
+
 > **TUFLOW initialiser:** The [maintained initialiser](docs/work/tuflow-initialiser/README.md) is incorporated into `ryan-tools`, retaining `tuflow-initialiser init|build|catchments`. [#312](https://github.com/Chain-Frost/ryan-tools/issues/312) coordinates development and engineering acceptance; [#247](https://github.com/Chain-Frost/ryan-tools/issues/247) tracks the authorised archive/private closeout. The [separate July 2027 review](https://github.com/Chain-Frost/ryan-tools/issues/314) tracks conditional deletion readiness.
 
 `ryan-tools` is a collection of Python utilities for TUFLOW, RORB, 12D, GDAL, QGIS and general data-processing
@@ -213,7 +251,9 @@ for proportional validation expectations.
 | Need | Start here |
 | --- | --- |
 | Run or adapt a human-facing script | [`ryan-scripts/README.md`](ryan-scripts/README.md) |
-| Fit flood frequency models to annual maxima | Install [FFA Toolkit](https://github.com/Chain-Frost/ffa-toolkit) separately and run `ffa --help` or `ffa examples`. |
+| Compare regional flows with at-site estimates | [Regional batch guide](docs/REGIONAL_HYDROLOGY.md) and [FFA Toolkit exchange](#related-engineering-software) |
+| Assess PMP or obtain prepared rainfall data | [PMP Toolkit and Hydrology Datapack setup](#related-engineering-software) |
+| Generate nested design storms | [Single and batch storm workflows](ryan-scripts/README.md#nested-frequency-rainfall-storms) |
 | Process TUFLOW results with maintained wrappers | [`ryan-scripts/TUFLOW-python/README.md`](ryan-scripts/TUFLOW-python/README.md) |
 | Choose a TUFLOW result wrapper or use the processor API | [TUFLOW result wrappers and compatibility APIs](ryan_library/processors/tuflow/README.md) |
 | Extend the TUFLOW processor framework | [Processor development in `ryan-tuflow`](https://github.com/Chain-Frost/ryan-tuflow/blob/main/docs/PROCESSORS.md) |
@@ -292,9 +332,9 @@ optional pauses:
 ```python
 from pathlib import Path
 
-from ryan_library.orchestrators.tuflow.tuflow_culverts_merge import main_processing
+from ryan_library.orchestrators.tuflow.tuflow_culverts_merge import combine_culvert_maximums
 
-main_processing(
+combine_culvert_maximums(
     paths_to_process=[Path("results")],
     include_data_types=["Nmx", "Cmx", "Chan", "ccA", "RLL_Qmx", "EOF"],
     locations_to_include=["Culvert_01"],
@@ -344,7 +384,7 @@ The library provides Python-native and GDAL-backed conversion functions, batch o
 | **Raster mosaics & virtual datasets** | Multiple raster tiles (`.tif`, `.xyz`, `.asc`, `.flt`) | `.tif` (GeoTIFF mosaic), `.vrt` (VRT dataset) | [`merge_directory()`](ryan_library/orchestrators/gdal/raster_merge.py), [`create_grouped_mosaics()`](ryan_library/orchestrators/gdal/raster_mosaic.py), [`gdal_merge.py`](ryan-scripts/gdal-python/README.md#mosaics), [`build_VRT.py`](ryan-scripts/gdal-python/README.md#grouped-tuflow-result-mosaics) | Supports vector extent clipping, assigned CRS/NoData, and grouped TUFLOW result sets. |
 | **Vector dataset translation** | `.gpkg`, `.shp`, `.fgb`, `.geojson`, `.sqlite` | `.gpkg` (GeoPackage), `.shp` (ESRI Shapefile), `.fgb` (FlatGeobuf), `.geojson` (GeoJSON), `.sqlite` (SQLite) | [`translate_vector_dataset()`](ryan_library/functions/gdal/vector_conversion.py), [`require_vector_driver()`](ryan_library/functions/gdal/vector_conversion.py) | Atomic vector translation via GDAL; multi-layer support for GPKG and SQLite. |
 | **File Geodatabase export** | `.gdb` (ESRI File Geodatabase directories) | `.gpkg`, `.shp`, `.fgb`, `.geojson`, `.sqlite` | [`export_file_geodatabase()`](ryan_library/orchestrators/gdal/file_geodatabase_export.py), [`discover_file_geodatabases()`](ryan_library/orchestrators/gdal/file_geodatabase_export.py) | Batch GDB discovery; exports each layer to separate files or one multi-layer database. |
-| **Raster to vector classification** | Depth, water level, or DEM rasters (`.tif`, `.ecw`, etc.) | `.gpkg`, `.shp`, `.geojson`, `.fgb`, `.sqlite` (flood extent polygons, raster footprints) | [`main_processing()`](ryan_library/orchestrators/gdal/gdal_flood_extent.py), [`polygonize_flood_extent()`](ryan_library/functions/gdal/raster_processing.py), [`gdal_flood_extent.py`](ryan-scripts/gdal-python/README.md#flood-extents), [`gdal_raster_footprint.py`](ryan-scripts/gdal-python/README.md#metadata-footprints-and-point-clouds) | Thresholding, band selection, optional GDAL sieve filtering, and boundary vectorization. |
+| **Raster to vector classification** | Depth, water level, or DEM rasters (`.tif`, `.ecw`, etc.) | `.gpkg`, `.shp`, `.geojson`, `.fgb`, `.sqlite` (flood extent polygons, raster footprints) | [`generate_flood_extents()`](ryan_library/orchestrators/gdal/gdal_flood_extent.py), [`polygonize_flood_extent()`](ryan_library/functions/gdal/raster_processing.py), [`gdal_flood_extent.py`](ryan-scripts/gdal-python/README.md#flood-extents), [`gdal_raster_footprint.py`](ryan-scripts/gdal-python/README.md#metadata-footprints-and-point-clouds) | Thresholding, band selection, optional GDAL sieve filtering, and boundary vectorization. |
 | **LiDAR & point clouds** | `.laz` (compressed LiDAR) | `.las` (uncompressed ASPRS LAS point clouds) | [`convert_laz_to_las()`](ryan_library/functions/lidar_processing.py), [`convert_laz_directory()`](ryan_library/functions/lidar_processing.py), [`laz_to_las.py`](ryan-scripts/gdal-python/README.md#metadata-footprints-and-point-clouds) | Memory-efficient chunked streaming preserving headers, point formats, scales, offsets, and VLRs. |
 | **Elevation rasters to tables/points** | `.tif` (GeoTIFF DEMs) | Tabular `X, Y, Z` DataFrames, `.csv`, `.xyz`, `.las` | [`read_geotiff()`](ryan_library/functions/terrain_processing.py), [`tile_data()`](ryan_library/functions/terrain_processing.py), [`thin-raster-terrain-for-12D_v5.py`](ryan-scripts/12D-python/thin-raster-terrain-for-12D_v5.py), [`tif-to-LAS-valid-only_v6.py`](ryan-scripts/12D-python/tif-to-LAS-valid-only_v6.py) | Spatial tiling, NoData masking, and point thinning for 12D Model or tabular workflows. |
 | **CAD, mining & 12D geometry** | `.str` (Surpac binary/text strings), `.dtm` (Surpac binary/text DTM meshes), `.dxf` (polyface meshes), 12D culvert export text | `.gpkg` (3D lines & polygon meshes), `.parquet` (geometry tables), DataFrames | [`get_combined_df_from_files()`](ryan_library/functions/process_12D_culverts.py), [`dtm_str_converter_to_gpkg.py`](ryan-scripts/cad-python/dtm_str_converter_to_gpkg.py), [`extract_dxf_polyface.py`](ryan-scripts/cad-python/extract_dxf_polyface.py), [`polyface_parquet_to_gpkg.py`](ryan-scripts/cad-python/polyface_parquet_to_gpkg.py) | Translates mining CAD and 12D export formats into modern GIS/Parquet geometries. |

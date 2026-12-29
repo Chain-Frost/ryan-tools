@@ -4,6 +4,12 @@ This is the central discovery index for repository-owned Markdown. It links both
 `docs/` and specialised guides that intentionally live beside the scripts, processors, examples or automation they
 describe. User-facing setup and introductory navigation remain in the root [`README.md`](../README.md).
 
+For package selection, start with [Ryan Tools and the specialist libraries](../README.md#ryan-tools)
+and [related engineering software](../README.md#related-engineering-software).
+Use the workflow guides below for current instructions. Dated records preserve the
+inputs, decisions and limitations of particular runs. Check the
+[active register](work/README.md) before treating a historical action as outstanding.
+
 ## How to find the relevant document
 
 Use this order when investigating or changing the repository:

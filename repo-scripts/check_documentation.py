@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import re
 import subprocess
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote
@@ -117,16 +118,56 @@ def _inline_path_target(document: Path, reference: str) -> Path | None:
     return None
 
 
+def _anchors(document: Path) -> set[str]:
+    """Collect GitHub-style ATX headings and explicit HTML anchors outside code blocks."""
+    prose = FENCED_CODE_RE.sub("", document.read_text(encoding="utf-8"))
+    anchors = set(re.findall(r"""<(?:a|h[1-6])\s+(?:name|id)=["']([^"']+)["']""", prose, re.IGNORECASE))
+    for heading in re.findall(r"^#{1,6}\s+(.+)$", prose, re.MULTILINE):
+        label = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", heading)
+        slug = re.sub(r"[^\w -]", "", label.strip().lower()).replace(" ", "-")
+        candidate = slug
+        suffix = 0
+        while candidate in anchors:
+            suffix += 1
+            candidate = f"{slug}-{suffix}"
+        anchors.add(candidate)
+    return anchors
+
+
+def _check_front_page(document: Path, text: str) -> list[DocumentationIssue]:
+    """Keep user installation and Python examples aligned with declared packages."""
+    project = tomllib.loads((document.parent / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    issues: list[DocumentationIssue] = []
+    for group in re.findall(r"ryan-tools\[([a-zA-Z0-9_,.-]+)\]", text):
+        for extra in group.split(","):
+            if extra not in project.get("optional-dependencies", {}):
+                issues.append(DocumentationIssue(document, "package extra", extra))
+    for link in re.findall(r"https://pypi.org/project/ryan-[\w-]+/\d[^)\s]*", text):
+        issues.append(DocumentationIssue(document, "versioned installation link", link))
+    for block in re.findall(r"```python\n(.*?)```", text, re.DOTALL):
+        if re.search(r"\bmain_processing\b", block):
+            issues.append(DocumentationIssue(document, "legacy API", "main_processing"))
+    return issues
+
+
 def check_document(document: Path, *, check_inline_paths: bool = True) -> list[DocumentationIssue]:
     """Return unresolved local links and, optionally, unambiguous inline file references."""
     issues: list[DocumentationIssue] = []
     text: str = document.read_text(encoding="utf-8")
+
+    if document == REPO_ROOT / "README.md" and check_inline_paths:
+        issues.extend(_check_front_page(document, text))
 
     for match in MARKDOWN_LINK_RE.finditer(text):
         reference: str = match.group(1)
         target: Path | None = _resolve_markdown_target(document=document, reference=reference)
         if target is not None and not target.exists():
             issues.append(DocumentationIssue(document=document, kind="link", reference=reference))
+        elif "#" in reference and (target is not None or reference.startswith("#")):
+            page = target or document
+            fragment = unquote(reference.partition("#")[2])
+            if page.suffix == ".md" and fragment and fragment not in _anchors(page):
+                issues.append(DocumentationIssue(document, "heading", reference))
 
     if check_inline_paths:
         prose: str = FENCED_CODE_RE.sub(repl="", string=text)
