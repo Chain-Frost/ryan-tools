@@ -15,11 +15,11 @@ classifiers = [
   "Operating System :: Microsoft :: Windows",
 ]
 dependencies = [
-  "ryan-core[full]>=26.12.28.1",
-  "ryan-hydrology[full]>=26.12.28.1",
-  "ryan-crossings[full]>=26.12.28.1",
-  "ryan-spatial[full]>=26.12.29.1",
-  "ryan-tuflow[full]>=26.12.29.1",
+  "ryan-core[full]>=26.12.29.21",
+  "ryan-hydrology[full]>=26.12.29.19",
+  "ryan-crossings[full]>=26.12.29.22",
+  "ryan-spatial[full]>=26.12.29.24",
+  "ryan-tuflow[full]>=26.12.29.24",
 
   "typing_extensions>=4.12",
   # Retain the validated Windows GDAL/HDF5 combination through Python 3.14.
