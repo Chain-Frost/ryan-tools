@@ -1,5 +1,5 @@
-ryan-core==26.12.28.1 --hash=sha256:831810de3690eebd8470d8cfc2567c524a0a9e283f003d898c0f50aa56565f5f
-ryan-hydrology==26.12.28.1 --hash=sha256:51452c2b388c541302cddcb8f88937eebed3a6b06efdeafb485f7ec8a934696f
-ryan-crossings==26.12.28.1 --hash=sha256:6381850ab7e90002dee21f7bfd93f356adf6f09cfe4c450f8a7ab22faa7fea61
-ryan-spatial==26.12.29.1 --hash=sha256:29ae990c0a856c7958f38d65262eb4eb078b254f38bcebdd318a0a4e2ccbf2ed
-ryan-tuflow==26.12.29.1 --hash=sha256:5071156aaa0d87580b06e168f2aa26dcee57ecd6b9dcbcccccc6792b985b7bb4
+831810de3690eebd8470d8cfc2567c524a0a9e283f003d898c0f50aa56565f5f  ryan_core-26.12.28.1-py3-none-any.whl
+51452c2b388c541302cddcb8f88937eebed3a6b06efdeafb485f7ec8a934696f  ryan_hydrology-26.12.28.1-py3-none-any.whl
+6381850ab7e90002dee21f7bfd93f356adf6f09cfe4c450f8a7ab22faa7fea61  ryan_crossings-26.12.28.1-py3-none-any.whl
+29ae990c0a856c7958f38d65262eb4eb078b254f38bcebdd318a0a4e2ccbf2ed  ryan_spatial-26.12.29.1-py3-none-any.whl
+5071156aaa0d87580b06e168f2aa26dcee57ecd6b9dcbcccccc6792b985b7bb4  ryan_tuflow-26.12.29.1-py3-none-any.whl

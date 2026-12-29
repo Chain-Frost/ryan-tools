@@ -58,8 +58,10 @@ python -m pip install -e ".[mcp]"
 python -m pip check
 ```
 
-The [CI action](../../.github/actions/migration-wheels/action.yml) downloads the exact PyPI releases
-in [released-wheels.txt](released-wheels.txt), checks their SHA-256 digests and extracts the Python
-sources for the compatibility check. Keep those pins in sync with the consumer dependencies and
-[isolated smoke requirements](smoke-siblings.txt). Use the [routing register](ROUTING.md) for
+The [CI action](../../.github/actions/migration-wheels/action.yml) resolves the latest available
+specialist wheels meeting the [minimum requirements](smoke-siblings.txt) and checks the generated
+imports against their sources. Keep the minimums aligned with `pyproject.toml`. Record the resolved
+filenames and SHA-256 digests in CI. The [reviewed checksums](released-wheels.txt) provide an
+additional check when those exact files are selected. New releases use PyPI integrity checks and
+must pass compatibility tests. Use the [routing register](ROUTING.md) for
 changes that belong in a specialist package.

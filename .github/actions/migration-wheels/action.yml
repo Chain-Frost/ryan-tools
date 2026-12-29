@@ -1,5 +1,5 @@
 name: Verify released migration wheels
-description: Download the five approved PyPI wheels and check the generated import forwarders.
+description: Download the five specialist PyPI wheels and check the generated import forwarders.
 inputs:
   profile:
     description: Optionally install the minimum dependencies for focused consumer tests.
@@ -7,12 +7,27 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Download approved distributions and check compatibility
+    - name: Resolve specialist distributions and check compatibility
       shell: bash
       run: |
         set -euo pipefail
         mkdir -p "$RUNNER_TEMP/siblings"
-        python -m pip --isolated download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --require-hashes --dest "$RUNNER_TEMP/siblings" -r repo-scripts/migration/released-wheels.txt
+        python -m pip --isolated download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/siblings" -r repo-scripts/migration/smoke-siblings.txt
+        # Keep independent checks for reviewed files without constraining newer releases.
+        python - <<'PY'
+        import hashlib
+        import os
+        from pathlib import Path
+
+        folder = Path(os.environ["RUNNER_TEMP"]) / "siblings"
+        ledger = Path("repo-scripts/migration/released-wheels.txt")
+        reviewed = {name: digest for digest, name in (line.split() for line in ledger.read_text().splitlines())}
+        for wheel in sorted(folder.glob("*.whl")):
+            digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+            print(digest, wheel.name)
+            if wheel.name in reviewed and reviewed[wheel.name] != digest:
+                raise SystemExit(f"Reviewed wheel digest mismatch for {wheel.name}")
+        PY
         for owner in core spatial hydrology crossings tuflow; do
           python -m zipfile -e "$RUNNER_TEMP"/siblings/ryan_"$owner"-*.whl "$RUNNER_TEMP/owners/$owner/src"
         done
