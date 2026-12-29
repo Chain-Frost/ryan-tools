@@ -7,7 +7,6 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from rasterio.crs import CRS
-from rasterio.transform import from_origin
 from shapely.geometry import LineString, Point, box
 from shapely.geometry.base import BaseGeometry
 
@@ -17,6 +16,7 @@ from ryan_library.orchestrators.tuflow.initialiser.catchment_outputs import (
 )
 from ryan_library.orchestrators.tuflow.initialiser.catchments import delineate_inflows, delineate_outlet_catchments
 from ryan_library.orchestrators.tuflow.initialiser.gis_writer import feature_geometry
+from tests.support.rasters import north_up
 
 
 def _base() -> tuple[NDArray[np.int16], NDArray[np.float64]]:
@@ -37,7 +37,7 @@ def test_two_inflows_to_one_aoi_are_not_combined(tmp_path: Path) -> None:
     directions[2:6, 2] = 6
     directions[2:6, 7] = 6
     aoi = box(1.2, 4.2, 7.9, 4.8)  # row 6, two entry edges
-    transform = from_origin(0, 11, 1, 1)
+    transform = north_up(0, 11, 1, 1)
     catchments = delineate_inflows(directions, elevations, [aoi], transform=transform)
     assert len(catchments) == 2
     assert {item.inlet for item in catchments} == {(5, 2), (5, 7)}
@@ -80,7 +80,7 @@ def test_maximum_geometric_length_not_tributary_size() -> None:
     directions[7, 3] = 8
     directions[6, 2] = 7
     directions[8, 2] = 1
-    catchments = delineate_inflows(directions, elevations, [_aoi_cell(8, 5)], transform=from_origin(0, 11, 1, 1))
+    catchments = delineate_inflows(directions, elevations, [_aoi_cell(8, 5)], transform=north_up(0, 11, 1, 1))
     assert len(catchments) == 1
     assert catchments[0].path[0] == (3, 5)
     assert catchments[0].path[-1] == (8, 5)
@@ -98,7 +98,7 @@ def test_distinct_aois_and_nested_cumulative_areas() -> None:
         directions,
         elevations,
         [upstream, downstream],
-        transform=from_origin(0, 11, 1, 1),
+        transform=north_up(0, 11, 1, 1),
     )
     assert len(catchments) == 2
     assert catchments[0].aoi_id == 1
@@ -118,7 +118,7 @@ def test_excluded_entry_is_retained_but_no_incomplete_lfp() -> None:
         directions,
         elevations,
         [_aoi_cell(8, 5)],
-        transform=from_origin(0, 11, 1, 1),
+        transform=north_up(0, 11, 1, 1),
         analyse_cells=selected,
     )
     assert len(inflows) == 1
@@ -126,7 +126,7 @@ def test_excluded_entry_is_retained_but_no_incomplete_lfp() -> None:
     assert inflows[0].status == "excluded_from_detailed_analysis"
     assert not inflows[0].path
     assert inflows[0].length_m is None
-    complete = delineate_inflows(directions, elevations, [_aoi_cell(8, 5)], transform=from_origin(0, 11, 1, 1))
+    complete = delineate_inflows(directions, elevations, [_aoi_cell(8, 5)], transform=north_up(0, 11, 1, 1))
     assert complete[0].status == "complete"
     assert complete[0].length_m == pytest.approx(5.0)
 
@@ -135,7 +135,7 @@ def test_longest_path_preserves_signed_negative_slope() -> None:
     directions, elevations = _base()
     directions[3:8, 5] = 6
     elevations[3:9, 5] = np.arange(6.0)
-    result = delineate_inflows(directions, elevations, [_aoi_cell(8, 5)], transform=from_origin(0, 11, 1, 1))
+    result = delineate_inflows(directions, elevations, [_aoi_cell(8, 5)], transform=north_up(0, 11, 1, 1))
     assert result[0].slope_ea == pytest.approx(-1)
 
 
@@ -147,7 +147,7 @@ def test_multiple_disconnected_aois_keep_separate_ids() -> None:
         directions,
         elevations,
         [_aoi_cell(7, 2), _aoi_cell(7, 8)],
-        transform=from_origin(0, 11, 1, 1),
+        transform=north_up(0, 11, 1, 1),
     )
     assert len(result) == 2
     assert [x.aoi_id for x in result] == [1, 2]
@@ -162,7 +162,7 @@ def test_diagonal_d8_steps_use_true_geometric_length() -> None:
     directions[4, 4] = 7
     # Non-square cells must use separate x/y horizontal distances.
     actual = box(10.2, 15.2, 11.8, 17.8)
-    result = delineate_inflows(directions, elevations, [actual], transform=from_origin(0, 33, 2, 3))
+    result = delineate_inflows(directions, elevations, [actual], transform=north_up(0, 33, 2, 3))
     assert len(result) == 1
     assert result[0].path == ((2, 2), (3, 3), (4, 4), (5, 5))
     assert result[0].length_m == pytest.approx(3 * np.hypot(2, 3))
@@ -173,7 +173,7 @@ def test_ties_choose_deterministic_upstream_cell() -> None:
     directions[5, 5] = 6
     directions[4, 4] = 7
     directions[4, 6] = 5
-    result = delineate_inflows(directions, elevations, [_aoi_cell(6, 5)], transform=from_origin(0, 11, 1, 1))
+    result = delineate_inflows(directions, elevations, [_aoi_cell(6, 5)], transform=north_up(0, 11, 1, 1))
     assert len(result) == 1
     assert result[0].path == ((4, 4), (5, 5), (6, 5))
     assert result[0].length_m == pytest.approx(1 + np.sqrt(2))
@@ -191,7 +191,7 @@ def test_point_outlet_produces_one_complete_upstream_polygon() -> None:
         elevations,
         accumulation,
         [Point(5.5, 2.5)],
-        transform=from_origin(0, 11, 1, 1),
+        transform=north_up(0, 11, 1, 1),
         valid_cells=valid,
     )
 
@@ -214,7 +214,7 @@ def test_point_outlet_partial_status_and_accumulation_snap() -> None:
         elevations,
         accumulation,
         [Point(4.6, 2.6)],
-        transform=from_origin(0, 11, 1, 1),
+        transform=north_up(0, 11, 1, 1),
         valid_cells=valid,
         snap_distance_m=2,
         allow_partial=True,
@@ -236,7 +236,7 @@ def test_point_outlet_geometry_is_clipped_to_literal_bounds() -> None:
         elevations,
         accumulation,
         [Point(5.5, 2.5)],
-        transform=from_origin(0, 11, 1, 1),
+        transform=north_up(0, 11, 1, 1),
         valid_cells=valid,
         allow_partial=True,
         clip_bounds=(0.25, 0.25, 10.75, 10.75),

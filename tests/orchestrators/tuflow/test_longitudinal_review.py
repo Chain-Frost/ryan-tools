@@ -8,13 +8,13 @@ import geopandas as gpd
 import numpy as np
 import pytest
 import rasterio
-from rasterio.transform import from_origin
 from shapely.geometry import LineString
 
 from ryan_library.functions.delivery_spatial import raster_change_table
 from ryan_library.functions.gdal.profiling import sample_raster_along_line
 from ryan_library.functions.hydrology.road_profile import RoadSag, road_sags
 from ryan_library.orchestrators.tuflow.longitudinal_review import ProfileCase, publish_longitudinal_review
+from tests.support.rasters import north_up
 
 
 def _grid(path: Path, data: list[float], *, datum: str = "", unit: str = "", east: float = 500) -> Path:
@@ -27,7 +27,7 @@ def _grid(path: Path, data: list[float], *, datum: str = "", unit: str = "", eas
         count=1,
         dtype="float64",
         crs="EPSG:7850",
-        transform=from_origin(east, 700, 2, 3),
+        transform=north_up(east, 700, 2, 3),
         nodata=-9999,
     ) as grid:
         grid.write(np.array([data], dtype=np.float64), 1)
@@ -126,7 +126,7 @@ def test_difference_uses_only_paired_cells_and_retains_absolute_volumes(tmp_path
     }
     with rasterio.open(difference) as grid:
         np.testing.assert_allclose(grid.read(1), [[-2, 1, 0, np.nan, np.nan, np.nan]], atol=0, rtol=0)
-        assert grid.transform == from_origin(500, 700, 2, 3)
+        assert grid.transform == north_up(500, 700, 2, 3)
         assert grid.units == ("m",)
         assert grid.tags()["vertical_datum"] == "AHD"
         assert grid.crs.to_epsg() == 7850

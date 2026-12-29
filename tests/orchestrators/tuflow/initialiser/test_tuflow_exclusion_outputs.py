@@ -6,7 +6,6 @@ import fiona
 import numpy as np
 import pytest
 from rasterio.crs import CRS
-from rasterio.transform import from_origin
 from shapely.geometry import box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
@@ -17,6 +16,7 @@ from ryan_library.orchestrators.tuflow.initialiser.gis_writer import (
     write_analysis,
     write_tuflow_layers,
 )
+from tests.support.rasters import north_up
 
 
 def _empty(path: Path, props: dict[str, str], *, crs_wkt: str) -> None:
@@ -37,7 +37,7 @@ def test_exclusions_are_removed_from_both_tuflow_layers(tmp_path: Path) -> None:
     domain = make_domain(
         directions,
         aoi=box(6.2, 3.2, 6.8, 3.8),
-        transform=from_origin(0, 12, 1, 1),
+        transform=north_up(0, 12, 1, 1),
         raster_bounds=(0, 0, 12, 12),
         buffer_m=0.25,
         exclusions=box(6.1, 6.1, 6.9, 6.9),

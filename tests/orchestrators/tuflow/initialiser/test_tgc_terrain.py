@@ -7,11 +7,11 @@ import numpy as np
 import pytest
 import rasterio
 from rasterio.crs import CRS
-from rasterio.transform import from_origin
 from shapely.geometry import box, mapping
 
 from ryan_library.functions.gdal.terrain_mosaic import TerrainLayer, compose_terrain, compose_terrain_layers
 from ryan_library.functions.tuflow.tgc_terrain import read_tgc_terrain_stack
+from tests.support.rasters import north_up
 
 
 def _raster(path: Path, value: float) -> None:
@@ -23,7 +23,7 @@ def _raster(path: Path, value: float) -> None:
         width=10,
         height=10,
         crs="EPSG:28350",
-        transform=from_origin(0, 10, 1, 1),
+        transform=north_up(0, 10, 1, 1),
         dtype="float32",
         nodata=-9999,
     ) as output:
