@@ -42,6 +42,8 @@ def test_normal_commands_pin_accepted_parser_and_preserve_gis_wheels() -> None:
         "--no-deps" not in command and "--force-reinstall" not in command for command in (commands[0], commands[-1])
     )
     assert commands[-1][-2:] == [f"{wheel}[mcp]", f"{pin}[mesh]"]
+    assert {"ryan-core", "ryan-culverts", "run-hy8"}.issubset(commands[-1])
+    assert "--upgrade" in commands[-1]
     assert "--only-binary=fiona" in commands[-1]
     assert "--only-binary=rasterio" in commands[-1]
     assert "--only-binary=gdal" in commands[-1]
@@ -127,8 +129,15 @@ def test_no_dependency_recovery_does_not_claim_parser_installation() -> None:
     commands = installer._pip_commands(Path("dist/local.whl"), True)
     assert len(commands) == 1
     assert "--ignore-requires-python" not in commands[0]
-    assert "--no-deps" in commands[0]
-    assert "pytuflow" not in " ".join(commands[0]).casefold()
+    assert commands[0][1:] == [
+        "-m",
+        "pip",
+        "install",
+        "--upgrade",
+        "--force-reinstall",
+        "--no-deps",
+        str(Path("dist/local.whl")),
+    ]
 
 
 def test_dry_run_has_public_guard_and_pip_check(

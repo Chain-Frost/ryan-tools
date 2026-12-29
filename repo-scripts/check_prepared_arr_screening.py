@@ -16,9 +16,9 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
-from pyrorb.bom_ifd import read_bom_ifd_csv
 from pytuflow.arr.temporal_patterns import TemporalPatternSet
 
+from ryan_library.functions.hydrology.nested_storm_sources import read_bom_source
 from ryan_library.functions.hydrology.rainfall_loss_screening import (
     LossSpec,
     ScreeningStatus,
@@ -128,7 +128,7 @@ def main() -> None:
     args = parser.parse_args()
     require(sha256(args.point_csv) == args.point_csv_sha256, "Original point member hash mismatch")
     require(sha256(args.areal_csv) == args.areal_csv_sha256, "Original areal member hash mismatch")
-    ifd = read_bom_ifd_csv(args.ifd)
+    ifd = read_bom_source(args.ifd)
     available = {probability.label for probability in ifd.probabilities}
     aeps = tuple(aep for aep in AEPS if aep in available)
     require(bool(aeps), "BoM IFD must contain a comparable percentage AEP")
@@ -142,6 +142,7 @@ def main() -> None:
         "python": platform.python_version(),
         "platform": platform.platform(),
         "pyrorb": version("pyrorb"),
+        "ryan-hydrology": version("ryan-hydrology"),
         "pytuflow": version("pytuflow"),
         "ryan-tools": version("ryan-tools"),
         "pyarrow": version("pyarrow"),

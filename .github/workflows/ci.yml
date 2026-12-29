@@ -691,7 +691,7 @@ jobs:
           # The ryan-tools wheel no longer contains these separately published packages.
           $siblings = @(Get-ChildItem "$env:RUNNER_TEMP/siblings/*.whl" | ForEach-Object { $_.FullName })
           if ($siblings.Count -ne 5) { throw "Expected five reviewed migration wheels." }
-          python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --no-deps --target $target -r repo-scripts/migration/smoke-siblings.txt "run-hy8>=2026.12.27.3" "ryan-culverts>=26.12.21.4" @siblings
+          python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --no-deps --target $target -r repo-scripts/migration/smoke-siblings.txt "run-hy8>=2026.12.29.1" "ryan-culverts>=26.12.21.4" @siblings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --target $target pyrorb
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

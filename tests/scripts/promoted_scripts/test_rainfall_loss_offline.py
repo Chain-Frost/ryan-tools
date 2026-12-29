@@ -59,7 +59,6 @@ def offline_arguments(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterat
 def _source_arguments(source: str, directory: Path) -> list[str]:
     if source == "arr":
         return ["--source", "arr", "--arr-response", str(ARR / "baseline.json")]
-    pytest.importorskip("pyrorb.bom_ifd")
     (directory / "bom.csv").write_text(
         "All Design Rainfall Depth (mm)\n"
         "Duration,Duration in min,1%,50%\n"
