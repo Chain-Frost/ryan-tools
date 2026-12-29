@@ -33,10 +33,12 @@ def inventory(root: Path) -> dict[str, dict[str, str]]:
                 if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and member.name.startswith("test_"):
                     location = f"{relative.as_posix()}::{prefix}{member.name}"
                     if location in tests[member.name]:
-                        raise ValueError(f"Duplicate definition at {location}")
+                        message = f"Duplicate definition at {location}"
+                        raise ValueError(message)
                     tests[member.name][location] = ast.dump(member)
     if not tests:
-        raise ValueError(f"No tests found under {root}")
+        message = f"No tests found under {root}"
+        raise ValueError(message)
     return tests
 
 
@@ -50,15 +52,20 @@ def main(owners: Path, baseline: Path) -> None:
         for owner in OWNERS:
             other = inventory(owners / owner)
             shared = sorted(current.keys() & other.keys())
+            matched_files: dict[str, int] = defaultdict(int)
             matches = added = 0
             for name in shared:
                 for source, body in sorted(current[name].items()):
                     new = source not in previous.get(name, {})
                     added += int(new)
-                    matches += int(body in other[name].values())
+                    if body in other[name].values():
+                        matches += 1
+                        matched_files[source.split("::", 1)[0]] += 1
                     for destination, candidate in sorted(other[name].items()):
                         writer.writerow((owner, source, destination, body == candidate, new))
             print(f"{owner} shared names={len(shared)} exact source definitions={matches} new locations={added}")
+            for path, count in sorted(matched_files.items()):
+                print(f"  {path} ({count})")
             if added:
                 print(f"::warning::{added} new consumer test locations share names with {owner}. Review the CSV.")
 
