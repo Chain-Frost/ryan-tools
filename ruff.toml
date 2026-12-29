@@ -519,9 +519,6 @@ ignore = [
 "tests/functions/test_data_processing.py" = [
     "ERA001", # legacy direct-execution path notes remain pending a dedicated typing cleanup of this older test module
 ]
-"tests/functions/test_lidar_processing.py" = [
-    "ARG001", # fixture injection configures the mocked laspy context used indirectly by the conversion call
-]
 "tests/functions/test_parse_tlf_real_world.py" = [
     "ERA001", # disabled warning line documents the deliberately non-strict missing-snapshot behavior
     "PTH123", # defer the fixture read until this real-world regression module receives a strict typing pass
