@@ -142,13 +142,14 @@ def measure_footprint(name: str, geometry: Any, crs: str, region_wkt: str, polyg
         if piece.area == 0:
             touches.append(region)
             continue
-        area = area_km2(piece)
+        full = piece.equals(geometry)
+        area = total if full else area_km2(piece)
         shares.append(RegionShare(region, area, percentage(area)))
-        fully_covering += int(piece.equals(geometry))
+        fully_covering += int(full)
         overlap = overlap.union(covered.intersection(piece))
         covered = covered.union(piece)
 
-    overlap_percent = percentage(area_km2(overlap))
+    overlap_percent = 100.0 if overlap.equals(geometry) else percentage(area_km2(overlap))
     uncovered_percent = percentage(area_km2(geometry.difference(covered)))
     return _review(name, shares, touches, fully_covering, overlap_percent, uncovered_percent)
 
