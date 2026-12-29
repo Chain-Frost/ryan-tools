@@ -310,14 +310,18 @@ python -m pytest tests --require-test-data `
   --ignore=tests/scripts/test_promoted_utilities.py `
   --ignore=tests/scripts/test_archive_compress.py `
   -m "not gdal and not gui and not external" `
-  --deselect=tests/floodway/test_sweep.py::test_discharge_sweep_detects_overtopping_and_retains_non_aep_interior_states `
-  --deselect=tests/floodway/test_sweep.py::test_discharge_sweep_honours_explicit_minimum_bound `
   -rs `
   --durations=15 `
   --junitxml=test-results/hosted-tests.xml
 python -m pytest tests/functions/gdal/test_profiling.py -m "not gui and not external" `
   --junitxml=test-results/mcp-profiling.xml
 ```
+
+The specialist packages own calculation, parser and file-handling regressions. In Ryan Tools,
+`tests/test_specialist_forwarding.py` verifies legacy imports against the generated public API
+in a fresh process. Keep consumer configuration, script, MCP, workbook and multi-package scenarios
+here. Archive dry runs, literal volume names, ZIP extraction and Excel checks run in portable
+modules. The excluded native modules still require 7-Zip or GDAL.
 
 Compare the combined JUnit cases from both hosted artifacts for each version. Routing has its own
 `ci-scope-<version>` artifact. The general artifact also includes the profiling report. Each hosted job
