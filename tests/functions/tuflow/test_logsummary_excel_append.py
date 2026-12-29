@@ -55,7 +55,7 @@ class TestExistingLogSummaryRows:
         assert result.headers == ("Runcode", "orig_log_path", "Other")
         assert "run1" in result.runcodes
         assert "run2" in result.runcodes
-        assert str(Path("path/to/run1.tlf")) in result.log_paths
+        assert r"path\to\run1.tlf" in result.log_paths
 
     def test_load_existing_log_summary_rows_without_table(self, tmp_path: Path) -> None:
         wb_path = tmp_path / "test_no_table.xlsx"
@@ -64,18 +64,18 @@ class TestExistingLogSummaryRows:
         result = lsea.load_existing_log_summary_rows(workbook_path=wb_path, sheet_name="Summary", table_name=None)
         assert result.headers == ("Runcode", "orig_log_path", "Other")
         assert "run1" in result.runcodes
-        assert str(Path("path/to/run2.tlf")) in result.log_paths
+        assert r"path\to\run2.tlf" in result.log_paths
 
     def test_filter_new_log_files(self) -> None:
         existing = lsea.ExistingLogSummaryRows(
             headers=("Runcode", "orig_log_path"),
             runcodes=frozenset(["run1"]),
-            log_paths=frozenset([str(Path("C:/logs/run2.tlf").resolve()).lower()]),
+            log_paths=frozenset([r"c:\logs\run2.tlf"]),
             log_filenames=frozenset(["run3.tlf"]),
         )
         files = [
             Path("C:/logs/run1.tlf"),  # runcode matches (run1)
-            Path("C:/logs/run2.tlf"),  # path matches (c:/logs/run2.tlf)
+            Path("C:/LOGS/Run2.tlf"),  # mixed case and host separators map to the workbook key
             Path("C:/logs/other/run3.tlf"),  # filename matches (run3.tlf)
             Path("C:/logs/run4.tlf"),  # Should be kept
         ]
