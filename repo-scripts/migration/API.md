@@ -1,7 +1,7 @@
 # Legacy import compatibility
 
-The [map](compatibility-map.tsv) routes 196 legacy paths to the specialist implementations at the first
-published split. Existing callers may continue using those imports. Change the implementation and its tests
+The [map](compatibility-map.tsv) routes 197 legacy paths to specialist implementations after the HY-8
+bridge migration. Existing callers may continue using those imports. Change the implementation and its tests
 at the owner first. Test a compatible wheel in Ryan Tools before switching the released dependency.
 
 ## Updating a forwarding contract

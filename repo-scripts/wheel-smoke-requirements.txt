@@ -7,7 +7,7 @@ openpyxl
 psutil
 rich
 colorama
-run-hy8>=2026.12.27.3
+run-hy8>=2026.12.29.1
 ryan-culverts>=26.12.21.4
 pyrorb
 mcp[cli]>=2.1,<3

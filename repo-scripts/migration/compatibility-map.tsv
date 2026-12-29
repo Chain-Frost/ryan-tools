@@ -59,6 +59,7 @@ ryan_library/functions/gdal/terrain_crop.py	ryan_spatial.functions.gdal.terrain_
 ryan_library/functions/gdal/terrain_mosaic.py	ryan_spatial.functions.gdal.terrain_mosaic	module	""
 ryan_library/functions/gdal/vector_conversion.py	ryan_spatial.functions.gdal.vector_conversion	module	""
 ryan_library/functions/geometry/raster_coordinates.py	ryan_spatial.functions.geometry.raster_coordinates	module	""
+ryan_library/functions/hy8/run_hy8_bridge.py	ryan_crossings.functions.culvert.run_hy8_bridge	shared	""
 ryan_library/functions/hydrology/aatoc.py	ryan_hydrology.functions.hydrology.aatoc	module	""
 ryan_library/functions/hydrology/aatoc_selection.py	ryan_hydrology.functions.hydrology.aatoc_selection	module	""
 ryan_library/functions/hydrology/arr1987/batch.py	ryan_hydrology.functions.hydrology.arr1987.batch	module	""
