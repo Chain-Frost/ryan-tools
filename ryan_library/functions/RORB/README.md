@@ -209,9 +209,8 @@ depth_mm = table.depth_mm_at(30, event, convert_intensity=True)
 Use a duration and label present in the file. For nested storms or loss
 screening, install `ryan-hydrology[rainfall]`. Ryan Tools includes these
 dependencies. The screening wrapper uses Hydrology's `read_bom_source`
-adapter so it also works on previous releases. Existing PyRORB callers
-can retain `pyrorb.bom_ifd`. On coordinated releases this compatibility
-module exports the same functions and classes as Ryan Hydrology.
+adapter so it also works on previous releases. When upgrading PyRORB, change reader
+imports from `pyrorb.bom_ifd` to `ryan_hydrology.bom_ifd`.
 
 | Owner | Responsibility |
 | --- | --- |

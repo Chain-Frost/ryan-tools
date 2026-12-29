@@ -10,7 +10,7 @@ from statistics import fmean
 from sysconfig import get_path
 from tempfile import TemporaryDirectory
 
-from pyrorb import arr_result_summary, bom_ifd, rorb_codec, tuflow_rainfall
+from pyrorb import arr_result_summary, rorb_codec, tuflow_rainfall
 from smoke_test_installed_rorb import require_installed_below
 
 from ryan_library.functions import engineering_units, ensemble_statistics, file_verification
@@ -25,11 +25,13 @@ def _rainfall(folder: Path, *, candidate: bool) -> None:
         b"30 min,30,24,28\r\n1 hour,60,18,20\r\n"
     )
     table = nested_storm_sources.read_bom_source(source)
-    # Hydrology can be upgraded before PyRORB. During that transition the
-    # two readers return distinct Python classes for the same CSV.
-    owner = import_module("ryan_hydrology.bom_ifd") if find_spec("ryan_hydrology.bom_ifd") else bom_ifd
-    if not isinstance(table, owner.BoMIFD) or getattr(table, "sha256", None) != file_verification.sha256_file(source):
-        msg = "Nested storms did not retain the canonical BoM IFD type and fingerprint"
+    if find_spec("ryan_hydrology.bom_ifd") is not None:
+        owner = import_module("ryan_hydrology.bom_ifd")
+        if not isinstance(table, owner.BoMIFD):
+            msg = "Nested storms did not use Ryan Hydrology's BoM reader"
+            raise RuntimeError(msg)
+    if getattr(table, "sha256", None) != file_verification.sha256_file(source):
+        msg = "Nested storms did not retain the BoM IFD fingerprint"
         raise RuntimeError(msg)
     curve = nested_storm_sources.curve_from_bom_file(source, "1% AEP", arf_override=1)
     storm = nested_storms.generate_storm(curve, 60, timestep_min=30, loading="FL")
@@ -142,7 +144,6 @@ def main() -> None:
     root = Path(get_path("purelib")).resolve()
     for module in (
         arr_result_summary,
-        bom_ifd,
         rorb_codec,
         tuflow_rainfall,
         engineering_units,
@@ -158,10 +159,6 @@ def main() -> None:
         adapter = import_module("pyrorb.ryan_hydrology")
         for module in (owner, adapter):
             require_installed_below(module.__file__, root, module.__name__)
-        for name in ("read_bom_ifd_csv", "parse_bom_ifd_csv", "BoMIFD", "BoMProbability"):
-            if getattr(bom_ifd, name) is not getattr(owner, name):
-                msg = f"PyRORB compatibility export differs from Ryan Hydrology: {name}"
-                raise RuntimeError(msg)
         if any(line.lower().startswith("pyrorb") for line in requires("ryan-hydrology") or ()):
             msg = "Ryan Hydrology must not require PyRORB, even through an extra"
             raise RuntimeError(msg)
