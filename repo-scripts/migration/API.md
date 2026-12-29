@@ -65,3 +65,21 @@ filenames and SHA-256 digests in CI. The [reviewed checksums](released-wheels.tx
 additional check when those exact files are selected. New releases use PyPI integrity checks and
 must pass compatibility tests. Use the [routing register](ROUTING.md) for
 changes that belong in a specialist package.
+
+## Test a specialist candidate before release
+
+The specialist Windows 3.11 runtime job runs its full installed tests and dependency checks first.
+It then installs the current published Ryan Tools wheel with `--no-deps` so pip cannot replace the
+candidate with an older release. Run the probe in that disposable environment, for example in Bash
+from the Core checkout with a sibling Ryan Tools checkout.
+
+```bash
+python -m pip install --only-binary=:all: --no-deps ryan-tools
+python -I ../ryan-tools/repo-scripts/migration/check_candidate.py ryan-core dist/ryan_core-*.whl
+```
+
+The probe compares the installed archive digest with the CI artifact, verifies legacy module identity
+and installation paths, and exercises a representative public operation. Its output identifies the
+consumer version and candidate digest. A mismatch blocks the specialist runtime job. This focused
+check supplements the full consumer tests against independently released distributions. PR wheels
+use development metadata, so this check intentionally tests the API separately from version resolution.
