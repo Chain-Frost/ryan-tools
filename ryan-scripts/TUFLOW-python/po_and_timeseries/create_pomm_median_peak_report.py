@@ -7,10 +7,10 @@ Users can edit the hard-coded constants in this file to control data inclusion a
 or use command-line arguments to override these settings. The median worksheet retains an actual
 temporal-pattern result and reports the greatest selected value across durations.
 
-Outputs:
-    - ``<timestamp>_med_peaks.xlsx`` saved in the working directory.
+The default output is ``<timestamp>_med_peaks.xlsx`` saved in the working directory.
 
-Examples:
+Examples
+--------
     python create_pomm_median_peak_report.py --median-rank lower_middle --no-pause
     python create_pomm_median_peak_report.py --working-directory E:\TUFLOW\Results --locations PO_01 PO_02
 
@@ -96,18 +96,47 @@ def main(
     critical_ranking: params.CriticalRanking | None = None,
     median_rank: params.MedianRank | None = None,
 ) -> int:
-    """Main entry point for median peak reporting.
+    """Export a POMM peak workbook using the median preset or explicit settings.
 
-    This function resolves overrides and calls `export_median_peak_report`.
-    It prioritizes CLI arguments over the hard-coded defaults in this file.
+    Parameters
+    ----------
+    console_log_level : str, optional
+        Minimum message level on the console.
+    include_data_types : tuple of str, optional
+        Result types to include in the search.
+    locations_to_include : tuple of str, optional
+        Restrict reporting to these locations. An empty tuple removes the filter.
+    paths_to_process : tuple of Path, optional
+        Search roots for the result files.
+    working_directory : Path, optional
+        Change to this directory before discovering results and writing the workbook.
+    use_live_dashboard : bool, optional
+        Display processing progress.
+    live_refresh_per_second : float, optional
+        Dashboard refresh frequency in Hz.
+    live_max_rows : int, optional
+        Limit the number of rows displayed on the dashboard.
+    expected_tps : list of str, optional
+        Planned temporal pattern IDs for coverage checks within each duration.
+    statistic : Statistic, optional
+        Quantity calculated across contributing peaks.
+    representative : Representative, optional
+        Rule for selecting an observed event or leaving event fields blank.
+    critical_ranking : CriticalRanking, optional
+        Rank durations by the calculated statistic or the adopted event peak.
+    median_rank : MedianRank, optional
+        Select the lower or upper middle run for an even population.
 
-    Args:
-        console_log_level: Overrides the CONSOLE_LOG_LEVEL constant.
-        include_data_types: Overrides the INCLUDE_DATA_TYPES constant.
-        locations_to_include: Overrides the LOCATIONS_TO_INCLUDE constant.
-        paths_to_process: Explicit folder roots to scan for result files.
-        working_directory: Overrides the default WORKING_DIR.
-        median_rank: Chooses the upper- or lower-middle TP for each duration.
+    Returns
+    -------
+    int
+        Zero on success, 1 on failure or 130 when export is interrupted.
+
+    Notes
+    -----
+    Omitted overrides use the editable settings. See
+    ``ryan_library.functions.tuflow.pomm_statistics.find_aep_dur_median``
+    for the preset's population, units and source event selection.
     """
     print_wrapper_banner(
         wrapper_source="TUFLOW-python/po_and_timeseries/create_pomm_median_peak_report.py",

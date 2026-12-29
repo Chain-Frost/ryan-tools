@@ -69,6 +69,7 @@ version = "26.12.28.1"
 [project.optional-dependencies]
 dev = [
   "build",
+  "numpydoc==1.11.0",
   "pandas-stubs>=3.1.0.261029; python_version >= '3.12'",
   "pandas-stubs>=2.3,<3; python_version < '3.12'",
   "pyarrow-stubs",
