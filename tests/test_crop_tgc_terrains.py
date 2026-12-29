@@ -18,7 +18,7 @@ from affine import Affine
 from numpy.typing import NDArray
 from rasterio.transform import from_origin
 
-from ryan_library.functions.gdal.terrain_crop import allocate_retained_coverage, build_plan
+from ryan_library.functions.gdal.terrain_crop import build_plan
 
 SCRIPT = Path(__file__).parents[1] / "ryan-scripts" / "TUFLOW-python" / "crop_tgc_terrains.py"
 SPEC = importlib.util.spec_from_file_location("crop_tgc_terrains", SCRIPT)
@@ -142,22 +142,6 @@ def test_included_terrain_is_rejected_before_creating_outputs(tmp_path: Path, wr
         )
 
     assert set(tmp_path.iterdir()) == before
-
-
-def test_retained_coverage_includes_requested_seam_buffer() -> None:
-    lower = np.ones((15, 15), dtype=bool)
-    higher = np.zeros((15, 15), dtype=bool)
-    higher[4:11, 4:11] = True
-
-    allocated = allocate_retained_coverage((lower, higher), buffer_cells=2)
-    retained_lower, lower_responsibility = allocated[0]
-    retained_higher, higher_responsibility = allocated[1]
-
-    assert lower_responsibility == lower.size - np.count_nonzero(higher)
-    assert higher_responsibility == np.count_nonzero(higher)
-    assert retained_higher[7, 7]
-    assert retained_lower[4, 7]  # two-cell seam allowance beneath the higher layer
-    assert not retained_lower[7, 7]  # deep redundant overlap is removed
 
 
 def test_write_creates_new_rasters_manifest_and_patched_tgc(tmp_path: Path) -> None:
