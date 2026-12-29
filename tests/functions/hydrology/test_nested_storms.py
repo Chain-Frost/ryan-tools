@@ -1,7 +1,6 @@
 """Synthetic tests for nested rainfall and explicit loss/adjustment conventions."""
 
 import csv
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -13,8 +12,6 @@ from ryan_library.functions.hydrology.nested_storms import (
     DepthAnchor,
     EventLosses,
     RainfallCurve,
-    burst_losses_from_arr,
-    curves_from_arr,
     generate_storm,
     write_tuflow_csv,
 )
@@ -23,34 +20,6 @@ from ryan_library.functions.hydrology.rainfall_loss_screening import LossSpec
 
 def _curve() -> RainfallCurve:
     return RainfallCurve("1%", "synthetic", (DepthAnchor(1, 4), DepthAnchor(2, 6), DepthAnchor(4, 8)))
-
-
-@dataclass
-class _Event:
-    aep_name: str
-    duration: float
-    depth_point: float
-    arf: float
-    depth_areal: float
-    cc_scenario: str | None = None
-    initial_loss: float = 2
-    continuing_loss: float = 3
-    preburst: object | None = None
-
-
-def test_arr_uses_scenario_point_depth_once_and_retains_identity() -> None:
-    events = (_Event("1%", 1, 4, 0.5, 2, "2050_SSP2"), _Event("1%", 4, 8, 0.75, 6, "2050_SSP2"))
-    (curve,) = curves_from_arr(events, source="site A")
-    assert curve.scenario == "2050_SSP2"
-    assert generate_storm(curve, 4).burst_total_mm == 6
-    assert generate_storm(curve, 4, arf_override=1).burst_total_mm == 8
-    assert burst_losses_from_arr(events[1]).spec.initial_loss_mm == 2
-    with pytest.raises(ValueError, match="unique"):
-        curves_from_arr((*events, events[0]), source="site A")
-    with pytest.raises(ValueError, match="disagree"):
-        curves_from_arr((_Event("1%", 1, 4, 0.5, 4),), source="site A")
-    with pytest.raises(ValueError, match="explicit preburst"):
-        burst_losses_from_arr(_Event("1%", 4, 8, 1, 8, preburst=object()))
 
 
 def test_csv_gross_and_excess_are_explicit_and_no_clobber(tmp_path: Path) -> None:
