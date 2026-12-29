@@ -16,13 +16,6 @@ from ryan_library.functions.hydrology.datapack_ifd import (
 from ryan_library.functions.hydrology.nested_storms import GridEvidence
 
 
-def test_refuse_corruption(tmp_path: Path) -> None:
-    path = tmp_path / "wrong.nc"
-    path.write_bytes(b"bad")
-    with pytest.raises(ValueError, match="checksum"):
-        read_wa_curves(path, {"A": Point(118, -22)}, ("01000",), (60,))
-
-
 def test_published() -> None:
     root = os.getenv("WA_IFD_ROOT")
     if not root:

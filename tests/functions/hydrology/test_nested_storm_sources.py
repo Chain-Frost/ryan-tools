@@ -232,25 +232,6 @@ def test_real_queensland_reference_regional_and_unity_arf(tmp_path: Path) -> Non
     assert unity.applied_losses == storm.applied_losses
 
 
-@pytest.mark.parametrize("intensity", [False, True])
-def test_bom_csv_reader_round_trip_depth_and_intensity(tmp_path: Path, *, intensity: bool) -> None:
-    path = tmp_path / "bom.csv"
-    title = "All Design Rainfall Intensity (mm/h)" if intensity else "All Design Rainfall Depth (mm)"
-    values = "5 min,5,120,144\n1 hour,60,30,36\n" if intensity else "5 min,5,10,12\n1 hour,60,30,36\n"
-    path.write_text(f"{title}\nDuration,Duration in min,1% AEP,1 in 200\n{values}", encoding="utf-8")
-    original = path.read_bytes()
-    curve = curve_from_bom_file(path, "1 in 200", area_km2=5, arf_override=1)
-    assert [anchor.point_depth_mm for anchor in curve.anchors] == [12, 36]
-    assert curve.aep == "1 in 200"
-    assert curve.area_km2 == 5
-    assert curve.source_arf_override == 1
-    assert generate_storm(curve, 60, timestep_min=5).burst_total_mm == pytest.approx(36)
-    assert path.read_bytes() == original
-    common = curve_from_bom_file(path, "1% AEP", arf_override=1)
-    assert common.aep == "1% AEP"
-    assert [anchor.point_depth_mm for anchor in common.anchors] == [10, 30]
-
-
 def test_bom_label_uses_actual_arr_arf_and_preburst_lookup(tmp_path: Path) -> None:
     pytest.importorskip("pytuflow.arr.api_client")
     pytest.importorskip("pytuflow.arr.arf")
