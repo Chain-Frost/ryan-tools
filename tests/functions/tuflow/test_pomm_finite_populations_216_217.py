@@ -140,9 +140,9 @@ def test_workbooks_preserve_counts_selected_run_and_dictionary(tmp_path: Path) -
         assert workbook_path.is_file()
         with pd.ExcelFile(workbook_path) as workbook:
             assert workbook.sheet_names == [duration_sheet, sheet, "POMM", "data-dictionary"]
-            reported = workbook.parse(sheet)
-            dictionary = workbook.parse("data-dictionary")
-            per_duration = workbook.parse(duration_sheet)
+            reported = pd.read_excel(workbook, sheet_name=sheet)
+            dictionary = pd.read_excel(workbook, sheet_name="data-dictionary")
+            per_duration = pd.read_excel(workbook, sheet_name=duration_sheet)
         assert len(reported) == 1
         assert reported.iloc[0]["count_TP_aep"] == 4
         assert reported.iloc[0]["count_duration"] == 2
@@ -194,8 +194,8 @@ def test_mean_workbook_can_rank_by_the_calculated_inclusive_mean(tmp_path: Path)
         critical_ranking=params.RANK.STATISTIC,
     )
     with pd.ExcelFile(tmp_path / "calculated_mean_peaks.xlsx") as workbook:
-        report = workbook.parse("aep-mean-max")
-        dictionary = workbook.parse("data-dictionary")
+        report = pd.read_excel(workbook, sheet_name="aep-mean-max")
+        dictionary = pd.read_excel(workbook, sheet_name="data-dictionary")
     assert report["duration_text"].tolist() == ["0060m"]
     assert report["mean_including_zeroes"].tolist() == [4]
     assert report["mean_PeakFlow"].tolist() == [0]
@@ -208,9 +208,9 @@ def test_median_workbook_can_rank_by_the_lower_middle_observation(tmp_path: Path
     group = pd.concat([_events([0, 8], "0060m"), _events([3, 3], "0120m")], ignore_index=True)
     save_peak_report_median(group, script_directory=tmp_path, timestamp="lower", median_rank=params.MIDDLE.LOWER_MIDDLE)
     with pd.ExcelFile(tmp_path / "lower_med_peaks.xlsx") as workbook:
-        durations = workbook.parse("aep-dur-max")
-        report = workbook.parse("aep-max")
-        dictionary = workbook.parse("data-dictionary")
+        durations = pd.read_excel(workbook, sheet_name="aep-dur-max")
+        report = pd.read_excel(workbook, sheet_name="aep-max")
+        dictionary = pd.read_excel(workbook, sheet_name="data-dictionary")
     assert durations["MedianAbsMax"].tolist() == [0, 3]
     assert durations["median_TP"].tolist() == ["TP01", "TP01"]
     assert report["duration_text"].tolist() == ["0120m"]

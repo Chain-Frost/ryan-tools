@@ -113,8 +113,8 @@ def test_real_csv_processors_reach_mean_and_median_workbooks(
         assert len(workbooks) == 1
         with pd.ExcelFile(workbooks[0]) as workbook:
             assert {sheet_name, "POMM", DATA_DICTIONARY_SHEET_NAME}.issubset(workbook.sheet_names)
-            reported = workbook.parse(sheet_name)
-            raw = workbook.parse("POMM")
+            reported = pd.read_excel(workbook, sheet_name=sheet_name)
+            raw = pd.read_excel(workbook, sheet_name="POMM")
         assert set(raw["file"].astype(str)) == expected_filenames
         assert set(reported["Type"].astype(str)) == expected_types
         expected_values = {"Flow": 12, "Q": 42}

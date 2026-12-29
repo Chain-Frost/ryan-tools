@@ -90,10 +90,10 @@ def test_both_pomm_exporters_use_requested_measure(tmp_path: Path, preset: str) 
     export(_inputs(), tmp_path, "test", selection=policy)
     path = tmp_path / "test_selection_peaks.xlsx"
     with pd.ExcelFile(path) as book:
-        row = book.parse(sheet_name="aep-selection-max").iloc[0]
+        row = pd.read_excel(book, sheet_name="aep-selection-max").iloc[0]
         assert row["duration_text"] == "0120m"
         assert row["statistic_value"] == row["representative_value"] == 5
-        assert policy.describe() in book.parse(sheet_name="data-dictionary").to_numpy()
+        assert policy.describe() in pd.read_excel(book, sheet_name="data-dictionary").to_numpy()
 
 
 @pytest.mark.parametrize("product", ["pomm", "culvert"])
@@ -142,15 +142,15 @@ def test_comparison_uses_one_load_and_matches_single_policies(tmp_path: Path, pr
     assert list(comparison) == list(selections)
     (workbook,) = tmp_path.glob(f"*_{product}_comparison_peaks.xlsx")
     with pd.ExcelFile(workbook) as book:
-        keys = book.parse("selections")
+        keys = pd.read_excel(book, sheet_name="selections")
         assert keys["selection_name"].tolist() == ["midpoint", "lower-event"]
         assert keys["critical_ranking"].tolist() == ["statistic", "representative"]
-        durations_sheet = book.parse("aep-duration")
-        critical_sheet = book.parse("critical-duration")
+        durations_sheet = pd.read_excel(book, sheet_name="aep-duration")
+        critical_sheet = pd.read_excel(book, sheet_name="critical-duration")
         assert len(durations_sheet) == 4
         assert critical_sheet["selection_name"].tolist() == list(selections)
         assert critical_sheet["duration_text"].tolist() == ["0060m", "0120m"]
-        assert len(book.parse("raw-peaks")) == len(frame)
+        assert len(pd.read_excel(book, sheet_name="raw-peaks")) == len(frame)
 
 
 def test_comparison_settings_validate_and_respect_cli_precedence() -> None:
