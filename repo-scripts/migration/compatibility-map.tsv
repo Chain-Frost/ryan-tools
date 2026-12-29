@@ -49,6 +49,7 @@ ryan_library/functions/floodway/export.py	ryan_crossings.functions.floodway.expo
 ryan_library/functions/floodway/hec23.py	ryan_crossings.functions.floodway.hec23	module	""
 ryan_library/functions/floodway/hydraulics.py	ryan_crossings.functions.floodway.hydraulics	module	""
 ryan_library/functions/floodway/mrwa_protection.py	ryan_crossings.functions.floodway.mrwa_protection	module	""
+ryan_library/functions/hy8/run_hy8_bridge.py	ryan_crossings.functions.culvert.run_hy8_bridge	shared	""
 ryan_library/functions/gdal/physical_band.py	ryan_spatial.functions.gdal.physical_band	module	""
 ryan_library/functions/gdal/profiling.py	ryan_spatial.functions.gdal.profiling	module	""
 ryan_library/functions/gdal/raster_grid.py	ryan_spatial.functions.gdal.raster_grid	module	""
