@@ -16,6 +16,16 @@ from types import ModuleType
 
 import pytest
 
+RYAN_UPGRADE_TARGETS = (
+    "ryan-core",
+    "ryan-crossings",
+    "ryan-culverts",
+    "ryan-hydrology",
+    "ryan-spatial",
+    "ryan-tuflow",
+    "run-hy8",
+)
+
 
 def _installer(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     path = Path(__file__).absolute().parents[2] / "repo-scripts" / "install_from_pypi.py"
@@ -77,7 +87,14 @@ def test_pypi_route_verifies_before_codex_setup(
     requirement = Path(installer.__file__).with_name("pytuflow-requirement.txt").read_text(encoding="utf-8").strip()
     wheel_path = str((Path(installer.__file__).absolute().parents[1] / requirement).absolute())
     assert calls[1][-3:] == ["--force-reinstall", "--no-deps", wheel_path]
-    assert calls[2][-2:] == ["ryan-tools[mcp]", f"{wheel_path}[mesh]"]
+    assert calls[2][-(len(RYAN_UPGRADE_TARGETS) + 2) :] == [
+        *RYAN_UPGRADE_TARGETS,
+        "ryan-tools[mcp]",
+        f"{wheel_path}[mesh]",
+    ]
+    assert "--upgrade" in calls[2]
+    assert not any(argument.startswith("--upgrade-strategy") for argument in calls[2])
+    assert all(set(RYAN_UPGRADE_TARGETS).isdisjoint(command) for command in calls[:2])
     assert wheel_path.endswith("pytuflow-1.3.1-py3-none-any.whl")
     # The PyPI route may use the explicitly accepted parser wheel, never a local ryan-tools wheel.
     assert not any(
@@ -194,8 +211,12 @@ def test_pinned_parser_replaces_same_version_before_full_dependency_resolution(
     commands = installer.pip_commands(skip_qgis_mcp=True)
     parser_command, package_command = commands[-2:]
     parser_command[-1] = str(accepted)
-    # Remove the remote wheel candidate from this offline resolver test.
-    package_command = [argument for argument in package_command if not argument.startswith("--find-links=")]
+    # Only the synthetic requirements and local wheel candidates belong in this offline test.
+    package_command = [
+        argument
+        for argument in package_command
+        if argument not in RYAN_UPGRADE_TARGETS and not argument.startswith("--find-links=")
+    ]
     package_command[-2:] = [str(consumer), str(accepted)]
     options = [
         "--prefix",

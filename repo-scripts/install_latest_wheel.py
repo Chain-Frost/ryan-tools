@@ -12,6 +12,15 @@ from pathlib import Path
 from vendor_pytuflow_wheel import SOURCE_COMMIT, WHEEL_NAME, WHEEL_PATH, verify_wheel
 
 GIS_WHEEL_INDEX: str = "https://gisidx.github.io/gwi"
+RYAN_UPGRADE_TARGETS = (
+    "ryan-core",
+    "ryan-crossings",
+    "ryan-culverts",
+    "ryan-hydrology",
+    "ryan-spatial",
+    "ryan-tuflow",
+    "run-hy8",
+)
 # The GIS index does not expose these published CPython 3.15 wheels.
 H5PY_WHEEL_RELEASE = "https://github.com/cgohlke/geospatial-wheels/releases/download/v2026.11.14"
 H5PY_WHEEL_SHA256 = {
@@ -113,6 +122,7 @@ def normal_install_commands(
     commands.append([*pip, "--force-reinstall", "--no-deps", pinned_parser])
     # Keep the package installation last: the retired-distribution migration
     # validates and reinstalls this command after removing its old file owner.
+    # Explicit targets refresh the Ryan packages without eagerly upgrading the rest of the environment.
     commands.append(
         [
             *pip,
@@ -125,6 +135,7 @@ def normal_install_commands(
             "--only-binary=lazrs",
             "--only-binary=h5py",
             *python315_h5py_options(),
+            *RYAN_UPGRADE_TARGETS,
             package,
             f"{pinned_parser}[mesh]",
         ]
