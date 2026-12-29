@@ -131,7 +131,10 @@ setting afterwards. This leaves LFS pointers available without downloading optio
 
 Git LFS binary downloads are **not required for routine source and CI checks**. Install Git LFS when you need an LFS-tracked workbook, then retrieve only the resources required for that task (for example, `git -C excel-resources lfs pull --include="*.xlsx"`). Avoid unconditional `git lfs pull` in every checkout: repeated downloads consume the account's LFS bandwidth allowance.
 
-The test suite requires `tests/test_data`; it does not download or substitute those fixtures automatically. Because
+Hosted integration runs use `--require-test-data` to check the
+[fixture submodule](https://github.com/Chain-Frost/ryan-tools-test-data) before collection.
+Focused tests that supply their own inputs can run without it. Pytest does not download missing data.
+
 `run_hy8` and `culvert_solver` are independent PyPI dependencies (`run-hy8` and `ryan-culverts`), not Git submodules or bundled code. Install `ryan-tools` with pip to resolve supported dependencies automatically. Python 3.11–3.15 is the supported runtime target for `ryan-tools`; dependency Python metadata remains enforced.
 
 Install the repository requirements into the user's normal Python 3.14 installation. `ryan-tools` does not require or
