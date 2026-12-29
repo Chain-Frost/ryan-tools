@@ -29,5 +29,5 @@ Read the [engineering guide](../ryan_library/resources/mcp/engineering.md) for i
 
 Use the [PyRomb example](https://github.com/Chain-Frost/pyromb/blob/main/examples/catg_workflow.py)
 from its own checkout with `python examples/catg_workflow.py new-output`. For the
-[culvert comparison](https://github.com/Chain-Frost/ryan-culverts/blob/main/docs/culvert-sizing-example.md),
+[culvert comparison](https://github.com/Chain-Frost/ryan-culverts/blob/ba354d645aa62be56c3265143d688bde63366c02/docs/culvert-sizing-example.md),
 use the solver repository's matched inputs. Both projects own their regression evidence.

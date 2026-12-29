@@ -39,8 +39,9 @@ Keep losses separate and do not infer discharge probability from rainfall probab
 
 ## Culvert sizing
 
-[Compare a sizing calculation with HY-8 evidence](https://github.com/Chain-Frost/ryan-culverts/blob/main/docs/culvert-sizing-example.md).
-Check datum, tailwater, roughness, inlet and overtopping assumptions before
+[Compare a sizing calculation with HY-8 evidence](https://github.com/Chain-Frost/ryan-culverts/blob/ba354d645aa62be56c3265143d688bde63366c02/docs/culvert-sizing-example.md).
+The synthetic screen selects 1.20 m with 10.768 m headwater elevation versus
+10.78 m for the retained benchmark. Check datum, tailwater, roughness, inlet and overtopping assumptions before
 comparing headwater. Use [Ryan Crossings](https://github.com/Chain-Frost/ryan-crossings)
 for alternatives and [Run HY-8](https://github.com/Chain-Frost/run-hy8) for native Windows runs.
 
