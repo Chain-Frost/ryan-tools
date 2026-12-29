@@ -14,6 +14,7 @@ from ryan_library.orchestrators.tuflow.pomm_max_items import (
 )
 from ryan_library.processors.tuflow.base_processor import BaseProcessor
 from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
+from tests.support.workbooks import read_sheet
 
 
 def _write_peak_csv_files(directory: Path) -> dict[str, Path]:
@@ -113,8 +114,8 @@ def test_real_csv_processors_reach_mean_and_median_workbooks(
         assert len(workbooks) == 1
         with pd.ExcelFile(workbooks[0]) as workbook:
             assert {sheet_name, "POMM", DATA_DICTIONARY_SHEET_NAME}.issubset(workbook.sheet_names)
-            reported = workbook.parse(sheet_name)
-            raw = workbook.parse("POMM")
+            reported = read_sheet(workbook, sheet_name)
+            raw = read_sheet(workbook, "POMM")
         assert set(raw["file"].astype(str)) == expected_filenames
         assert set(reported["Type"].astype(str)) == expected_types
         expected_values = {"Flow": 12, "Q": 42}

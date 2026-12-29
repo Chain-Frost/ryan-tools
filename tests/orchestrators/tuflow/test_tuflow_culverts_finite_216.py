@@ -10,6 +10,7 @@ from pandas import DataFrame
 
 from ryan_library.functions import ensemble_settings as params
 from ryan_library.orchestrators.tuflow import tuflow_culverts_mean
+from tests.support.workbooks import read_sheet
 
 
 def _culvert_events(values: list[float], duration: str = "0060m") -> DataFrame:
@@ -159,9 +160,9 @@ def test_real_export_reports_partial_count_and_governing_duration(
     peak_sheet = f"aep-{suffix}-max"
     with pd.ExcelFile(matches[0]) as workbook:
         assert workbook.sheet_names == [duration_sheet, peak_sheet, "culvert-maximums", "data-dictionary"]
-        per_duration = workbook.parse(duration_sheet)
-        peak = workbook.parse(peak_sheet)
-        dictionary = workbook.parse("data-dictionary")
+        per_duration = read_sheet(workbook, duration_sheet)
+        peak = read_sheet(workbook, peak_sheet)
+        dictionary = read_sheet(workbook, "data-dictionary")
     assert per_duration["count"].tolist() == [2, 2]
     assert per_duration["count_unusable"].tolist() == [1, 0]
     assert per_duration["tp_population_status"].tolist() == ["PARTIAL", "OK"]
