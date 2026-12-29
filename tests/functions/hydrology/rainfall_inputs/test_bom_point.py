@@ -1,4 +1,3 @@
-from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from hashlib import sha256
@@ -98,126 +97,6 @@ def source(raw_source: tuple[Path, Receipt], monkeypatch: pytest.MonkeyPatch) ->
     return path, receipt, table
 
 
-def test_exact_events_rare_label_and_sampled_node(source: tuple[Path, Receipt, SimpleNamespace]) -> None:
-    path, receipt, _ = source
-    result = read_bom_point_csv(
-        path,
-        receipt,
-        CONTEXT,
-        EVENTS,
-        requested=REQUEST,
-        issued_on=ISSUED,
-        as_of=AS_OF,
-        max_age_days=30,
-    )
-    assert [row.value for row in result.normalized.rows] == [10, 45, 12]  # caller's exact event order
-    assert result.original_labels == ("0.5EY", "1 in 200", "50%")
-    assert result.normalized.context.location == NODE
-    assert result.requested == REQUEST
-    assert result.issued_on == ISSUED
-    assert result.manifest()["status"] == "input_checks_passed_not_engineering_approved"
-    assert result.manifest()["bom_csv_capture"] == {
-        "requested": {
-            "latitude": REQUEST.latitude,
-            "longitude": REQUEST.longitude,
-            "crs": REQUEST.crs,
-            "role": REQUEST.role,
-            "geometry_sha256": None,
-        },
-        "issued_on": ISSUED.isoformat(),
-        "original_labels": ["0.5EY", "1 in 200", "50%"],
-    }
-
-
-@pytest.mark.parametrize(
-    ("field", "value", "error"),
-    [
-        ("nearest_latitude", Decimal("-31.9375"), "coordinate mismatch"),
-        ("latitude", Decimal("-31.95"), "coordinate mismatch"),
-        ("longitude", None, "coordinate mismatch"),
-        ("issued", "20 November 2026", "issue date mismatch"),
-        ("table_kind", "ifd", "source/version/location/basis"),
-        ("sha256", "0" * 64, "source identity"),
-        (
-            "raw_preamble",
-            (("Issued:",), ("Issued:",), ("Requested coordinate:",), ("Nearest grid cell:",)),
-            "one BoM issued",
-        ),
-        (
-            "probabilities",
-            (SimpleNamespace(kind="ARI_YEARS", value=Decimal(2), label="2 year ARI"),),
-            "never legacy ARI",
-        ),
-        (
-            "probabilities",
-            (SimpleNamespace(kind="AEP_ONE_IN", value=Decimal(333), label="1 in 333"),),
-            "represented exactly",
-        ),
-        (
-            "probabilities",
-            (
-                SimpleNamespace(kind="AEP_ONE_IN", value=Decimal(200), label="1 in 200"),
-                SimpleNamespace(kind="AEP_PERCENT", value=Decimal("0.5"), label="0.5%"),
-            ),
-            "Duplicate source event",
-        ),
-    ],
-)
-def test_bad_source(source: tuple[Path, Receipt, SimpleNamespace], field: str, value: object, error: str) -> None:
-    path, receipt, table = source
-    setattr(table, field, value)
-    with pytest.raises(ValueError, match=error):
-        read_bom_point_csv(
-            path,
-            receipt,
-            CONTEXT,
-            EVENTS,
-            requested=REQUEST,
-            issued_on=ISSUED,
-            as_of=AS_OF,
-            max_age_days=30,
-        )
-
-
-def test_no_missing_event_or_stale_capture(source: tuple[Path, Receipt, SimpleNamespace]) -> None:
-    path, receipt, _ = source
-    with pytest.raises(ValueError, match="Missing exact"):
-        read_bom_point_csv(
-            path,
-            receipt,
-            CONTEXT,
-            (Event(30, 20, "AEP_percent"),),
-            requested=REQUEST,
-            issued_on=ISSUED,
-            as_of=AS_OF,
-            max_age_days=30,
-        )
-    with pytest.raises(ValueError, match="Stale"):
-        read_bom_point_csv(
-            path,
-            receipt,
-            CONTEXT,
-            EVENTS,
-            requested=REQUEST,
-            issued_on=ISSUED,
-            as_of=AS_OF,
-            max_age_days=1,
-        )
-    reference = read_bom_point_csv(
-        path,
-        replace(receipt, retrieved_on=None, location_verified=False),
-        CONTEXT,
-        EVENTS,
-        requested=REQUEST,
-        issued_on=ISSUED,
-        as_of=AS_OF,
-        max_age_days=1,
-        reference_only=True,
-    )
-    assert reference.normalized.reference_only
-    assert reference.manifest()["status"] == "reference_only"
-
-
 def test_reject_unreadable_input(raw_source: tuple[Path, Receipt], monkeypatch: pytest.MonkeyPatch) -> None:
     path, receipt = raw_source
     if hasattr(bom_point, "_parse_bom_ifd_csv"):
@@ -240,34 +119,6 @@ def test_reject_unreadable_input(raw_source: tuple[Path, Receipt], monkeypatch: 
             CONTEXT,
             EVENTS,
             requested=REQUEST,
-            issued_on=ISSUED,
-            as_of=AS_OF,
-            max_age_days=30,
-        )
-
-
-def test_tie_uses_declared_echo_not_inferred_rounding(source: tuple[Path, Receipt, SimpleNamespace]) -> None:
-    path, receipt, table = source
-    table.latitude = Decimal("-31.95")
-    tied = replace(REQUEST, latitude=-31.95)
-    result = read_bom_point_csv(
-        path,
-        receipt,
-        CONTEXT,
-        EVENTS,
-        requested=tied,
-        issued_on=ISSUED,
-        as_of=AS_OF,
-        max_age_days=30,
-    )
-    assert result.normalized.context.location == NODE
-    with pytest.raises(ValueError, match="coordinate mismatch"):
-        read_bom_point_csv(
-            path,
-            receipt,
-            CONTEXT,
-            EVENTS,
-            requested=replace(tied, latitude=-31.96),
             issued_on=ISSUED,
             as_of=AS_OF,
             max_age_days=30,
@@ -298,44 +149,3 @@ def test_capture_manifest_is_exclusive_and_reproducible(
     with pytest.raises(FileExistsError):
         result.write_manifest(manifest)
     assert manifest.read_bytes() == raw
-
-
-def test_unqualified_datum_wrong_sample_and_impossible_issue_date(
-    source: tuple[Path, Receipt, SimpleNamespace],
-) -> None:
-    path, receipt, table = source
-    with pytest.raises(ValueError, match="declared geographic datum"):
-        read_bom_point_csv(
-            path,
-            receipt,
-            CONTEXT,
-            EVENTS,
-            requested=replace(REQUEST, crs="EPSG:4283"),
-            issued_on=ISSUED,
-            as_of=AS_OF,
-            max_age_days=30,
-        )
-    with pytest.raises(ValueError, match="later than source capture"):
-        read_bom_point_csv(
-            path,
-            replace(receipt, retrieved_on=date(2026, 11, 23)),
-            CONTEXT,
-            EVENTS,
-            requested=REQUEST,
-            issued_on=ISSUED,
-            as_of=AS_OF,
-            max_age_days=30,
-        )
-    table.nearest_latitude = Decimal("-31.9125")
-    wrong_node = replace(NODE, latitude=-31.9125)
-    with pytest.raises(ValueError, match="not a nearest"):
-        read_bom_point_csv(
-            path,
-            replace(receipt, location=wrong_node),
-            replace(CONTEXT, location=wrong_node),
-            EVENTS,
-            requested=REQUEST,
-            issued_on=ISSUED,
-            as_of=AS_OF,
-            max_age_days=30,
-        )

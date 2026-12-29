@@ -328,7 +328,7 @@ def _verify_wheel(
             names,
             source_directory=PROJECT_ROOT / "ryan_library" / "resources" / "mcp",
             archive_directory=f"{RESOURCE_ROOT}mcp".rstrip("/"),
-            suffixes=(".json",),
+            suffixes=(".json", ".md"),
         )
         _verify_source_files(
             archive,

@@ -12,7 +12,6 @@ import numpy as np
 import pytest
 import rasterio
 from matplotlib.axes import Axes
-from rasterio.transform import from_origin
 from shapely.geometry import LineString, MultiLineString
 
 mpl.use("Agg")
@@ -23,6 +22,7 @@ from ryan_library.orchestrators.tuflow.water_level_profiles import (
     run_water_level_profile_workflow,
     split_profile_line,
 )
+from tests.support.rasters import north_up
 
 
 def _write_raster(path: Path, value: float, *, crs: str | None = "EPSG:28351") -> Path:
@@ -37,7 +37,7 @@ def _write_raster(path: Path, value: float, *, crs: str | None = "EPSG:28351") -
         count=1,
         dtype="float64",
         crs=crs,
-        transform=from_origin(0.0, 4.0, 1.0, 1.0),
+        transform=north_up(0.0, 4.0, 1.0, 1.0),
         nodata=-999.0,
     ) as destination:
         destination.write(values, 1)

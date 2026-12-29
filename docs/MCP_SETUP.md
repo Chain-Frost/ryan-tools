@@ -48,6 +48,16 @@ Read the CSV at `history_path` for individual results without relaunching.
 Compact mode omits the dashboard, per-run output and child stdout.
 Preserve stderr separately. Solver exits establish process outcomes only.
 
+## Where agents should start
+
+Call `check_repo_health()` to identify the package and active script source.
+The returned `documentation` object points to two read-only Markdown resources.
+Read `ryan-tools://guidance/start` for the [discovery sequence](../ryan_library/resources/mcp/start.md)
+or `ryan-tools://guidance/engineering` for the [worked examples](../ryan_library/resources/mcp/engineering.md).
+Clients without resource support can run `ryan-tools guide` and `ryan-tools guide engineering`.
+The text ships in the wheel. Reading it requires neither a checkout nor network access.
+Follow linked online references separately and compare their version with the installed package.
+
 ## Default tools
 
 The default MCP surface stays deliberately small:

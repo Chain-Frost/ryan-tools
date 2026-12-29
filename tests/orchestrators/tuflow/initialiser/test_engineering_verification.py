@@ -9,7 +9,6 @@ import pytest
 import rasterio
 from numpy.typing import NDArray
 from rasterio.crs import CRS
-from rasterio.transform import from_origin
 from shapely.geometry import box
 from shapely.ops import unary_union
 
@@ -24,6 +23,7 @@ from ryan_library.orchestrators.tuflow.initialiser.geometry import detailed_anal
 from ryan_library.orchestrators.tuflow.initialiser.gis_writer import write_analysis, write_tuflow_layers
 from ryan_library.orchestrators.tuflow.initialiser.subcatchment_outputs import write_reach_subcatchments
 from ryan_library.orchestrators.tuflow.initialiser.subcatchments import delineate_reach_subcatchments
+from tests.support.rasters import north_up
 
 
 def _rasters(project: Path, directions: NDArray[np.int16], elevations: NDArray[np.float64]) -> None:
@@ -39,7 +39,7 @@ def _rasters(project: Path, directions: NDArray[np.int16], elevations: NDArray[n
             count=1,
             dtype=data.dtype,
             crs="EPSG:28350",
-            transform=from_origin(0, 12, 1, 1),
+            transform=north_up(0, 12, 1, 1),
         ) as dst:
             dst.write(data, 1)
 
@@ -53,7 +53,7 @@ def test_entry_routing_and_signed_slope(tmp_path: Path) -> None:
     gis = tmp_path / "model/gis"
     gis.mkdir(parents=True)
     aoi = box(4.2, 3.2, 7.8, 3.8)
-    transform = from_origin(0, 12, 1, 1)
+    transform = north_up(0, 12, 1, 1)
     entries = delineate_inflows(directions, elevations, [aoi], transform=transform)
     write_inflow_products(
         gis / "inflow_catchments.gpkg",
@@ -77,7 +77,7 @@ def test_reach_routing_and_exclusion_inventory(tmp_path: Path, damaged_active: b
     gis = tmp_path / "model/gis/EXG"
     gis.mkdir(parents=True)
     crs = CRS.from_epsg(28350).to_wkt()
-    transform = from_origin(0, 12, 1, 1)
+    transform = north_up(0, 12, 1, 1)
     aoi = box(6.2, 3.2, 6.8, 3.8)
     domain = make_domain(
         directions,
@@ -147,7 +147,7 @@ def test_entry_status_requires_persisted_omission_evidence(
     gis = tmp_path / "model/gis"
     gis.mkdir(parents=True)
     crs = CRS.from_epsg(28350).to_wkt()
-    transform = from_origin(0, 12, 1, 1)
+    transform = north_up(0, 12, 1, 1)
     aoi = box(6.2, 3.2, 6.8, 3.8)
     domain = make_domain(
         directions,

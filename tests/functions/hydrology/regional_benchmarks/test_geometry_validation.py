@@ -16,11 +16,10 @@ from ryan_library.functions.hydrology.regional_schema import CATCHMENT_FIELDS
 from ryan_library.orchestrators.hydrology.regional_batch import compare_catchments, pilbara_sites
 from ryan_library.orchestrators.hydrology.regional_flow_workflow import rffe_request, write_rows
 from ryan_library.orchestrators.hydrology.regional_hydrology_workflow import geometry_holds
-from tests.functions.hydrology.test_kimberley_screening import geometry_row, mapped_review
-from tests.functions.hydrology.test_wheatbelt_screening import example as wheatbelt_review
 
-from .test_inputs import SITE as LEINSTER_REVIEW
-from .test_inputs import scenario
+from .examples import SITE as LEINSTER_REVIEW
+from .examples import geometry_row, mapped_review, scenario
+from .examples import wheatbelt_example as wheatbelt_review
 
 SOURCE = Path(__file__).parents[3] / "fixtures" / "regional-flow" / "synthetic_catchments.csv"
 ARR87_METHOD = "ARR1987_PILBARA_IFM"

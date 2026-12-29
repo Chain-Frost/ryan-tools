@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from rasterio.crs import CRS
-from rasterio.transform import from_origin
 from shapely.geometry import box
 from shapely.ops import unary_union
 
@@ -21,6 +20,7 @@ from ryan_library.orchestrators.tuflow.initialiser.subcatchments import (
     SubcatchmentResult,
     delineate_reach_subcatchments,
 )
+from tests.support.rasters import north_up
 
 
 def _network() -> tuple[NDArray[np.int16], NDArray[np.float64], NDArray[np.bool_], NDArray[np.bool_]]:
@@ -70,7 +70,7 @@ def _run(
         active_stream,
         elevations,
         [polygon],
-        transform=from_origin(0, 11 * step, step, step),
+        transform=north_up(0, 11 * step, step, step),
     )
     return result, contributing
 
@@ -107,7 +107,7 @@ def test_reach_local_subcatchments_conserve_area_and_have_downstream_links(tmp_p
         crs_wkt=CRS.from_epsg(28350).to_wkt(),
     ):
         pass
-    write_reach_subcatchments(gpkg, result, crs_wkt=CRS.from_epsg(28350).to_wkt(), transform=from_origin(0, 11, 1, 1))
+    write_reach_subcatchments(gpkg, result, crs_wkt=CRS.from_epsg(28350).to_wkt(), transform=north_up(0, 11, 1, 1))
     assert set(fiona.listlayers(gpkg)) == {"original_hydrology", "subcatchments"}
     with fiona.open(gpkg, layer="subcatchments") as output:
         assert len(output) == len(result.subcatchments)
@@ -162,7 +162,7 @@ def test_non_square_raster_cell_areas_and_mean_slopes() -> None:
         stream,
         elevations,
         [box(10.2, 6.2, 11.8, 8.8)],
-        transform=from_origin(0, 33, 2, 3),
+        transform=north_up(0, 33, 2, 3),
     )
     assert sum(x.local_area_m2 for x in result.subcatchments) == pytest.approx(np.count_nonzero(contributing) * 6)
     assert all(
@@ -185,7 +185,7 @@ def test_no_gaps_when_stream_contains_a_single_cell() -> None:
         isolated,
         elevations,
         [box(5.15, 2.15, 5.85, 2.85)],
-        transform=from_origin(0, 11, 1, 1),
+        transform=north_up(0, 11, 1, 1),
     )
     assert result.channel_reach_count == 1
     assert result.subcatchments[0].stream_length_m == 0
@@ -207,7 +207,7 @@ def test_failure_on_missing_channel_analysis_cells() -> None:
             stream,
             elevations,
             [box(5.15, 2.15, 5.85, 2.85)],
-            transform=from_origin(0, 11, 1, 1),
+            transform=north_up(0, 11, 1, 1),
         )
 
 
@@ -228,7 +228,7 @@ def test_two_disconnected_aois_have_independent_direct_catchments() -> None:
         np.zeros(directions.shape, dtype=bool),
         terrain,
         [box(2.2, 3.2, 2.8, 3.8), box(8.2, 2.2, 8.8, 2.8)],
-        transform=from_origin(0, 11, 1, 1),
+        transform=north_up(0, 11, 1, 1),
     )
     assert result.channel_reach_count == 0
     assert [item.aoi_id for item in result.subcatchments] == [1, 2]
@@ -254,7 +254,7 @@ def test_nested_aois_share_cumulative_cells_without_double_counting_local_area()
         stream,
         terrain,
         [box(5.2, 5.2, 5.8, 5.8), box(5.2, 1.2, 5.8, 1.8)],
-        transform=from_origin(0, 11, 1, 1),
+        transform=north_up(0, 11, 1, 1),
     )
     assert sum(item.local_area_m2 for item in result.subcatchments) == pytest.approx(np.count_nonzero(contributing))
     assert result.full_contributing_cell_count == 8
@@ -273,7 +273,7 @@ def test_signed_negative_reach_slope_is_retained() -> None:
         stream,
         terrain,
         [box(5.15, 2.15, 5.85, 2.85)],
-        transform=from_origin(0, 11, 1, 1),
+        transform=north_up(0, 11, 1, 1),
     )
     channels = [item for item in result.subcatchments if item.kind == "channel_reach"]
     assert channels

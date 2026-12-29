@@ -132,6 +132,7 @@ def test_ascii_and_binary_str_produce_equivalent_dataframes(
     assert binary_df["point_number"].tolist() == [1, 3]
     assert binary_df["group"].tolist() == [1, 2]
     assert binary_df.loc[0, ["d1", "d2"]].tolist() == ["BW (4)", "27"]
+    assert binary_df.loc[1, ["d1", "d2"]].isna().all()
     assert binary_df.loc[0, "z"] == precise_z
 
 

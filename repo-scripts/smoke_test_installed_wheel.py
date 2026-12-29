@@ -9,6 +9,8 @@ import importlib.metadata
 import importlib.resources
 import importlib.util
 import os
+import re
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -22,13 +24,16 @@ import numpy as np
 import run_hy8
 from mcp.server.mcpserver.exceptions import ToolError
 from packaging.requirements import Requirement
+from ryan_hydrology.functions.hydrology.event_frequency import aep_from_one_in_x, aep_percent_to_fraction
 from smoke_test_installed_rorb import check_installed_rorb_readers, require_installed_below
 
 import ryan_library
 import vendor
 import vendor.simil as vendor_simil
+from ryan_library.cli.tuflow_runner import parse_arguments as parse_runner_arguments
 from ryan_library.functions.geometry import find_similarity_transform
 from ryan_library.functions.path_stuff import sanitize_windows_filename
+from ryan_library.mcp.guides import ENGINEERING_URI, START_URI, engineering_guide, start_guide
 from ryan_library.mcp.installed_scripts import available_wrappers, copy_wrapper
 from ryan_library.mcp.registry import WorkflowRegistry
 from ryan_library.mcp.server import REGISTRY as SERVER_REGISTRY
@@ -129,12 +134,22 @@ def _check_installed_keyword_discovery() -> None:
     print("Wheel-only MCP keyword search and domain overview passed.")
 
 
+async def _check_installed_guides(installed_server: Any) -> None:
+    """Read both guides through the installed SDK outside the checkout."""
+    for uri, expected in ((START_URI, start_guide()), (ENGINEERING_URI, engineering_guide())):
+        (entry,) = await installed_server.read_resource(uri)
+        if entry.content != expected or entry.mime_type != "text/markdown":
+            msg = f"Installed MCP guide differs from packaged Markdown at {uri}"
+            raise RuntimeError(msg)
+
+
 async def _check_installed_overview_validation() -> None:
     """Reject coercion at the actual installed tool's SDK validation boundary."""
     if mcp is None:
         msg = "Registered-tool wheel acceptance requires the optional MCP SDK."
         raise RuntimeError(msg)
     installed_server = cast("Any", mcp)
+    await _check_installed_guides(installed_server)
     tools: list[Any] = await installed_server.list_tools()
     tool = next(tool for tool in tools if tool.name == "list_workflows")
     schema = tool.input_schema["properties"]["overview"]
@@ -454,6 +469,24 @@ def _check_installed_script_help() -> None:
             raise RuntimeError(msg)
 
 
+def _check_documented_workflows() -> None:
+    """Parse the packaged README preview without launching TUFLOW or executing Markdown."""
+    readme = importlib.metadata.distribution("ryan-tools").metadata["Description"]
+    preview = re.search(r"^tuflow-runner (.+)$", readme, re.MULTILINE)
+    if preview is None:
+        msg = "The wheel description is missing the TUFLOW preview example."
+        raise RuntimeError(msg)
+    tokens = shlex.split(preview[1])
+    args = parse_runner_arguments(tokens, installed=True)
+    if "--dry-run" not in tokens or not args.compact or not args.json or args.gpu != ["0", "1"]:
+        msg = "The documented TUFLOW preview must remain a compact, two-GPU JSON dry run."
+        raise RuntimeError(msg)
+    percent = aep_from_one_in_x(100)
+    if percent != 1.0 or aep_percent_to_fraction(percent) != 0.01:
+        msg = "The installed Ryan Hydrology conversion disagrees with the 1% AEP example."
+        raise RuntimeError(msg)
+
+
 def _check_sibling_wheels(expected_root: Path) -> None:
     """Reject missing sibling distributions, wrong versions or accidental global imports."""
     requirements = [Requirement(raw) for raw in importlib.metadata.requires("ryan-tools") or []]
@@ -502,6 +535,7 @@ def main(argv: list[str] | None = None) -> int:
             require_installed_below(module_file, expected_root, package)
 
         _check_sibling_wheels(expected_root)
+        _check_documented_workflows()
         _check_installed_import_isolation(expected_root)
         check_installed_rorb_readers(expected_root)
 

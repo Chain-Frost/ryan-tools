@@ -14,11 +14,8 @@ from ryan_library.functions.hydrology.regional_flow import methods as pilbara
 from ryan_library.functions.hydrology.units import Quantity
 from ryan_library.functions.workbook_verification import read_saved_workbook
 from ryan_library.orchestrators.hydrology.regional_batch import BatchRow, BatchSite, compare_catchments, pilbara_sites
-from tests.functions.hydrology.test_kimberley_screening import example as kimberley_example
-from tests.functions.hydrology.test_wheatbelt_screening import example as wheatbelt_example
 
-from .test_inputs import scenario
-from .test_suggestions import KEY, OTHER, REGIONS
+from .examples import KEY, OTHER, REGIONS, kimberley_example, scenario, wheatbelt_example
 
 SOURCE = Path(__file__).parents[3] / "fixtures" / "regional-flow" / "synthetic_catchments.csv"
 

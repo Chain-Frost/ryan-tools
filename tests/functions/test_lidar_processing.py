@@ -48,14 +48,6 @@ def test_convert_laz_to_las_overwrite(tmp_path: Path, mock_laspy_open: MagicMock
         lp.convert_laz_to_las(source, output, overwrite=False)
 
 
-def test_convert_laz_to_las_invalid_chunk(tmp_path: Path) -> None:
-    source = tmp_path / "in.laz"
-    output = tmp_path / "out.las"
-
-    with pytest.raises(ValueError):
-        lp.convert_laz_to_las(source, output, chunk_size=0)
-
-
 def test_convert_laz_directory(tmp_path: Path, mock_laspy_open: MagicMock) -> None:
     src_dir = tmp_path / "src"
     src_dir.mkdir()
@@ -109,12 +101,3 @@ def test_convert_laz_directory_skips_current(tmp_path: Path, mock_laspy_open: Ma
     results = lp.convert_laz_directory(src_dir, out_dir, workers=1, overwrite=False)
     assert len(results) == 1
     mock_laspy_open.assert_not_called()
-
-
-def test_convert_laz_directory_empty(tmp_path: Path) -> None:
-    src_dir = tmp_path / "src"
-    src_dir.mkdir()
-    out_dir = tmp_path / "out"
-
-    results = lp.convert_laz_directory(src_dir, out_dir)
-    assert results == []

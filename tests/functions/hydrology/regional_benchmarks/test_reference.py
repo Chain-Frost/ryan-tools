@@ -21,9 +21,8 @@ from ryan_library.orchestrators.hydrology.regional_batch import (
 from ryan_library.orchestrators.hydrology.regional_flow_workflow import CatchmentColumn
 from ryan_library.orchestrators.hydrology.regional_manual import MANUAL, render
 
+from .examples import KEY, REGIONS, scenario
 from .test_batch import SOURCE
-from .test_inputs import scenario
-from .test_suggestions import KEY, REGIONS
 
 
 def test_manual_currency() -> None:

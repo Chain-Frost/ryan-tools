@@ -14,6 +14,7 @@ from ryan_library.functions.tuflow.pomm_utils import (
     find_aep_median_max,
 )
 from ryan_library.orchestrators.tuflow.pomm_max_items import export_mean_peak_report, export_median_peak_report
+from tests.support.workbooks import read_sheet
 
 DATA_DIR: Path = Path(__file__).absolute().parent.parent / "test_data" / "tuflow" / "tutorials"
 
@@ -68,11 +69,11 @@ def test_run_median_peak_report_creates_excel(report_directory: Path) -> None:
     assert excel_files
     with pd.ExcelFile(path_or_buffer=excel_files[0]) as xl:
         assert {"aep-dur-max", "aep-max", "POMM"}.issubset(set(xl.sheet_names))
-        aep_dur_df = xl.parse(sheet_name="aep-dur-max")
+        aep_dur_df = read_sheet(xl, "aep-dur-max")
         assert all("mean" not in col.lower() for col in aep_dur_df.columns)
         if not aep_dur_df.empty:
             assert "MedianAbsMax" in aep_dur_df.columns
-        aep_max_df = xl.parse(sheet_name="aep-max")
+        aep_max_df = read_sheet(xl, "aep-max")
         assert all("mean" not in col.lower() for col in aep_max_df.columns)
         if not aep_max_df.empty:
             assert "MedianAbsMax" in aep_max_df.columns
@@ -105,11 +106,11 @@ def test_run_mean_peak_report_creates_excel_with_mean_only_columns(report_direct
     assert excel_files
     with pd.ExcelFile(path_or_buffer=excel_files[0]) as xl:
         assert {"aep-dur-mean", "aep-mean-max"}.issubset(set(xl.sheet_names))
-        aep_dur_df = xl.parse(sheet_name="aep-dur-mean")
+        aep_dur_df = read_sheet(xl, "aep-dur-mean")
         assert all("median" not in col.lower() for col in aep_dur_df.columns)
         if not aep_dur_df.empty:
             assert "mean_PeakFlow" in aep_dur_df.columns
-        aep_max_df = xl.parse(sheet_name="aep-mean-max")
+        aep_max_df = read_sheet(xl, "aep-mean-max")
         assert all("median" not in col.lower() for col in aep_max_df.columns)
         if not aep_max_df.empty:
             assert "mean_PeakFlow" in aep_max_df.columns

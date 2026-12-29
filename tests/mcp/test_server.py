@@ -32,6 +32,11 @@ def test_health_reports_installed_distribution_and_profile() -> None:
 
     assert health["ryan_library_version"] != "0.1.0"
     assert health["configured_profile"] == "create"
+    assert health["documentation"] == {
+        "start": "ryan-tools://guidance/start",
+        "engineering": "ryan-tools://guidance/engineering",
+        "cli": "ryan-tools guide",
+    }
     assert health["catalogue_schema_version"] == "1.0"
     assert health["workflow_count_visible"] > 0
     assert health["workflow_availability_scope"] == "entry_point_only"

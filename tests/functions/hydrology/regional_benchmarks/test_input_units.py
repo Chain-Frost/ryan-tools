@@ -19,8 +19,8 @@ from ryan_library.orchestrators.hydrology.regional_flow_workflow import (
     run_workflow,
 )
 
+from .examples import NO_SLOPE, SITE
 from .test_batch import SOURCE
-from .test_inputs import NO_SLOPE, SITE
 
 COLUMNS = {
     "area_km2": CatchmentColumn("area_ha", "ha", "Survey data dictionary"),

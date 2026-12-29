@@ -5,6 +5,7 @@ import json
 import pytest
 
 from ryan_library.cli.catalogue import main
+from ryan_library.mcp.guides import engineering_guide, start_guide
 
 
 def test_search_and_describe(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
@@ -22,3 +23,16 @@ def test_search_and_describe(capsys: pytest.CaptureFixture[str], monkeypatch: py
 def test_unknown_id_rejected() -> None:
     with pytest.raises(SystemExit, match="2"):
         main(["describe", "../invalid"])
+
+
+@pytest.mark.parametrize("topic", ["start", "engineering"])
+def test_installed_guide(capsys: pytest.CaptureFixture[str], topic: str) -> None:
+    assert main(["guide"] if topic == "start" else ["guide", topic]) == 0
+    expected = start_guide() if topic == "start" else engineering_guide()
+    assert capsys.readouterr().out == expected
+    assert "check_repo_health" in expected or "PMP Toolkit" in expected
+
+
+def test_guide_rejects_arbitrary_paths() -> None:
+    with pytest.raises(SystemExit, match="2"):
+        main(["guide", "../README.md"])
