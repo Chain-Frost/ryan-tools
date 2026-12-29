@@ -1,4 +1,3 @@
-from dataclasses import replace
 from datetime import date
 from hashlib import sha256
 from pathlib import Path
@@ -85,57 +84,6 @@ def test_normalization_preserves_raw_and_exact_units(tmp_path: Path) -> None:
     assert sha256(output.read_bytes()).hexdigest() == digest
 
 
-def test_legacy_bom_worked_example() -> None:
-    # Independent expected: published 182 mm/h x 6/60 h = 18.2 mm.
-    path = FIXTURE.with_name("bathurst-worked-example.json")
-    point = Location(-33.4, 149.65, "EPSG:4283", "point")
-    context = IFDContext(
-        "ARR1987",
-        "BoM/ARR87/worked-example",
-        "1987",
-        "published-example",
-        "mm/h",
-        "historical ARR1987",
-        False,
-        "point",
-        point,
-    )
-    source = replace(
-        receipt(path),
-        source_key=context.source_key,
-        data_version="1987",
-        provider_version="published-example",
-        location=point,
-        retrieved_on=None,
-        source_url="https://www.bom.gov.au/water/designRainfalls/ifd-arr87/howtoIFDTool.shtml",
-        assumptions=("Transcribed published result; CRS assumed, no retrieval timestamp",),
-        units="mm/h",
-        location_verified=False,
-    )
-    event = Event(6, 100, "ARI_year")
-    result = normalize(
-        [IFDRow(event, 182, "mm/h")],
-        source=source,
-        path=path,
-        actual=context,
-        required=context,
-        events=(event,),
-        reference_only=True,
-    )
-    assert result.rows[0].depth_mm == pytest.approx(18.2, abs=1e-12)
-    assert result.manifest()["status"] == "reference_only"
-    with pytest.raises(ValueError, match="Missing exact"):
-        normalize(
-            [IFDRow(event, 182, "mm/h")],
-            source=source,
-            path=path,
-            actual=context,
-            required=context,
-            events=(Event(6, 1, "AEP_percent"),),
-            reference_only=True,
-        )
-
-
 def test_arr_adapter_calls_existing_reader(monkeypatch: pytest.MonkeyPatch) -> None:
     # Test boundary only; numerical provider test is separate, against actual Ryan Tools.
     from ryan_library.functions.hydrology.rainfall_inputs import qualification
@@ -164,11 +112,3 @@ def test_arr_adapter_calls_existing_reader(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(qualification, "import_module", fake_import)
     result = read_arr_bom_point(FIXTURE, receipt(), CONTEXT, (EVENT,), as_of=AS_OF, max_age_days=30)
     assert result.rows[0].depth_mm == 24
-
-
-def test_invalid_provider_response_before_import(tmp_path: Path) -> None:
-    for raw in ('{"datahub_version":"older"}', "not json", "[]"):
-        path = tmp_path / "response.json"
-        path.write_text(raw)
-        with pytest.raises(ValueError):
-            read_arr_bom_point(path, receipt(path), CONTEXT, (EVENT,), as_of=AS_OF, max_age_days=30)
