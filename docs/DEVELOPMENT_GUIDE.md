@@ -37,7 +37,7 @@ folder README and Git history before deciding to restructure it.
 | Maintained standalone script | Commonly under `ryan-scripts` | Supported self-contained tool: apply the shared version, CLI, safety, path and validation principles without requiring a library split or orchestrator. |
 | Legacy/project-specific standalone utility | Commonly under `ryan-scripts` | Narrow or historical code; preserve intentional behaviour and modernise only when requested and justified. |
 | Project-specific script | `ryan-scripts` or a project checkout | Encodes project naming, paths, globs or output templates. Keep those choices visible rather than presenting them as universal library rules. |
-| Legacy or compatibility code | Versioned scripts and retained `ryan_library` imports | Retain compatibility for existing callers. Edit compatibility forwarders through the generator when their contract changes. `ryan_library/scripts` was removed on 2026-10-18. |
+| Legacy or compatibility code | Versioned scripts and retained `ryan_library` imports | Retain compatibility for existing callers. Edit compatibility forwarders through the generator when their contract changes. The former scripts package under `ryan_library` was removed on 2026-10-18. |
 | Experimental or reference code | `ryan-scripts/python-not-polished`, files labelled accordingly | Example, incomplete or superseded material without a stability promise. Review carefully before operational use. |
 | Vendored or submodule content | `vendor`, `tests/test_data`, resource and holding-area submodules | Independently maintained code or data. Do not refactor it as if it were ordinary first-party package code. |
 
@@ -257,6 +257,37 @@ Run applicable lightweight checks before a hosted-validation checkpoint, then pu
 Multiple local commits do not require multiple pushes. See the
 [agent batching rules](../AGENTS.md#batch-pushes-to-control-ci-usage) and the
 [current CI dependency profiles](ENVIRONMENTS.md#ci-dependency-profiles).
+
+### Scientific docstring inventory
+
+Use the [compatibility map](../repo-scripts/migration/compatibility-map.tsv) before editing a
+scientific contract. The first NumPy-style group covers the following retained TUFLOW calculations.
+The linked wrappers document settings and exit codes. The library owns the equations, assumptions,
+units, coverage rules and worked examples.
+
+| Calculation and public API | Maintained entry points | Interpretation |
+| --- | --- | --- |
+| [POMM statistics](../ryan_library/functions/tuflow/pomm_statistics.py) | [Mean and named comparisons](../ryan-scripts/TUFLOW-python/po_and_timeseries/create_pomm_mean_peak_report.py) and [median](../ryan-scripts/TUFLOW-python/po_and_timeseries/create_pomm_median_peak_report.py) | Distinguish observed runs from calculated statistics. Check [TP coverage and ranking](../ryan-scripts/TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic) before adopting a duration. |
+| [PO wave timing](../ryan_library/functions/tuflow/flood_wave.py) | [Flood-wave review](../ryan-scripts/TUFLOW-python/po_and_timeseries/review_flood_waves.py) | Interpret model hours, censored crossings, rates and signed lags on a common clock. |
+| [Flow and revision comparisons](../ryan_library/functions/tuflow/flow_comparison.py) | The same flood-wave review and direct Python calls in the [hydraulic trials](work/2026-12-22-hydraulic-trials.md) | Match stations and discharge orientation before comparing net and forward volumes. The experimental flags require engineering review. |
+
+Other retained work identified during the ownership review is outside this first group.
+
+| Area | Ryan Tools responsibilities | Ownership boundary |
+| --- | --- | --- |
+| Other flood results | TUFLOW peak revisions, culvert peak summaries, PO closure reports and RORB ensemble analysis in the [TUFLOW](../ryan-scripts/TUFLOW-python/README.md) and [RORB](../ryan-scripts/RORB-python/README.md) workflows | Ryan Core owns shared median and ensemble helpers. Ryan TUFLOW owns TP membership and processor implementations. |
+| Catchments and regional reporting | D8 routing, profiles, closure reporting and [hydrology entry points](../ryan-scripts/hydrology-python) | Check individual map rows for Ryan Hydrology methods and Ryan Spatial raster operations. |
+| Crossings and protection | Multi-pipe outlet rock selection, audit workbooks and the [culvert](../ryan-scripts/culvert.py) and [floodway](../ryan-scripts/floodway.py) launchers | Ryan Crossings owns mapped assessment and floodway hydraulics modules. |
+
+For the first group, Ruff checks NumPy style and [six signature checks](../tests/test_scientific_documentation.py)
+compare parameter names and order and check return descriptions. They cannot verify engineering meaning or
+detect an entirely absent Returns section. Run the following from the repository root with development
+dependencies installed. Keep collection explicit to avoid importing launchers or GIS applications.
+
+```sh
+python -m pytest -q tests/test_scientific_documentation.py
+python -m pytest -q --doctest-modules ryan_library/functions/tuflow/pomm_statistics.py ryan_library/functions/tuflow/flood_wave.py ryan_library/functions/tuflow/flow_comparison.py
+```
 
 ## Data, scale and safety
 
