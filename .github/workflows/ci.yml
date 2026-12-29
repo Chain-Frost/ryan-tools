@@ -487,6 +487,19 @@ jobs:
           python -c "from importlib.util import find_spec; assert all(find_spec(n) is None for n in ('pyvista', 'vtk', 'vtkmodules'))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Check scientific examples and install the docstring validator for general tests
+        if: matrix.suite == 'general'
+        shell: pwsh
+        run: |
+          $requirement = python -c "import tomllib; print(next(x for x in tomllib.load(open('pyproject.toml', 'rb'))['project']['optional-dependencies']['dev'] if x.startswith('numpydoc==')))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install $requirement
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pytest -q --doctest-modules `
+            ryan_library/functions/tuflow/pomm_statistics.py `
+            ryan_library/functions/tuflow/flood_wave.py `
+            ryan_library/functions/tuflow/flow_comparison.py
+
       - name: Preserve the focused profiling regression excluded by the broad GIS boundary
         if: matrix.suite == 'general'
         shell: pwsh

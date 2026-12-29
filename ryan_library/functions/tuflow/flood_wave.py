@@ -16,7 +16,16 @@ from .po_timeseries_checks import po_time_slice, read_po_measurement, select_po_
 
 @dataclass(frozen=True, slots=True)
 class RateFlag:
-    """Observed step whose absolute slope exceeds the supplied review limit."""
+    """Observed step whose absolute slope exceeds the supplied review limit.
+
+    Attributes
+    ----------
+    start_h, end_h : float
+        Model hours of the two adjacent samples bounding the step.
+    rate_per_h : float
+        Signed change in the measurement divided by elapsed hours, in source units
+        per hour.
+    """
 
     start_h: float
     end_h: float
@@ -25,7 +34,18 @@ class RateFlag:
 
 @dataclass(frozen=True, slots=True)
 class Oscillation:
-    """One uninterrupted burst of rapid, alternating sample-to-sample slopes."""
+    """One uninterrupted burst of rapid, alternating sample-to-sample slopes.
+
+    Attributes
+    ----------
+    start_h, end_h : float
+        Model hours bounding the burst, from the start of the first flagged step
+        to the end of the last.
+    reversals : int
+        Number of sign changes between consecutive flagged steps.
+    largest_abs_rate_per_h : float
+        Maximum absolute step slope in the burst, in source units per hour.
+    """
 
     start_h: float
     end_h: float
@@ -60,7 +80,37 @@ def _oscillations(flags: Sequence[RateFlag], minimum: int | None) -> tuple[Oscil
 
 @dataclass(frozen=True, slots=True)
 class Wave:
-    """Times use model hours, values use source units. Recession is a positive magnitude."""
+    """Threshold timing, observed extrema and review flags for one series.
+
+    Attributes
+    ----------
+    arrival_h, final_fall_h : float or None
+        First upward and final downward threshold crossings, in model hours.
+        Each is None if its crossing is unobserved or there is no exceedance.
+    duration_h : float
+        Sum of observed exceedance lengths in hours, zero for no exceedance and a
+        lower bound when any interval is censored.
+    intervals : tuple of ClosureInterval
+        Strict exceedance intervals in chronological order, with censoring flags
+        at observation boundaries when a crossing is unobserved.
+    peak : float
+        Largest signed observed value, in source units.
+    first_peak_h : float
+        Model hour of the first sample at the observed peak.
+    peak_samples : int
+        Number of samples whose values equal the observed peak.
+    max_rise_per_h, max_recession_per_h : float
+        Largest observed rising and falling slope magnitudes, respectively, in
+        source units per hour. Zero indicates no slope in that direction.
+    rate_flags : tuple of RateFlag
+        Chronological steps with absolute slope strictly above the rate limit.
+    warnings : tuple of str
+        Active flags in reporting order: ``censored``, ``multiple_exceedances``,
+        ``peak_at_boundary``, ``tied_peak``, ``rapid_change`` and ``oscillation``.
+    oscillations : tuple of Oscillation
+        Chronological qualifying bursts of alternating rapid steps. Empty when
+        screening is disabled or no burst qualifies.
+    """
 
     arrival_h: float | None
     final_fall_h: float | None
@@ -85,34 +135,73 @@ def analyse_wave(
     rate_limit: float,
     min_reversals: int | None = None,
 ) -> Wave:
-    """Find strict exceedances and timestamp abrupt changes in a signed series.
+    """Find strict threshold exceedances and abrupt changes in a signed series.
 
     Parameters
     ----------
-    hours, values
-        Model hours and coincident observations in one source unit, in original order.
-    threshold, max_gap_h, rate_limit
-        Threshold in source units, maximum sample spacing in hours and absolute rate
-        limit in source units per hour. Equality at the limit is allowed.
-    min_reversals
-        Optional minimum number of consecutive changes of slope sign, at least two.
-        Every step in the burst must strictly exceed the absolute rate limit.
+    hours : sequence of float
+        At least two finite, strictly increasing model hours in original order.
+        Uneven spacing is supported within the permitted maximum gap.
+    values : sequence of float
+        One finite signed observation per model hour, in a single source unit.
+        Use the same vertical datum for level measurements and their threshold.
+    threshold : float
+        Finite level in source units. Equality lies outside an exceedance, even
+        between two above-threshold samples.
+    max_gap_h : float
+        Positive finite maximum supported spacing in hours. The spacing check
+        allows for floating-point rounding in timestamps and gap arithmetic.
+    rate_limit : float
+        Positive finite limit in source units per hour. Only steps strictly above
+        the limit in absolute magnitude are flagged.
+    min_reversals : int or None, optional
+        Minimum number of consecutive slope sign changes within a burst of
+        flagged steps, an integer of at least two. None disables screening.
 
     Returns
     -------
     Wave
-        Linear crossings without extrapolation. Censored ends have unknown crossing time.
-        The earliest observed maximum wins ties. No smoothing or peak interpolation.
+        Interpolated crossings and observed exceedance duration in hours, the
+        observed peak, slope magnitudes and review flags.
 
     Raises
     ------
     ValueError
-        Invalid limits, gaps, fewer than two samples, nonfinite input or derived slope.
+        If a setting is invalid, the clock is invalid or unsupported, fewer than
+        two samples are provided, the values do not match the clock, or a sample
+        or derived slope is nonfinite.
+
+    See Also
+    --------
+    ryan_hydrology.functions.hydrology.closure_intervals.calculate_closure_intervals
+        Strict exceedance intervals and censoring used for the timing results.
+
+    Notes
+    -----
+    For adjacent times ``t0``, ``t1`` and values ``v0``, ``v1``, the
+    step slope is ``(v1 - v0) / (t1 - t0)``. A bracketed threshold crossing
+    is placed by linear interpolation within the step. Censored intervals
+    contribute only their observed duration. The earliest observed maximum wins
+    ties. Missing observations invalidate the series. Screening uses the observed
+    sampling cadence without smoothing, extrapolation or peak interpolation.
+    A rapid slope or burst flags a step for review and does not establish model
+    instability.
 
     Examples
     --------
-    >>> analyse_wave([0, 1, 2], [0, 2, 0], threshold=1, max_gap_h=1, rate_limit=2).arrival_h
-    0.5
+    Zero is a valid observation and helps bracket both crossings.
+
+    >>> wave = analyse_wave([0, 1, 2], [0, 2, 0], threshold=1, max_gap_h=1, rate_limit=2)
+    >>> (wave.arrival_h, wave.final_fall_h, wave.duration_h, wave.rate_flags)
+    (0.5, 1.5, 1.0, ())
+
+    A missing value invalidates the series instead of contributing zero or
+    being bridged as an observation gap.
+
+    >>> analyse_wave([0, 1, 2], [0, 2, float("nan")], threshold=1, max_gap_h=1, rate_limit=2)
+    Traceback (most recent call last):
+        ...
+    ValueError: Hydraulic values must be finite and match the time axis
     """
     if len(hours) < 2 or not isfinite(rate_limit) or rate_limit <= 0:
         msg = "Require at least two samples and a positive finite rate limit"
@@ -155,6 +244,21 @@ def analyse_wave(
 
 @dataclass(frozen=True, slots=True)
 class Station:
+    """Wave diagnostics and optional reference comparison for one named station.
+
+    Attributes
+    ----------
+    name : str
+        Station label from the PO source.
+    wave : Wave or None
+        Station timing and review flags, or None if its series was rejected.
+    arrival_lag_h, peak_lag_h : float or None
+        Station time minus reference time in hours, when both times are available.
+        Peaks must be unique and interior at both stations.
+    error : str or None
+        Validation message for a rejected station, otherwise None.
+    """
+
     name: str
     wave: Wave | None
     arrival_lag_h: float | None
@@ -167,7 +271,18 @@ def _lag(time: float | None, origin: float | None) -> float | None:
 
 
 def unique_peak_time(wave: Wave | None) -> float | None:
-    """Return a comparable interior peak time, omitting tied and boundary peaks."""
+    """Return the model hour of a unique interior observed peak.
+
+    Parameters
+    ----------
+    wave : Wave or None
+        Station review to use for comparison, or None when unavailable.
+
+    Returns
+    -------
+    float or None
+        Peak model hour, or None for an unavailable wave or a tied or boundary peak.
+    """
     if wave is None or wave.peak_samples != 1 or "peak_at_boundary" in wave.warnings:
         return None
     return wave.first_peak_h
@@ -175,7 +290,17 @@ def unique_peak_time(wave: Wave | None) -> float | None:
 
 @dataclass(frozen=True, slots=True)
 class WaveReview:
-    """Station results and the optional cache receipt, excluding raw series."""
+    """Station results and optional PO cache provenance.
+
+    Attributes
+    ----------
+    stations : list of Station
+        Results in source station order, including rejected series.
+    cache : dict or None
+        Cache receipt when caching was enabled. Keys are ``status``, ``key``,
+        ``source_sha256`` and ``reason``. Fields unavailable for the reported
+        status are None. The digest identifies the source contents when verified.
+    """
 
     stations: list[Station]
     cache: dict[str, str | None] | None
@@ -183,7 +308,23 @@ class WaveReview:
 
 @dataclass(frozen=True, slots=True)
 class POWaveMeasurement:
-    """Source observations that can be reviewed repeatedly with different settings."""
+    """Source observations that can be reviewed repeatedly with different settings.
+
+    Attributes
+    ----------
+    source : pathlib.Path
+        Absolute source PO CSV path.
+    measurement : str
+        Trimmed measurement name requested from the source.
+    hours : tuple of float
+        Selected observed model hours in original order.
+    records : mapping of str to tuple of float
+        Station labels in source order mapped to values aligned with ``hours``.
+        Values retain source units and datum. Rejected ordinates are NaN.
+    cache : mapping or None
+        Cache receipt with the fields described by ``WaveReview.cache``, or None
+        when caching is off.
+    """
 
     source: Path
     measurement: str
@@ -202,12 +343,47 @@ def load_po_wave_measurement(
     start_h: float | None = None,
     end_h: float | None = None,
 ) -> POWaveMeasurement:
-    """Load one PO measurement and optional station/hour selection for repeated analyses.
+    """Load one PO measurement and an optional station or time selection.
 
-    Measurement names match case-insensitively. Location names match exactly after
-    trimming and retain source order. The inclusive time window retains observed
-    samples only. No endpoints are interpolated. The source clock and CSV widths
-    are validated in full. Cached entries always store the complete measurement.
+    Parameters
+    ----------
+    source : pathlib.Path
+        Original two-header PO CSV with a common model-hour clock.
+    measurement : str
+        Measurement label, matched case-insensitively after trimming.
+    cache_dir : pathlib.Path or None, optional
+        Cache directory, required when caching is enabled.
+    cache_mode : {'off', 'auto', 'readonly', 'refresh'} or None, optional
+        Cache policy. None defaults to off without a directory and auto with one.
+        Read-only requires a verified hit. Refresh parses the source again.
+    locations : iterable of str or None, optional
+        Exact station labels after trimming. None selects all stations. Selected
+        stations retain source order.
+    start_h, end_h : float or None, optional
+        Inclusive lower and upper bounds in model hours. None leaves the
+        corresponding side unbounded.
+
+    Returns
+    -------
+    POWaveMeasurement
+        Source path, aligned observations and optional cache receipt. Values are
+        in source units and retain the source datum. Missing or rejected samples
+        are represented by NaN.
+
+    Raises
+    ------
+    TypeError
+        If `locations` is passed as a single string.
+    ValueError
+        If the measurement or selected stations are unavailable, the file
+        cannot be parsed or has an invalid clock, the window is invalid or empty,
+        or the cache options or verification are invalid.
+
+    Notes
+    -----
+    The window retains observed samples only. The complete source clock and
+    CSV widths are validated. Cache entries store the complete parsed measurement
+    and can be reused for different station and time selections.
     """
     if not measurement.strip():
         msg = "Supply a PO measurement"
@@ -254,7 +430,46 @@ def review_po_waves(
     cache_dir: Path | None = None,
     cache_mode: POWaveCacheMode | None = None,
 ) -> list[Station]:
-    """Return station results only. Use review_po_wave_report to also inspect cache provenance."""
+    """Return station results for a PO measurement.
+
+    Parameters
+    ----------
+    source : pathlib.Path
+        Original two-header PO CSV with a common model-hour clock.
+    measurement : str
+        Measurement label, matched case-insensitively after trimming.
+    threshold : float
+        Finite exceedance threshold in source units and on the source datum.
+    max_gap_h : float
+        Positive finite maximum supported sample spacing, in model hours.
+    rate_limit : float
+        Positive finite absolute slope limit in source units per hour.
+    reference : str or None
+        Exact reference station label. None suppresses lag calculations.
+    min_reversals : int or None, optional
+        Minimum number of consecutive qualifying slope sign changes, at least
+        two. None disables oscillation screening.
+    cache_dir : pathlib.Path or None, optional
+        Cache directory, required when caching is enabled.
+    cache_mode : {'off', 'auto', 'readonly', 'refresh'} or None, optional
+        Cache policy. None defaults to off without a directory and auto with one.
+
+    Returns
+    -------
+    list of Station
+        Source-ordered station results, including rejected stations.
+
+    Raises
+    ------
+    ValueError
+        If the PO source or shared clock is invalid, review or cache settings
+        are invalid, a required cache hit cannot be verified, or the named
+        reference is absent.
+
+    See Also
+    --------
+    review_po_wave_report : Perform the same review and include cache provenance.
+    """
     return review_po_wave_report(
         source,
         measurement=measurement,
@@ -280,12 +495,55 @@ def review_po_wave_report(
     cache_dir: Path | None = None,
     cache_mode: POWaveCacheMode | None = None,
 ) -> WaveReview:
-    """Compare all selected stations in one PO file. Signed lags are station minus reference.
+    """Compare stations for one PO measurement and report cache provenance.
 
-    Omit the reference to suppress lags. No wave matching across multiple exceedances
-    is inferred. An invalid station remains visible and cannot contribute a lag.
-    Supply cache_dir to persist parsed source data. All thresholds, flags and lags
-    are evaluated anew on every call, including cache hits.
+    Parameters
+    ----------
+    source : pathlib.Path
+        Original two-header PO CSV with a common model-hour clock.
+    measurement : str
+        Measurement label, matched case-insensitively after trimming.
+    threshold : float
+        Finite exceedance threshold in source units and on the source datum.
+    max_gap_h : float
+        Positive finite maximum supported sample spacing, in model hours.
+    rate_limit : float
+        Positive finite absolute slope limit in source units per hour.
+    reference : str or None
+        Exact reference station label. None suppresses lag calculations.
+    min_reversals : int or None, optional
+        Minimum number of consecutive qualifying slope sign changes, at least
+        two. None disables oscillation screening.
+    cache_dir : pathlib.Path or None, optional
+        Cache directory, required when caching is enabled.
+    cache_mode : {'off', 'auto', 'readonly', 'refresh'} or None, optional
+        Cache policy. None defaults to off without a directory and auto with one.
+
+    Returns
+    -------
+    WaveReview
+        Source-ordered station results and a receipt when caching is enabled.
+
+    Raises
+    ------
+    ValueError
+        If the PO source or shared clock is invalid, review or cache settings
+        are invalid, a required cache hit cannot be verified, or the named
+        reference is absent.
+
+    See Also
+    --------
+    review_loaded_po_wave : Review already parsed observations.
+
+    Notes
+    -----
+    Each station is compared on the same model clock. Signed lags are station
+    time minus reference time in hours. Missing ordinates reject the affected
+    station only. An invalid reference leaves all lags unavailable. Timing,
+    review flags and lags are recomputed on every call, including cache hits.
+    Lags compare the first exceedance or a unique interior observed peak. Review
+    multi-wave alignment before interpreting them as travel times, since
+    separate exceedance events are not matched.
     """
     if not measurement.strip() or not isfinite(threshold) or not isfinite(rate_limit) or rate_limit <= 0:
         msg = "Supply a measurement, finite threshold and positive finite rate limit"
@@ -314,7 +572,48 @@ def review_loaded_po_wave(
     reference: str | None,
     min_reversals: int | None = None,
 ) -> WaveReview:
-    """Recompute station diagnostics from an existing measurement without reading its source."""
+    """Recompute station diagnostics from existing observations.
+
+    Parameters
+    ----------
+    measurement : POWaveMeasurement
+        Loaded station observations aligned on a common model-hour clock, with
+        source units and datum already established.
+    threshold : float
+        Finite exceedance threshold in source units and on the source datum.
+    max_gap_h : float
+        Positive finite maximum supported sample spacing, in model hours.
+    rate_limit : float
+        Positive finite absolute slope limit in source units per hour.
+    reference : str or None
+        Exact reference station label. None suppresses lag calculations.
+    min_reversals : int or None, optional
+        Minimum number of consecutive qualifying slope sign changes, at least
+        two. None disables oscillation screening.
+
+    Returns
+    -------
+    WaveReview
+        Source-ordered diagnostics, including rejected stations and a copy of any
+        cache receipt carried by the measurement.
+
+    Raises
+    ------
+    ValueError
+        If review settings or the shared clock are invalid, or the named reference
+        is absent.
+
+    See Also
+    --------
+    load_po_wave_measurement : Read and optionally cache source observations.
+    review_po_wave_report : Load observations and compute the same diagnostics.
+
+    Notes
+    -----
+    No source file is read. Missing ordinates still reject individual stations.
+    Lag calculations require both station and reference times. A rejected
+    reference leaves all lags unavailable.
+    """
     _validate_wave_settings(threshold, max_gap_h, rate_limit, min_reversals)
     return _review_loaded_po_wave(measurement, threshold, max_gap_h, rate_limit, reference, min_reversals)
 

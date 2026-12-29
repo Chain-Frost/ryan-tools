@@ -1,4 +1,24 @@
-"""Calculate POMM peaks and TP coverage from loaded result tables."""
+"""Calculate POMM peaks and temporal-pattern coverage from loaded result tables.
+
+The observation unit is an input event row, with ``AbsMax`` already computed
+by the source processor. The routines group by exact annual exceedance
+probability (AEP), duration, model location, result type and scenario labels.
+They do not align time series or coordinates, convert units, or change level
+datums. Provide internally consistent units, locations and vertical datums
+within each group. Durations are storm lengths, expressed in minutes for
+coverage diagnostics. Peak statistics retain the input quantity's units,
+for example cubic metres per second for discharge.
+
+For native POMM, ``AbsMax`` considers the reported maximum and minimum.
+For reporting-location RLL_Qmx, it is the magnitude of the reported signed
+discharge maximum only. A larger negative extremum cannot be recovered from
+RLL_Qmx. Grouping by ``Type`` keeps native ``Flow`` separate from RLL ``Q``.
+
+References
+----------
+.. [1] Ryan Tools TUFLOW scripts guide, "POMM peak wrapper migration".
+   https://github.com/Chain-Frost/ryan-tools/blob/main/ryan-scripts/TUFLOW-python/README.md#pomm-peak-wrapper-migration
+"""
 
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false, reportUnknownVariableType=false
 from __future__ import annotations
@@ -225,7 +245,36 @@ def _select_internal_names_for_group(
 
 
 def find_aep_dur_max(aggregated_df: DataFrame, *, expected_tps: Sequence[str] | None = None) -> DataFrame:
-    """Select finite duration peaks and count contributing events, not repeated group sizes."""
+    """Select the largest finite observed peak within each duration group.
+
+    Parameters
+    ----------
+    aggregated_df : pandas.DataFrame
+        Event rows with ``AbsMax``, ``aep_text``, ``duration_text``, ``Location``,
+        ``Type`` and ``trim_runcode``. Optional TP and source fields identify events.
+    expected_tps : sequence of str or None, optional
+        Reviewed temporal-pattern (TP) identifiers used to check the observed
+        membership of each duration. With None, no identities are assumed.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One source row per group with a finite maximum, in input units, plus
+        contributing-event and coverage counts. Returns an empty frame if
+        required columns are absent or no eligible peak exists.
+
+    Raises
+    ------
+    ValueError
+        If the expected TP list is empty or contains blank or duplicate identities.
+
+    Notes
+    -----
+    Zero is a usable observation. Missing, non-numeric and infinite values
+    are excluded from peak selection. Equal peaks use stable TP and source
+    order when these fields are available. All-invalid durations emit no
+    peak row, but contribute to the unusable counts for their AEP group.
+    """
     plan = tp_schedule(expected_tps)
     groups = ["aep_text", "duration_text", "Location", "Type", "trim_runcode"]
     aep_groups = ["aep_text", "Location", "Type", "trim_runcode"]
@@ -289,7 +338,28 @@ def find_aep_dur_max(aggregated_df: DataFrame, *, expected_tps: Sequence[str] | 
 
 
 def find_aep_max(aep_dur_max: DataFrame) -> DataFrame:
-    """Select governing finite duration without replacing TP counts with bin counts."""
+    """Select the duration with the largest finite event peak within each AEP group.
+
+    Parameters
+    ----------
+    aep_dur_max : pandas.DataFrame
+        Output of `find_aep_dur_max` with peak values in ``AbsMax`` and group keys
+        ``aep_text``, ``Location``, ``Type`` and ``trim_runcode``. For older tables
+        without duration counts, supply ``duration_text`` to derive them.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Governing source rows with peaks in input units, retaining event counts
+        and attaching TP coverage. Returns an empty frame when required group
+        columns are absent or no finite peak is available.
+
+    Notes
+    -----
+    Selection compares available durations only. Equal peaks use stable TP
+    and source order when those fields are present. A missing aggregate event
+    count is computed from ``count_TP`` when available, otherwise it is unknown.
+    """
     groups = ["aep_text", "Location", "Type", "trim_runcode"]
     try:
         df = aep_dur_max.copy().reset_index(drop=True)
@@ -321,7 +391,47 @@ def find_aep_dur_median(  # noqa: C901 - preserve the existing grouped calculati
     mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
     expected_tps: Sequence[str] | None = None,
 ) -> DataFrame:
-    """Return finite-member statistics and representative events for each duration group."""
+    """Summarize finite event peaks and select observed representatives by duration.
+
+    Parameters
+    ----------
+    aggregated_df : pandas.DataFrame
+        Event rows with the same values and grouping keys as `find_aep_dur_max`.
+        TP, run and source fields identify representative events when available.
+    median_rank : {"upper_middle", "lower_middle"}, optional
+        Rank among ascending finite peaks. For ten observations the default
+        takes the sixth, and lower-middle takes the fifth.
+    mean_representative : {"nearest_lower", "nearest_upper", "at_or_below", "at_or_above"}, optional
+        Choose the observed peak nearest the inclusive mean, resolving equal
+        distances downward or upward, or constrain selection to the given side.
+    expected_tps : sequence of str or None, optional
+        Reviewed TP identifiers for membership checks. None leaves expected
+        identities unspecified.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per AEP, duration, location, type and scenario. Values in
+        ``MedianAbsMax``, ``mean_PeakFlow``, the arithmetic means and the low/high
+        bounds retain input units. TP, duration and available source metadata
+        identify the events selected for the median and mean separately.
+        Missing required columns yield an empty frame.
+
+    Raises
+    ------
+    ValueError
+        If a selection rule is unsupported or the expected TP list is invalid.
+
+    Notes
+    -----
+    The inclusive arithmetic mean is the sum of the finite peaks divided by
+    their count. The exclusive mean uses only finite nonzero peaks and is
+    missing when that subset is empty. Missing, non-numeric and infinite
+    values are unusable. All-invalid bins retain counts and missing statistics.
+    Duplicate TP rows can contribute separately and are surfaced by the
+    membership checks. The median is an observed rank, and equal values are
+    ordered using available TP and source identifiers.
+    """
     plan = tp_schedule(expected_tps)
     median_rank = params.MIDDLE(median_rank)
     mean_representative = params.MEAN(mean_representative)
@@ -489,7 +599,29 @@ def find_aep_dur_median(  # noqa: C901 - preserve the existing grouped calculati
 
 
 def find_aep_median_max(aep_dur_median: DataFrame) -> DataFrame:  # noqa: C901 - preserve the existing grouped calculation
-    """Return rows representing the maximum median for each AEP/Location/Type/RunCode group."""
+    """Select the governing duration by its largest finite median event peak.
+
+    Parameters
+    ----------
+    aep_dur_median : pandas.DataFrame
+        Duration results from `find_aep_dur_median`, grouped by ``aep_text``,
+        ``Location``, ``Type`` and ``trim_runcode``. Keep a unique row index
+        when supplying mean statistics and their representative metadata.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per group with a finite governing ``MedianAbsMax`` in input
+        units, retaining source and TP coverage. Returns an empty frame for
+        missing required columns or if there are no eligible median peaks.
+
+    Notes
+    -----
+    Tied durations retain their input order. If finite ``mean_PeakFlow``
+    values are available, mean columns are selected independently using
+    the largest representative peak. The mean and median source events
+    can therefore come from different durations.
+    """
     group_cols: list[str] = ["aep_text", "Location", "Type", "trim_runcode"]
     try:
         df: DataFrame = aep_dur_median.copy().reset_index(drop=True)
@@ -599,7 +731,64 @@ def find_aep_dur_mean(
     mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
     expected_tps: Sequence[str] | None = None,
 ) -> DataFrame:
-    """Return mean statistics and representative events for each duration group."""
+    """Summarize arithmetic means and representative events by duration.
+
+    Parameters
+    ----------
+    aggregated_df : pandas.DataFrame
+        Event rows with ``AbsMax``, ``aep_text``, ``duration_text``, ``Location``,
+        ``Type`` and ``trim_runcode``. Optional TP and source fields identify
+        representatives.
+    mean_representative : {"nearest_lower", "nearest_upper", "at_or_below", "at_or_above"}, optional
+        Select the nearest observed peak to the inclusive mean, with a lower
+        or upper tie preference, or restrict selection to the given side.
+    expected_tps : sequence of str or None, optional
+        Reviewed TP identifiers for membership checks. None leaves expected
+        identities unspecified.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Duration-level means, observed representative peaks and coverage. All
+        peak and mean values retain input units. When available, the unprefixed
+        run name and source paths identify the selected mean event. Missing
+        required columns yield an empty frame.
+
+    Raises
+    ------
+    ValueError
+        If the representative rule is unsupported or the expected TP list is invalid.
+
+    Notes
+    -----
+    The inclusive and exclusive means follow `find_aep_dur_median`. The
+    representative is selected against the inclusive mean. Coverage counts
+    describe the supplied event rows, including unusable observations.
+
+    Examples
+    --------
+    A 60-minute discharge group contains a physical zero and a missing result.
+    The zero contributes to the inclusive mean, while the missing row counts
+    only as unusable. The two equally close peaks bracket 4, so the default
+    representative takes the lower one.
+
+    >>> events = pd.DataFrame(
+    ...     {
+    ...         "aep_text": "01p",
+    ...         "duration_text": "0060m",
+    ...         "Location": "Outlet",
+    ...         "Type": "Flow",
+    ...         "trim_runcode": "Scenario",
+    ...         "tp_text": ["TP01", "TP02", "TP03"],
+    ...         "AbsMax": [0.0, 8.0, None],
+    ...     }
+    ... )
+    >>> row = find_aep_dur_mean(events).iloc[0]
+    >>> float(row["mean_including_zeroes"]), float(row["mean_excluding_zeroes"])
+    (4.0, 8.0)
+    >>> int(row["count_TP"]), int(row["count_unusable_TP"]), row["mean_TP"]
+    (2, 1, 'TP01')
+    """
     aep_dur_median: DataFrame = find_aep_dur_median(
         aggregated_df=aggregated_df, mean_representative=mean_representative, expected_tps=expected_tps
     )
@@ -646,7 +835,24 @@ def find_aep_dur_mean(
 
 
 def mean_ranking_column(critical_ranking: params.CriticalRanking) -> str:
-    """Return the peak column used for the legacy mean duration ranking."""
+    """Identify the metric used to rank durations in the legacy mean workflow.
+
+    Parameters
+    ----------
+    critical_ranking : {"statistic", "representative"}
+        Rank durations by the arithmetic mean or by the adopted event peak.
+
+    Returns
+    -------
+    str
+        ``mean_including_zeroes`` for statistic ranking or ``mean_PeakFlow``
+        for representative ranking.
+
+    Raises
+    ------
+    ValueError
+        If the ranking mode is unsupported.
+    """
     if params.RANK(critical_ranking) is params.RANK.STATISTIC:
         return "mean_including_zeroes"
     return "mean_PeakFlow"
@@ -660,7 +866,53 @@ def find_aep_mean_max(
     use_selection: bool = False,
     critical_ranking: params.CriticalRanking = params.RANK.REPRESENTATIVE,
 ) -> DataFrame:
-    """Rank durations by the adopted event value or the calculated inclusive mean."""
+    """Select the critical duration by the configured ranking metric.
+
+    Parameters
+    ----------
+    aep_dur_mean : pandas.DataFrame
+        Duration rows from `find_aep_dur_mean` or `selection_rows`, with a unique
+        index, AEP, location, type and scenario grouping keys, and the ranking
+        column. Include duration labels and counts for the coverage checks.
+    standard_durations : sequence of int, optional
+        Expected duration schedule in positive integer minutes. Defaults to
+        the ARR Storm Generator sequence.
+    expected_tp_count : int, optional
+        Positive expected count of sampled events per duration. An integer
+        ``expected_tp_count`` from the input frame attributes takes precedence.
+    use_selection : bool, optional
+        Rank by the input ``ranking_value`` column when True.
+    critical_ranking : {"statistic", "representative"}, optional
+        Rank by the inclusive mean or adopted mean-event peak when
+        ``use_selection`` is False.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One critical row per AEP, location, type and scenario, with ranking
+        values in input units and duration and TP coverage diagnostics. Missing
+        required columns or no finite ranking values yield an empty frame.
+        Coverage settings are recorded in the frame attributes.
+
+    Raises
+    ------
+    ValueError
+        If the duration schedule, effective expected count or applicable
+        ranking rule is invalid.
+
+    Notes
+    -----
+    The greatest finite ranking value governs, with ties resolved by input
+    row order. Missing standard durations are reported strictly inside the
+    sampled duration bounds. Coverage checks compare sampled TP rows, including
+    unusable hydraulic observations, against the expected count. They describe
+    the coverage of supplied inputs and do not establish model validity.
+
+    References
+    ----------
+    .. [1] ARR Storm Generator, "Editing the Properties of ARR Storms".
+       https://help-innovyze.atlassian.net/wiki/spaces/arr2016/pages/14614606/Editing+the+Properties+of+ARR+Storms
+    """
     planned_count = aep_dur_mean.attrs.get("expected_tp_count")
     if type(planned_count) is int:
         expected_tp_count = planned_count
@@ -805,7 +1057,40 @@ def _selection_tables(
 def selection_rows(
     aggregated_df: DataFrame, selection: params.Policy, *, expected_tps: Sequence[str] | None = None
 ) -> DataFrame:
-    """Keep calculated and representative peaks distinct for each duration."""
+    """Apply one peak-selection policy within each duration group.
+
+    Parameters
+    ----------
+    aggregated_df : pandas.DataFrame
+        Event rows with the ``AbsMax`` values and grouping keys required by
+        `find_aep_dur_max`, and any available TP and source metadata.
+    selection : Policy
+        Statistic, representative-event rule and critical-ranking rule.
+    expected_tps : sequence of str or None, optional
+        Reviewed TP identifiers for membership checks. None leaves expected
+        identities unspecified.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Duration rows with ``statistic_value``, ``representative_value`` and
+        ``ranking_value`` in input units, plus coverage and source metadata.
+        With no usable observations in a duration, the values and selected
+        event are missing. Empty input yields an empty frame.
+
+    Raises
+    ------
+    ValueError
+        If the expected TP list is invalid.
+    KeyError
+        If nonempty input is missing a required grouping column.
+
+    Notes
+    -----
+    The policy receives only finite peak values, including zero. Available
+    TP and source identifiers order equal values. Source metadata is available
+    only if the policy identifies a representative event.
+    """
     return _selection_tables(aggregated_df, {"single": selection}, expected_tps)["single"]
 
 
@@ -817,7 +1102,37 @@ def select_pomm_peaks(
     expected_tp_count: int = 10,
     expected_tps: Sequence[str] | None = None,
 ) -> PeakSelectionResult:
-    """Return calculated and representative peaks by duration, with independent critical ranking."""
+    """Calculate duration statistics and critical rows for one policy.
+
+    Parameters
+    ----------
+    aggregated_df : pandas.DataFrame
+        Event rows accepted by `selection_rows`.
+    selection : Policy
+        Statistic, representative-event rule and critical-ranking rule.
+    standard_durations : sequence of int, optional
+        Expected duration schedule in positive integer minutes for coverage.
+    expected_tp_count : int, optional
+        Positive expected count of sampled events per duration, defaulting to 10.
+    expected_tps : sequence of str or None, optional
+        Reviewed TP schedule. When supplied, its length overrides the expected
+        count for coverage.
+
+    Returns
+    -------
+    PeakSelectionResult
+        The policy and its duration and critical rows, with peak values in
+        input units. See `selection_rows` and `find_aep_mean_max` for the
+        respective output and coverage rules.
+
+    Raises
+    ------
+    ValueError
+        If the policy or TP schedule is invalid, or the duration coverage
+        settings are invalid when applied.
+    KeyError
+        If nonempty input is missing a required grouping column.
+    """
     return compare_pomm_peaks(
         aggregated_df,
         {"single": selection},
@@ -835,7 +1150,44 @@ def compare_pomm_peaks(
     expected_tp_count: int = 10,
     expected_tps: Sequence[str] | None = None,
 ) -> dict[str, PeakSelectionResult]:
-    """Apply several policies to the same groups. Explicit TP IDs determine the expected count."""
+    """Compare peak-selection policies on the same event populations.
+
+    Parameters
+    ----------
+    aggregated_df : pandas.DataFrame
+        Event rows accepted by `selection_rows`.
+    selections : mapping of str to Policy
+        At least one named policy. Names must be unique ignoring case, nonblank
+        and free of surrounding whitespace.
+    standard_durations : sequence of int, optional
+        Expected duration schedule in positive integer minutes for coverage.
+    expected_tp_count : int, optional
+        Positive expected count of sampled events per duration, defaulting to 10.
+    expected_tps : sequence of str or None, optional
+        Reviewed TP schedule. When supplied, its length overrides the expected
+        count for coverage.
+
+    Returns
+    -------
+    dict of str to PeakSelectionResult
+        Results keyed by input policy name. Each includes duration statistics
+        and critical rows in input units. Empty event input yields empty
+        duration and critical tables for every policy.
+
+    Raises
+    ------
+    ValueError
+        If the named policies or TP schedule are invalid, or the duration
+        coverage settings are invalid when applied.
+    KeyError
+        If nonempty input is missing a required grouping column.
+
+    Notes
+    -----
+    All policies receive the same finite observations per duration group.
+    The calculated statistic, adopted observed peak and critical-duration
+    ranking may differ under each policy.
+    """
     validate_selections(selections)
     tables = _selection_tables(aggregated_df, selections, expected_tps)
     results: dict[str, PeakSelectionResult] = {}

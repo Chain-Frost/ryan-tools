@@ -31,6 +31,25 @@ from ryan_library.orchestrators.tuflow.wave_review import WaveOptions, build_wav
 
 
 def main() -> int:
+    """Write a new JSON review for the selected PO measurement.
+
+    Returns
+    -------
+    int
+        Zero on success, 2 for a report with rejected stations or unmatched
+        comparisons, or 1 for a handled input, calculation or file error.
+
+    Raises
+    ------
+    SystemExit
+        The argument parser handles help or rejects the command line.
+
+    Notes
+    -----
+    See ``ryan_library.functions.tuflow.flood_wave.analyse_wave`` for timing
+    and ``ryan_library.functions.tuflow.flow_comparison.discharge_summary``
+    for signed volumes. Use consistent station identities and model clocks.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--po", type=Path, default=PO_FILE, required=PO_FILE is None)
     parser.add_argument("--output", type=Path, default=OUTPUT_JSON, required=OUTPUT_JSON is None)
