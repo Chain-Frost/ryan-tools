@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-12-29.1"
+WRAPPER_VERSION = "2026-12-30.1"
 RUN_FILES: list[Path] = []  # e.g. [Path('run_tuflow_simulations.txt')]
 WORKING_DIR: Path | None = None
 TCF: Path | None = None  # Optional fallback TCF for bare command rows.
@@ -20,6 +20,12 @@ INPUT_ENCODING = "utf-8-sig"
 INPUT_SYNTAX = "auto"
 JSON_REPORT: Path | None = None  # New exclusive-create JSON file; None prints only.
 RAINFALL_MANIFESTS: list[Path] = []  # Explicitly trusted local generation manifests.
+# Optional with RAINFALL_MANIFESTS. Each entry gives the purpose, file, polygon layer and region name field.
+REGION_LAYERS: list[tuple[str, Path, str, str]] = [
+    # ("PointTP.Region", Path("regions.gpkg"), "temporal_patterns", "name"),
+    # ("ARFParams.Zone", Path("regions.gpkg"), "arf", "zone"),
+]
+CATCHMENT_INVENTORY: Path | None = None  # Set to Path("catchment_inventory.gpkg") for whole-catchment shares.
 # Optional CHECK-GRID co-location input; matched rasters alone cannot prove
 # which TUFLOW run produced them. Supply GRID_RUN_INDEX for multi-run plans.
 GRD_CHECK_GIS: Path | None = None  # Native TUFLOW _grd_check GPKG/SHP, alternative to raster pairs.
@@ -62,14 +68,16 @@ def _arguments() -> argparse.Namespace:
     p.add_argument("--json-report", type=Path, help="Create new, never-overwritten full audit JSON.")
     p.add_argument("--no-json-report", action="store_true", help="Disable the editable JSON_REPORT.")
     p.add_argument(
-        "--catchment-inventory", type=Path, help="Compare catchment_inventory.gpkg footprints with each --region-layer."
+        "--catchment-inventory",
+        type=Path,
+        help="Compare catchment footprints with each selected layer. Overrides CATCHMENT_INVENTORY.",
     )
     p.add_argument(
         "--region-layer",
         action="append",
         nargs=4,
         metavar=("PURPOSE", "FILE", "LAYER", "FIELD"),
-        help="Review sampling locations against a local polygon layer. Repeat for other regions.",
+        help="Review a local polygon layer. Repeat for more layers. Replaces all entries in REGION_LAYERS.",
     )
     p.add_argument(
         "--rainfall-manifest", type=Path, action="append", help="Repeat trusted local rainfall generation manifests."
@@ -195,17 +203,14 @@ def main(args: argparse.Namespace | None = None) -> int:  # noqa: C901 - user-fa
         manifests: list[Path] = (
             options.rainfall_manifest if options.rainfall_manifest is not None else RAINFALL_MANIFESTS
         )
-        selected_layers: list[list[str]] = options.region_layer or []
+        selected_layers = options.region_layer if options.region_layer is not None else REGION_LAYERS
         layers = [RegionLayer(purpose, base / file, layer, field) for purpose, file, layer, field in selected_layers]
-        if layers and not manifests:
-            message = "Supply --rainfall-manifest with --region-layer"
-            raise ValueError(message)
-        inventory = base / options.catchment_inventory if options.catchment_inventory is not None else None
+        catchments = options.catchment_inventory if options.catchment_inventory is not None else CATCHMENT_INVENTORY
         report = audit_command_plan(
             plan,
             rainfall_manifests=[base / path for path in manifests],
             region_layers=layers,
-            catchment_inventory=inventory,
+            catchment_inventory=base / catchments if catchments is not None else None,
         )
         _print_report(report)
         grd_source = options.grd_check if options.grd_check is not None else GRD_CHECK_GIS

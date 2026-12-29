@@ -3,7 +3,9 @@
 # Tests deliberately exercise internal validation and use of private helpers.
 # pyright: reportPrivateUsage=false
 
+import importlib.util
 import json
+import shutil
 import sys
 from collections.abc import Iterator
 from dataclasses import replace
@@ -12,8 +14,10 @@ from pathlib import Path
 from types import ModuleType
 from typing import ClassVar, Self
 
+import fiona
 import pandas as pd
 import pytest
+from shapely.geometry import Polygon, box, mapping
 
 import ryan_library.orchestrators.tuflow.rainfall_input_audit as audit_module
 from ryan_library.functions.tuflow.command_plan import CommandPlan, PlannedRun
@@ -465,7 +469,9 @@ def _generation_record_id(record: dict[str, object]) -> str:
     return sha256(json.dumps(record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def _generation_manifest(csv_path: Path, *, wrong_state: bool = False) -> dict[str, object]:
+def _generation_manifest(
+    csv_path: Path, *, wrong_state: bool = False, location: dict[str, object] | None = None
+) -> dict[str, object]:
     curves: dict[str, dict[str, object]] = {}
     events: dict[str, dict[str, object]] = {}
     columns: dict[str, dict[str, str]] = {}
@@ -478,7 +484,7 @@ def _generation_manifest(csv_path: Path, *, wrong_state: bool = False) -> dict[s
             "aep": aep,
             "scenario": scenario,
             "climate_input_adjusted": upstream,
-            "location": {"latitude": -27.4, "longitude": 153.1, "crs": "EPSG:4283", "role": "point"},
+            "location": location or {"latitude": -27.4, "longitude": 153.1, "crs": "EPSG:4283", "role": "point"},
             "anchors": [{"duration_min": duration, "point_depth_mm": 10, "arf": arf, "rainfall_factor": factor}],
         }
         curve_id = _generation_record_id(curve)
@@ -602,3 +608,93 @@ def test_generation_evidence_reports_rejected_and_missing_claims(tmp_path: Path)
     assert stale.links[0].status == "rejected"
     assert stale.links[0].detail is not None
     assert "SHA-256 mismatch" in stale.links[0].detail
+
+
+def _write_polygons(path: Path, layer: str, field: str, polygons: dict[str, Polygon]) -> None:
+    with fiona.open(
+        path,
+        "w",
+        driver="GPKG",
+        layer=layer,
+        crs="EPSG:4283",
+        schema={"geometry": "Polygon", "properties": {field: "str"}},
+    ) as stream:
+        for name, polygon in polygons.items():
+            stream.write({"geometry": mapping(polygon), "properties": {field: name}})
+
+
+@pytest.mark.parametrize("cli_layers", [False, True])
+@pytest.mark.parametrize("cli_inventory", [False, True])
+def test_copied_wrapper_region_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cli_layers: bool, cli_inventory: bool
+) -> None:
+    """Review two layers and a crossing footprint, overriding each setting independently."""
+    source = Path(__file__).parents[3] / "ryan-scripts/TUFLOW-python/model_management/audit_tuflow_rainfall.py"
+    script = shutil.copy(source, tmp_path)
+    spec = importlib.util.spec_from_file_location("audit_tuflow_rainfall", script)
+    assert spec is not None
+    assert spec.loader is not None
+    wrapper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(wrapper)
+    base = tmp_path / "model inputs"
+    base.mkdir()
+    (base / "runs.txt").write_text("TUFLOW.exe -e1 base model.tcf\n", encoding="utf-8")
+    (base / "model.tcf").write_text("BC Control File == model.tbc\nBC Database == bc.csv\n", encoding="utf-8")
+    (base / "model.tbc").write_text("Global Rainfall BC == RF1\n", encoding="utf-8")
+    (base / "bc.csv").write_text("Name,Source,Column 1,Column 2\nRF1,rain.csv,Time,Rainfall\n", encoding="utf-8")
+    rain = base / "rain.csv"
+    rain.write_text("Time,Rainfall,future\n0,0,0\n1,10,15\n", encoding="utf-8")
+    footprint = box(116.99, -31.01, 117.01, -30.99)
+    location: dict[str, object] = {
+        "latitude": -31,
+        "longitude": 117,
+        "crs": "EPSG:4283",
+        "role": "centroid",
+        "geometry_sha256": sha256(footprint.wkb).hexdigest(),
+    }
+    (base / "manifest.json").write_text(json.dumps(_generation_manifest(rain, location=location)), encoding="utf-8")
+    _write_polygons(base / "inventory.gpkg", "catchments", "catchment", {"A": footprint})
+    regions = Path("regions.gpkg")
+    _write_polygons(
+        base / regions,
+        "patterns",
+        "name",
+        {"West": box(116.98, -31.02, 117.005, -30.98), "East": box(117.005, -31.02, 117.02, -30.98)},
+    )
+    _write_polygons(base / regions, "arf", "zone", {"Central": box(116.98, -31.02, 117.02, -30.98)})
+
+    monkeypatch.setattr(wrapper, "WORKING_DIR", base)
+    monkeypatch.setattr(wrapper, "RUN_FILES", [Path("runs.txt")])
+    monkeypatch.setattr(wrapper, "RAINFALL_MANIFESTS", [Path("manifest.json")])
+    layers = [
+        ("PointTP.Region", regions, "patterns", "name"),
+        ("ARFParams.Zone", regions, "arf", "zone"),
+    ]
+    inventory = Path("inventory.gpkg")
+    monkeypatch.setattr(wrapper, "JSON_REPORT", Path("audit.json"))
+    argv = [str(script), "--no-pause"]
+    if cli_layers:
+        layers = [("unused", Path("missing.gpkg"), "unused", "unused")]
+        argv.extend(["--region-layer", "PointTP.Region", str(regions), "patterns", "name"])
+        argv.extend(["--region-layer", "ARFParams.Zone", str(base / regions), "arf", "zone"])
+    if cli_inventory:
+        inventory = Path("missing.gpkg")
+        argv.extend(["--catchment-inventory", "inventory.gpkg"])
+    monkeypatch.setattr(wrapper, "REGION_LAYERS", layers)
+    monkeypatch.setattr(wrapper, "CATCHMENT_INVENTORY", inventory)
+    monkeypatch.setattr(sys, "argv", argv)
+    assert wrapper.main() == 1  # The global rainfall boundary still has unverified spatial application.
+    report = json.loads((base / "audit.json").read_text(encoding="utf-8"))
+    assert "SPATIAL_RF_UNVERIFIED" in {item["code"] for item in report["runs"][0]["findings"]}
+    generation = report["rainfall_generation"]
+    assert generation["links"][0]["status"] == "verified"
+    assert generation["catchment_inventory"] == str(base / "inventory.gpkg")
+    patterns, arf = generation["region_reviews"]
+    assert (patterns["purpose"], arf["purpose"]) == ("PointTP.Region", "ARFParams.Zone")
+    assert patterns["status"] == "inside"
+    assert patterns["footprint"]["status"] == "crossing"
+    assert {item["name"]: item["percent"] for item in patterns["footprint"]["shares"]} == pytest.approx(
+        {"West": 75, "East": 25}, abs=0.01
+    )
+    assert arf["footprint"]["status"] == "inside"
+    assert arf["footprint"]["shares"][0]["name"] == "Central"

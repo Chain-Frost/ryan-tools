@@ -209,6 +209,22 @@ For example, use the actual dataset, layer and field names in place of these exa
 python audit_tuflow_rainfall.py --runs runs.txt --rainfall-manifest rainfall_gross/manifest.json --region-layer PointTP.Region regions.gpkg temporal_patterns name --region-layer ARFParams.Zone regions.gpkg arf zone --json-report audit.json --no-pause
 ```
 
+For a copied wrapper, set the same inputs near the top of the script.
+
+```python
+RAINFALL_MANIFESTS = [Path("rainfall_gross/manifest.json")]
+REGION_LAYERS = [
+    ("PointTP.Region", Path("regions.gpkg"), "temporal_patterns", "name"),
+    ("ARFParams.Zone", Path("regions.gpkg"), "arf", "zone"),
+]
+CATCHMENT_INVENTORY = Path("catchment_inventory.gpkg")  # Leave as None for point checks only.
+```
+
+Relative paths use `--working-directory`, then `WORKING_DIR`, then the current directory.
+One or more `--region-layer` arguments replace the entire editable list in command-line order.
+`--catchment-inventory` overrides only the inventory. A footprint check requires at least
+one region layer, and all region checks require a trusted manifest.
+
 The console shows the containing regions, distances to their edges and the two nearest
 distinct boundary distances (including ties at the displayed metre precision). The JSON
 `rainfall_generation.region_reviews` retains every named region, the file digest, layer,
