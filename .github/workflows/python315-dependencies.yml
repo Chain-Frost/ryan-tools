@@ -20,6 +20,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTEST_ADDOPTS: ${{ github.event_name == 'pull_request' && '--maxfail=1' || '' }}
+
 jobs:
   laz:
     name: Windows Python 3.15 LAZ

@@ -4,32 +4,59 @@ inputs:
   python:
     description: Runtime matrix Python version
     required: true
+  validation-first:
+    description: Space-separated test module paths to prioritise on pull requests.
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
     - name: Exercise installed owner tests
       shell: bash
       env:
+        VALIDATION_FIRST: ${{ inputs.validation-first }}
         PYTHON_VERSION: ${{ inputs.python }}
       run: |
         set -euo pipefail
         owner="${GITHUB_REPOSITORY##*/}"
         options=(-q -rs --durations=10)
+        if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+          options+=(--maxfail=1)
+        fi
         if [[ "$RUNNER_OS" == Windows && "$PYTHON_VERSION" == 3.11 ]]; then
           python -m pip install pytest-cov
           options+=(--cov="${owner//-/_}" --cov-branch --cov-report=term --cov-report=xml:reports/coverage.xml)
         fi
         mkdir -p reports
         selection=(tests)
-        if [[ "$owner" == ryan-tuflow ]]; then
-          # GDAL and h5py can load conflicting HDF5 DLLs in the same Windows process.
-          python -m pytest "${options[@]}" tests/test_po_vector_reader.py --junitxml=reports/xmdf.xml
-          selection+=(--ignore=tests/test_po_vector_reader.py)
+        xmdf=tests/test_po_vector_reader.py
+        run_xmdf() {
+          # Keep h5py and GDAL in separate processes to avoid Windows HDF5 DLL conflicts.
+          python -m pytest "${options[@]}" "$xmdf" --junitxml=reports/xmdf.xml
+        }
+        append_coverage() {
           if [[ "$RUNNER_OS" == Windows && "$PYTHON_VERSION" == 3.11 ]]; then
             options+=(--cov-append)
           fi
+        }
+        if [[ "$owner" == ryan-tuflow ]]; then
+          selection+=(--ignore="$xmdf")
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            run_xmdf
+            append_coverage
+          fi
         fi
-        python -m pytest "${options[@]}" "${selection[@]}" --junitxml=reports/owner.xml
+        if [[ "$GITHUB_EVENT_NAME" == pull_request && -n "$VALIDATION_FIRST" ]]; then
+          # Expose only the shared scripts, never the consumer package.
+          PYTHONPATH="$GITHUB_ACTION_PATH/../../../repo-scripts" python -m pytest -p pytest_validation_first \
+            "${options[@]}" "${selection[@]}" --junitxml=reports/owner.xml
+        else
+          python -m pytest "${options[@]}" "${selection[@]}" --junitxml=reports/owner.xml
+        fi
+        if [[ "$owner" == ryan-tuflow && "$GITHUB_EVENT_NAME" == pull_request ]]; then
+          append_coverage
+          run_xmdf
+        fi
     - name: Save results and branch coverage
       if: always()
       uses: actions/upload-artifact@v7
@@ -41,6 +68,8 @@ runs:
     - name: Check scientific contracts in the installed wheel
       if: runner.os == 'Windows' && inputs.python == '3.11'
       shell: bash
+      env:
+        PYTEST_ADDOPTS: ${{ github.event_name == 'pull_request' && '--maxfail=1' || '' }}
       run: |
         set -euo pipefail
         shared="$GITHUB_ACTION_PATH/../../.."

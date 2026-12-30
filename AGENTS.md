@@ -150,8 +150,8 @@ Use the change-type matrix in [`docs/DEVELOPMENT_GUIDE.md`](docs/DEVELOPMENT_GUI
   fix. Use a linked PR stack to share an in-flight fix across simultaneous work fronts, and record that dependency
   in the handoff. Re-read the relevant remote heads immediately before publishing the checked batch.
 - For a diagnosed transient CI failure, rerun the failed jobs on the same revision. Do not create empty commits or
-  repeatedly rerun already successful jobs. For complete test diagnostics, rerun all jobs on the same PR revision;
-  first-attempt early stopping is disabled on subsequent attempts.
+  repeatedly rerun already successful jobs. All PR attempts stop each pytest invocation at the first failure.
+  Use manual CI for full diagnostics. Keep main pushes and local defaults unrestricted.
 - Keep required validation on the final pushed commit. Do not use skip-CI markers or draft status to bypass it.
   Preserve every main push's release validation and existing release concurrency policy.
 - Initialise only submodules required for the chosen check. Use source-only checkouts for routine repository work;

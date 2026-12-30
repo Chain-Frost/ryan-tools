@@ -24,6 +24,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
+env:
+  PYTEST_ADDOPTS: ${{ github.event_name == 'pull_request' && '--maxfail=1' || '' }}
+
 jobs:
   fast-checks:
     # Keep the existing required-check name while making it a real prerequisite.
@@ -148,7 +151,6 @@ jobs:
         shell: bash
         env:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
-          PYTEST_ADDOPTS: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 && '--maxfail=1' || '' }}
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before || format('{0}^', github.sha) }}
           COMPARISON_AVAILABLE: ${{ steps.scope.outputs.comparison_available }}
         run: |
@@ -362,10 +364,6 @@ jobs:
     name: Routing tests (${{ matrix.python-version }})
     runs-on: windows-latest
     timeout-minutes: 10
-    env:
-      # A rerun of the same PR revision keeps complete diagnostics without a new push.
-      PYTEST_ADDOPTS: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 && '--maxfail=1' || '' }}
-
     strategy:
       fail-fast: false
       matrix:
@@ -428,8 +426,6 @@ jobs:
     timeout-minutes: 35
     env:
       MPLBACKEND: Agg
-      # A rerun of the same PR revision keeps complete diagnostics without a new push.
-      PYTEST_ADDOPTS: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 && '--maxfail=1' || '' }}
 
     strategy:
       fail-fast: false
@@ -544,6 +540,14 @@ jobs:
           }
           if ($env:MEASURE -eq 'true') {
             $selection += @('--cov=ryan_library', '--cov=ryan-scripts', '--cov-branch', '--cov-report=', '--cov-fail-under=0')
+          }
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            $env:VALIDATION_FIRST = if ('${{ matrix.suite }}' -eq 'general') {
+              'tests/functions/test_engineering_units.py tests/classes/test_column_unit_metadata.py'
+            } else {
+              'tests/functions/tuflow/test_pytuflow_compatibility.py tests/orchestrators/tuflow/test_command_preflight.py'
+            }
+            $selection += @('-p', 'repo-scripts.pytest_validation_first')
           }
           python -m pytest @selection --require-test-data `
             --ignore=tests/repo_scripts/test_ci_scope.py `
