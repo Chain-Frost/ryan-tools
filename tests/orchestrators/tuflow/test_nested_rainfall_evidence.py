@@ -96,3 +96,19 @@ def test_missing_event_file_is_unresolved(tmp_path: Path, command: str) -> None:
     assert any(
         finding.code == "MODEL_CONTEXT_UNRESOLVED" and "missing.tef" in finding.detail for finding in run.findings
     )
+
+
+def test_unselected_scenario_cannot_supply_the_only_matching_event_file(tmp_path: Path) -> None:
+    (tmp_path / "events_other.tef").write_text(
+        "Define Event == FUTURE\n    BC Event Source == ~NSTORM~ | OTHER\nEnd Define\n", encoding="utf-8"
+    )
+    tcf = tmp_path / "model.tcf"
+    (tmp_path / "rain.csv").write_text("Time,OTHER\n0,0\n1,2\n", encoding="utf-8")
+    (tmp_path / "bc.csv").write_text("Name,Source,Column 1,Column 2\nRF,rain.csv,Time,~NSTORM~\n", encoding="utf-8")
+    (tmp_path / "model.tbc").write_text("Global Rainfall BC == RF\n", encoding="utf-8")
+    tcf.write_text(
+        "BC Event File == events_<<~s1~>>.tef\nBC Database == bc.csv\nBC Control File == model.tbc\n", encoding="utf-8"
+    )
+    (run,) = audit_command_plan(_future_plan(tcf)).runs
+    assert all(boundary.bc_adjusted_sum_mm is None for boundary in run.rainfall), run
+    assert any(finding.code in {"MODEL_CONTEXT_UNRESOLVED", "RF_SERIES_UNRESOLVED"} for finding in run.findings)

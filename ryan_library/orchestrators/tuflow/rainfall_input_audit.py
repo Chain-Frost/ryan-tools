@@ -773,7 +773,7 @@ def _rainfall_model(path: Path) -> Any:
             message = "Ambiguous event file declarations"
             raise ValueError(message)
         files = tuple(item.files)
-        if not root or len(files) != 1 or not Path(files[0]).is_file():
+        if not root or not item.resolved or len(files) != 1 or not Path(files[0]).is_file():
             message = f"Expected one unconditional BC Event File in the root TCF, found {item.value}"
             raise ValueError(message)
         model.config.event_db.update(TEF.parse_event_file(files[0], model.config))
