@@ -7,9 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from examples.engineering.ifd_to_tuflow_storm import EVENT
+from examples.engineering.ifd_to_tuflow_storm import EVENT, export_storm, read_rainfall
 from examples.engineering.ifd_to_tuflow_storm import SOURCE as SYNTHETIC_IFD
-from examples.engineering.ifd_to_tuflow_storm import export_storm, read_rainfall
 from examples.engineering.tuflow_to_crossing import SOURCE as SYNTHETIC_PO
 from examples.engineering.tuflow_to_crossing import assess_crossing
 
@@ -38,7 +37,8 @@ def test_crossing_uses_same_timestep_and_keeps_event_source() -> None:
     assert result.source == str(SYNTHETIC_PO.absolute())
     assert result.notes is not None
     assert "0.25 model h" in result.notes
-    assert "m³/s" in result.notes and "metres AHD" in result.notes
+    assert "m³/s" in result.notes
+    assert "metres AHD" in result.notes
     assert result.tailwater_was_event_override
     assert result.tailwater_override_elevation == pytest.approx(10.2)
     assert result.hydraulic_result.total_discharge == pytest.approx(6)
