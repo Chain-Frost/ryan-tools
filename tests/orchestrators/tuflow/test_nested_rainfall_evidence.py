@@ -37,19 +37,8 @@ def test_generated_rainfall_evidence(tmp_path: Path, combined: bool, kind: RainK
         f"{command} == Event_File.tef\nBC Database == bc_dbase.csv\nBC Control File == model.tbc\n", encoding="utf-8"
     )
     (folder / "model.tbc").write_text("Global Rainfall BC == RF\n", encoding="utf-8")
-    source = folder / "runs.txt"
-    run = PlannedRun(
-        index=1,
-        source=source,
-        line_start=1,
-        line_end=1,
-        tcf=tcf,
-        working_directory=folder,
-        flag_pairs=(("e1", "FUTURE"),),
-        arguments=("-e1", "FUTURE"),
-        executable=None,
-    )
-    plan = CommandPlan(source=source, runs=(run,), directories=(), ignored_statements=0, syntax="commands")
+    plan = _future_plan(tcf)
+    run = plan.runs[0]
     original = audit_command_plan(plan)
     boundary = original.runs[0].rainfall[0]
     assert boundary.column == ("FUTURE" if combined else "Rainfall")
@@ -79,3 +68,31 @@ def test_generated_rainfall_evidence(tmp_path: Path, combined: bool, kind: RainK
     assert stale.status == "rejected"
     assert "SHA-256" in str(stale.detail)
     assert changed.runs[0].rainfall == original.runs[0].rainfall
+
+
+def _future_plan(tcf: Path) -> CommandPlan:
+    folder = tcf.parent
+    source = folder / "runs.txt"
+    run = PlannedRun(
+        index=1,
+        source=source,
+        line_start=1,
+        line_end=1,
+        tcf=tcf,
+        working_directory=folder,
+        flag_pairs=(("e1", "FUTURE"),),
+        arguments=("-e1", "FUTURE"),
+        executable=None,
+    )
+    return CommandPlan(source=source, runs=(run,), directories=(), ignored_statements=0, syntax="commands")
+
+
+@pytest.mark.parametrize("command", ["BC Event File", "Event File"])
+def test_missing_event_file_is_unresolved(tmp_path: Path, command: str) -> None:
+    tcf = tmp_path / "model.tcf"
+    tcf.write_text(f"{command} == missing.tef\n", encoding="utf-8")
+    (run,) = audit_command_plan(_future_plan(tcf)).runs
+    assert not run.rainfall
+    assert any(
+        finding.code == "MODEL_CONTEXT_UNRESOLVED" and "missing.tef" in finding.detail for finding in run.findings
+    )

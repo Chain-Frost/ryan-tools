@@ -762,22 +762,21 @@ def _rainfall_model(path: Path) -> Any:
     # PyPI 1.4.1 retains the input but only loads events for "Event File".
     # The accepted fork already loads both. Never merge competing event databases.
     declarations = model.find_input(lhs=r"(?i)^(?:bc )?event file$", regex=True)
-    aliases = [item for item in declarations if item.lhs.casefold() == "bc event file"]
-    if not aliases or all(item.cf for item in aliases):
-        return model
-    if len(declarations) != 1 or model.config.event_db:
-        message = "Ambiguous event file declarations"
-        raise ValueError(message)
-    alias = aliases[0]
-    if (
-        alias.parent is not model
-        or alias.trd
-        or [scope.type for scope in alias.scope] != ["GLOBAL"]
-        or len(alias.files) != 1
-    ):
-        message = "Expected one unconditional BC Event File in the root TCF"
-        raise ValueError(message)
-    model.config.event_db.update(TEF.parse_event_file(alias.files[0], model.config))
+    for item in declarations:
+        root = item.parent is model and not item.trd and [scope.type for scope in item.scope] == ["GLOBAL"]
+        if item.cf or item.lhs.casefold() != "bc event file":
+            if root and item.has_missing_files:
+                message = f"Missing event file: {item.value}"
+                raise ValueError(message)
+            continue
+        if len(declarations) != 1 or model.config.event_db:
+            message = "Ambiguous event file declarations"
+            raise ValueError(message)
+        files = tuple(item.files)
+        if not root or len(files) != 1 or not Path(files[0]).is_file():
+            message = f"Expected one unconditional BC Event File in the root TCF, found {item.value}"
+            raise ValueError(message)
+        model.config.event_db.update(TEF.parse_event_file(files[0], model.config))
     return model
 
 

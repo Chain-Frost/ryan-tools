@@ -111,7 +111,8 @@ For nested rainfall audits, use `Event File == Event_File.tef` in new TCFs. The 
 For this reader the audit uses PyTUFLOW's TEF parser for a single unconditional root declaration
 with one resolved file and no competing events. It does not rewrite the model or choose between
 ambiguous sources. Use the accepted wheel for more complex legacy controls and batch validation.
-The rainfall comparison covers gross and excess series in combined and individual CSVs, including
+Generation receipts require Ryan Hydrology 26.12.29.44 or later. The rainfall comparison covers
+gross and excess series in combined and individual CSVs, including
 manifest and checksum verification. It does not qualify other PyTUFLOW APIs.
 
 ## Disable Python bytecode for the Windows user
