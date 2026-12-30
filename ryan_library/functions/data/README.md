@@ -62,7 +62,7 @@ size. A 600 mm requirement advances to 700 mm. Compare class and table nodes exa
 An epsilon could move an observation into a different band. The adjacent-float tests
 check implementation boundaries and imply no such precision for field measurements.
 
-### Differences from a later published table
+### Differences from published tables
 
 A comparison with [Catchments and Creeks, Use of Rock in Waterway Engineering,
 version 7 (February 2024), pp. 43–46](https://catchmentsandcreeks.com.au/wp-content/uploads/2024/04/Use-of-Rock-in-Waterway-Engineering-print.pdf#page=45)
@@ -82,3 +82,34 @@ Treat this as a discrepancy record. Confirm the governing reference,
 installation and jetting conditions before adopting a size or length.
 [Source review #631](https://github.com/Chain-Frost/ryan-tools/issues/631)
 lists the affected nodes and required checks.
+
+### What changes at the disputed points?
+
+[Catchments and Creeks, Rock Sizing for Multi-Pipe & Culvert Outlets,
+version 3 (August 2017), Tables 2–5, pp. 4–5](https://catchmentsandcreeks.com.au/docs/Rock-Sizing-For-Culvert-Outlets.pdf#page=4)
+gives the same size and length as the 2024 tables at all 72 sampled points.
+Both are from the same publisher. The same table values were available before the 2023 guide.
+Neither comparison verifies the original figure or the workbook formulas.
+
+- **Size.** For 0.9, 1.2 and 1.5 m pipes the workbook transcription includes
+  exactly 4.5 m/s in the 500 mm band. Moving just above that edge changes
+  the nominal size to 600 mm. Under the bundled class schedule this changes
+  1/4 Tonne to 1/2 Tonne, actual d50 from 550 to 700 mm and thickness from
+  1.00 to 1.25 m. Length remains five diameters. This is a sensitivity
+  check, not a recommendation to increase the input velocity.
+- **Length.** None of the eight length differences falls on a velocity
+  boundary for its diameter. Changing which band owns equality cannot
+  resolve them. For example, at 2.4 m and 1 m/s the difference is
+  3 × 2.4 = 7.2 m versus 4 × 2.4 = 9.6 m before any site adjustments.
+- **Extent.** Figure 1 on p. 2 of the 2017 fact sheet ends at 2500 mm.
+  All six 2.7 m bands lack coverage in that graph and the sampled tables.
+  The packaged 2.7 m and 2.4 m bands are identical. Do not infer an
+  extrapolation rule from this coincidence.
+
+The 2017 graph places the 500/600 mm transition for the three smaller
+sampled diameters near 4.45 m/s. A visual reading cannot establish the
+exact decimal boundary or the equality rule. See [#631](https://github.com/Chain-Frost/ryan-tools/issues/631) for the
+reading method. Check rock shape and grading separately. The lookup has no
+rounded-rock adjustment and does not model tailwater or jetting. The
+fact sheet discusses rock shape on p. 1 and jetting in the notes to
+Tables 4–5. Resolve those conditions before using a minimum length.
