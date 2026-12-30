@@ -1,0 +1,168 @@
+# Ryan Tools workflow examples
+
+[Installation and workflow guide](../README.md) · [File converters](#supported-file-converters-and-formats)
+
+## Parse a TUFLOW result filename
+
+`TuflowStringParser` extracts the configured data type and run metadata from a result path:
+
+```python
+from pathlib import Path
+
+from ryan_library.classes.tuflow_string_classes import TuflowStringParser
+
+parser = TuflowStringParser(Path("M11_01p_00120m_TP01_1d_Q.csv"))
+
+print(parser.data_type)
+print(parser.raw_run_code)
+print(parser.clean_run_code)
+print(parser.aep)
+print(parser.duration)
+print(parser.tp)
+```
+
+The authoritative suffix registry is
+[owned by `ryan-tuflow`](https://github.com/Chain-Frost/ryan-tuflow/blob/main/src/ryan_tuflow/classes/tuflow_results_validation_and_datatypes.json).
+It contains both processor-backed tabular types and raster classifications used for discovery.
+
+## Load TUFLOW data for exploration
+
+`load_tuflow_data()` handles discovery, logging, serial or parallel processing and optional location filtering:
+
+```python
+from ryan_library.functions.tuflow.notebook_helpers import load_tuflow_data
+
+collection = load_tuflow_data(
+    paths=["results"],
+    data_types=["Q", "V", "H", "Nmx", "Cmx", "Chan", "EOF"],
+    parallel=True,
+    locations=["Culvert_01"],
+)
+
+timeseries = collection.combine_1d_timeseries()
+maximums = collection.combine_1d_maximums()
+```
+
+Processor-backed types currently include `POMM`, `PO`, `Cmx`, `Nmx`, `Chan`, `ccA`, `RLL_Qmx`, `Q`, `H`, `CF`,
+`V`, `EOF` and `TLF`. See the [compatibility guide](../ryan_library/processors/tuflow/README.md) for combination behaviour and caching.
+
+## Run TUFLOW models
+
+Use the installed [TUFLOW runner](../ryan-scripts/TUFLOW-python/README.md#simulation-runner-inputs-and-launch-settings)
+for model batches, GPU allocation, input checks and Resume. Agents can preview
+the exact selection from the project directory without writing a launcher.
+
+```powershell
+tuflow-runner --tcf "runs/Model_~e1~_~s1~.tcf" --e1 Q20 Q100 --s1 EXG DES --gpu 0 1 --dry-run --compact --json
+```
+
+This previews four simulations. `--compact` hides the run list and dashboard.
+Use it alone for a short text summary or with `--json` for agents. Omit
+`--compact` to review the ordered runs. Use `--gpu 0 1` for two parallel runs or
+`--gpu "0,1"` for one run at a time using both GPUs. For an existing BAT/CMD/TXT
+selection use `--input-file runs.bat`. Check the plan before replacing `--dry-run`
+with `--run-simulations`, which may consume licences and overwrite results.
+
+## Run a ready-made TUFLOW workflow
+
+Orchestrators are callable workflow controllers; wrappers add editable defaults, CLI handling, banners, exit codes and
+optional pauses:
+
+```python
+from pathlib import Path
+
+from ryan_library.orchestrators.tuflow.tuflow_culverts_merge import combine_culvert_maximums
+
+combine_culvert_maximums(
+    paths_to_process=[Path("results")],
+    include_data_types=["Nmx", "Cmx", "Chan", "ccA", "RLL_Qmx", "EOF"],
+    locations_to_include=["Culvert_01"],
+    output_dir=Path("outputs"),
+    export_mode="both",
+)
+```
+
+Representative orchestrators cover culvert maximums and time series, PO/POMM combination, closure durations, peak and
+stability checks, TUFLOW log summaries and result styling. The corresponding maintained wrappers are under
+`ryan-scripts/TUFLOW-python`; use that folder's README and each wrapper's `--help` output as the current interface.
+
+## Use other library helpers
+
+RORB hydrograph discovery and parsing:
+
+```python
+from pathlib import Path
+
+from ryan_library.functions.RORB.read_rorb_files import find_batch_files, parse_batch_output
+
+batch_files = find_batch_files([Path("rorb_outputs")])
+runs = [parse_batch_output(path) for path in batch_files]
+```
+
+12D culvert export processing:
+
+```python
+from pathlib import Path
+
+from ryan_library.functions.process_12D_culverts import get_combined_df_from_files
+
+culverts = get_combined_df_from_files(Path("12d_exports"))
+```
+
+For GDAL raster conversion, mosaics, flood extents, footprints, metadata and point-cloud conversion, use the
+[maintained GDAL Python wrappers](../ryan-scripts/gdal-python/README.md). The BAT files that remain under
+`ryan-scripts/gdal-bat` are legacy migration references and should not be selected for new work.
+
+## Supported file converters and formats
+
+The library provides Python-native and GDAL-backed conversion functions, batch orchestrators, and maintained wrappers across geospatial, point-cloud, CAD, hydrologic, and tabular formats:
+
+| Domain | Source formats | Destination formats | Key library APIs and entry points | Notes |
+| --- | --- | --- | --- | --- |
+| **Raster translation & compression** | Any GDAL raster (`.flt`, `.asc`, `.rst`, `.xyz`, `.tif`, `.ecw`, etc.) | `.tif` (GeoTIFF), `.ovr` (pyramid overviews) | [`translate_to_geotiff()`](../ryan_library/functions/gdal/raster_processing.py), [`convert_rasters()`](../ryan_library/orchestrators/gdal/raster_workflows.py), [`gdal_translate_TIF_ovr.py`](../ryan-scripts/gdal-python/README.md#raster-conversion-and-compression) | Lossless conversion with choice of `tuflow` (DEFLATE) or `efficient` (tiled ZSTD) profiles. |
+| **Raster mosaics & virtual datasets** | Multiple raster tiles (`.tif`, `.xyz`, `.asc`, `.flt`) | `.tif` (GeoTIFF mosaic), `.vrt` (VRT dataset) | [`merge_directory()`](../ryan_library/orchestrators/gdal/raster_merge.py), [`create_grouped_mosaics()`](../ryan_library/orchestrators/gdal/raster_mosaic.py), [`gdal_merge.py`](../ryan-scripts/gdal-python/README.md#mosaics), [`build_VRT.py`](../ryan-scripts/gdal-python/README.md#grouped-tuflow-result-mosaics) | Supports vector extent clipping, assigned CRS/NoData, and grouped TUFLOW result sets. |
+| **Vector dataset translation** | `.gpkg`, `.shp`, `.fgb`, `.geojson`, `.sqlite` | `.gpkg` (GeoPackage), `.shp` (ESRI Shapefile), `.fgb` (FlatGeobuf), `.geojson` (GeoJSON), `.sqlite` (SQLite) | [`translate_vector_dataset()`](../ryan_library/functions/gdal/vector_conversion.py), [`require_vector_driver()`](../ryan_library/functions/gdal/vector_conversion.py) | Atomic vector translation via GDAL; multi-layer support for GPKG and SQLite. |
+| **File Geodatabase export** | `.gdb` (ESRI File Geodatabase directories) | `.gpkg`, `.shp`, `.fgb`, `.geojson`, `.sqlite` | [`export_file_geodatabase()`](../ryan_library/orchestrators/gdal/file_geodatabase_export.py), [`discover_file_geodatabases()`](../ryan_library/orchestrators/gdal/file_geodatabase_export.py) | Batch GDB discovery; exports each layer to separate files or one multi-layer database. |
+| **Raster to vector classification** | Depth, water level, or DEM rasters (`.tif`, `.ecw`, etc.) | `.gpkg`, `.shp`, `.geojson`, `.fgb`, `.sqlite` (flood extent polygons, raster footprints) | [`generate_flood_extents()`](../ryan_library/orchestrators/gdal/gdal_flood_extent.py), [`polygonize_flood_extent()`](../ryan_library/functions/gdal/raster_processing.py), [`gdal_flood_extent.py`](../ryan-scripts/gdal-python/README.md#flood-extents), [`gdal_raster_footprint.py`](../ryan-scripts/gdal-python/README.md#metadata-footprints-and-point-clouds) | Thresholding, band selection, optional GDAL sieve filtering, and boundary vectorization. |
+| **LiDAR & point clouds** | `.laz` (compressed LiDAR) | `.las` (uncompressed ASPRS LAS point clouds) | [`convert_laz_to_las()`](../ryan_library/functions/lidar_processing.py), [`convert_laz_directory()`](../ryan_library/functions/lidar_processing.py), [`laz_to_las.py`](../ryan-scripts/gdal-python/README.md#metadata-footprints-and-point-clouds) | Memory-efficient chunked streaming preserving headers, point formats, scales, offsets, and VLRs. |
+| **Elevation rasters to tables/points** | `.tif` (GeoTIFF DEMs) | Tabular `X, Y, Z` DataFrames, `.csv`, `.xyz`, `.las` | [`read_geotiff()`](../ryan_library/functions/terrain_processing.py), [`tile_data()`](../ryan_library/functions/terrain_processing.py), [`thin-raster-terrain-for-12D_v5.py`](../ryan-scripts/12D-python/thin-raster-terrain-for-12D_v5.py), [`tif-to-LAS-valid-only_v6.py`](../ryan-scripts/12D-python/tif-to-LAS-valid-only_v6.py) | Spatial tiling, NoData masking, and point thinning for 12D Model or tabular workflows. |
+| **CAD, mining & 12D geometry** | `.str` (Surpac binary/text strings), `.dtm` (Surpac binary/text DTM meshes), `.dxf` (polyface meshes), 12D culvert export text | `.gpkg` (3D lines & polygon meshes), `.parquet` (geometry tables), DataFrames | [`get_combined_df_from_files()`](../ryan_library/functions/process_12D_culverts.py), [`dtm_str_converter_to_gpkg.py`](../ryan-scripts/cad-python/dtm_str_converter_to_gpkg.py), [`extract_dxf_polyface.py`](../ryan-scripts/cad-python/extract_dxf_polyface.py), [`polyface_parquet_to_gpkg.py`](../ryan-scripts/cad-python/polyface_parquet_to_gpkg.py) | Translates mining CAD and 12D export formats into modern GIS/Parquet geometries. |
+| **Hydrologic & model results** | TUFLOW 1D/2D CSVs (`_POMM`, `_PO`, `_Cmx`, `_Nmx`, `_Chan`, `_ccA`, `_RLL_Qmx`, `_Q`, `_H`, etc.), `.tlf` logs, RORB `.out` files | `.xlsx` (multi-sheet styled workbooks), `.parquet`, `.csv`, DataFrames | [`load_tuflow_data()`](../ryan_library/functions/tuflow/notebook_helpers.py), [`parse_batch_output()`](../ryan_library/functions/RORB/read_rorb_files.py), [`ExcelExporter`](../ryan_library/functions/excel_export.py), [`save_to_excel()`](../ryan_library/functions/excel_export.py) | Ingests simulation outputs into consolidated tabular datasets, summary reports, and Excel exports. |
+
+## Regional flows and rainfall data
+
+For example, use [Ryan Hydrology](https://github.com/Chain-Frost/ryan-hydrology) for a
+[regional estimate](../docs/REGIONAL_HYDROLOGY.md), then compare it with a fitted at-site
+discharge using the [FFA comparison example](https://github.com/Chain-Frost/ryan-hydrology/blob/main/docs/ffa-comparison.md).
+Keep the fitted statistic and source units with each result. Compare discharges in m³/s at
+the same annual exceedance probability (AEP). An FFA non-exceedance fraction of 0.99
+corresponds to an AEP fraction of 0.01, or 1% in Ryan Hydrology.
+
+```python
+from ryan_hydrology.functions.hydrology.event_frequency import aep_from_one_in_x, aep_percent_to_fraction
+
+percent = aep_from_one_in_x(100)
+assert percent == 1.0
+assert aep_percent_to_fraction(percent) == 0.01
+```
+
+[PMP Toolkit probability inputs](https://github.com/Chain-Frost/pmp-toolkit/blob/main/docs/COMMON_CONTRACTS.md)
+also use fractions where an annual probability is requested. The conversion above does
+not assign a frequency to PMP or equate rainfall and discharge probabilities.
+Extract the complete ZIP into an empty directory. With PMP Toolkit installed, run
+`pmp-toolkit data verify --config project.json` there for the baseline and
+`pmp-toolkit data verify --config preburst.json` for the historical GSAM pre-burst data.
+Record the release, profile and catchment coverage used in the assessment.
+
+## Excel and QGIS resources
+
+The resource submodules contain project templates and application assets:
+
+- `excel-resources/workbooks/`: Excel templates for hydrology, frequency and culvert workflows.
+- `qgis-resources/processing-models/tuflow/`: QGIS models for common TUFLOW input layers.
+- `qgis-resources/processing-models/tuflow/supporting-workbooks/`: formula-driven supporting workbooks used by relevant models.
+- `qgis-resources/styles/`: QML styles, QPT layouts and supporting spatial assets.
+- `qgis-resources/scripts/`: QGIS Python console and PyQGIS utilities.
+
+Except for the TUFLOW QML files staged into wheel builds, treat these resources as project templates rather than files
+installed with the Python package. The parent repository pins each submodule to a reviewed commit.
