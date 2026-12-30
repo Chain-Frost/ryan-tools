@@ -552,3 +552,22 @@ def test_reporting_location_rejects_incompatible_source_evidence_before_export(
     with pytest.raises(ValueError, match="Invalid source unit metadata"):
         export_lines(results=collection)
     assert list(tmp_path.iterdir()) == [source]
+
+
+def test_reporting_location_dictionary_respects_omitted_source_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _write_series(tmp_path, suffix="RLL_Q", tag="Q", location="Selected", samples=["-2", "0"])
+    processor = BaseProcessor.from_file(source, include_path_columns=False)
+    processor.process()
+    assert processor.processed
+    collection = ProcessorCollection()
+    collection.add_processor(processor)
+
+    monkeypatch.chdir(tmp_path)
+    assert export_lines(results=collection, export_mode="parquet")
+    data = pd.read_parquet(next(tmp_path.glob("*_Line_Flow_Series.parquet.gzip")))
+    dictionary = pd.read_parquet(next(tmp_path.glob("*_data-dictionary.parquet.gzip")))
+    assert "path" not in data.columns
+    assert "source_path" not in dictionary.columns
+    assert dictionary.loc[dictionary["column"].eq("Value"), "unit"].item() == "m³/s"

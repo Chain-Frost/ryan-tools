@@ -403,7 +403,8 @@ zero are preserved. The pre-existing line Qmx source `H` still carries its origi
 sentinel until the common validity work in #219 is accepted.
 
 Line, point and region exports include a `data-dictionary` sheet with expected units
-from the processor registry and one source-evidence row per contributing file.
+from the processor registry and one source-evidence row per contributing file
+whose data rows retain the source path.
 In `both` or `parquet` mode the same dictionary accompanies the Parquet tables.
 Oversized Excel exports include the dictionary in both fallback formats.
 Join the dictionary's `source_path` to `path` in the named data sheet when

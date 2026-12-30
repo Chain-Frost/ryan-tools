@@ -82,12 +82,13 @@ def export_reporting_location_results(
         sheets.append(sheet_name)
         definition = processor_definitions[data_type]
         sheet_definitions[sheet_name] = {
-            column: replace(default_registry.definition_for(column, sheet_name), unit=unit)
-            for column, unit in definition.expected_column_units.items()
-            if column in combined.columns
+            column: replace(
+                default_registry.definition_for(column, sheet_name), unit=definition.expected_column_units.get(column)
+            )
+            for column in map(str, combined.columns)
         }
         for processor in subset.processors:
-            if processor.df.empty:
+            if processor.df.empty or "path" not in processor.df.columns:
                 continue
             source_rows.append(
                 {
@@ -122,8 +123,8 @@ def export_reporting_location_results(
             "Measurements": measurement_notes,
             "Expected units": "The unit column records processor schema expectations. Blank means unregistered.",
             "Source units": (
-                "Join source_path to path in the indicated data sheet when paths are retained. "
-                "source_column_units is a JSON object keyed by processed column. "
+                "Join source_path to path in the indicated data sheet. Declarations are listed only for sources "
+                "whose rows retain path. source_column_units is a JSON object keyed by processed column. "
                 "An absent key means unknown. The report does not rescale values."
             ),
         },

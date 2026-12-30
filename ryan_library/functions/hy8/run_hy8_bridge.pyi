@@ -6,6 +6,8 @@ from collections.abc import Sequence as Sequence
 from dataclasses import dataclass as dataclass
 from dataclasses import field as field
 from typing import Any as Any
+from typing import SupportsFloat as SupportsFloat
+from typing import SupportsIndex as SupportsIndex
 from typing import cast as cast
 
 from loguru import logger as logger
