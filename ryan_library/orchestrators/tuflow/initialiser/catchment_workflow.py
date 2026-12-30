@@ -186,7 +186,9 @@ def build_catchments(  # noqa: C901 - staged catchment pipeline includes distinc
                     & (elevation_source.read_masks(1) > 0)
                     & (terrain.read_masks(1) > 0)
                 )
-                directions = cast("MaskedBand", direction_source.read(1, masked=True)).filled(0).astype(np.int16)
+                directions = cast(
+                    "np.ma.MaskedArray[Any, np.dtype[np.integer[Any]]]", direction_source.read(1, masked=True)
+                ).filled(0)
                 elevations = cast("MaskedBand", elevation_source.read(1, masked=True)).filled(np.nan).astype(np.float64)
                 valid &= np.isfinite(elevations)
                 staged = scratch / config.output.name

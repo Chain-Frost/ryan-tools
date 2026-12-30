@@ -29,7 +29,7 @@ def _check(directions: NDArray[np.integer], seeds: NDArray[np.bool_]) -> None:
     if not np.issubdtype(directions.dtype, np.integer):
         msg = "D8 flow directions must be integers"
         raise TypeError(msg)
-    if not np.all(np.abs(directions.astype(np.int16)) <= 8):
+    if np.any(directions > 8) or np.any(directions < -8):
         msg = "Invalid GRASS D8 flow direction, expected -8..8"
         raise ValueError(msg)
     if not bool(np.any(seeds)):
@@ -143,8 +143,8 @@ def contributing_cells(  # noqa: C901 - bounded D8 reverse traversal and safety 
         Reject a contributing area touching any edge of the raster.
     valid_cells : numpy.ndarray, optional
         Aligned mask of known flow directions. Unknown seeds are always
-        rejected when supplied. Encode unknown cells with nonrouting values
-        because the mask itself does not prune the upstream search.
+        rejected. Unknown neighbours cannot contribute or pass flow from
+        farther upstream, even when the boundary is permitted.
 
     Returns
     -------
@@ -172,7 +172,7 @@ def contributing_cells(  # noqa: C901 - bounded D8 reverse traversal and safety 
     while queue:
         row, col = queue.popleft()
         for ur, uc in incoming(directions, row, col):
-            if not visited[ur, uc]:
+            if not visited[ur, uc] and (valid_cells is None or valid_cells[ur, uc]):
                 visited[ur, uc] = True
                 queue.append((ur, uc))
 

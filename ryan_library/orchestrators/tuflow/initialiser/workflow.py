@@ -213,7 +213,9 @@ def build(  # noqa: C901 - staged project generation validates GIS and raster ou
                     & (hydro_ds.read_masks(1) > 0)
                     & (terrain.read_masks(1) > 0)
                 )
-                directions = cast("MaskedBand", direction_ds.read(1, masked=True)).filled(0).astype(np.int16)
+                directions = cast(
+                    "np.ma.MaskedArray[Any, np.dtype[np.integer[Any]]]", direction_ds.read(1, masked=True)
+                ).filled(0)
                 accum = cast("MaskedBand", acc_ds.read(1, masked=True)).filled(0).astype(np.float64)
                 conditioned = cast("MaskedBand", hydro_ds.read(1, masked=True)).filled(np.nan).astype(np.float64)
                 original = cast("MaskedBand", terrain.read(1, masked=True)).filled(np.nan).astype(np.float64)
