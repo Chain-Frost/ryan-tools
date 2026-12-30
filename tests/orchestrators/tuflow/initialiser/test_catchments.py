@@ -246,3 +246,23 @@ def test_point_outlet_geometry_is_clipped_to_literal_bounds() -> None:
     assert result[0].polygon.bounds[1] == pytest.approx(2)
     assert result[0].polygon.bounds[3] == pytest.approx(10.75)
     assert result[0].area_m2 == pytest.approx(result[0].polygon.area)
+
+
+def test_point_outlet_partial_area_excludes_unknown_route() -> None:
+    directions, elevations = _base()
+    directions[:8, 5] = 6
+    valid = np.ones_like(directions, dtype=bool)
+    valid[4, 5] = False
+    (result,) = delineate_outlet_catchments(
+        directions,
+        elevations,
+        np.zeros_like(elevations),
+        [Point(5.5, 2.5)],
+        transform=north_up(0, 11, 1, 1),
+        valid_cells=valid,
+        allow_partial=True,
+    )
+    assert result.area_m2 == result.polygon.area == 4
+    assert result.max_elevation_m == 15
+    assert "nodata_edge" in result.status
+    assert "analysis_edge" not in result.status

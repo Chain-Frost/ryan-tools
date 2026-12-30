@@ -104,3 +104,59 @@ def test_invalid_d8_validity_mask_shape_fails() -> None:
     aoi[2, 2] = True
     with pytest.raises(ValueError, match="validity mask"):
         contributing_cells(dirs, aoi, valid_cells=np.ones((4, 4), dtype=bool), require_complete=False)
+
+
+@pytest.mark.parametrize(
+    ("dtype", "code"),
+    [
+        ("int16", -32768),
+        ("int32", -(2**31)),
+        ("int64", -(2**63)),
+        ("int32", 65536),
+        ("uint32", 65542),
+        ("uint64", 2**64 - 1),
+        ("int8", -9),
+        ("uint8", 9),
+    ],
+)
+def test_d8_rejects_invalid_codes_before_conversion(dtype: str, code: int) -> None:
+    directions = np.zeros((5, 5), dtype=dtype)
+    directions[1, 2] = code
+    seed = np.zeros((5, 5), dtype=bool)
+    seed[2, 2] = True
+    with pytest.raises(ValueError, match="Invalid GRASS D8"):
+        contributing_cells(directions, seed)
+
+
+@pytest.mark.parametrize("terminal", [-8, -1, 0])
+def test_d8_outgoing_and_sink_codes_are_terminals(terminal: int) -> None:
+    directions = np.zeros((5, 5), dtype=np.int16)
+    directions[2, 2] = terminal
+    directions[1, 2] = 6
+    seed = np.zeros_like(directions, dtype=bool)
+    seed[2, 2] = True
+    assert np.array_equal(contributing_cells(directions, seed), (directions == 6) | seed)
+
+
+def test_partial_catchment_stops_at_unknown_upstream_cell() -> None:
+    directions = np.zeros((5, 5), dtype=np.uint64)
+    directions[:2, 2] = 6
+    seed = np.zeros_like(directions, dtype=bool)
+    seed[2, 2] = True
+    valid = np.ones_like(seed)
+    valid[1, 2] = False
+    with pytest.raises(ValueError, match="NoData/unknown D8 terrain"):
+        contributing_cells(directions, seed, valid_cells=valid)
+    assert np.array_equal(contributing_cells(directions, seed, valid_cells=valid, allow_unknown_boundary=True), seed)
+    valid[2, 2] = False
+    with pytest.raises(ValueError, match="AOI intersects NoData"):
+        contributing_cells(directions, seed, valid_cells=valid, allow_unknown_boundary=True)
+
+
+def test_partial_catchment_still_rejects_cycles() -> None:
+    directions = np.zeros((5, 5), dtype=np.int8)
+    directions[2, 2:4] = [8, 4]
+    seed = np.zeros_like(directions, dtype=bool)
+    seed[2, 2] = True
+    with pytest.raises(ValueError, match="cycle"):
+        contributing_cells(directions, seed, allow_unknown_boundary=True)

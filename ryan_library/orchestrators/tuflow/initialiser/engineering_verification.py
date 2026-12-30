@@ -112,7 +112,7 @@ def _read_grid(project: Path) -> RoutingGrid:
         raw = d8.read(1)
         valid = (dem.read_masks(1) > 0) & (d8.read_masks(1) > 0) & np.isfinite(elevations)
         _require(
-            bool(np.issubdtype(raw.dtype, np.integer)) and bool(np.all(np.abs(raw[valid].astype(np.int64)) <= 8)),
+            bool(np.issubdtype(raw.dtype, np.integer)) and not np.any(valid & ((raw < -8) | (raw > 8))),
             "Invalid GRASS D8 direction",
         )
         directions = np.where(valid, raw, 0).astype(np.int16)
