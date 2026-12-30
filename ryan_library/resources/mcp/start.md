@@ -39,10 +39,12 @@ ryan-tools describe rainfall.read_bom_ifd_csv --json
 ryan-tools guide rainfall.read_bom_ifd_csv
 ```
 
-The Ryan Tools wheel also includes four cross-package examples. Try
+The Ryan Tools wheel also includes six cross-package examples. Try
 `ryan-tools guide tuflow.critical_event_report`, `regional.catchment_flow`,
 `frequency.compare_regional` or `rainfall.check_storm_export`. The last two require
-separately installed applications for execution. Read the prerequisites first.
+separately installed applications for execution. For `rainfall.ifd_to_tuflow` and
+`crossing.tuflow_tailwater`, save the returned CSV fixtures beside the script
+in a fresh directory. Read the prerequisites first.
 
 Use `guide` with a topic such as `units` to find matching IDs. Searching without
 a domain returns script workflows and a separate Python capabilities section.

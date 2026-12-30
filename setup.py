@@ -74,6 +74,12 @@ class _BuildPyWithQgisStyles(build_py):
                 msg = f"Invalid engineering example: {name}"
                 raise ValueError(msg)
             recipe["example"] = path.read_text(encoding="utf-8")
+            if "fixture" in recipe:
+                fixture = source / str(recipe.pop("fixture"))
+                if fixture.parent != source or fixture.suffix != ".csv" or fixture.is_symlink():
+                    msg = f"Invalid engineering fixture: {fixture}"
+                    raise ValueError(msg)
+                recipe["fixtures"] = {fixture.name: fixture.read_text(encoding="utf-8")}
         target = Path(self.build_lib) / "ryan_library" / "capabilities.json"
         target.write_text(json.dumps(recipes), encoding="utf-8")
 

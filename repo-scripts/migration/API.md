@@ -4,6 +4,42 @@ The [map](compatibility-map.tsv) routes 197 legacy paths to specialist implement
 bridge migration. Existing callers may continue using those imports. Change the implementation and its tests
 at the owner first. Test a compatible wheel in Ryan Tools before switching the released dependency.
 
+## Installed engineering inventory
+
+Use a fresh virtual environment for each route. Run these commands from the checkout
+with the selected environment active. The [Windows checks](../../.github/workflows/engineering-exchange.yml)
+run the probes from a temporary directory and upload the two JSON reports.
+
+For the published package and index-resolved reader, run
+
+```console
+python -m pip install ryan-tools
+python -m pip check
+python -E -s repo-scripts/migration/check_ecosystem.py pip
+```
+
+For a checkout wheel and the repository reader, initialise only `qgis-resources`,
+run `python repo-scripts/build_library.py --no-bump` and install the resulting wheel
+with `-r repo-scripts/pytuflow-requirement.txt` in the same pip command. Then run
+
+```console
+python repo-scripts/vendor_pytuflow_wheel.py --installed
+python -m pip check
+python -E -s repo-scripts/migration/check_ecosystem.py repository
+```
+
+Compare installed versions and engineering requirements, including optional extras and
+markers. A null distribution is an absent optional integration. Forwarder counts refer
+to the checkout map. The probes read a synthetic TCF and verify the forwarded compatibility
+module. Batch validation is mandatory for the repository wheel. The index reader can omit
+that extension, as PyTUFLOW 1.4.1 does. A present but broken extension fails either route.
+
+The workflow also runs the [engineering examples](../../examples/README.md#engineering-examples)
+for terrain, critical duration, IFD rainfall and crossing hydraulics, plus all five installed
+consumer probes. After recording the standard
+pip inventory, it adds the optional FFA Toolkit and checks the regional comparison. These
+checks do not qualify native GIS or HY-8, QGIS plugins or separately distributed datasets.
+
 ## Updating a forwarding contract
 
 Use Python 3.11 or later. The default source layout places the consumer beside directories named

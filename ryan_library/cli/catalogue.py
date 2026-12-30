@@ -59,6 +59,9 @@ def _python_guide(topic: str) -> int:
     print("Result", json.dumps(details["result"], indent=2))
     print("Requires", details["requires"], "Native", details["native"])
     print(details["limits"])
+    if "fixtures" in recipe:
+        print("Save the listed CSV files beside the example in a fresh folder.")
+        print(json.dumps(recipe["fixtures"], indent=2))
     print(recipe["example"])
     print("Expected", recipe["expected"])
     return 0

@@ -31,8 +31,9 @@ def export_storm(source: Path, folder: Path) -> Path:
     )
     write_tuflow_bundle(folder, {EVENT: storm}, boundary_name=BOUNDARY, kind="gross")
     control = folder / "synthetic.tcf"
+    # The public reader and the repository build both load this TEF spelling (see #598).
     with control.open("x", encoding="utf-8") as stream:
-        stream.write("BC Event File == Event_File.tef\nBC Database == bc_dbase.csv\n")
+        stream.write("Event File == Event_File.tef\nBC Database == bc_dbase.csv\n")
     return control
 
 

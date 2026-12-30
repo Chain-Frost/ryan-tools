@@ -101,5 +101,60 @@
     ],
     "native": false,
     "example": "check_storm_export.py"
+  },
+  {
+    "id": "rainfall.ifd_to_tuflow",
+    "module": "ryan_hydrology.functions.hydrology.nested_storms",
+    "function": "generate_storm",
+    "title": "Build a TUFLOW rainfall boundary from BoM IFD and read it back",
+    "keywords": [
+      "design storm",
+      "rainfall intensity",
+      "BoM IFD",
+      "model rainfall",
+      "TUFLOW storm"
+    ],
+    "inputs": {
+      "ifd": "Synthetic point intensities in mm/h for 15, 30 and 60 minutes at 1% AEP.",
+      "catchment": "1 km² with unity areal reduction, no preburst and zero losses."
+    },
+    "result": {
+      "hours": "Model hours including boundary padding.",
+      "depths": "Incremental gross rainfall depths in mm, including zero padding."
+    },
+    "limits": "Synthetic front-loaded nested storm for interface testing. Check methodology and loss assumptions before project use. This does not verify TUFLOW solver behaviour.",
+    "expected": "24 mm gross rainfall over 60 minutes, equivalent to 24,000 m³ on 1 km².",
+    "requires": [
+      "PyTUFLOW with Event File support"
+    ],
+    "native": false,
+    "example": "ifd_to_tuflow_storm.py",
+    "fixture": "synthetic_ifd.csv"
+  },
+  {
+    "id": "crossing.tuflow_tailwater",
+    "module": "ryan_library.orchestrators.culvert.solve",
+    "function": "solve_crossing_scenario",
+    "title": "Assess a culvert at peak positive TUFLOW discharge and coincident tailwater",
+    "keywords": [
+      "culvert headwater",
+      "TUFLOW crossing",
+      "PO flow",
+      "tailwater elevation"
+    ],
+    "inputs": {
+      "series": "Synchronous model hours, signed flow in m³/s and downstream water level in m AHD.",
+      "geometry": "Three 1,200 mm concrete pipes, length 40 m, inlet 10 m AHD and outlet 9.5 m AHD."
+    },
+    "result": {
+      "discharge": "Earliest positive maximum in m³/s.",
+      "levels": "Coincident tailwater and calculated headwater elevations in m AHD."
+    },
+    "limits": "Check flow direction, clock alignment and vertical datum. The largest absolute flow here is negative. One sample does not establish the critical headwater across all times.",
+    "expected": "Discharge 6 m³/s, tailwater 10.2 m AHD and headwater approximately 11.210 m AHD.",
+    "requires": [],
+    "native": false,
+    "example": "tuflow_to_crossing.py",
+    "fixture": "Demo_01p_0060m_TP01_PO.csv"
   }
 ]

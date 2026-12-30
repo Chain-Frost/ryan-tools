@@ -142,6 +142,8 @@ def _check_installed_recipes() -> None:
         "catchment characteristics": "regional.catchment_flow",
         "at-site frequency": "frequency.compare_regional",
         "storm export": "rainfall.check_storm_export",
+        "design storm": "rainfall.ifd_to_tuflow",
+        "coincident tailwater": "crossing.tuflow_tailwater",
     }
     specialists = {
         "ryan_core": ("convert discharge", "units.convert_value"),
@@ -165,6 +167,9 @@ def _check_installed_recipes() -> None:
         recipe = get_example(key)
         if not contract.get("inputs") or not contract.get("result") or not recipe.get("expected"):
             msg = f"Incomplete engineering contract for {key}"
+            raise RuntimeError(msg)
+        if key in {"rainfall.ifd_to_tuflow", "crossing.tuflow_tailwater"} and not recipe.get("fixtures"):
+            msg = f"Missing synthetic input for {key}"
             raise RuntimeError(msg)
         compile(str(recipe["example"]), key, "exec")
 

@@ -75,6 +75,8 @@ def _read(package: str) -> tuple[_Record, list[_Record]]:
             return info, []
         entry = cast("_Record", value)
         row = {key: entry[key] for key in _FIELDS}
+        if package == "ryan-tools" and _mapping(entry.get("fixtures")):
+            row["fixtures"] = entry["fixtures"]
         rows.append({**row, "package": package, "version": dist.version})
     info["count"] = len(rows)
     return info, rows
@@ -126,7 +128,8 @@ def _lookup(capability_id: str, fields: tuple[str, ...]) -> dict[str, object]:
     _, records, warnings = _catalogue()
     for row in records:
         if row["id"] == capability_id:
-            return {key: row[key] for key in ("id", "package", "version", "limits", *fields)}
+            keys = ("id", "package", "version", "limits", *fields)
+            return {key: row[key] for key in keys if key in row}
     return {"error": "Unknown or ambiguous capability. Search installed capabilities first.", "warnings": warnings}
 
 
@@ -137,7 +140,7 @@ def describe_capability(capability_id: str) -> dict[str, object]:
 
 def get_example(capability_id: str) -> dict[str, object]:
     """Read a synthetic Python example and expected output as text. Review before running separately."""
-    return _lookup(capability_id, ("example", "expected", "requires", "native"))
+    return _lookup(capability_id, ("example", "expected", "requires", "native", "fixtures"))
 
 
 def describe_result(capability_id: str) -> dict[str, object]:
