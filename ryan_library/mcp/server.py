@@ -1,5 +1,5 @@
 # pyright: reportMissingTypeStubs=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false
-"""MCP discovery server for ryan-tools CLI workflows and focused helpers."""
+"""MCP discovery server for installed capabilities, CLI workflows, and focused helpers."""
 
 from __future__ import annotations
 
@@ -18,14 +18,15 @@ try:
     from pydantic import Strict
 except ImportError:
     MCPServer = None
-    _overview_validation = None
+    _strict_validation = None
 else:
     # The optional MCP SDK supplies Pydantic. Reject coercion before the tool runs,
     # while keeping direct Python helpers usable without the MCP extra.
-    _overview_validation = Strict()
+    _strict_validation = Strict()
 
 from ryan_tuflow.functions.tuflow.tuflow_common import _result_status  # pyright: ignore[reportPrivateUsage]
 
+from .. import capabilities
 from ..classes.suffixes_and_dtypes import Config
 from ..classes.tuflow_string_classes import TuflowStringParser
 from ..processors.tuflow.base_processor import BaseProcessor
@@ -68,8 +69,10 @@ if MCPServer is not None:
         "ryan-tools",
         instructions=(
             "Call check_repo_health() for the active source and read ryan-tools://guidance/start for documentation. "
-            "When the domain is unclear, start with list_workflows(overview=True) for compact domain counts and up to "
-            "three examples each; otherwise search directly. Use list_workflows(domain='gdal', query='crop') to narrow "
+            "For installed Python APIs, use search_capabilities, then describe_capability, get_example, "
+            "or describe_result with a returned ID. Use list_packages to check installed catalogue coverage. "
+            "For CLI workflow discovery, start with list_workflows(overview=True) for compact domain counts when "
+            "the domain is unclear. Use list_workflows(domain='gdal', query='crop') to narrow "
             "results and follow next_offset for more pages. Call get_workflow('clip_rasters_to_polygon') for selected "
             "details. Review help_command, mutation metadata, paths, and approval requirement before running the "
             "CLI command through the client shell. Use inspect_tuflow_result or inspect_tuflow_collection for bounded, "
@@ -381,6 +384,14 @@ def inspect_raster_metadata(raster_path: str) -> dict[str, Any]:
         return {"file_name": path.name, "error": str(error)}
 
 
+def search_capabilities(
+    query: Annotated[str, _strict_validation] = "",
+    limit: Annotated[int, _strict_validation] = 10,
+) -> dict[str, object]:
+    """Search installed engineering API metadata by keywords and return at most 25 matches."""
+    return capabilities.search_capabilities(query=query, limit=limit)
+
+
 def list_workflows(
     domain: str | None = None,
     profile: str | None = None,
@@ -388,7 +399,7 @@ def list_workflows(
     query: str | None = None,
     limit: int = DEFAULT_WORKFLOW_LIMIT,
     offset: int = 0,
-    overview: Annotated[bool, _overview_validation] = False,
+    overview: Annotated[bool, _strict_validation] = False,
 ) -> dict[str, Any]:
     """List workflows or domain overview (up to three examples/domain); paginate the selected rows."""
     if type(limit) is not int or not 1 <= limit <= MAX_WORKFLOW_LIMIT:
@@ -546,6 +557,11 @@ if mcp is not None:
     mcp.tool()(check_repo_health)
     mcp.tool()(list_workflows)
     mcp.tool()(get_workflow)
+    mcp.tool()(search_capabilities)
+    mcp.tool()(capabilities.describe_capability)
+    mcp.tool()(capabilities.get_example)
+    mcp.tool()(capabilities.describe_result)
+    mcp.tool()(capabilities.list_packages)
     mcp.resource(START_URI, name="agent_guide", description=start_guide.__doc__, mime_type="text/markdown")(start_guide)
     mcp.resource(
         ENGINEERING_URI, name="engineering_guide", description=engineering_guide.__doc__, mime_type="text/markdown"

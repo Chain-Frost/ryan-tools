@@ -20,7 +20,41 @@ The discovery server returns command arguments. Any execution is separate. Use
 a fresh output directory and review a dry run where available. A successful process
 exit does not establish that an engineering result is fit for its intended use.
 
+## Python calculations
+
+Use `list_packages()` to check Ryan Tools and the five specialist wheels and versions.
+Search by task with `search_capabilities(query="rainfall depth")`. Follow the ID
+with `describe_capability`, `describe_result` and `get_example`. Check units,
+limits and expected results before adapting an example. Recipes are text and
+discovery never executes them. Older wheels or editable installations without
+a packaged catalogue may report a warning. This curated index is incomplete.
+
 ## Without MCP resources
+
+```console
+ryan-tools packages --json
+ryan-tools search "critical duration" --json
+ryan-tools capabilities "culvert headwater" --json
+ryan-tools describe rainfall.read_bom_ifd_csv --json
+ryan-tools guide rainfall.read_bom_ifd_csv
+```
+
+Check `scope` before using an import. For `recipe`, the inputs and results describe the
+whole example and the named callable is one component. For `api`, use the named
+callable directly. For an exact signature, inspect the installed callable with
+`inspect.signature` in your Python environment after checking its dependencies.
+
+The Ryan Tools wheel also includes six cross-package examples. Try
+`ryan-tools guide tuflow.critical_event_report`, `regional.catchment_flow`,
+`frequency.compare_regional` or `rainfall.check_storm_export`. The last two require
+separately installed applications for execution. For `rainfall.ifd_to_tuflow` and
+`crossing.tuflow_tailwater`, save the returned CSV fixtures beside the script
+in a fresh directory. Read the prerequisites first.
+
+Use `guide` with a topic such as `units` to find matching IDs. Searching without
+a domain returns script workflows and a separate Python capabilities section.
+The latter is independent of script profiles and grants no execution privileges.
+
 
 Run `ryan-tools guide engineering` for the same worked-example index. Use
 `ryan-tools search crop --domain gdal --json` and then

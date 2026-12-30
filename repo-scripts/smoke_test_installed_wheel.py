@@ -30,6 +30,7 @@ from smoke_test_installed_rorb import check_installed_rorb_readers, require_inst
 import ryan_library
 import vendor
 import vendor.simil as vendor_simil
+from ryan_library.capabilities import describe_capability, get_example, search_capabilities
 from ryan_library.cli.tuflow_runner import parse_arguments as parse_runner_arguments
 from ryan_library.functions.geometry import find_similarity_transform
 from ryan_library.functions.path_stuff import sanitize_windows_filename
@@ -132,6 +133,48 @@ def _check_installed_keyword_discovery() -> None:
         msg = "Installed MCP overview did not return an empty page for unknown terms."
         raise RuntimeError(msg)
     print("Wheel-only MCP keyword search and domain overview passed.")
+
+
+def _check_installed_recipes() -> None:
+    """Find packaged workflows by task and verify their contracts outside the checkout."""
+    targets = {
+        "critical duration": "tuflow.critical_event_report",
+        "catchment characteristics": "regional.catchment_flow",
+        "at-site frequency": "frequency.compare_regional",
+        "storm export": "rainfall.check_storm_export",
+        "design storm": "rainfall.ifd_to_tuflow",
+        "coincident tailwater": "crossing.tuflow_tailwater",
+    }
+    specialists = {
+        "ryan_core": ("convert discharge", "units.convert_value"),
+        "ryan_crossings": ("culvert headwater", "crossing.assess_scenario"),
+        "ryan_hydrology": ("rainfall depth", "rainfall.read_bom_ifd_csv"),
+        "ryan_spatial": ("QGIS layer source", "spatial.local_source_path"),
+        "ryan_tuflow": ("TUFLOW filename", "tuflow.parse_run"),
+    }
+    for package, (query, key) in specialists.items():
+        # Supported older distributions can predate capability metadata.
+        dist = importlib.metadata.distribution(package)
+        if Path(str(dist.locate_file(f"{package}/capabilities.json"))).is_file():
+            targets[query] = key
+    for query, key in targets.items():
+        found = search_capabilities(query, limit=3)
+        matches = cast("list[dict[str, str]]", found["matches"])
+        if key not in {row["id"] for row in matches}:
+            msg = f"Missing installed recipe for {query}: {found}"
+            raise RuntimeError(msg)
+        contract = describe_capability(key)
+        recipe = get_example(key)
+        if contract.get("package") == "ryan-tools" and contract.get("scope") != "recipe":
+            msg = f"Composite recipe presented as a single function: {key}"
+            raise RuntimeError(msg)
+        if not contract.get("inputs") or not contract.get("result") or not recipe.get("expected"):
+            msg = f"Incomplete engineering contract for {key}"
+            raise RuntimeError(msg)
+        if key in {"rainfall.ifd_to_tuflow", "crossing.tuflow_tailwater"} and not recipe.get("fixtures"):
+            msg = f"Missing synthetic input for {key}"
+            raise RuntimeError(msg)
+        compile(str(recipe["example"]), key, "exec")
 
 
 async def _check_installed_guides(installed_server: Any) -> None:
@@ -563,6 +606,7 @@ def main(argv: list[str] | None = None) -> int:
     _check_installed_initialiser_resources()
     _check_installed_scripts()
     _check_installed_keyword_discovery()
+    _check_installed_recipes()
     asyncio.run(_check_installed_overview_validation())
     _check_installed_wrapper_copy()
     if args.expected_root is not None:
