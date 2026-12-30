@@ -188,4 +188,8 @@ modules = [
   "ryan_library.functions.tuflow.pomm_statistics",
   "ryan_library.functions.tuflow.flood_wave",
   "ryan_library.functions.tuflow.flow_comparison",
+  "ryan_library.functions.hydrology.closure_reporting",
+  "ryan_library.functions.hydrology.profiles",
+  "ryan_library.functions.hydrology.regional_flow_reporting.integration_review",
+  "ryan_library.functions.hydrology.regional_flow_reporting.report",
 ]

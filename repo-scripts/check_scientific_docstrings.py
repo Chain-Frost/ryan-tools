@@ -22,6 +22,23 @@ def public_functions(module: ModuleType) -> dict[str, Callable[..., Any]]:
     }
 
 
+def declared_method(target: str) -> Callable[..., Any]:
+    """Resolve an explicitly selected local method without evaluating properties."""
+    module_name, class_name, method_name = target.rsplit(".", 2)
+    owner = vars(import_module(module_name))[class_name]
+    if not inspect.isclass(owner) or owner.__module__ != module_name or method_name.startswith("_"):
+        msg = f"Expected a public method on a locally defined class: {target}"
+        raise ValueError(msg)
+    # Look only in the defining class. Inherited methods belong to the base class.
+    member = vars(owner).get(method_name)
+    if isinstance(member, (staticmethod, classmethod)):
+        member = getattr(owner, method_name)
+    if not (inspect.isfunction(member) or inspect.ismethod(member)):
+        msg = f"Expected a declared instance, class or static method: {target}"
+        raise ValueError(msg)
+    return member
+
+
 def findings(function: Callable[..., Any], errors: list[tuple[str, str]]) -> list[str]:
     """Require a Returns section unless the API explicitly returns None."""
     checks = CHECKS
@@ -35,7 +52,12 @@ def main() -> int:
     from numpydoc.validate import validate  # pyright: ignore[reportMissingTypeStubs, reportUnknownVariableType]
 
     metadata = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
-    modules: list[str] = metadata["tool"]["scientific-docstrings"]["modules"]
+    scope = metadata["tool"]["scientific-docstrings"]
+    modules: list[str] = scope["modules"]
+    methods: list[str] = scope.get("methods", [])
+    if len(set(methods)) != len(methods):
+        msg = "Duplicate scientific method"
+        raise ValueError(msg)
     if not modules or len(set(modules)) != len(modules):
         msg = "Expected a nonempty list of distinct scientific modules"
         raise ValueError(msg)
@@ -56,7 +78,20 @@ def main() -> int:
             else:
                 passed += 1
         print(f"{name}  {passed}/{len(functions)} public function contracts passed")
-    examples = pytest.main(["-q", "--doctest-modules", "--pyargs", *modules])
+    example_modules = dict.fromkeys(modules)
+    failed_methods = 0
+    for target in methods:
+        method = declared_method(target)
+        errors = cast("list[tuple[str, str]]", validate(target)["errors"])
+        problems = findings(method, errors)
+        if problems:
+            failed_methods += 1
+            print(target, *problems, sep="\n  ")
+        example_modules[target.rsplit(".", 2)[0]] = None
+    if methods:
+        print(f"{len(methods) - failed_methods}/{len(methods)} selected methods passed")
+    failures += failed_methods
+    examples = pytest.main(["-q", "--doctest-modules", "--pyargs", *example_modules])
     return 1 if failures else int(examples)
 
 
