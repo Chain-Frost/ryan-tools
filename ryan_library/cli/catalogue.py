@@ -54,6 +54,8 @@ def _python_guide(topic: str) -> int:
         return 0 if matches.get("total") else 1
     recipe = get_example(topic)
     print(f"{details['title']} ({details['package']} {details['version']})")
+    if details["scope"] == "recipe":
+        print("Inputs and results describe the whole recipe. One component is imported below.")
     print(f"from {details['module']} import {details['function']}")
     print("Inputs", json.dumps(details["inputs"], indent=2))
     print("Result", json.dumps(details["result"], indent=2))

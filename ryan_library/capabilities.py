@@ -75,6 +75,8 @@ def _read(package: str) -> tuple[_Record, list[_Record]]:
             return info, []
         entry = cast("_Record", value)
         row = {key: entry[key] for key in _FIELDS}
+        composed = package == "ryan-tools" or entry["id"] == "crossing.assess_scenario"
+        row["scope"] = "recipe" if composed else "api"
         if package == "ryan-tools" and _mapping(entry.get("fixtures")):
             row["fixtures"] = entry["fixtures"]
         rows.append({**row, "package": package, "version": dist.version})
@@ -109,17 +111,18 @@ def _terms(text: str) -> set[str]:
 
 def search_capabilities(query: str = "", limit: int = 10) -> dict[str, object]:
     """Find Python calculations by all query words. Return up to 25 summaries without running code."""
-    if isinstance(limit, bool) or not 1 <= limit <= 25 or len(query) > 256:
+    if type(limit) is not int or not 1 <= limit <= 25 or type(query) is not str or len(query) > 256:
         return {"error": "Use 1 to 25 results and at most 256 query characters."}
     words = _terms(query)
     if query.strip() and not words:
         return {"error": "Include a word or number in the query."}
     _, records, warnings = _catalogue()
     matches: list[_Record] = []
+    summary = ("id", "title", "package", "version", "scope", "requires", "native")
     for row in records:
         text = " ".join((row["id"], row["title"], row["package"], row["function"], *row["keywords"]))
         if words <= _terms(text):
-            matches.append({key: row[key] for key in ("id", "title", "package", "version", "requires", "native")})
+            matches.append({key: row[key] for key in summary})
     matches.sort(key=lambda row: (row["id"] != query.casefold(), len(_terms(row["title"]) - words), row["id"]))
     return {"matches": matches[:limit], "total": len(matches), "warnings": warnings}
 
@@ -128,13 +131,13 @@ def _lookup(capability_id: str, fields: tuple[str, ...]) -> dict[str, object]:
     _, records, warnings = _catalogue()
     for row in records:
         if row["id"] == capability_id:
-            keys = ("id", "package", "version", "limits", *fields)
+            keys = ("id", "package", "version", "scope", "limits", *fields)
             return {key: row[key] for key in keys if key in row}
     return {"error": "Unknown or ambiguous capability. Search installed capabilities first.", "warnings": warnings}
 
 
 def describe_capability(capability_id: str) -> dict[str, object]:
-    """Show an installed Python import, inputs, result contract, prerequisites and applicability limits."""
+    """Read inputs and results. For recipe scope the import is one component of the full example."""
     return _lookup(capability_id, ("title", "module", "function", "inputs", "result", "requires", "native"))
 
 

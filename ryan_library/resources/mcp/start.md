@@ -39,6 +39,11 @@ ryan-tools describe rainfall.read_bom_ifd_csv --json
 ryan-tools guide rainfall.read_bom_ifd_csv
 ```
 
+Check `scope` before using an import. For `recipe`, the inputs and results describe the
+whole example and the named callable is one component. For `api`, use the named
+callable directly. For an exact signature, inspect the installed callable with
+`inspect.signature` in your Python environment after checking its dependencies.
+
 The Ryan Tools wheel also includes six cross-package examples. Try
 `ryan-tools guide tuflow.critical_event_report`, `regional.catchment_flow`,
 `frequency.compare_regional` or `rainfall.check_storm_export`. The last two require

@@ -165,6 +165,9 @@ def _check_installed_recipes() -> None:
             raise RuntimeError(msg)
         contract = describe_capability(key)
         recipe = get_example(key)
+        if contract.get("package") == "ryan-tools" and contract.get("scope") != "recipe":
+            msg = f"Composite recipe presented as a single function: {key}"
+            raise RuntimeError(msg)
         if not contract.get("inputs") or not contract.get("result") or not recipe.get("expected"):
             msg = f"Incomplete engineering contract for {key}"
             raise RuntimeError(msg)

@@ -3,6 +3,7 @@
 import json
 from importlib.metadata import PackageNotFoundError
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -50,6 +51,7 @@ def test_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pyte
     assert main(["search", "ENGINEERING", "discharge", "--json"]) == 0
     matches = json.loads(capsys.readouterr().out)["capabilities"]["matches"]
     assert matches[0]["id"] == key
+    assert matches[0]["scope"] == "api"
     assert matches[0]["version"] == "1.2.3"
     assert "example" not in matches[0]
     assert main(["describe", key, "--json"]) == 0
@@ -77,3 +79,8 @@ def test_duplicate_and_bounds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert "error" in capabilities.describe_capability("units.convert_value")
     assert "error" in capabilities.search_capabilities(limit=26)
     assert "error" in capabilities.search_capabilities("a" * 257)
+
+
+@pytest.mark.parametrize(("query", "limit"), [(None, 1), (42, 1), ("flow", True), ("flow", 1.5)])
+def test_direct_invalid_search(query: Any, limit: Any) -> None:
+    assert "error" in capabilities.search_capabilities(query, limit)
