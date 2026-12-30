@@ -123,7 +123,7 @@ def test_unknown_and_blocked(tmp_path: Path) -> None:
     path = tmp_path / "review.xlsx"
     rows = compare_catchments(cases, [2], methods=[KEY], output=path)
     assert rows[0].error
-    assert rows[1].flow_m3s
+    assert rows[1].flow_m3s is not None
     book = dependencies().load_workbook(path)
     assert book["Results"]["D3"].value is None
     assert not book["Charts"]._charts
@@ -141,6 +141,9 @@ def test_unknown_and_blocked(tmp_path: Path) -> None:
     assert plotted["Plot Data"].max_row == 2
     assert plotted["Plot Data"]["C2"].value == 50
     assert plotted["Plot Data"]["A2"].value == "F"
+    # A chart convention changes the abscissa only. Compare at the same XLSX precision.
+    assert plotted["Plot Data"]["D2"].value == book["Results"]["F3"].value
+    assert plotted["Results"]["F3"].value == book["Results"]["F3"].value
 
 
 def test_workbook_declared_and_effective_units(tmp_path: Path) -> None:
@@ -154,7 +157,12 @@ def test_workbook_declared_and_effective_units(tmp_path: Path) -> None:
     cases = [BatchSite(rm.Inputs(r.catchment_id, arr1987=r), REGIONS) for r in (converted, mismatch)]
     path = tmp_path / "input_units.xlsx"
     rows = compare_catchments(cases, [20], methods=[KEY], output=path)
-    assert rows[0].flow_m3s == pytest.approx(326.29, abs=0.1)
+    # MRWA Streamflow Based Methods Tables 2.1 and 2.2, Pilbara loam at 100 km².
+    # Independently evaluated powers, then Q5 times 3.20. Allow rounding of the
+    # 12-place targets and XLSX round trips only (m³/s), not model uncertainty.
+    index = pytest.approx(101.968999673762, abs=1e-9, rel=0)
+    peak = pytest.approx(326.300798956039, abs=1e-9, rel=0)
+    assert rows[0].flow_m3s == peak
     assert rows[1].flow_m3s is None
     outcome = rows[0].outcome
     assert outcome is not None
@@ -169,6 +177,9 @@ def test_workbook_declared_and_effective_units(tmp_path: Path) -> None:
         trace = list(book["Calculation Trace"].values)
         assert ("F", KEY, 20, "area_km2", 100, "km²") in trace
         assert ("F", KEY, 20, "mar_mm", 300, "mm/year") in trace
+        assert ("F", KEY, 20, "index_flow_m3s", index, "m³/s") in trace
+        assert book["Results"]["F2"].value == peak
+        assert book["Results"]["D2"].value is None
         assert ("F", KEY, 20, "factor.lower", 100, "km²") in trace
         assert ("F", KEY, 20, "factor.value", 3.2, "dimensionless") in trace
         assert all(record[0] != "B" for record in trace)
