@@ -243,7 +243,7 @@ def run_follow_up(path: Path, working_directory: Path, *, compact: bool = False)
         logger.error("Configured follow-up not found: {}", display_runner_path(target, working_directory))
         return False
     try:
-        result = subprocess.run(
+        result = subprocess.run(  # noqa: S603 - Run the selected script with this interpreter.
             [sys.executable, str(target)],
             cwd=str(working_directory),
             check=False,

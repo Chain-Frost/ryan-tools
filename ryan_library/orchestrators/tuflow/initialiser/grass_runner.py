@@ -15,7 +15,7 @@ class GrassResults:
 
 
 def _run(args: list[str], *, directory: Path) -> None:
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603 - GRASS commands use an argument list without a shell.
         args, cwd=directory, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
     )
     if result.returncode:
