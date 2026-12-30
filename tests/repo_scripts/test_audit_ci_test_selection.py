@@ -117,8 +117,8 @@ def test_reports_unsupported_selection(checkout: Path, original: str, changed: s
     assert expected in result.stderr
 
 
-def test_live_workflow_keeps_hosted_suites_disjoint() -> None:
-    """Parse the real workflow and reject accidental duplication across the main shards."""
+def test_live_workflow_assigns_every_file_and_keeps_hosted_suites_disjoint() -> None:
+    """Catch omitted files and accidental duplication across the main shards in the real workflow."""
     result = subprocess.run(
         [sys.executable, "-X", "utf8", str(SCRIPT)],
         capture_output=True,
@@ -127,6 +127,7 @@ def test_live_workflow_keeps_hosted_suites_disjoint() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
+    assert "Unassigned files (0)" in result.stdout, result.stdout
     for suite in ("general", "tuflow"):
         assert f"Run hosted test boundary / {suite} [windows-latest]" in result.stdout
     for line in result.stdout.splitlines():

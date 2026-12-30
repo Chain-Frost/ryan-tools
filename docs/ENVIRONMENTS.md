@@ -363,6 +363,7 @@ Run `python repo-scripts/audit_ci_test_selection.py` from the checkout to list t
 outside every pytest invocation in `ci.yml` and those selected by multiple invocations. It reads
 the current workflow and working tree without importing the tests. It includes conditional steps
 and displays item filters. Compare with JUnit for actual collection, skips and parameter counts.
+The live workflow test fails on unassigned files and overlap between the two primary Windows suites.
 A repeated file can exercise another operating system or dependency version.
 
 For a consumer baseline use a clean checkout with the developer dependencies and the same fixture
