@@ -51,3 +51,22 @@ def test_reader_messages_stay_out_of_json(
     captured = capsys.readouterr()
     assert json.loads(captured.out) == {"route": "repository"}
     assert "reader diagnostic" in captured.err
+
+
+def test_preflight_rejects_a_failure_attributed_to_the_wrong_run(
+    ecosystem: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def misattributed(root: Path, report: Path) -> tuple[int, list[tuple[str, str, str, str]]]:
+        assert (root / "runs.txt").read_text(encoding="utf-8").splitlines() == [
+            "-s1 DEV model.tcf",
+            "-s1 EXG model.tcf",
+        ]
+        assert (root / "DEV.csv").read_text(encoding="utf-8").startswith("Time,Flow")
+        if report.name == "valid.csv":
+            return 0, []
+        assert (root / "EXG.csv").read_text(encoding="utf-8").startswith("Time,Other")
+        return 1, [("1", "-s1 DEV", "csv_header", "EXG.csv")]
+
+    monkeypatch.setattr(ecosystem, "_run_preflight", misattributed)
+    with pytest.raises(RuntimeError, match="Unexpected installed preflight"):
+        ecosystem.check_batch_validation()

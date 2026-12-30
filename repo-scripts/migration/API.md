@@ -34,6 +34,14 @@ to the checkout map. The probes read a synthetic TCF and verify the forwarded co
 module. Batch validation is mandatory for the repository wheel. The index reader can omit
 that extension, as PyTUFLOW 1.4.1 does. A present but broken extension fails either route.
 
+When the API is available, the installed runner checks two synthetic scenarios with
+`--preflight-only`. Both must pass before the EXG inflow header is deliberately changed.
+The same command file must then exit with status 1 and report only the second run's
+CSV header error. The inventory records both exit codes and the blocking findings.
+A null `preflight` means that the reader has no batch API. Compare this evidence only
+between capable readers. Keep the approved build until the public distribution passes
+the [reader qualification](https://github.com/Chain-Frost/ryan-tools/issues/621).
+
 The workflow also runs the [engineering examples](../../examples/README.md#engineering-examples)
 for terrain, critical duration, IFD rainfall and crossing hydraulics, plus all five installed
 consumer probes. After recording the standard

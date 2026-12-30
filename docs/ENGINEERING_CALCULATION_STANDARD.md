@@ -67,6 +67,86 @@ For public calculations use NumPy-style docstrings. Describe purpose, method var
 
 Keep limits, coefficients and references in the same tables used at runtime. Generate manuals and comparison matrices from those tables and docstrings. Give a regeneration command and test for drift wherever a generated manual is committed. Link to maintained sources instead of restating their tables. For a source adapter, explain what the provider supplies, what the adapter validates and what the caller must decide.
 
+## Qualify an engineering result
+
+Record evidence against a method variant and a defined range of inputs. Identify the claim each source supports.
+Use the governing standard for requirements, the original publication for calibration and an official manual for
+implementation details. Keep a separate locator for each coefficient table, correction or alternative assumption.
+Where these disagree, preserve the discrepancy and the reason for the chosen interpretation. A legacy workbook
+can establish compatibility. An observation can test one project. Neither establishes the governing requirement.
+
+Use a stable identifier in the owning package. Include author or agency, title, edition or version, section and
+equation, table or printed page as available. Link to the authoritative publication or record the digest of the
+reviewed excerpt. Distinguish unknown edition, transcription checked and independently verified arithmetic.
+For each material default, trace the effective value to its single definition and classify its basis as published,
+derived, conventional, project-specific or illustrative. Test omission and explicit override through the consumer.
+
+### Verification evidence
+
+Use the following labels for individual claims. Several can apply. They describe the evidence available and
+do not confer approval to use an estimate for design.
+
+| Label | Evidence | What to retain |
+| --- | --- | --- |
+| V0 | Experimental | Assumptions, exclusions and missing checks |
+| V1 | Regression or internal consistency | Fixture, invariant and shared implementation dependencies |
+| V2 | Analytical or independent calculation | Derivation, intermediate values and units |
+| V3 | Published example or external software | Exact locator or executable version, matched settings and discrepancies |
+| V4 | Representative project qualification | Reviewed scope, input fingerprints, acceptance criteria and reviewer decision |
+
+Keep each check beside the implementation or integration it exercises. Include an ordinary case, a relevant
+boundary and an invalid case. Check a physical or numerical invariant where justified, such as mass balance,
+datum translation or invariance to input order with a defined tie rule. A comparison between two wrappers
+calling the same solver is V1 even when the results agree exactly.
+
+Before comparing, declare absolute tolerance in the output unit and relative tolerance as a fraction.
+For a reference value r, a maximum-error rule can use max(abs_tol, rel_tol × |r|). State the rule used.
+Use absolute error near zero. Separate floating-point and file representation error from solver convergence,
+published rounding, digitisation and project acceptance. Check identifiers, units, discrete states and missingness
+exactly. Never widen a threshold just to admit an unexplained discrepancy.
+
+### Applicability decisions
+
+Retain the owning method's detailed codes and reasons. For a review summary, use these meanings per check.
+
+| Outcome | Decision |
+| --- | --- |
+| applicable | The declared conditions were checked and met. |
+| conditional | Record the judgement or departure required before use. |
+| outside_domain | Identify the exceeded limit and isolate any diagnostic result. |
+| unknown | Identify the missing evidence and leave dependent decisions open. |
+| unsupported | Do not infer an answer for an unimplemented configuration. |
+
+A geographic match can coexist with an unknown frequency convention and an exceeded table limit.
+Keep those findings distinct. Missing evidence must never silently become a pass.
+
+### Pilbara workbook benchmark
+
+The [regional workbook tests](../tests/functions/hydrology/regional_benchmarks/test_reference.py)
+exercise the installed Hydrology methods through the Ryan Tools export. For the synthetic loam case use
+100 km² (10,000 ha), 20 km mainstream length, 3 m/km equal-area slope and 300 mm/year historical rainfall.
+The reviewed ARR1987 Vol. 1 Book IV §1.4.7 excerpt identifies equation 1.31 on printed page 19.
+[Main Roads WA, Streamflow Based Methods](https://www.mainroads.wa.gov.au/technical-commercial/technical-library/road-traffic-engineering/drainage-waterways/bridge-waterways/streamflow-based-methods/)
+§1.2, Tables 2.1 and 2.2 give an independent route to the arithmetic at the 100 km² node.
+
+1. Evaluate Q5 = 0.000673 × 100^0.72 × 300^1.51 = 101.968999673762 m³/s.
+2. Multiply the unrounded Q5 by 3.20 to obtain Q20 = 326.300798956039 m³/s.
+3. Compare the exported index and flow with these V2 values within 1e-9 m³/s. This allows decimal
+   display of the reference and spreadsheet round-trip error. It says nothing about prediction accuracy.
+4. Verify that changing only the chart convention leaves discharge unchanged. Without a convention,
+   retain the source ARI and discharge, leave AEP blank and omit that point from the chart.
+   At 12,000 km² the catchment passes the area calibration range but exceeds table coverage.
+   The blocked case retains the reason and has no flow.
+
+The [regional matrix](methods/regional-reference.md#method-matrix) lists 24 ARR1987 methods with
+unresolved basis and eight separate Flavell methods with partial-series basis in the reviewed version.
+The [excerpt review](https://github.com/phantom-branch/improvement-opportunities/blob/fd5678b9bbadc4e5c1e9a43c934456cfb3e8c473/docs/methods/wa-arr1987.md)
+leaves the printing unconfirmed. Main Roads WA §1.2 associates a two-year index with 50% AEP in some
+regions but gives a five-year index for the North West and Wheatbelt. The
+[archived BoM glossary](https://www.bom.gov.au/water/designRainfalls/ifd-arr87/glossary.shtml)
+explains rainfall probabilities. Neither establishes a single flood-series convention across those methods.
+Require original calibration or published quantile evidence before changing the catalogue.
+
 ## Preserve the calculation basis
 
 For each significant result, expose enough information to reproduce it through the existing API, saved records or a linked manifest. Share run-level information once. Use stable keys to join individual results to it.
