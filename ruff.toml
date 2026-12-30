@@ -111,7 +111,7 @@ convention = "numpy"
 
 [lint.per-file-ignores]
 # Limit NumPy checks to retained calculations and their maintained entry points.
-"!{ryan_library/functions/tuflow/{flood_wave,flow_comparison,pomm_statistics},ryan-scripts/TUFLOW-python/po_and_timeseries/{create_pomm_mean_peak_report,create_pomm_median_peak_report,review_flood_waves}}.py" = ["D"]
+"!{ryan_library/functions/RORB/ensemble_analysis,ryan_library/functions/rock_protection,ryan_library/functions/tuflow/{flood_wave,flow_comparison,pomm_statistics},ryan-scripts/TUFLOW-python/po_and_timeseries/{create_pomm_mean_peak_report,create_pomm_median_peak_report,review_flood_waves}}.py" = ["D"]
 "typings/shapefile/__init__.pyi" = [
     "N802", # external pyshp method names must retain their published spelling
     "N803", # external pyshp parameter names are part of its keyword-call contract

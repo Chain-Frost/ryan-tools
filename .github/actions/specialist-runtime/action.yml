@@ -38,6 +38,15 @@ runs:
         path: reports/*.xml
         if-no-files-found: warn
         retention-days: 14
+    - name: Check scientific contracts in the installed wheel
+      if: runner.os == 'Windows' && inputs.python == '3.11'
+      shell: bash
+      run: |
+        set -euo pipefail
+        shared="$GITHUB_ACTION_PATH/../../.."
+        requirement=$(python -c 'import sys, tomllib; print(next(x for x in tomllib.load(open(sys.argv[1], "rb"))["project"]["optional-dependencies"]["dev"] if x.startswith("numpydoc==")))' "$shared/pyproject.toml")
+        python -m pip install "$requirement"
+        python -I "$shared/repo-scripts/check_scientific_docstrings.py"
     - name: Exercise the installed candidate through published Ryan Tools
       if: runner.os == 'Windows' && inputs.python == '3.11'
       shell: bash

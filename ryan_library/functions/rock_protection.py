@@ -116,18 +116,36 @@ def multi_pipe_outlet_rock_protection(
     culvert_diameter_m: float,
     outlet_velocity_m_per_s: float,
 ) -> MultiPipeOutletRockProtection:
-    """Return multi-pipe outlet rock protection selected by the workbook lookup.
+    """Select workbook rock protection for a multi-pipe culvert outlet.
 
-    ``culvert_diameter_m`` is the diameter of one pipe, not the combined width
-    of the multi-pipe outlet. It must match one of the tabulated diameters.
-    Velocity bands use ``lower < velocity <= upper``, matching the formula in
-    cell X3 and its peers in ``260709_Skyway Options.xlsx``.
+    Parameters
+    ----------
+    culvert_diameter_m : float
+        Exact tabulated diameter of one pipe in metres.
+    outlet_velocity_m_per_s : float
+        Outlet speed in m/s.
 
-    This lookup must not be used for a single pipe in a bank. AGRD 05B (2023)
-    provides a separate chart for that outlet configuration.
+    Returns
+    -------
+    MultiPipeOutletRockProtection
+        First class with rounded median stone size at least the required
+        nominal size (mm), thickness (m) and apron length in pipe diameters.
 
-    Raises:
-        ValueError: If an input is non-finite or has no tabulated result.
+    Raises
+    ------
+    ValueError
+        Nonfinite inputs, unsupported band or unavailable rock class.
+
+    Notes
+    -----
+    Bands use lower < velocity <= upper, matching cell X3 and its peers in
+    ``260709_Skyway Options.xlsx``. Use the separate chart for a single pipe
+    in a bank. This function assumes a multi-pipe arrangement.
+
+    References
+    ----------
+    .. [1] Austroads Guide to Road Design Part 5B (2023), Figure 3.17,
+       transcribed via the Working AGRD05B_Fig3.17 and Rock_Class tables.
     """
     return _select_outlet(culvert_diameter_m, outlet_velocity_m_per_s).result
 
@@ -241,5 +259,23 @@ def _select_outlet(
 
 
 def multi_pipe_outlet_rock_class(culvert_diameter_m: float, outlet_velocity_m_per_s: float) -> str:
-    """Return only the workbook-equivalent multi-pipe rock class (column X)."""
+    """Return the multi-pipe workbook class in column X.
+
+    Parameters
+    ----------
+    culvert_diameter_m : float
+        Tabulated diameter of each pipe in metres.
+    outlet_velocity_m_per_s : float
+        Outlet speed in m/s for the multi-pipe band lookup.
+
+    Returns
+    -------
+    str
+        Rock class name from ``multi_pipe_outlet_rock_protection``.
+
+    Raises
+    ------
+    ValueError
+        No supported diameter, speed band or rock class matches the inputs.
+    """
     return multi_pipe_outlet_rock_protection(culvert_diameter_m, outlet_velocity_m_per_s).rock_class
