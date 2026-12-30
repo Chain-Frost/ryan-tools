@@ -367,18 +367,22 @@ The live workflow test fails on unassigned files and overlap between the two pri
 A repeated file can exercise another operating system or dependency version.
 
 For a consumer baseline use a clean checkout with the developer dependencies and the same fixture
-revisions as CI. On Windows Python 3.11, run the combined hosted command above, replacing its
-`python -m pytest` prefix with
-`python -m coverage run --branch --source=ryan_library,ryan-scripts -m pytest`.
+revisions as CI. On Windows Python 3.11, install pytest-cov with coverage.py 7.10.6 or newer
+and append `--cov=ryan_library --cov=ryan-scripts --cov-branch --cov-report= --cov-fail-under=0`
+to the combined hosted pytest command above. Pytest-cov combines the subprocess data on exit.
 After the run, use `python repo-scripts/migration/report_coverage.py` from the same checkout.
 The table and per-file JSON in `htmlcov` separate mapped forwarders, consumer implementation and
 standalone scripts. All tracked Python sources in both trees count, including unexecuted files.
-Only the instrumented process contributes hits. Copied scripts, child interpreters and native
-applications require separate acceptance evidence. Record the commit, selection, failures and
+The subprocess patch records Python children running tracked scripts, including those launched
+from a temporary working directory. Copied scripts outside the source trees, interpreters that
+disable startup hooks and native executables still need separate evidence. Script percentages
+are diagnostic. To check collection, run the portable archive dry-run test with the same coverage
+options and inspect `archive_compress_individual.py` in `htmlcov/scripts.json` after reporting.
+Use a clean data file for each comparison. Record the commit, selection, failures and
 skips alongside percentages. The optional `--check` flag requires 80% of consumer statements and 74% of
 consumer branches using unrounded counts. The separate local threshold is unchanged.
 
-On main, workflow changes and manual runs, Consumer coverage combines the general and TUFLOW
+On main, workflow or coverage configuration changes and manual runs, Consumer coverage combines the general and TUFLOW
 Windows 3.11 hosted suites and runs this check. It publishes the three JSON reports for 14 days.
 Separate native and compatibility steps do not contribute to these counts.
 

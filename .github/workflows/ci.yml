@@ -96,8 +96,8 @@ jobs:
         run: |
           if [[ "$EVENT_NAME" == workflow_dispatch && "$ALL_VERSIONS" == true ]]; then
             echo 'versions=["3.11","3.12","3.13","3.14","3.15"]' >> "$GITHUB_OUTPUT"
-          elif [[ "$EVENT_NAME" != pull_request ]] || ! git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- .github/workflows/ci.yml; then
-            # Exercise a changed CI workflow at both endpoints before main/release.
+          elif [[ "$EVENT_NAME" != pull_request ]] || ! git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- .github/workflows/ci.yml .coveragerc; then
+            # Exercise workflow and coverage changes at both endpoints before main/release.
             echo 'versions=["3.11","3.15"]' >> "$GITHUB_OUTPUT"
           else
             echo 'versions=["3.11"]' >> "$GITHUB_OUTPUT"
@@ -527,7 +527,7 @@ jobs:
 
       - name: Install coverage for the minimum runtime on main, workflow changes and manual runs
         if: matrix.python-version == '3.11' && contains(fromJSON(needs.fast-checks.outputs.runtime_versions), '3.15')
-        run: python -m pip install pytest-cov
+        run: python -m pip install pytest-cov "coverage>=7.10.6"
 
       - name: Run hosted test boundary
         env:
