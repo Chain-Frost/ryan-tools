@@ -12,7 +12,8 @@ runs:
       run: |
         set -euo pipefail
         mkdir -p "$RUNNER_TEMP/siblings"
-        python -m pip --isolated download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/siblings" -r repo-scripts/migration/smoke-siblings.txt
+        # Resolve these five wheels against a fresh index even when setup-python restores an older pip cache.
+        python -m pip --isolated download --no-cache-dir --index-url https://pypi.org/simple --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/siblings" -r repo-scripts/migration/smoke-siblings.txt
         # Keep independent checks for reviewed files without constraining newer releases.
         python - <<'PY'
         import hashlib
