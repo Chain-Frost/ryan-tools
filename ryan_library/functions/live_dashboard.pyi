@@ -11,6 +11,7 @@ from pathlib import Path as Path
 from threading import RLock as RLock
 from types import TracebackType as TracebackType
 from typing import Literal as Literal
+from typing import Self as Self
 
 import colorama as colorama
 from rich import box as box
