@@ -106,7 +106,7 @@ ryan_library/functions/hydrology/storm_robustness.py	ryan_hydrology.functions.hy
 ryan_library/functions/hydrology/units.py	ryan_hydrology.functions.hydrology.units	module	""
 ryan_library/functions/hydrology/wheatbelt_screening.py	ryan_hydrology.functions.hydrology.wheatbelt_screening	module	""
 ryan_library/functions/lidar_processing.py	ryan_spatial.functions.lidar_processing	module	""
-ryan_library/functions/live_dashboard.py	ryan_core.functions.live_dashboard	module	""
+ryan_library/functions/live_dashboard.py	ryan_core.functions.live_dashboard	module	absolute:typing.Self
 ryan_library/functions/loguru_helpers.py	ryan_core.functions.loguru_helpers	module	""
 ryan_library/functions/multiprocessing_helpers.py	ryan_core.functions.multiprocessing_helpers	module	""
 ryan_library/functions/numeric_validation.py	ryan_core.functions.numeric_validation	module	""

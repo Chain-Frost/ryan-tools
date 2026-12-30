@@ -94,7 +94,7 @@ def declared_names(statement: ast.stmt) -> list[str]:
 def module_exports(source: Path, exclusions: tuple[str, ...]) -> tuple[list[str], list[str] | None]:
     """Read the migrated typed exports and any literal star-import contract without importing it."""
     tree = ast.parse(source.read_text(encoding="utf-8-sig"), filename=str(source))
-    # A qualified exclusion applies only to an incidental relative import.
+    # A qualified exclusion applies only to an incidental import from the exact module.
     # Plain exclusions must still name an existing binding in every version.
     required = {name for name in exclusions if "." not in name}
     public: set[str] = set()
@@ -106,14 +106,15 @@ def module_exports(source: Path, exclusions: tuple[str, ...]) -> tuple[list[str]
             raise ValueError(msg)
         if (
             isinstance(statement, ast.ImportFrom)
-            and statement.level
+            and names
             and statement.module
-            and statement.module.startswith("_")
+            and (not statement.level or statement.module.startswith("_"))
         ):
+            owner = statement.module if statement.level else f"absolute:{statement.module}"
             names = [
                 entry.asname or entry.name
                 for entry in statement.names
-                if entry.asname or f"{statement.module}.{entry.name}" not in exclusions
+                if entry.asname or f"{owner}.{entry.name}" not in exclusions
             ]
         public.update(name for name in names if not name.startswith("_"))
         if "__all__" in names and isinstance(statement, (ast.Assign, ast.AnnAssign)):
