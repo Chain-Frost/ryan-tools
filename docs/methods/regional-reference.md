@@ -4,6 +4,8 @@ Generated from installed docstrings, screening limits and equation tables. Edit 
 
 **Comparison only.** The project engineer decides which methods are relevant. A geographic match and a numerical pass do not establish design suitability. See the [worked batch example and source evidence](https://github.com/phantom-branch/improvement-opportunities/blob/fd5678b9bbadc4e5c1e9a43c934456cfb3e8c473/docs/work/issue-38-regional-equations.md).
 
+**Equation review is ongoing.** Some regional flood equations still require independent checks against the primary source and worked calculations. Check the equation variant, coefficients, units and calibration range before relying on a result. See the [method evidence](https://github.com/Chain-Frost/ryan-hydrology/blob/main/docs/regional-method-evidence.md), [outstanding equation checks](https://github.com/Chain-Frost/ryan-hydrology/issues/36) and [ARR1987 frequency review](https://github.com/Chain-Frost/ryan-hydrology/issues/33).
+
 [Frequency](#frequency) · [Selection](#selection) · [Calculators](#calculators) · [Limits](#limits) · [Coefficients](#coefficients)
 
 ## Method matrix

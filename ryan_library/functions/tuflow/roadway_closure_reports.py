@@ -41,6 +41,7 @@ class POAnnualisationOptions:
     critical_ranking: params.CriticalRanking | None = None
 
     def __post_init__(self) -> None:
+        """Validate the selection policy when constructing the options."""
         self.selection_policy()
 
     def selection_policy(self) -> params.Policy:
@@ -63,6 +64,7 @@ class POIntervalOptions:
     annualisation: POAnnualisationOptions | None = None
 
     def __post_init__(self) -> None:
+        """Reject unsupported observation gaps, field combinations and interpolation."""
         if not isfinite(self.max_gap_hours) or self.max_gap_hours <= 0:
             msg = "PO interval mode requires a positive finite maximum supported gap"
             raise ValueError(msg)
@@ -139,11 +141,34 @@ def _annualisation_tables(events: Sequence[DesignEvent], options: POAnnualisatio
 def build_po_interval_tables(
     po_df: DataFrame, *, measurement_type: str, options: POIntervalOptions, source_complete: bool
 ) -> dict[str, DataFrame]:
-    """Calculate per-event closure tables; refuse unusable input, never invent dry events.
+    """Assess closure intervals for one PO measurement type.
 
-    Source completeness must be explicitly verified before passing a frame,
-    since upstream parsing can discard invalid observations. The declared
-    cohort is mandatory for annualisation; no probability is inferred from text.
+    Parameters
+    ----------
+    po_df : DataFrame
+        Observations with Type, Location, Time in hours and Value in the criterion
+        units. Preserve source paths and event labels when combining runs.
+    measurement_type : str
+        PO type corresponding to the selected criterion. Matching ignores case.
+    options : POIntervalOptions
+        Single-field trafficability policy, maximum supported gap in hours and
+        interpolation method. Annualisation requires an explicit cohort and mappings for
+        frequency and storm duration.
+    source_complete : bool
+        Confirm the frame retains complete observations after checking upstream
+        rejection evidence.
+
+    Returns
+    -------
+    dict
+        Closure_Events and Closure_Intervals tables plus annualisation tables when
+        requested. A usable event can have no closed intervals.
+
+    Raises
+    ------
+    ValueError
+        If no matching observations exist, a source is unusable or an event
+        lacks a required annualisation mapping. No dry events are inferred.
     """
     field = options.policy.criterion
     if field == "depth_velocity":

@@ -12,6 +12,18 @@ from ..rainfall_inputs.legacy_arr87 import ARR87Curve
 
 
 def mapping(value: object) -> dict[str, object]:
+    """Require a dictionary in a historical evidence record.
+
+    Parameters
+    ----------
+    value : object
+        Decoded evidence field.
+
+    Returns
+    -------
+    dict
+        Original dictionary without coercion.
+    """
     if not isinstance(value, dict):
         msg = "Expected historical evidence object"
         raise ValueError(msg)
@@ -19,6 +31,18 @@ def mapping(value: object) -> dict[str, object]:
 
 
 def objects(value: object) -> list[dict[str, object]]:
+    """Require a nonempty list of evidence objects.
+
+    Parameters
+    ----------
+    value : object
+        Decoded records or curve definitions.
+
+    Returns
+    -------
+    list of dict
+        Validated objects in their original order.
+    """
     if not isinstance(value, list) or not value:
         msg = "Missing historical evidence rows"
         raise ValueError(msg)
@@ -26,6 +50,26 @@ def objects(value: object) -> list[dict[str, object]]:
 
 
 def number(value: object) -> float:
+    """Read finite numerical evidence without coercing strings or booleans.
+
+    Parameters
+    ----------
+    value : object
+        Built-in integer or float in the field units.
+
+    Returns
+    -------
+    float
+        Value in unchanged units.
+
+    Examples
+    --------
+    >>> from ryan_library.functions.hydrology.regional_integration.evidence import number
+    >>> number(True)
+    Traceback (most recent call last):
+        ...
+    ValueError: Expected numerical evidence
+    """
     if type(value) not in (int, float):
         msg = "Expected numerical evidence"
         raise ValueError(msg)
@@ -37,7 +81,25 @@ def number(value: object) -> float:
 
 
 def check_geometry(manifest: Path, review: Path, catchments: Path, stage: Path) -> None:
-    """Replay the existing geometry exporter and bind every non-rainfall handoff field."""
+    """Replay the reviewed geometry export and compare non-rainfall fields.
+
+    Parameters
+    ----------
+    manifest : Path
+        Sealed catchment-characterisation manifest.json.
+    review : Path
+        Review decisions used to reproduce the handoff, including held catchments.
+    catchments : Path
+        Handoff CSV to check by catchment ID. Mean annual rainfall, design depths and
+        rainfall source are checked separately.
+    stage : Path
+        Existing writable directory for the temporary replay.
+
+    Raises
+    ------
+    ValueError
+        If catchment coverage or a compared field differs from the replay.
+    """
     if manifest.name != "manifest.json":
         msg = "Expected sealed catchment-characterisation manifest.json"
         raise ValueError(msg)
@@ -57,11 +119,29 @@ def check_geometry(manifest: Path, review: Path, catchments: Path, stage: Path) 
 
 
 def check_historical_ifd(manifest: Path, raw: Path, catchment: dict[str, str]) -> None:  # noqa: C901 - retain the benchmarked validation and calculation order
-    """Replay fixed/continuous archived curve values; never accept a modern IFD as legacy evidence.
+    """Replay historical ARR1987 rainfall curves at a reviewed centroid.
 
-    The original coefficient transcription, receipt currency and physical applicability
-    remain independent review responsibilities. This check binds the provided bytes,
-    point location and evaluated events, not the truth of the source attestation.
+    Parameters
+    ----------
+    manifest : Path
+        Fixed or continuous curve manifest with a source receipt and evaluated events.
+    raw : Path
+        Archived coefficient file whose bytes must match the recorded digest.
+    catchment : dict
+        Reviewed fields including centroid coordinates in degrees, CRS and any 12 h or
+        24 h depths in mm at the 50-year ARI.
+
+    Raises
+    ------
+    ValueError
+        If provenance, location, event identity or rainfall depth is inconsistent.
+
+    Notes
+    -----
+    Convert fixed durations from minutes to hours before multiplying intensity
+    in mm/h by duration. Compare event depths at relative tolerance 1e-12 and
+    supplied catchment depths at 1e-9. Replay cannot establish the accuracy of
+    the coefficient transcription, receipt currency or physical applicability.
     """
     data = mapping(json.loads(manifest.read_bytes()))
     schema = data.get("schema")

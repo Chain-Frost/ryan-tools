@@ -4,7 +4,8 @@ The TUFLOW STEPPED rainfall convention assigns the depth at time t to the
 preceding interval. RORB's first rainfall ordinate is the *first interval
 after burst start*, not the zero-time placeholder.
 
-References:
+References
+----------
 - RORB Version 6 User Manual (2010), §3.2 p.28 and Table 5-2 pp.56-57.
 - RORBwin 6.52 release notes, §1.8 (2000-increment limit).
 - TUFLOW Classic/HPC 2026.0 manual, §8.4.3.1.1.
@@ -47,17 +48,37 @@ class ConversionError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class RainfallSeries:
+    """Uniform interval depths in mm with the time-zero placeholder removed."""
+
     column_name: str
     timestep_hours: float
     values: tuple[float, ...]  # Actual interval depths, *excluding* TUFLOW time-zero placeholder.
 
     @property
     def depth_mm(self) -> float:
+        """Return total storm rainfall in mm, including all retained intervals."""
         return math.fsum(self.values)
 
 
 def normalise_aep(text: str) -> str:
-    """Render TUFLOW AEP 01.00p as 01p without losing significant decimals."""
+    """Remove an all-zero decimal part from a TUFLOW AEP label.
+
+    Parameters
+    ----------
+    text : str
+        Percentage token ending in p.
+
+    Returns
+    -------
+    str
+        Label preserving leading zeros and any nonzero decimal part.
+
+    Examples
+    --------
+    >>> from ryan_library.functions.RORB.storm_files import normalise_aep
+    >>> normalise_aep("01.00p"), normalise_aep("0.5p")
+    ('01p', '0.5p')
+    """
     match = _AEP_RE.fullmatch(text.strip())
     if match is None:
         message = f"Invalid TUFLOW AEP: {text!r}"
@@ -67,7 +88,19 @@ def normalise_aep(text: str) -> str:
 
 
 def normalise_tp(text: str) -> str:
-    """Normalise the TP component using the library's existing TUFLOW parser."""
+    """Extract a temporal pattern label from a rainfall column.
+
+    Parameters
+    ----------
+    text : str
+        Column starting with TP and one or two digits, optionally followed by an
+        underscore and suffix.
+
+    Returns
+    -------
+    str
+        Canonical temporal pattern label.
+    """
     match = _TP_COLUMN_RE.match(text.strip())
     if match is None:
         message = f"Expected TP## at the start of {text!r}."
@@ -80,7 +113,21 @@ def normalise_tp(text: str) -> str:
 
 
 def infer_output_details(csv_path: Path, column_name: str) -> tuple[str, str, str, str]:
-    """Extract catchment, AEP, duration in minutes and TP from a standard filename."""
+    """Read storm identity from the filename and rainfall column.
+
+    Parameters
+    ----------
+    csv_path : Path
+        Source named like Basin_RF_01p060m.csv.
+    column_name : str
+        Column containing a leading temporal pattern label.
+
+    Returns
+    -------
+    tuple
+        Catchment, normalised AEP label, duration in minutes as an unpadded string and
+        lowercase temporal pattern label.
+    """
     match = _CSV_NAME_RE.fullmatch(csv_path.name)
     if match is None:
         message = f"Cannot infer filename from {csv_path.name!r}; use --output-name."
@@ -94,7 +141,23 @@ def infer_output_details(csv_path: Path, column_name: str) -> tuple[str, str, st
 
 
 def infer_model_name(csv_path: Path) -> str:
-    """Find a model identifier in an ancestor such as TUFLOW_MLGD."""
+    """Find the nearest TUFLOW model name in a source path.
+
+    Parameters
+    ----------
+    csv_path : Path
+        Rainfall CSV path under a TUFLOW_<model> directory.
+
+    Returns
+    -------
+    str
+        Suffix after the first matching prefix when searching upwards.
+
+    Raises
+    ------
+    ConversionError
+        If no model name can be inferred.
+    """
     for ancestor in (csv_path, *csv_path.parents):
         if ancestor.name.upper().startswith("TUFLOW_") and len(ancestor.name) > 7:
             return ancestor.name[7:]
@@ -246,13 +309,38 @@ def read_rainfall_series(
     terminal_zero: TerminalZeroPolicy = "auto",
     gross_rainfall: bool = False,
 ) -> RainfallSeries:
-    """Parse one uniform-step TUFLOW rainfall hyetograph as RORB interval depths.
+    """Parse uniform rainfall increments for a RORB storm.
 
-    Auto strips one trailing zero only when the filename-defined duration is
-    exactly one increment shorter than the data's timespan. All dry intervals
-    within the storm are retained. Use keep or drop when a Time_hours export
-    ends dry and the filename has no duration. Confirm gross rainfall from
-    the source record before enabling gross_rainfall for Time_hours exports.
+    Parameters
+    ----------
+    csv_path : Path
+        Source CSV with times in hours, a time-zero anchor and interval depths in mm.
+    column_name : str
+        Rainfall column to read. For PyRORB Time_hours exports choose Catchment_mm or
+        Subarea_<label>_mm.
+    terminal_zero : {'auto', 'keep', 'drop'}, optional
+        Retain or remove a final dry interval. Auto removes one zero only when the data
+        extend one step past the filename duration.
+    gross_rainfall : bool, optional
+        Confirm gross rainfall from the source record before reading a Time_hours
+        export.
+
+    Returns
+    -------
+    RainfallSeries
+        Step in hours and depths in mm for the preceding intervals. The time-zero
+        placeholder is omitted and internal dry intervals remain.
+
+    Raises
+    ------
+    ConversionError
+        If the series is irregular, the requested boundary policy is invalid
+        or the export lacks required gross rainfall confirmation.
+
+    Notes
+    -----
+    For a Time_hours export ending dry without a filename duration, check
+    the storm duration and explicitly choose keep or drop.
     """
     if terminal_zero not in {"auto", "keep", "drop"}:
         message = f"Unknown terminal zero policy: {terminal_zero!r}"
@@ -289,7 +377,40 @@ def _format_number(value: float) -> str:
 
 
 def build_stm(model_name: str, series: RainfallSeries, run_increments: int = DEFAULT_RUN_INCREMENTS) -> str:
-    """Write the supported one-burst, one-pluviograph, uniform spatial storm format."""
+    """Serialise a single-burst, single-pluviograph RORB DESIGN storm.
+
+    Parameters
+    ----------
+    model_name : str
+        Nonblank single-line storm identification of at most 68 characters.
+    series : RainfallSeries
+        Positive uniform time step in hours and finite nonnegative interval depths in
+        mm, excluding the time-zero placeholder.
+    run_increments : int, optional
+        Total calculation steps from 1 to 2000, covering at least the rainfall. Allow
+        enough additional steps to route the runoff tail.
+
+    Returns
+    -------
+    str
+        Direct-depth STM text for spatially uniform rainfall.
+
+    Raises
+    ------
+    ConversionError
+        If the inputs cannot be represented or the PyRORB writer is unavailable.
+
+    Examples
+    --------
+    >>> from ryan_library.functions.RORB.storm_files import RainfallSeries, build_stm
+    >>> storm = RainfallSeries("TP01", 0.5, (2.0, 0.0, 3.0))
+    >>> storm.depth_mm, len(storm.values) * storm.timestep_hours
+    (5.0, 1.5)
+    >>> build_stm("Demo", storm, run_increments=2)
+    Traceback (most recent call last):
+        ...
+    ryan_library.functions.RORB.storm_files.ConversionError: Run length (2) is shorter than rainfall (3 intervals); increase --run-increments and allow for the runoff tail.
+    """
     if not model_name.strip() or "\n" in model_name or "\r" in model_name or len(model_name) > 68:
         message = "STM storm identification must be a non-empty single line of at most 68 characters."
         raise ConversionError(message)
@@ -332,7 +453,22 @@ def build_stm(model_name: str, series: RainfallSeries, run_increments: int = DEF
 
 
 def output_filename(csv_path: Path, column_name: str, *, override: str | None = None) -> str:
-    """Make a safe STM filename; accept project-specific names by explicit override."""
+    """Construct a validated storm filename.
+
+    Parameters
+    ----------
+    csv_path : Path
+        Source CSV used to infer catchment, AEP and duration.
+    column_name : str
+        Rainfall column used to infer the temporal pattern.
+    override : str or None, optional
+        Explicit filename to use instead of inferring the storm identity.
+
+    Returns
+    -------
+    str
+        Validated filename including the STM extension.
+    """
     if override is not None:
         name = override if override.lower().endswith(".stm") else f"{override}.stm"
     else:
@@ -345,10 +481,19 @@ def output_filename(csv_path: Path, column_name: str, *, override: str | None = 
 
 
 def validate_stm_output_path(path: Path, output_root: Path) -> None:
-    """Check physical containment without changing the user-visible path.
+    """Verify physical containment before writing a storm.
 
-    Path.resolve() is intentional here: security containment must follow
-    symlinks and Windows junctions, unlike ordinary Path.absolute() handling.
+    Parameters
+    ----------
+    path : Path
+        Proposed file, which must not itself be a symbolic link.
+    output_root : Path
+        Permitted directory after resolving symbolic links and Windows junctions.
+
+    Raises
+    ------
+    ConversionError
+        If resolution fails, the destination escapes the root or the file is a link.
     """
     try:
         root_real = output_root.resolve()
@@ -366,7 +511,25 @@ def validate_stm_output_path(path: Path, output_root: Path) -> None:
 
 
 def write_stm(path: Path, content: str, *, overwrite: bool = False, output_root: Path | None = None) -> None:
-    """Create a storm file without racing past the no-overwrite option."""
+    """Write a UTF-8 storm file and create missing parent directories.
+
+    Parameters
+    ----------
+    path : Path
+        Output storm file.
+    content : str
+        Serialised STM text.
+    overwrite : bool, optional
+        Replace an existing file. By default creation is exclusive.
+    output_root : Path or None, optional
+        If supplied, check containment before and after creating directories.
+
+    Raises
+    ------
+    ConversionError
+        If containment fails, the destination exists without overwrite permission
+        or writing fails.
+    """
     if output_root is not None:
         validate_stm_output_path(path, output_root)
     try:

@@ -178,9 +178,14 @@ extraPaths = ["vendor", "ryan-scripts/RORB-python"]
 root = "."
 
 [tool.scientific-docstrings]
-minimum-contracts = 92
-minimum-examples = 17
+minimum-contracts = 118
+minimum-examples = 22
 modules = [
+  "ryan_library.functions.hydrology.regional_flow_comparison.comparison",
+  "ryan_library.functions.hydrology.regional_integration.evidence",
+  "ryan_library.functions.RORB.storm_files",
+  "ryan_library.functions.tuflow.roadway_closure_po",
+  "ryan_library.functions.tuflow.roadway_closure_reports",
   "ryan_library.functions.geometry.similarity",
   "ryan_library.functions.hydrology.regional_integration.screening",
   "ryan_library.functions.tuflow.closure_durations_functions",
