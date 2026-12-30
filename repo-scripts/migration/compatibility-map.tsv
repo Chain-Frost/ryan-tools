@@ -54,7 +54,7 @@ ryan_library/functions/gdal/profiling.py	ryan_spatial.functions.gdal.profiling	m
 ryan_library/functions/gdal/raster_grid.py	ryan_spatial.functions.gdal.raster_grid	module	""
 ryan_library/functions/gdal/raster_processing.py	ryan_spatial.functions.gdal.raster_processing	module	""
 ryan_library/functions/gdal/raster_recompression.py	ryan_spatial.functions.gdal.raster_recompression	module	""
-ryan_library/functions/gdal/stage_storage.py	ryan_spatial.functions.gdal.stage_storage	module	""
+ryan_library/functions/gdal/stage_storage.py	ryan_spatial.functions.gdal.stage_storage	module	_raster_values.valid_float64_values
 ryan_library/functions/gdal/terrain_crop.py	ryan_spatial.functions.gdal.terrain_crop	module	binary_dilation
 ryan_library/functions/gdal/terrain_mosaic.py	ryan_spatial.functions.gdal.terrain_mosaic	module	""
 ryan_library/functions/gdal/vector_conversion.py	ryan_spatial.functions.gdal.vector_conversion	module	""
@@ -117,7 +117,7 @@ ryan_library/functions/project_criteria.py	ryan_core.functions.project_criteria	
 ryan_library/functions/qgis_auxiliary.py	ryan_spatial.functions.qgis_auxiliary	module	""
 ryan_library/functions/qgis_project.py	ryan_spatial.functions.qgis_project	module	""
 ryan_library/functions/qgis_project_comparison.py	ryan_spatial.functions.qgis_project_comparison	module	""
-ryan_library/functions/terrain_processing.py	ryan_spatial.functions.terrain_processing	module	""
+ryan_library/functions/terrain_processing.py	ryan_spatial.functions.terrain_processing	module	_raster_values.valid_float64_values
 ryan_library/functions/tlf_ensemble_inventory.py	ryan_tuflow.functions.tlf_ensemble_inventory	module	""
 ryan_library/functions/tlf_missing_runs.py	ryan_tuflow.functions.tlf_missing_runs	module	""
 ryan_library/functions/tuflow/_cache_policy.py	ryan_tuflow.functions.tuflow._cache_policy	module	""

@@ -1,3 +1,4 @@
+import re as re
 from collections.abc import Callable as Callable
 from collections.abc import Collection as Collection
 from collections.abc import Iterable as Iterable
