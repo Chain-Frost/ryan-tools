@@ -61,3 +61,24 @@ For example, a 500 mm requirement selects the 500 mm rounded class with 550 mm a
 size. A 600 mm requirement advances to 700 mm. Compare class and table nodes exactly.
 An epsilon could move an observation into a different band. The adjacent-float tests
 check implementation boundaries and imply no such precision for field measurements.
+
+### Differences from a later published table
+
+A comparison with [Catchments and Creeks, Use of Rock in Waterway Engineering,
+version 7 (February 2024), pp. 43–46](https://catchmentsandcreeks.com.au/wp-content/uploads/2024/04/Use-of-Rock-in-Waterway-Engineering-print.pdf#page=45)
+found differences that can change a selection. This is a separate publication.
+Its discussion on page 43 anticipates differences between graphs and tables.
+
+Compare the first 12 velocity rows in Tables 3.2–3.5 for pipe diameters 0.9,
+1.2, 1.5, 1.8, 2.1 and 2.4 m. Use two pipes and compare nominal size in mm
+before class selection and minimum length in pipe diameters. The 2.4 m case
+at 4.75 m/s is outside the workbook. Of the 71 comparable nodes, 61 agree
+exactly on both quantities. Seven differ on length alone, two on size alone
+and one on both. At 4.5 m/s the workbook selects 500 mm for diameters 0.9,
+1.2 and 1.5 m while the later table gives 600 mm. At 2.4 m diameter and
+1 m/s the workbook gives three diameters and the later table gives four.
+
+Treat this as a discrepancy record. Confirm the governing reference,
+installation and jetting conditions before adopting a size or length.
+[Source review #631](https://github.com/Chain-Frost/ryan-tools/issues/631)
+lists the affected nodes and required checks.
