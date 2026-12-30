@@ -251,7 +251,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Command:      {subprocess.list2cmdline(command)}")
         if args.dry_run:
             continue
-        result: subprocess.CompletedProcess[bytes] = subprocess.run(command, check=False)
+        # Execute the generated installer and verification argument lists.
+        result: subprocess.CompletedProcess[bytes] = subprocess.run(command, check=False)  # noqa: S603
         if result.returncode != 0:
             print(f"ERROR: Installer command exited with status {result.returncode}", file=sys.stderr)
             return result.returncode

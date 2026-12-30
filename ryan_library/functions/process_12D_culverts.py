@@ -190,11 +190,11 @@ def parse_txt_file(txt_file_path: Path) -> list[TxtCulvertRecord]:
         list[TxtCulvertRecord]: Culvert details extracted from the text export.
     """
     culverts: list[TxtCulvertRecord] = []
-    encoding: str = get_encoding(txt_file_path)
     relative_txt_path: Path = txt_file_path.relative_to(txt_file_path.parent)
-    logger.info("Detected encoding for {}: {}", relative_txt_path, encoding)
-
     try:
+        encoding: str = get_encoding(txt_file_path)
+        logger.info("Detected encoding for {}: {}", relative_txt_path, encoding)
+
         # Read the file, skip the first and third rows
         df = pd.read_csv(txt_file_path, sep="\t", skiprows=[0, 2], encoding=encoding, dtype=str)
 
@@ -294,7 +294,7 @@ def parse_txt_file(txt_file_path: Path) -> list[TxtCulvertRecord]:
             culverts.append(culvert)
             logger.debug("Parsed TXT Culvert - {}", culvert)
 
-    except Exception as e:
+    except (OSError, UnicodeError, pd.errors.ParserError, pd.errors.EmptyDataError) as e:
         logger.error("Error processing {}: {}", relative_txt_path, e)
 
     return culverts

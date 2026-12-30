@@ -133,7 +133,7 @@ def process_log_file_for_dashboard(
             if include_hpc_companion_metrics
             else _process_log_file_dataframe(logfile=logfile)
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - Return a failed result for this log and keep the batch running.
         logger.exception("Unhandled error while processing {}", logfile)
         return LogFileProcessingResult(
             logfile=logfile,
@@ -352,7 +352,7 @@ def create_log_summary_report(
                             include_data_dictionary=True,
                             data_dictionary_metadata={"Workflow": "TUFLOW log summary"},
                         )
-                    except Exception:
+                    except Exception:  # noqa: BLE001 - Mark the export failed and report the backend traceback.
                         logger.exception("Error during merging/saving DataFrames")
                         dashboard.finish(outcome="FAILED", detail="report export failed")
                         return False

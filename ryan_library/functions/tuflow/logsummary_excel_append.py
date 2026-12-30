@@ -515,7 +515,7 @@ def _excel_safe_value(value: object) -> ExcelCellValue:
 def _runcode_key_from_logfile(*, logfile: Path) -> str | None:
     try:
         return _normalise_text_key(TuflowStringParser(file_path=logfile).clean_run_code)
-    except Exception as exc:
+    except (ValueError, OSError) as exc:
         logger.debug("Unable to parse run code from {}: {}", logfile, exc)
         return _normalise_text_key(logfile.stem)
 

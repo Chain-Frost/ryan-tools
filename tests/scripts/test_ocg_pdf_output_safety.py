@@ -13,7 +13,14 @@ from typing import BinaryIO
 
 import pytest
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import ContentStream, DecodedStreamObject, NameObject, TextStringObject
+from pypdf.generic import (
+    ArrayObject,
+    ContentStream,
+    DecodedStreamObject,
+    DictionaryObject,
+    NameObject,
+    TextStringObject,
+)
 
 SCRIPT_DIR = Path(__file__).absolute().parents[2] / "ryan-scripts/pdf-python"
 
@@ -22,6 +29,12 @@ SCRIPT_DIR = Path(__file__).absolute().parents[2] / "ryan-scripts/pdf-python"
 def alternative(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.setattr(sys, "path", [str(SCRIPT_DIR), *sys.path])
     return importlib.import_module("ocg_clean_file_alternative")
+
+
+@pytest.fixture
+def cleaner(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    monkeypatch.setattr(sys, "path", [str(SCRIPT_DIR), *sys.path])
+    return importlib.import_module("ocg_clean_file")
 
 
 def _pdf(path: Path) -> bytes:
@@ -35,6 +48,57 @@ def _pdf(path: Path) -> bytes:
     writer.add_annotation(1, {"/Subtype": NameObject("/Widget"), "/T": TextStringObject("ordinary field")})
     writer.write(path)
     return path.read_bytes()
+
+
+def test_primary_skips_malformed_optional_resources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cleaner: ModuleType
+) -> None:
+    source, destination = tmp_path / "source.pdf", tmp_path / "out.pdf"
+    _pdf(source)
+    writer = PdfWriter(clone_from=source)
+    writer.pages[1][NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/XObject"): ArrayObject([NameObject("/Malformed")])}
+    )
+    writer.write(source)
+    original = source.read_bytes()
+    monkeypatch.setattr(sys, "argv", ["ocg_clean_file.py", str(source), str(destination)])
+
+    assert cleaner.main() == 0
+    assert source.read_bytes() == original
+    contents = PdfReader(destination).pages[1].get_contents()
+    assert contents is not None
+    assert b"/Layer1" not in contents.get_data()
+    assert b"/Layer2" in contents.get_data()
+
+
+def test_primary_refuses_publication_after_annotation_cleanup_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], cleaner: ModuleType
+) -> None:
+    source, destination = tmp_path / "source.pdf", tmp_path / "out.pdf"
+    _pdf(source)
+    writer = PdfWriter(clone_from=source)
+    writer.add_annotation(
+        1, {"/Subtype": NameObject("/Link"), "/A": DictionaryObject({NameObject("/S"): NameObject("/JavaScript")})}
+    )
+    writer.write(source)
+    original = source.read_bytes()
+    monkeypatch.setattr(sys, "argv", ["ocg_clean_file.py", str(source), str(destination)])
+
+    def fail_remove_action(dictionary: DictionaryObject, key: str) -> None:
+        if key == "/A":
+            msg = "synthetic action removal failure"
+            raise RuntimeError(msg)
+        dictionary.pop(key)
+
+    monkeypatch.setattr(DictionaryObject, "__delitem__", fail_remove_action)
+
+    assert cleaner.main() == 1
+    output = capsys.readouterr()
+    assert "Page 2 [js_annots]: RuntimeError: synthetic action removal failure" in output.err
+    assert "Wrote" not in output.out
+    assert source.read_bytes() == original
+    assert not destination.exists()
+    assert list(tmp_path.glob(".ocg-*")) == []
 
 
 @pytest.mark.parametrize("names", [("same.pdf", "same.pdf"), ("STORM.pdf", "storm.pdf")])

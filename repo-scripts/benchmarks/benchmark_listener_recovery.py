@@ -191,7 +191,7 @@ def main() -> None:
     print(sys.version, log.__file__, flush=True)
     for backend in ("native", "spooled"):
         for console in ("direct", "relay"):
-            result = subprocess.run(
+            result = subprocess.run(  # noqa: S603 - Run this benchmark in a fresh interpreter with fixed modes.
                 [
                     sys.executable,
                     "-m",

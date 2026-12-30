@@ -154,7 +154,8 @@ def build_diff_commands(
 def _execute_command(command: list[str]) -> bool:
     logger.debug("Command: {}", subprocess.list2cmdline(command))
     try:
-        result = subprocess.run(command, check=False, text=True, capture_output=True)
+        # Pass raster paths separately to the selected ASC-to-ASC executable.
+        result = subprocess.run(command, check=False, text=True, capture_output=True)  # noqa: S603
     except OSError as error:
         logger.error("Could not execute ASC-to-ASC command: {}", error)
         return False

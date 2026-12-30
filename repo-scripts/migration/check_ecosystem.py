@@ -84,7 +84,8 @@ def _run_preflight(root: Path, report: Path) -> tuple[int, list[tuple[str, str, 
         "--no-pause",
     ]
     # Keep all child output away from the inventory's JSON stream.
-    result = subprocess.run(command, cwd=root, stdout=sys.stderr, check=False, timeout=90)
+    # Use this interpreter, the fixed runner module and synthetic preflight inputs.
+    result = subprocess.run(command, cwd=root, stdout=sys.stderr, check=False, timeout=90)  # noqa: S603
     with report.open(encoding="utf-8-sig", newline="") as stream:
         errors = [
             (row["run_index"], row["flags"], row["kind"], Path(row["path"]).name)

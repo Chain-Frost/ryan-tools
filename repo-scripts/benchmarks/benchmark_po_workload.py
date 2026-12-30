@@ -496,7 +496,7 @@ def _git_revision(directory: Path) -> str | None:
     if git is None:
         return None
     try:
-        completed = subprocess.run(
+        completed = subprocess.run(  # noqa: S603 - Query HEAD with the located Git and a separate directory argument.
             [git, "-C", str(directory), "rev-parse", "HEAD"],
             capture_output=True,
             text=True,

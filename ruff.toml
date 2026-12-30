@@ -113,8 +113,6 @@ convention = "numpy"
 
 [lint.per-file-ignores]
 "!*.pyi" = ["PYI"]
-# Audit reusable subprocess boundaries first. Standalone launchers are tracked separately.
-"!ryan_library/**" = ["S603"]
 "ryan-scripts/hydrology-python/EAS.py" = ["NPY002"] # preserve seeded example profiles
 "ryan_library/processors/tuflow/**/*.{py,pyi}" = ["N999"] # published format names
 # Limit NumPy checks to retained calculations and their maintained entry points.
@@ -132,6 +130,7 @@ convention = "numpy"
     "E402",   # tests may import after monkeypatching modules or environment state
     "INP001", # tests are collected by pytest and do not need to be importable packages
     "N",      # mock classes and compatibility API names intentionally retain source naming
+    "S603",   # test harnesses launch fixture commands and opted-in native tools
     "S101",   # assert is expected in pytest tests.
     "S108",   # tests use literal fake paths without creating shared temporary files
     "SLF001", # tests may inspect or patch private state to verify behaviour
@@ -228,36 +227,20 @@ convention = "numpy"
 "ryan_library/orchestrators/tuflow/asc2asc_stat_then_max_by_search.py" = [
     "C901",   # validation, two-stage job planning, and execution form one workflow transaction
 ]
-"ryan_library/orchestrators/tuflow/asc_to_asc_batch.py" = [
-    "BLE001", # each worker result is isolated so later raster jobs can continue
-]
 "ryan_library/orchestrators/tuflow/tuflow_culverts_mean.py" = [
     "C901",   # grouped statistics and adopted-row provenance remain one auditable calculation
-]
-"ryan_library/orchestrators/tuflow/tuflow_logsummary.py" = [
-    "BLE001", # per-log and export boundaries preserve batch progress after isolated failures
-]
-"ryan_library/orchestrators/tuflow/tuflow_results_styling.py" = [
-    "ARG002", # qml_path is reserved by the public GeoPackage styling interface
-    "BLE001", # file, database, thread, and top-level workflow boundaries report and isolate failures
 ]
 "ryan_library/orchestrators/tuflow/water_level_profiles.py" = [
     "C901",   # raster discovery and profile generation remain explicit end-to-end domain workflows
 ]
 "ryan_library/orchestrators/gdal/file_geodatabase_export.py" = [
-    "BLE001", # GDAL driver failures become structured per-source and per-layer results
     "C901",   # single-database and per-layer export policy remain one transaction
 ]
 "ryan_library/functions/excel_export.py" = [
-    "BLE001", # backend and per-column failures are isolated at explicit export boundaries
     "C901",   # multi-format export validation and workbook generation form one public transaction
 ]
 "ryan_library/functions/process_12D_culverts.py" = [
     "N999",   # published 12D module spelling
-    "BLE001", # pandas parsing failures are isolated per 12d text export so other source files remain usable
-]
-"ryan_library/mcp/server.py" = [
-    "BLE001", # MCP inspection boundaries return structured tool errors and isolate individual collection inputs
 ]
 "ryan-scripts/TUFLOW-python/po_and_timeseries/create_pomm_mean_peak_report.py" = [
     "BLE001", # maintained wrapper converts unexpected workflow failures into a nonzero process result
@@ -282,9 +265,6 @@ convention = "numpy"
 ]
 "ryan-scripts/unsorted-python/run_python_raster_calculations.py" = [
     "BLE001", # experimental script logs unexpected workflow failures and returns a nonzero process result
-]
-"ryan-scripts/TUFLOW-python/gis_processing/apply_qgis_styles_to_results.py" = [
-    "BLE001", # maintained wrapper logs unexpected styling failures and returns a nonzero process result
 ]
 "ryan-scripts/TUFLOW-python/gis_processing/rename_geopackage_layer_to_filename.py" = [
     "BLE001", # console fallback and each transactional GeoPackage replacement must isolate backend failures
@@ -457,16 +437,12 @@ convention = "numpy"
 "ryan-scripts/TUFLOW-python/culvert_results/tuflow_to_hy8.py" = [
     "BLE001", # maintained wrapper logs unexpected conversion failures and returns a nonzero process result
 ]
-"ryan_library/functions/tuflow/logsummary_excel_append.py" = [
-    "BLE001", # filename parsing failures deliberately fall back to the logfile stem
-]
 "ryan_library/functions/tuflow/notebook_helpers.py" = [
     "ARG001", # compatibility-only log_level options retain the public notebook API
 ]
 "ryan-scripts/pdf-python/ocg_clean_file.py" = [
     "BLE001", # malformed PDF object probing is best-effort and records or skips failures at each optional structure
     "C901",   # PDF object-tree and content-stream walkers keep their ordered parser state explicit
-    "S110",   # PDF object probing and cleanup deliberately skip unsupported optional structures
     "S112",
     "SLF001", # pypdf exposes required object registration and catalog state through private integration points
 ]

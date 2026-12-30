@@ -31,7 +31,7 @@ def _vscode_codex_installed() -> bool:
         if executable is None:
             continue
         try:
-            result = subprocess.run(
+            result = subprocess.run(  # noqa: S603 - Probe the located editor with a fixed flag.
                 [executable, "--list-extensions"],
                 capture_output=True,
                 text=True,
@@ -147,7 +147,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Command: {subprocess.list2cmdline(command)}", flush=True)
         if args.dry_run:
             continue
-        completed: subprocess.CompletedProcess[bytes] = subprocess.run(command, check=False)
+        # Execute the generated installer and verification argument lists.
+        completed: subprocess.CompletedProcess[bytes] = subprocess.run(command, check=False)  # noqa: S603
         if completed.returncode:
             print(f"ERROR: Installer command exited with status {completed.returncode}", file=sys.stderr)
             return completed.returncode

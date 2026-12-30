@@ -249,7 +249,7 @@ def test_empty_diff_requires_full_ci(tmp_path: Path, git_responses: dict[tuple[s
     assert result.lint_files == ()
 
 
-@pytest.mark.parametrize("base", ["", "0" * 40, "missing-reference"])
+@pytest.mark.parametrize("base", ["", "0" * 40, "missing-reference", "--cached"])
 def test_unknown_comparison_checks_all_tracked_first_party_sources(repository: Path, base: str) -> None:
     for prefix in ("vendor", "tests/test_data", "unsorted", "qgis-resources", "excel-resources"):
         _write(repository, f"{prefix}/excluded.py")
@@ -268,8 +268,9 @@ def test_unknown_comparison_checks_all_tracked_first_party_sources(repository: P
     assert result.markdown_files == ("README.md", "docs/guide.md")
 
 
-def test_invalid_head_also_falls_back_to_full_tracked_scope(repository: Path) -> None:
-    result = _scope(repository, _git(repository, "rev-parse", "HEAD"), head="missing-head")
+@pytest.mark.parametrize("head", ["missing-head", "--cached"])
+def test_invalid_head_also_falls_back_to_full_tracked_scope(repository: Path, head: str) -> None:
+    result = _scope(repository, _git(repository, "rev-parse", "HEAD"), head=head)
 
     assert result.full
     assert not result.comparison_available

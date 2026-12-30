@@ -11,6 +11,16 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Report legacy import drift in this specialist
+      if: runner.os == 'Windows' && inputs.python == '3.11'
+      shell: bash
+      run: |
+        set -euo pipefail
+        owner="${GITHUB_REPOSITORY##*/}"
+        if ! python -I "$GITHUB_ACTION_PATH/../../../repo-scripts/migration/generate_compatibility.py" --owner-root "src/${owner//-/_}"; then
+          echo "::warning::Review the specialist's legacy exports against the consumer revision used by this action."
+        fi
+
     - name: Exercise installed owner tests
       shell: bash
       env:

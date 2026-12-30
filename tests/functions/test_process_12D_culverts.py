@@ -209,3 +209,11 @@ class TestExceptionsAndEdgeCases:
         df["US_X"] = pd.Series([{"a": 1}, {"b": 2}], dtype=object)
         res = process_12D_culverts.clean_and_convert(df)
         assert res["US_X"].iloc[0] == 0.0
+
+
+def test_missing_and_malformed_txt_do_not_abort_batch(tmp_path: Path) -> None:
+    missing = tmp_path / "missing.txt"
+    broken = tmp_path / "broken.txt"
+    broken.write_bytes(b"\x80bad utf8")
+    assert process_12D_culverts.parse_txt_file(missing) == []
+    assert process_12D_culverts.parse_txt_file(broken) == []

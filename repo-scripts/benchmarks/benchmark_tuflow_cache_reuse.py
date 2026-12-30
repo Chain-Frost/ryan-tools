@@ -91,7 +91,7 @@ def _run_case(root: Path, phase: str) -> dict[str, object]:
 
 
 def _measure(root: Path, phase: str) -> dict[str, object]:
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603 - Run the benchmark module with a phase and a separate fixture path.
         [sys.executable, "-m", _MODULE, phase, str(root)], check=True, capture_output=True, text=True
     )
     return cast("dict[str, object]", json.loads(result.stdout))

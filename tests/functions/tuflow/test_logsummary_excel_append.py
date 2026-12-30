@@ -194,3 +194,17 @@ class TestAppendDataframe:
         assert ws.max_row == 4
         assert ws.cell(row=4, column=1).value == "run3"
         assert ws.cell(row=4, column=headers.index("NewCol") + 1).value == "new_data"
+
+
+def test_run_code_fallback_is_limited_to_input_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    failure: Exception = ValueError("invalid run code")
+
+    def fail_parser(*, file_path: Path) -> None:
+        assert file_path.suffix == ".tlf"
+        raise failure
+
+    monkeypatch.setattr(lsea, "TuflowStringParser", fail_parser)
+    assert lsea._runcode_key_from_logfile(logfile=Path("Run_01.tlf")) == "run_01"
+    failure = RuntimeError("internal parser failure")
+    with pytest.raises(RuntimeError, match="internal parser failure"):
+        lsea._runcode_key_from_logfile(logfile=Path("Run_01.tlf"))

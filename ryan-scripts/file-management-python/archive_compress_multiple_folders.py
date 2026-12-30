@@ -53,7 +53,7 @@ def _normalise_extension(extension: str) -> str:
 
 def _seven_zip_version(executable: Path) -> str:
     try:
-        result = subprocess.run(
+        result = subprocess.run(  # noqa: S603 - Probe the selected 7-Zip executable without passing archive paths.
             [str(executable)],
             capture_output=True,
             text=True,

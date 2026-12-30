@@ -55,7 +55,11 @@ def replace_version(content: bytes, field: str, previous: str, version: str) -> 
 def prepare(root: Path, builder: list[str], marker: Path | None, today: dt.date) -> int:
     """Bump metadata and build, restoring metadata if the verified builder fails."""
     root = root.resolve()
-    if not builder or not (root / builder[0]).resolve().is_relative_to(root):
+    if not builder:
+        msg = "Builder must be a repository-local script."
+        raise ValueError(msg)
+    builder_path = root / builder[0]
+    if not builder_path.resolve().is_relative_to(root):
         msg = "Builder must be a repository-local script."
         raise ValueError(msg)
     project = root / "pyproject.toml"
@@ -75,7 +79,9 @@ def prepare(root: Path, builder: list[str], marker: Path | None, today: dt.date)
         for path, content in updates.items():
             path.write_bytes(content)
         print(f"Preparing Perth calendar release {current} -> {version}", flush=True)
-        status = subprocess.run([sys.executable, *builder], cwd=root, check=False).returncode
+        status = subprocess.run(  # noqa: S603 - Run the verified checkout script with separate builder arguments.
+            [sys.executable, str(builder_path), *builder[1:]], cwd=root, check=False
+        ).returncode
     finally:
         if status != 0:
             for path, content in originals.items():

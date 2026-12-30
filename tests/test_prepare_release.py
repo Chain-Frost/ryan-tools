@@ -82,3 +82,16 @@ def test_marker_mismatch_leaves_metadata_untouched(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Expected exactly one"):
         release.prepare(tmp_path, ["builder.py"], Path("_version.py"), dt.date(2026, 10, 16))
     assert project.read_bytes() == original
+
+
+def test_builder_path_is_passed_as_a_script(tmp_path: Path) -> None:
+    """A leading dash in the filename cannot turn a builder into a Python option."""
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "26.10.15.1"\n', encoding="utf-8")
+    builder = tmp_path / "-builder with spaces.py"
+    builder.write_text(
+        "import pathlib, sys\npathlib.Path('built.txt').write_text(sys.argv[1], encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+
+    assert release.prepare(tmp_path, [builder.name, "separate arg"], None, dt.date(2026, 10, 16)) == 0
+    assert (tmp_path / "built.txt").read_text(encoding="utf-8") == "separate arg"

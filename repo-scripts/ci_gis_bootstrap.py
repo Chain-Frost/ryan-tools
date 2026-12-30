@@ -206,7 +206,7 @@ def download_asset(asset: ReleaseAsset, directory: Path) -> Path:
 def run_command(command: list[str]) -> subprocess.CompletedProcess[str]:
     """Retain pip diagnostics and return its real exit status, with a process bound."""
     print(f"Command: {subprocess.list2cmdline(command)}", flush=True)
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603 - Run Python/pip with internally generated installation arguments.
         command,
         check=False,
         capture_output=True,

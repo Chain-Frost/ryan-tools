@@ -94,7 +94,7 @@ def _run(script: Path, work: Path, root: Path, *flags: str) -> subprocess.Comple
     environment["PYTHONPATH"] = str(root)
     environment["PYTHONNOUSERSITE"] = "1"
     environment.pop("RYAN_TOOLS_REPOSITORY_ROOT", None)
-    return subprocess.run(
+    return subprocess.run(  # noqa: S603 - Probe the copied wrapper with synthetic inputs under the installed wheel.
         [
             sys.executable,
             str(script),
@@ -302,7 +302,7 @@ def _run_qa(script: Path, work: Path, root: Path, *flags: str) -> subprocess.Com
     environment["PYTHONPATH"] = str(root)
     environment["PYTHONNOUSERSITE"] = "1"
     environment.pop("RYAN_TOOLS_REPOSITORY_ROOT", None)
-    return subprocess.run(
+    return subprocess.run(  # noqa: S603 - Probe the copied wrapper with synthetic inputs under the installed wheel.
         [
             sys.executable,
             str(script),

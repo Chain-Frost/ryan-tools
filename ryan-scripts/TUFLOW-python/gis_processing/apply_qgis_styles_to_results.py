@@ -2,17 +2,19 @@
 """Wrapper Script: TUFLOW Results Styling.
 
 This script acts as a mutable wrapper for `ryan_library.orchestrators.tuflow.tuflow_results_styling`.
-It applies QGIS styles (.qml) to TUFLOW results (rasters/vectors) found in the target directory.
+It writes adjacent QGIS style files (.qml) for matching TUFLOW results in the target directory.
 Users can define custom QML overrides in the `user_qml_overrides` dictionary within this file.
-1d_ccA layers are left to the built-in styling in the TUFLOW QGIS plugin.
+GeoPackage layer styling, including 1d_ccA, is handled by the TUFLOW QGIS plugin.
+If a configured style fails to apply, the script reports the file and returns exit code 1.
 """
 
 from pathlib import Path
 
-WRAPPER_VERSION = "2026-11-08.1"
+WRAPPER_VERSION = "2026-12-31.1"
 
 CONSOLE_LOG_LEVEL = "INFO"
 WORKING_DIR: Path = Path(__file__).absolute().parent
+PAUSE_ON_FINISH = True
 
 # User Overrides: Define your custom QML paths here
 user_qml_overrides: dict[str, str] = {
@@ -38,12 +40,7 @@ from ryan_library.orchestrators.tuflow.tuflow_results_styling import TUFLOWResul
 
 
 def main(*, console_log_level: str | None = None, working_directory: Path | None = None) -> int:
-    """Main entry point for the TUFLOW Results Styling script.
-
-    This function sets the working directory to the script's location (or CWD),
-    initializes the logger, and applies the configured styles using `TUFLOWResultsStyler`.
-    It handles basic error logging and keeps the console window open upon completion/error.
-    """
+    """Apply QGIS styles and return exit code 1 if any selected file fails."""
     print_wrapper_banner(
         wrapper_source="TUFLOW-python/gis_processing/apply_qgis_styles_to_results.py",
         wrapper_file=Path(__file__),
@@ -57,19 +54,21 @@ def main(*, console_log_level: str | None = None, working_directory: Path | None
 
             # The orchestrator locates packaged styles, with a source-checkout fallback.
             styler = TUFLOWResultsStyler(user_qml_overrides=user_qml_overrides)
-            styler.apply_styles()
+            logger.info("Default styles directory: {}", styler.default_styles_path)
+            result = styler.apply_styles()
+            return int(bool(result.failures))
 
-            logger.info("Styles were sourced from: {}", styler.default_styles_path)
-            return 0
-
-    except Exception:
+    except Exception:  # noqa: BLE001 - The CLI reports unexpected setup or workflow failures with a nonzero exit.
         logger.exception("TUFLOW result styling failed.")
         return 1
 
 
 def _parse_cli_arguments() -> CommonWrapperOptions:
     """Parse common execution overrides for the styling wrapper."""
-    parser = argparse.ArgumentParser(description="Apply configured QGIS styles to TUFLOW result files.")
+    parser = argparse.ArgumentParser(
+        description="Write adjacent QGIS styles for matching TUFLOW results.",
+        epilog="GeoPackage layer styling is handled by QGIS. Exit code 1 indicates a styling failure.",
+    )
     add_execution_cli_arguments(parser=parser)
     return parse_common_cli_arguments(args=parser.parse_args())
 
@@ -86,6 +85,6 @@ if __name__ == "__main__":
         wrapper_version=WRAPPER_VERSION,
         leading_blank_line=True,
     )
-    if not common_options.no_pause:
+    if PAUSE_ON_FINISH and not common_options.no_pause:
         pause_console()
     raise SystemExit(result)

@@ -302,7 +302,7 @@ def run_one(
         shutil.copyfile(stm, run_dir / staged_stm)
         par = run_dir / "calibration.par"
         par.write_text(render_par(staged_catg, staged_stm, case, m, loss_model), encoding="utf-8")
-        process = subprocess.run(
+        process = subprocess.run(  # noqa: S603 - Run the selected RORB executable with the staged PAR basename.
             [str(executable), par.name],
             cwd=run_dir,
             capture_output=True,

@@ -64,7 +64,8 @@ def convert_raster(
         return True
 
     try:
-        result = subprocess.run(command, check=False, text=True, capture_output=True)
+        # Run the GDAL module with separate input and staging paths.
+        result = subprocess.run(command, check=False, text=True, capture_output=True)  # noqa: S603
         if result.returncode != 0:
             logger.error(
                 "gdal2xyz failed for {} with code {}: {}",
