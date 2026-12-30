@@ -281,3 +281,19 @@ The original [PyRORB deterministic selection](https://github.com/Chain-Frost/pyr
 ranks complete ten-member duration bins by the conventional median, then considers a lower- or
 upper-middle event. It retains tied candidates. This is an engineering policy, with no claim of
 universal RORBwin equivalence.
+
+### Check a linked TUFLOW event
+
+The [peak report checks](../tests/functions/tuflow/test_peak_parity.py) exercise the
+[Core selection policy](https://github.com/Chain-Frost/ryan-core#scalar-ensemble-selection)
+through POMM and culvert consumers. These are reporting choices. For five discharges
+of 2 and five of 6 m³/s, the V2 arithmetic check gives 40 / 10 = 4 m³/s exactly.
+The default mean selection takes the lower tied observation, 2 m³/s. In
+`test_default_mean_tie_and_linked_event_survive_reordering` the V1 identity check
+requires TP01 and its velocity and levels in either row order. Compare the integers
+and the source identity exactly. `test_midpoint_storm_and_linked_fields` exercises
+both tie directions and ranking choices. Never infer complete membership from a
+mean alone. Supply the expected TP schedule when checking population coverage.
+
+See also the [outlet lookup evidence](../ryan_library/functions/data/README.md#evidence-for-a-design-review)
+for a discrete design selection using velocity from an identified event.

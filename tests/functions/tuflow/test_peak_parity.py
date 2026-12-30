@@ -178,3 +178,16 @@ def test_ranked_median_tied_duration_preserves_source_and_masks_infinite_velocit
     _, peak = culverts.select_culvert_peaks(frame, policy)
     assert peak.iloc[0]["adopted_internalName"] == "Run_60_TP02"
     assert pd.isna(peak.iloc[0]["adopted_V"])
+
+
+def test_default_mean_tie_and_linked_event_survive_reordering() -> None:
+    # Five peaks each at 2 and 6 m³/s give exactly 4. Reordering cannot
+    # change the first source TP after the report's stable identity sort.
+    data = _events([2.0, 6.0] * 5)
+    for frame in (data, data.iloc[::-1]):
+        peak = pomm.find_aep_dur_mean(frame).iloc[0]
+        crossing = culverts.find_culvert_aep_dur_mean(frame).iloc[0]
+        assert peak["mean_including_zeroes"] == crossing["mean_Q"] == 4.0
+        assert peak["mean_PeakFlow"] == crossing["adopted_Q"] == 2.0
+        assert peak["internalName"] == crossing["adopted_internalName"] == "Run_60_TP01"
+        assert (crossing["adopted_V"], crossing["adopted_DS_h"], crossing["adopted_US_h"]) == (1, 99, 111)

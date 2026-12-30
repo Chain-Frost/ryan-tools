@@ -1,5 +1,9 @@
 """Tests for culvert outlet rock-protection selection."""
 
+from csv import DictReader
+from importlib.resources import files
+from math import inf, nextafter
+
 import pytest
 
 from ryan_library.functions.hydrology.units import Quantity
@@ -88,3 +92,29 @@ def test_incompatible_declared_outlet_units() -> None:
         review_multi_pipe_outlet(Quantity(0.9, "m²"), 2.9, pipe_count=2)
     with pytest.raises(ValueError, match="Incompatible units"):
         review_multi_pipe_outlet(0.9, Quantity(2.9, "m³/s"), pipe_count=2)
+
+
+@pytest.mark.parametrize("diameter", [0.9, 1.2, 1.5, 1.8, 2.1, 2.4, 2.7])
+def test_transcribed_outlet_transitions(diameter: float) -> None:
+    table = files("ryan_library.functions").joinpath("data", "agrd05b_figure_3_17.csv")
+    with table.open(encoding="utf-8-sig") as source:
+        limits = [
+            float(row["velocity_upper_inclusive_m_per_s"])
+            for row in DictReader(source)
+            if float(row["culvert_diameter_m"]) == diameter
+        ]
+    assert len(limits) == 6
+    # Regression against the workbook transcription. No tolerance at a discrete band edge.
+    lower = 0.0
+    for rank, upper in enumerate(limits, start=1):
+        for speed in (nextafter(lower, inf), nextafter(upper, 0.0), upper):
+            band = review_multi_pipe_outlet(diameter, speed, pipe_count=2)
+            assert band.velocity_lower_exclusive_m_per_s == lower
+            assert band.velocity_upper_inclusive_m_per_s == upper
+            assert band.result.nominal_d50_mm == rank * 100
+            assert band.result.apron_length_diameters == 3 + (rank - 1) // 2
+            assert band.result.rounded_rock_d50_mm == (300, 300, 300, 400, 500, 700)[rank - 1]
+            assert (band.source_note is not None) == (diameter == 1.2 and rank == 6)
+        lower = upper
+    with pytest.raises(ValueError, match="No outlet rock-protection band"):
+        review_multi_pipe_outlet(diameter, nextafter(lower, inf), pipe_count=2)

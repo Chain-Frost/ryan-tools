@@ -38,3 +38,47 @@ The separate `review_mrwa_rock_slope_protection` function in
 class there. Exactly 6.4 m/s remains tabulated. Higher speeds return a
 special-design status without a tabulated thickness. Retain the zone and
 governing event from the floodway assessment with the result.
+
+## Evidence for a design review
+
+[Austroads AGRD05B-23, edition 1.2](https://austroads.gov.au/publications/road-design/agrd05b)
+is the publication cited by the workbook. The bundled lookup is a secondary transcription.
+The K15 correction is an interpretation of the worksheet. Confirm the velocity breaks,
+apron lengths and corrected row against a permitted copy of the printed figure before
+claiming independent source agreement. The rock class schedule is a separate workbook choice.
+
+The [outlet checks](../../../tests/test_rock_protection.py) distinguish three claims.
+
+| Evidence | Check | Interpretation |
+| --- | --- | --- |
+| V1 | `test_multi_pipe_outlet_rock_class_matches_workbook_examples` | Four retained workbook results check compatibility. |
+| V1 | `test_transcribed_outlet_transitions` | Check all 42 intervals at the upper edge and just inside both ends, including the corrected interval. Reject the next representable speed above each diameter's ceiling. |
+| V2 arithmetic only | `test_declared_units_preserve_band_and_provenance` | 900 mm / 1000 = 0.9 m and 10.44 km/h / 3.6 = 2.9 m/s. At this inclusive upper edge the nominal size is 200 mm. |
+
+The review API requires the pipe count. It offers no interpolation or extrapolation override.
+For sizing, select the first class whose rounded size meets the nominal threshold.
+For example, a 500 mm requirement selects the 500 mm rounded class with 550 mm actual
+size. A 600 mm requirement advances to 700 mm. Compare class and table nodes exactly.
+An epsilon could move an observation into a different band. The adjacent-float tests
+check implementation boundaries and imply no such precision for field measurements.
+
+### Differences from a later published table
+
+A comparison with [Catchments and Creeks, Use of Rock in Waterway Engineering,
+version 7 (February 2024), pp. 43–46](https://catchmentsandcreeks.com.au/wp-content/uploads/2024/04/Use-of-Rock-in-Waterway-Engineering-print.pdf#page=45)
+found differences that can change a selection. This is a separate publication.
+Its discussion on page 43 anticipates differences between graphs and tables.
+
+Compare the first 12 velocity rows in Tables 3.2–3.5 for pipe diameters 0.9,
+1.2, 1.5, 1.8, 2.1 and 2.4 m. Use two pipes and compare nominal size in mm
+before class selection and minimum length in pipe diameters. The 2.4 m case
+at 4.75 m/s is outside the workbook. Of the 71 comparable nodes, 61 agree
+exactly on both quantities. Seven differ on length alone, two on size alone
+and one on both. At 4.5 m/s the workbook selects 500 mm for diameters 0.9,
+1.2 and 1.5 m while the later table gives 600 mm. At 2.4 m diameter and
+1 m/s the workbook gives three diameters and the later table gives four.
+
+Treat this as a discrepancy record. Confirm the governing reference,
+installation and jetting conditions before adopting a size or length.
+[Source review #631](https://github.com/Chain-Frost/ryan-tools/issues/631)
+lists the affected nodes and required checks.
