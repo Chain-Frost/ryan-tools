@@ -7,3 +7,12 @@ Use the runtime action after installation, dependency checks and the base smoke 
 Reports live for 14 days and have names distinct from the wheel. The Windows 3.11 consumer probe runs last. The action needs no secrets or write permissions. Keep deployment, approval checks, upload authority and native application acceptance separate from both actions.
 
 For a change to either shared action, run a specialist PR using the exact new commit before rolling out its pin. Recheck the main-only stamp and artifact name after merging a test-only change with the release skip marker.
+
+## Pull request feedback
+
+Use the optional `validation-first` input for space-separated paths relative to the specialist root.
+Select quick, platform-independent validation modules from the regular owner suite. The shared
+pytest plugin preserves order within each group and rejects missing paths. Keep the isolated
+TUFLOW reader out of the list. On PRs it runs after the owner suite, in a separate process with
+coverage appended on Windows 3.11. Push and manual runs retain the original reader-first order.
+Every PR attempt stops each pytest invocation at its first failure. Matrix jobs remain independent.

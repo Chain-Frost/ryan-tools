@@ -14,6 +14,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTEST_ADDOPTS: ${{ github.event_name == 'pull_request' && '--maxfail=1' || '' }}
+
 jobs:
   original-645-reader:
     name: RORBWin 6.45 and 6.52 consumer / Python ${{ matrix.python-version }}

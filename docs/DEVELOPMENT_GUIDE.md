@@ -328,6 +328,16 @@ for the listed modules. To reproduce, install the specialist wheel with its test
 and the matching numpydoc pin. From the specialist root run the shared validator by its file path
 in a checkout of the pinned Ryan Tools revision. Base import checks remain independent of these tools.
 
+### Pull request test order
+
+Each PR pytest invocation stops after its first failure, including on reruns. Independent
+matrix jobs still report their own results. For complete failure lists use a manual run
+or the normal local pytest commands. Main pushes retain full diagnostics.
+The general and TUFLOW suites prioritise inexpensive validation modules with a stable
+collection sort. Keep the paths in the hosted test step aligned with the selected suites.
+The [specialist action](../.github/actions/specialist-runtime/README.md) uses the same
+plugin for the owner-selected paths.
+
 ## Data, scale and safety
 
 - Model results may be large, numerous, located on network drives or unavailable outside their project. Avoid loading
