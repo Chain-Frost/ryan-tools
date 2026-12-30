@@ -3,6 +3,7 @@
 import argparse
 import csv
 import json
+import subprocess
 import sys
 from collections import Counter
 from contextlib import redirect_stdout
@@ -64,6 +65,55 @@ def inventory() -> dict[str, object]:
     return {"forwarders_by_owner": dict(counts), "distributions": packages}
 
 
+def _run_preflight(root: Path, report: Path) -> tuple[int, list[tuple[str, str, str, str]]]:
+    """Exercise the installed runner without launching a solver or exporting commands."""
+    command = [
+        sys.executable,
+        "-I",
+        "-m",
+        "model_management.run_tuflow_simulations",
+        "--mode",
+        "textfiles",
+        "--input-file",
+        str(root / "runs.txt"),
+        "--no-tcf",
+        "--preflight-only",
+        "--preflight-report",
+        str(report),
+        "--no-export",
+        "--no-pause",
+    ]
+    # Keep all child output away from the inventory's JSON stream.
+    result = subprocess.run(command, cwd=root, stdout=sys.stderr, check=False, timeout=90)
+    with report.open(encoding="utf-8-sig", newline="") as stream:
+        errors = [
+            (row["run_index"], row["flags"], row["kind"], Path(row["path"]).name)
+            for row in csv.DictReader(stream)
+            if row["severity"] == "error"
+        ]
+    return result.returncode, errors
+
+
+def check_batch_validation() -> dict[str, object]:
+    """Require one valid plan and a single correctly attributed header failure on replay."""
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / "model.tcf").write_text("BC Database == bc_<<~s1~>>.csv\n", encoding="utf-8")
+        (root / "runs.txt").write_text("-s1 DEV model.tcf\n-s1 EXG model.tcf\n", encoding="utf-8")
+        for scenario in ("DEV", "EXG"):
+            (root / f"bc_{scenario}.csv").write_text(
+                f"Name,Source,Column 1,Column 2\nflow,{scenario}.csv,Time,Flow\n", encoding="utf-8"
+            )
+            (root / f"{scenario}.csv").write_text("Time,Flow\n0,10\n1,20\n", encoding="utf-8")
+        valid = _run_preflight(root, root / "valid.csv")
+        (root / "EXG.csv").write_text("Time,Other\n0,10\n1,20\n", encoding="utf-8")
+        invalid = _run_preflight(root, root / "invalid.csv")
+    if valid != (0, []) or invalid != (1, [("2", "-s1 EXG", "csv_header", "EXG.csv")]):
+        msg = f"Unexpected installed preflight results: {valid=}, {invalid=}"
+        raise RuntimeError(msg)
+    return {"valid_exit": valid[0], "invalid_exit": invalid[0], "errors": invalid[1]}
+
+
 def check_installation(route: str) -> dict[str, object]:
     """Exercise the installed packages and record reader capabilities."""
     report = inventory()
@@ -87,6 +137,7 @@ def check_installation(route: str) -> dict[str, object]:
         status = compatibility.require_validation_api().diagnostic
     else:
         status = compatibility.check_validation_capabilities()
+    report["preflight"] = check_batch_validation() if status.available else None
     report["route"] = route
     report["batch_validation"] = {"available": status.available, "diagnostic": status.message}
     return report
