@@ -1,4 +1,5 @@
 [run]
+patch = subprocess
 relative_files = True
 branch = True
 source =
