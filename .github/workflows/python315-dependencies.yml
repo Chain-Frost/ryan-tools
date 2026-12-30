@@ -8,6 +8,7 @@ on:
       - repo-scripts/install_latest_wheel.py
       - repo-scripts/install_from_pypi.py
       - repo-scripts/pytuflow-requirement.txt
+      - repo-scripts/migration/check_ecosystem.py
       - repo-scripts/build_library.py
       - repo-scripts/verify_wheel.py
       - ryan_library/functions/lidar_processing.py
@@ -92,6 +93,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exercise the installed reader and two-scenario batch preflight
+        run: python -E -s repo-scripts/migration/check_ecosystem.py repository
       - name: Verify installed Pint conversions and regional unit contracts
         shell: pwsh
         run: |
