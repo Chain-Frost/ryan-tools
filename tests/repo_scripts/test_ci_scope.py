@@ -1,15 +1,18 @@
-"""Exercise CI routing against real Git histories without project dependencies."""
+"""Check CI routing rules, Git comparisons and workflow output publication."""
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+from importlib import import_module
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import Protocol, TypedDict, cast
 
 import pytest
 
 SCRIPT = Path(__file__).absolute().parents[2] / "repo-scripts" / "ci_scope.py"
+CI_SCOPE = import_module("repo-scripts.ci_scope")
 PROJECT_METADATA = """[project]
 name = "scope-example"
 version = "26.11.8.1"
@@ -27,6 +30,16 @@ flag = 1
 values = [1.0]
 """
 UPDATED_VERSION = PROJECT_METADATA.replace('version = "26.11.8.1"', 'version = "26.11.8.2"')
+
+
+class Scope(Protocol):
+    """Fields of the classifier's result used by these tests."""
+
+    full: bool
+    comparison_available: bool
+    lint_files: tuple[str, ...]
+    type_files: tuple[str, ...]
+    markdown_files: tuple[str, ...]
 
 
 class ScopeResult(TypedDict):
@@ -63,10 +76,9 @@ def _commit(root: Path) -> str:
     return _git(root, "rev-parse", "HEAD")
 
 
-@pytest.fixture
-def repository(tmp_path: Path) -> Path:
-    root = tmp_path / "repository"
-    root.mkdir()
+@pytest.fixture(scope="module")
+def seed_repository(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("ci-scope-seed")
     _git(root, "init", "--quiet", "-b", "main")
     _git(root, "config", "user.name", "CI scope tests")
     _git(root, "config", "user.email", "ci-scope@example.invalid")
@@ -77,7 +89,43 @@ def repository(tmp_path: Path) -> Path:
     return root
 
 
-def _scope(
+@pytest.fixture
+def repository(tmp_path: Path, seed_repository: Path) -> Path:
+    return shutil.copytree(seed_repository, tmp_path / "repository")
+
+
+def _scope(root: Path, base: str, *, event: str = "pull_request", head: str = "HEAD") -> Scope:
+    return cast(Scope, CI_SCOPE.determine_scope(root, event_name=event, base_sha=base, head_sha=head))
+
+
+@pytest.fixture
+def git_responses(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[tuple[str, ...], str]:
+    """Supply Git results to the routing tests that only depend on the path lists."""
+    responses: dict[tuple[str, ...], str] = {}
+
+    def read_git(root: Path, *arguments: str) -> str:
+        assert root == tmp_path
+        return responses[arguments]
+
+    monkeypatch.setattr(CI_SCOPE, "_git", read_git)
+    return responses
+
+
+def _scope_for_paths(
+    root: Path,
+    git_responses: dict[tuple[str, ...], str],
+    changed: list[str],
+    *,
+    tracked: list[str] | None = None,
+    event: str = "pull_request",
+) -> Scope:
+    git_responses[("diff", "--no-renames", "--name-only", "-z", "base", "HEAD", "--")] = "\0".join([*changed, ""])
+    if tracked is not None:
+        git_responses[("ls-files", "--cached", "-z")] = "\0".join([*tracked, ""])
+    return _scope(root, "base", event=event)
+
+
+def _cli_scope(
     root: Path, base: str, *, event: str = "pull_request", head: str = "", manifest: Path | None = None
 ) -> ScopeResult:
     output = root.parent / "scope-outputs.txt"
@@ -107,30 +155,29 @@ def _scope(
     }
 
 
-@pytest.mark.parametrize("operation", ["edit", "delete", "rename", "add"])
-def test_markdown_only_changes_skip_heavy_jobs(repository: Path, operation: str) -> None:
-    base = _git(repository, "rev-parse", "HEAD")
-    expected = ["README.md"]
-    if operation == "edit":
-        _write(repository, "README.md", "# Revised\n")
-    elif operation == "delete":
-        (repository / "README.md").unlink()
-        expected = []
-    elif operation == "rename":
-        _git(repository, "mv", "README.md", "guide.MARKDOWN")
-        expected = ["guide.MARKDOWN"]
-    else:
-        _write(repository, "guide.Md", "# Added\n")
-        expected = ["guide.Md"]
-    _commit(repository)
+@pytest.mark.parametrize(
+    ("changed", "existing"),
+    [
+        (["README.md"], ["README.md"]),
+        (["README.md"], []),
+        (["README.md", "guide.MARKDOWN"], ["guide.MARKDOWN"]),
+        (["guide.Md"], ["guide.Md"]),
+    ],
+    ids=["edit", "delete", "rename", "add"],
+)
+def test_markdown_only_changes_skip_heavy_jobs(
+    tmp_path: Path, git_responses: dict[tuple[str, ...], str], changed: list[str], existing: list[str]
+) -> None:
+    for name in existing:
+        _write(tmp_path, name, "# Documentation\n")
 
-    result = _scope(repository, base)
+    result = _scope_for_paths(tmp_path, git_responses, changed)
 
-    assert not result["full"]
-    assert result["comparison_available"]
-    assert result["lint_files"] == []
-    assert result["type_files"] == []
-    assert result["markdown_files"] == expected
+    assert not result.full
+    assert result.comparison_available
+    assert result.lint_files == ()
+    assert result.type_files == ()
+    assert result.markdown_files == tuple(existing)
 
 
 def test_python_renamed_to_markdown_still_requires_full_ci(repository: Path) -> None:
@@ -141,10 +188,10 @@ def test_python_renamed_to_markdown_still_requires_full_ci(repository: Path) -> 
 
     result = _scope(repository, base)
 
-    assert result["full"]
-    assert result["lint_files"] == []
-    assert result["type_files"] == []
-    assert result["markdown_files"] == ["source.md"]
+    assert result.full
+    assert result.lint_files == ()
+    assert result.type_files == ()
+    assert result.markdown_files == ("source.md",)
 
 
 def test_deleted_python_requires_full_ci_without_linting_missing_path(repository: Path) -> None:
@@ -154,9 +201,9 @@ def test_deleted_python_requires_full_ci_without_linting_missing_path(repository
 
     result = _scope(repository, base)
 
-    assert result["full"]
-    assert result["lint_files"] == []
-    assert result["type_files"] == []
+    assert result.full
+    assert result.lint_files == ()
+    assert result.type_files == ()
 
 
 def test_complete_pr_diff_retains_earlier_python_changes(repository: Path) -> None:
@@ -168,10 +215,10 @@ def test_complete_pr_diff_retains_earlier_python_changes(repository: Path) -> No
 
     result = _scope(repository, base)
 
-    assert result["full"]
-    assert result["lint_files"] == ["source.py"]
-    assert result["type_files"] == ["source.py"]
-    assert result["markdown_files"] == ["README.md"]
+    assert result.full
+    assert result.lint_files == ("source.py",)
+    assert result.type_files == ("source.py",)
+    assert result.markdown_files == ("README.md",)
 
 
 def test_stacked_pr_uses_its_immediate_base(repository: Path) -> None:
@@ -179,27 +226,27 @@ def test_stacked_pr_uses_its_immediate_base(repository: Path) -> None:
     _write(repository, "source.py", "value = 2\n")
     stacked_base = _commit(repository)
     _write(repository, "README.md", "# Child PR\n")
-    _commit(repository)
+    head = _commit(repository)
 
-    assert not _scope(repository, stacked_base)["full"]
-    assert _scope(repository, main)["full"]
+    assert not _cli_scope(repository, stacked_base, head=head)["full"]
+    assert _scope(repository, main).full
 
 
 @pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
-def test_non_pr_events_always_require_full_ci(repository: Path, event: str) -> None:
-    base = _git(repository, "rev-parse", "HEAD")
-    _write(repository, "README.md", "# Updated\n")
-    _commit(repository)
+def test_non_pr_events_always_require_full_ci(
+    tmp_path: Path, git_responses: dict[tuple[str, ...], str], event: str
+) -> None:
+    _write(tmp_path, "README.md", "# Updated\n")
 
-    assert _scope(repository, base, event=event)["full"]
+    assert _scope_for_paths(tmp_path, git_responses, ["README.md"], event=event).full
 
 
-def test_empty_diff_requires_full_ci(repository: Path) -> None:
-    result = _scope(repository, _git(repository, "rev-parse", "HEAD"))
+def test_empty_diff_requires_full_ci(tmp_path: Path, git_responses: dict[tuple[str, ...], str]) -> None:
+    result = _scope_for_paths(tmp_path, git_responses, [])
 
-    assert result["full"]
-    assert result["comparison_available"]
-    assert result["lint_files"] == []
+    assert result.full
+    assert result.comparison_available
+    assert result.lint_files == ()
 
 
 @pytest.mark.parametrize("base", ["", "0" * 40, "missing-reference"])
@@ -214,20 +261,20 @@ def test_unknown_comparison_checks_all_tracked_first_party_sources(repository: P
 
     result = _scope(repository, base)
 
-    assert result["full"]
-    assert not result["comparison_available"]
-    assert result["lint_files"] == ["source.py", "typings/typed module.pyi"]
-    assert result["type_files"] == result["lint_files"]
-    assert result["markdown_files"] == ["README.md", "docs/guide.md"]
+    assert result.full
+    assert not result.comparison_available
+    assert result.lint_files == ("source.py", "typings/typed module.pyi")
+    assert result.type_files == result.lint_files
+    assert result.markdown_files == ("README.md", "docs/guide.md")
 
 
 def test_invalid_head_also_falls_back_to_full_tracked_scope(repository: Path) -> None:
     result = _scope(repository, _git(repository, "rev-parse", "HEAD"), head="missing-head")
 
-    assert result["full"]
-    assert not result["comparison_available"]
-    assert result["lint_files"] == ["source.py"]
-    assert result["type_files"] == ["source.py"]
+    assert result.full
+    assert not result.comparison_available
+    assert result.lint_files == ("source.py",)
+    assert result.type_files == ("source.py",)
 
 
 @pytest.mark.parametrize("event", ["pull_request", "push"])
@@ -243,10 +290,10 @@ def test_version_only_pyproject_change_does_not_expand_static_checks(repository:
 
     result = _scope(repository, base, event=event)
 
-    assert result["full"]
-    assert result["comparison_available"]
-    assert result["lint_files"] == ["source.py"]
-    assert result["type_files"] == ["source.py"]
+    assert result.full
+    assert result.comparison_available
+    assert result.lint_files == ("source.py",)
+    assert result.type_files == ("source.py",)
 
 
 def test_version_only_pyproject_change_still_requires_package_validation(repository: Path) -> None:
@@ -257,9 +304,9 @@ def test_version_only_pyproject_change_still_requires_package_validation(reposit
 
     result = _scope(repository, base)
 
-    assert result["full"]
-    assert result["lint_files"] == []
-    assert result["type_files"] == []
+    assert result.full
+    assert result.lint_files == ()
+    assert result.type_files == ()
 
 
 @pytest.mark.parametrize("dependency", ["tables>=3.11.1", "tables>=3.11.2", "h5py>=3"])
@@ -281,10 +328,10 @@ def test_optional_dependency_and_version_change_expand_static_scope(repository: 
 
     scope = _scope(repository, base)
 
-    assert scope["full"]
-    expected = ["source.py", "typings/types.pyi"]
-    assert scope["lint_files"] == expected
-    assert scope["type_files"] == expected
+    assert scope.full
+    expected = ("source.py", "typings/types.pyi")
+    assert scope.lint_files == expected
+    assert scope.type_files == expected
 
 
 @pytest.mark.parametrize(
@@ -303,9 +350,9 @@ def test_version_and_other_pyproject_changes_still_expand_static_checks(reposito
 
     result = _scope(repository, base)
 
-    assert result["full"]
-    assert result["lint_files"] == ["source.py", "typings/types.pyi"]
-    assert result["type_files"] == ["source.py", "typings/types.pyi"]
+    assert result.full
+    assert result.lint_files == ("source.py", "typings/types.pyi")
+    assert result.type_files == ("source.py", "typings/types.pyi")
 
 
 @pytest.mark.parametrize(
@@ -319,21 +366,21 @@ def test_version_and_other_pyproject_changes_still_expand_static_checks(reposito
     ],
 )
 def test_configuration_changes_expand_the_affected_static_checks(
-    repository: Path, config: str, *, lint_all: bool, type_all: bool
+    tmp_path: Path, git_responses: dict[tuple[str, ...], str], config: str, *, lint_all: bool, type_all: bool
 ) -> None:
-    _write(repository, "typings/types.pyi", "value: int\n")
-    _write(repository, "vendor/excluded.py")
-    base = _commit(repository)
-    _write(repository, config, "{}\n" if config.endswith(".json") else "# Changed configuration\n")
-    _commit(repository)
-    _write(repository, "untracked.py")
+    all_python = ("source.py", "typings/types.pyi")
+    tracked = [*all_python, "vendor/excluded.py", config]
+    for name in (*all_python, "vendor/excluded.py", "untracked.py"):
+        _write(tmp_path, name)
+    if config == "pyproject.toml":
+        # A newly added config has no prior blob and must expand both checks.
+        git_responses[("--literal-pathspecs", "ls-tree", "-z", "base", "--", config)] = ""
 
-    result = _scope(repository, base)
-    all_python = ["source.py", "typings/types.pyi"]
+    result = _scope_for_paths(tmp_path, git_responses, [config], tracked=tracked)
 
-    assert result["full"]
-    assert result["lint_files"] == (all_python if lint_all else [])
-    assert result["type_files"] == (all_python if type_all else [])
+    assert result.full
+    assert result.lint_files == (all_python if lint_all else ())
+    assert result.type_files == (all_python if type_all else ())
 
 
 @pytest.mark.parametrize(
@@ -356,10 +403,10 @@ def test_numeric_version_only_change_keeps_full_ci_and_changed_python_scope(
 
     result = _scope(repository, base, event=event, head=head)
 
-    assert result["full"]
-    assert result["comparison_available"]
-    assert result["lint_files"] == (["changed.py"] if change_python else [])
-    assert result["type_files"] == result["lint_files"]
+    assert result.full
+    assert result.comparison_available
+    assert result.lint_files == (("changed.py",) if change_python else ())
+    assert result.type_files == result.lint_files
 
 
 @pytest.mark.parametrize(
@@ -383,9 +430,9 @@ def test_version_bump_never_hides_other_metadata_or_scalar_type_changes(
 
     result = _scope(repository, base)
 
-    assert result["full"]
-    assert result["lint_files"] == ["source.py"]
-    assert result["type_files"] == ["source.py"]
+    assert result.full
+    assert result.lint_files == ("source.py",)
+    assert result.type_files == ("source.py",)
 
 
 @pytest.mark.parametrize(
@@ -418,10 +465,10 @@ def test_uncertain_pyproject_metadata_retains_full_static_scope(
 
     result = _scope(repository, base)
 
-    assert result["full"]
-    assert result["comparison_available"]
-    assert result["lint_files"] == ["source.py"]
-    assert result["type_files"] == ["source.py"]
+    assert result.full
+    assert result.comparison_available
+    assert result.lint_files == ("source.py",)
+    assert result.type_files == ("source.py",)
 
 
 def test_version_comparison_uses_committed_blobs_not_worktree_metadata(repository: Path) -> None:
@@ -433,9 +480,9 @@ def test_version_comparison_uses_committed_blobs_not_worktree_metadata(repositor
 
     result = _scope(repository, base, head=head)
 
-    assert result["full"]
-    assert result["lint_files"] == ["source.py"]
-    assert result["type_files"] == ["source.py"]
+    assert result.full
+    assert result.lint_files == ("source.py",)
+    assert result.type_files == ("source.py",)
 
 
 @pytest.mark.parametrize(("before_mode", "after_mode"), [("100644", "100755"), ("120000", "120000")])
@@ -454,9 +501,9 @@ def test_version_bump_requires_unchanged_regular_git_file_modes(
 
     result = _scope(repository, revisions[0], head=revisions[1])
 
-    assert result["full"]
-    assert result["lint_files"] == ["source.py"]
-    assert result["type_files"] == ["source.py"]
+    assert result.full
+    assert result.lint_files == ("source.py",)
+    assert result.type_files == ("source.py",)
 
 
 @pytest.mark.parametrize("failure", ["unreadable-blob", "invalid-utf8"])
@@ -477,10 +524,10 @@ def test_pyproject_blob_read_and_decode_failures_expand_static_checks(repository
 
     result = _scope(repository, base, head=head)
 
-    assert result["full"]
-    assert result["comparison_available"]
-    assert result["lint_files"] == ["source.py"]
-    assert result["type_files"] == ["source.py"]
+    assert result.full
+    assert result.comparison_available
+    assert result.lint_files == ("source.py",)
+    assert result.type_files == ("source.py",)
 
 
 def test_changed_python_and_stubs_preserve_spaces_and_unicode(repository: Path) -> None:
@@ -492,24 +539,24 @@ def test_changed_python_and_stubs_preserve_spaces_and_unicode(repository: Path) 
 
     result = _scope(repository, base)
 
-    assert result["full"]
-    assert result["lint_files"] == paths
-    assert result["type_files"] == paths
+    assert result.full
+    assert result.lint_files == tuple(paths)
+    assert result.type_files == tuple(paths)
 
 
-def test_excluded_changed_paths_do_not_expand_or_enter_static_scope(repository: Path) -> None:
-    base = _git(repository, "rev-parse", "HEAD")
-    _write(repository, "vendor/pyproject.toml", "# Independent metadata\n")
-    _write(repository, "tests/test_data/example.py")
-    _write(repository, "excel-resources/README.md", "# Independent documentation\n")
-    _commit(repository)
+def test_excluded_changed_paths_do_not_expand_or_enter_static_scope(
+    tmp_path: Path, git_responses: dict[tuple[str, ...], str]
+) -> None:
+    changed = ["vendor/pyproject.toml", "tests/test_data/example.py", "excel-resources/README.md"]
+    for path in changed:
+        _write(tmp_path, path)
 
-    result = _scope(repository, base)
+    result = _scope_for_paths(tmp_path, git_responses, changed)
 
-    assert result["full"]
-    assert result["lint_files"] == []
-    assert result["type_files"] == []
-    assert result["markdown_files"] == []
+    assert result.full
+    assert result.lint_files == ()
+    assert result.type_files == ()
+    assert result.markdown_files == ()
 
 
 def test_missing_repository_cannot_report_successful_empty_validation(tmp_path: Path) -> None:
@@ -537,7 +584,7 @@ def test_manifest_matches_outputs_at_the_requested_nested_path(repository: Path,
     _commit(repository)
     manifest = repository.parent / "nested reports" / "scope 測試.json"
 
-    result = _scope(repository, base, manifest=manifest)
+    result = _cli_scope(repository, base, manifest=manifest)
 
     assert result["comparison_available"] is known_comparison
     assert json.loads(manifest.read_text(encoding="utf-8")) == result

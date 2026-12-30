@@ -1,4 +1,4 @@
-"""Keep coverage populations distinct without installing coverage in hosted test jobs."""
+"""Keep coverage populations distinct and enforce exact consumer thresholds."""
 
 import importlib
 import sys
@@ -24,3 +24,16 @@ def test_coverage_populations(monkeypatch: pytest.MonkeyPatch) -> None:
         report.source_groups(sources - {forwarding}, {forwarding})
     assert report.fraction(0, 0) == "n/a"
     assert report.fraction(1, 4) == "1/4 (25.0%)"
+
+
+def test_consumer_floors(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reject empty data and regressions hidden by one-decimal rounding."""
+    monkeypatch.setattr(sys, "path", [str(Path(__file__).absolute().parents[2] / "repo-scripts/migration"), *sys.path])
+    report = importlib.import_module("report_coverage")
+    counts = {"num_statements": 10000, "covered_lines": 8000, "num_branches": 10000, "covered_branches": 7400}
+    report.check_consumer(counts)
+    for field, label in (("covered_lines", "statements"), ("covered_branches", "branches")):
+        with pytest.raises(SystemExit, match=label):
+            report.check_consumer({**counts, field: counts[field] - 1})
+    with pytest.raises(SystemExit, match="branches"):
+        report.check_consumer({**counts, "num_branches": 0, "covered_branches": 0})

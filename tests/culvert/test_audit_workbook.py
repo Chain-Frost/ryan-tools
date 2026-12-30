@@ -151,6 +151,7 @@ def test_verified_project_notes_and_stale_inputs(tmp_path: Path) -> None:
     assert not (tmp_path / "changed.xlsx").exists()
 
 
+@pytest.mark.filterwarnings("ignore:Cell contents too long, truncated to 32767 characters:UserWarning")
 def test_audit_workbook_rejects_truncated_text_before_publication(
     tmp_path: Path,
 ) -> None:
