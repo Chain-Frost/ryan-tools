@@ -137,9 +137,11 @@ combines or domain-specific queries, the agent should read the processor guidanc
 `BaseProcessor.from_file` and `ProcessorCollection` APIs in Python. The inspection tools themselves do not write files.
 
 Each processor summary includes compact `unit_metadata`: expected column units, Type-keyed units for mixed
-measurement columns, and explicitly observed `source_column_units`. An absent declaration remains unknown. Schema
-expectations do not establish an individual source's units. Do not treat a combined sample as unit-qualified or pool
-physically or semantically different measurements. No per-observation unit column is added.
+measurement columns, and explicit declarations in `source_column_units` or `source_measurement_units`. Use the
+row's `Type` to look up a mixed measurement. An absent source declaration remains unknown. Accepted declarations
+preserve their original spellings and match the registered scale. Use the shared engineering units API for an
+explicit conversion. Read [engineering guidance](../ryan_library/resources/mcp/engineering.md) for quantity and unit
+semantics. No per-observation unit column is added.
 
 ### Raster source provenance and duration styles
 

@@ -402,6 +402,16 @@ The registered source products keep TUFLOW's geometry and measurement categories
 zero are preserved. The pre-existing line Qmx source `H` still carries its original missing
 sentinel until the common validity work in #219 is accepted.
 
+Line, point and region exports include a `data-dictionary` sheet with expected units
+from the processor registry and one source-evidence row per contributing file.
+In `both` or `parquet` mode the same dictionary accompanies the Parquet tables.
+Oversized Excel exports include the dictionary in both fallback formats.
+Join the dictionary's `source_path` to `path` in the named data sheet when
+data rows retain paths. The JSON object in `source_column_units` keeps original
+declarations keyed by processed column. An absent key means the source declaration
+is unknown. Dictionary units describe the expected scale. An accepted source
+declaration has that scale, and the export retains the processor's values.
+
 ```python
 from pathlib import Path
 
