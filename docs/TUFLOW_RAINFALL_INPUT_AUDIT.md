@@ -31,6 +31,35 @@ unsupported part of the assessment.
   rainfall depths, so two AEP/duration events with the same factors stay
   in the same **factor-only** group.
 
+## Optional rainfall generation receipts
+
+Pass one or more trusted local `--rainfall-manifest` paths, or set
+`RAINFALL_MANIFESTS` in the copied wrapper. Relative paths are based on
+`--working-directory`. The Python entry point accepts the same manifest paths
+as `audit_command_plan(plan, rainfall_manifests=(Path("manifest.json"),))`.
+
+Use generation manifests with a version 1 `rainfall_provenance` section.
+The audit matches the physical rainfall CSV already resolved by PyTUFLOW, its
+exact value column heading and the producer's composite event token in one
+of the run's event flags. It checks the file's SHA-256 and the event and
+curve content IDs. Choose the manifest for the actual generated file. For
+combined CSVs, each column has its own event identity. The supplied manifest
+is the trust source for the generation metadata.
+
+When requested, the JSON adds a `rainfall_generation` section with shared
+file, event and curve records, along with per-boundary links. **Verified**
+means the local file and selected event/column matched. **Unknown** means no
+matching receipt or no unambiguous resolved rainfall input. **Rejected**
+means the selected claim failed validation. Unreadable or invalid manifests
+appear in `manifest_diagnostics`.
+
+Generation records retain gross/excess identity, the source AEP, duration,
+scenario, nested loading, point-depth anchors, ARF and climate-adjustment
+states, loss selection, and available source and location evidence. The
+reported numerical series and BC and spatial settings continue to come
+from the model audit. The audit does not apply the generation factors.
+See [#536](https://github.com/Chain-Frost/ryan-tools/issues/536).
+
 ## Restrictions
 
 This is an **input inventory**, not yet a complete, verified model-specific
@@ -170,3 +199,63 @@ Simple `Global Rainfall BC` and single `Rainfall Boundary Factor` are inventorie
 Explicit nonfinite GIS and BC adjustment tokens are not omitted. Standard BC alias and blank-field handling is inherited from #323. Groundwater and interflow controls remain outside the qualified grouping boundary.
 
 The pinned PyTUFLOW 1.3.1 reader may refuse fractional adjustments on integer source columns under pandas 3. The bounded fallback reuses the exported base database run-state reader for the same resolved non-group series, applies validated time addition, value multiplier and value addition once using floating-point arithmetic, and keeps ordinary reader and failure behavior otherwise. TS1 group dtype failures remain unresolved. Explicit NONE soils are valid neutral methods, not blank methods. Multiple competing or layered soil-ID attributes remain unsupported.
+
+### Check region selection and distances
+
+Supply local GeoPackage or GeoJSON polygon layers alongside a generation manifest.
+For example, use the actual dataset, layer and field names in place of these examples.
+
+```console
+python audit_tuflow_rainfall.py --runs runs.txt --rainfall-manifest rainfall_gross/manifest.json --region-layer PointTP.Region regions.gpkg temporal_patterns name --region-layer ARFParams.Zone regions.gpkg arf zone --json-report audit.json --no-pause
+```
+
+For a copied wrapper, set the same inputs near the top of the script.
+
+```python
+RAINFALL_MANIFESTS = [Path("rainfall_gross/manifest.json")]
+REGION_LAYERS = [
+    ("PointTP.Region", Path("regions.gpkg"), "temporal_patterns", "name"),
+    ("ARFParams.Zone", Path("regions.gpkg"), "arf", "zone"),
+]
+CATCHMENT_INVENTORY = Path("catchment_inventory.gpkg")  # Leave as None for point checks only.
+```
+
+Relative paths use `--working-directory`, then `WORKING_DIR`, then the current directory.
+One or more `--region-layer` arguments replace the entire editable list in command-line order.
+`--catchment-inventory` overrides only the inventory. A footprint check requires at least
+one region layer, and all region checks require a trusted manifest.
+
+The console shows the containing regions, distances to their edges and the two nearest
+distinct boundary distances (including ties at the displayed metre precision). The JSON
+`rainfall_generation.region_reviews` retains every named region, the file digest, layer,
+name field and link to the curve. A shared edge can be equally close to two regions.
+Each distance is to the closest edge of that named region, not a second edge of the
+same polygon. Features with identical names are dissolved first. Distances are approximate
+kilometres in a local azimuthal equidistant projection centred on the recorded sample.
+Coverage is evaluated in the layer CRS. A centroid check cannot establish coverage of
+the whole catchment. Review overlaps, shared edges, gaps and missing coordinates explicitly.
+
+Use `PointTP.Region`, `ArealTP.Region`, `ARFParams.Zone` or `RiverRegion.Region` to compare
+an explicit ARR response label when present. Other purposes can identify local climate
+or loss layers for spatial context. A map match alone cannot establish which factors or
+temporal patterns were used. Nested storms use the recorded loading order. The region
+check never selects a different pattern or changes a model input.
+
+In the JSON audit, follow a link's event ID to its curve and the curve's
+`dataset` ID to shared source, location and region fields in `datasets`.
+Each curve ID refers to the complete producer record before this split.
+
+### Review an entire catchment
+
+Add `--catchment-inventory path/to/catchment_inventory.gpkg` to the region
+command above. The batch exporter saves this file at the output root.
+The audit matches the dissolved footprint by its WKB SHA-256 and CRS.
+A changed geometry, missing fingerprint or ambiguous match leaves the
+whole-catchment result unavailable. The point review remains independent.
+
+For each layer, compare the centroid result with the catchment area in
+each named region (km² and percentage of the whole footprint). A boundary
+touch alone contributes no area. Check uncovered and overlapping percentages
+before interpreting the shares. Overlap can cause their sum to exceed 100%.
+These are mapped areas, independent of any adopted ARF area override.
+The audit does not area-weight rainfall factors or change the selected region.

@@ -28,10 +28,11 @@ from ryan_library.functions.hydrology.nested_storm_catchments import (
     read_catchments,
 )
 from ryan_library.functions.hydrology.nested_storm_sources import curve_from_arr_response, read_arr_response
-from ryan_library.functions.hydrology.nested_storm_tuflow import validate_column_bundle
+from ryan_library.functions.hydrology.nested_storm_tuflow import column_bundle_files, validate_column_bundle
 from ryan_library.functions.hydrology.nested_storms import EventLosses, generate_storm
 from ryan_library.functions.hydrology.rainfall_loss_screening import LossSpec
 from ryan_library.orchestrators.hydrology.nested_storm_batch import BatchConfig, prepare_batch, run_batch
+from ryan_library.orchestrators.tuflow.rainfall_regions import RegionLayer, review_regions
 
 FIXTURES = Path(__file__).parent / "fixtures" / "arr_cached"
 WRAPPER = Path(__file__).parents[3] / "ryan-scripts/hydrology-python/generate_nested_storms.py"
@@ -107,6 +108,7 @@ def _mock_arr(monkeypatch: pytest.MonkeyPatch, *, fail_status: int | None = None
             raise api.ArrApiError(msg)
         data = json.loads((FIXTURES / "baseline.json").read_text(encoding="utf-8"))
         data["input_data"] = {"Latitude": params["lat_coord"], "Longitude": params["lon_coord"]}
+        data["version"] = "synthetic-arr"
         if "ClimateChange" in params:
             cc = json.loads((FIXTURES / "climate.json").read_text(encoding="utf-8"))
             data["layers"]["ClimateChange"] = cc["layers"]["ClimateChange"]
@@ -222,7 +224,7 @@ def test_batch_offline_replay_equivalence_and_no_clobber(tmp_path: Path, monkeyp
     assert manifest["sha256"] == {
         file.relative_to(config.output).as_posix(): hashlib.sha256(file.read_bytes()).hexdigest()
         for file in config.output.rglob("*")
-        if file.is_file() and file.name != "manifest.json"
+        if file.is_file() and file != config.output / "qa/manifest.json"
     }
     assert manifest["configuration"]["output"] == str(config.output)
     assert manifest["arf_override"] is None
@@ -241,6 +243,28 @@ def test_batch_offline_replay_equivalence_and_no_clobber(tmp_path: Path, monkeyp
     assert run_batch(prepare_batch(replay))
     assert len(requests) == 2
     assert csv_path.read_bytes() == (replay.output / "rainfall_gross/A/A.csv").read_bytes()
+    if "manifest.json" in column_bundle_files({"A": {}}):
+        relative = Path("rainfall_gross/A/manifest.json")
+        bundle = (config.output / relative).read_bytes()
+        assert bundle == (replay.output / relative).read_bytes()
+        provenance = json.loads(bundle)["rainfall_provenance"]
+        file = provenance["files"]["A.csv"]
+        assert file["sha256"] == manifest["sha256"]["rainfall_gross/A/A.csv"]
+        identity = file["columns"][plan.events[0].name]
+        curve = provenance["curves"][provenance["events"][identity["evidence"]]["curve"]]
+        response = manifest["responses"][0]
+        assert curve["source_sha256"] == response["sha256"]
+        assert curve["source_version"] == response["source_version"] == "synthetic-arr"
+        assert curve["retrieved_utc"] == response["retrieved_utc"]
+        site = plan.catchments[0]
+        assert curve["location"] == {
+            "latitude": site.latitude,
+            "longitude": site.longitude,
+            "crs": site.request_crs,
+            "role": "centroid",
+            "geometry_sha256": hashlib.sha256(site.geometry.wkb).hexdigest(),
+        }
+        _review_exported_inventory(tmp_path, config.output, curve)
     with pytest.raises(FileExistsError):
         prepare_batch(replay)
     receipt = next(config.cache.glob("*.json"))
@@ -283,6 +307,23 @@ def test_combined_controls_and_different_losses(tmp_path: Path, monkeypatch: pyt
     validation = import_module("pytuflow.validation")
     for kind in config.kinds:
         folder = config.output / f"rainfall_{kind}"
+        if "manifest.json" in column_bundle_files({"A": {}, "B": {}}):
+            provenance = json.loads((folder / "manifest.json").read_bytes())["rainfall_provenance"]
+            assert set(provenance["files"]) == {"A.csv", "B.csv"}
+            assert len(provenance["curves"]) == len(plan.catchments)
+            for site in plan.catchments:
+                filename = f"{site.identity}.csv"
+                file = provenance["files"][filename]
+                assert file["sha256"] == hashlib.sha256((folder / filename).read_bytes()).hexdigest()
+                assert set(file["columns"]) == {event.name for event in plan.events}
+                for event in plan.events:
+                    identity = file["columns"][event.name]
+                    assert identity["event"] == event.name
+                    evidence = provenance["events"][identity["evidence"]]
+                    assert evidence["rainfall_kind"] == kind
+                    assert evidence["losses_applied"] is (kind == "excess")
+                    curve = provenance["curves"][evidence["curve"]]
+                    assert curve["location"]["longitude"] == site.longitude
         tcf = folder / "model.tcf"
         tcf.write_text("BC Event File == Event_File.tef\nBC Database == bc_dbase.csv\n", encoding="utf-8")
         model = pytuflow.TCF(tcf)
@@ -599,3 +640,30 @@ def test_cache_cannot_enter_output_through_parent_segments(tmp_path: Path) -> No
     with pytest.raises(ValueError, match="persistent cache"):
         prepare_batch(replace(config, cache=tmp_path / "other" / ".." / "output" / "cache"))
     assert not config.output.exists()
+
+
+def _review_exported_inventory(root: Path, output: Path, curve: dict[str, Any]) -> None:
+    location = curve["location"]
+    x, y = location["longitude"], location["latitude"]
+    layer = RegionLayer("ARFParams.Zone", root / "bands.gpkg", "bands", "zone")
+    with fiona.open(
+        layer.path,
+        "w",
+        driver="GPKG",
+        layer=layer.layer,
+        crs=location["crs"],
+        schema={"geometry": "Polygon", "properties": {"zone": "str"}},
+    ) as stream:
+        for zone, west, east in (("West", x - 1, x), ("East", x, x + 1)):
+            stream.write({"properties": {"zone": zone}, "geometry": mapping(box(west, y - 1, east, y + 1))})
+    inventory = output / "catchment_inventory.gpkg"
+    changed: dict[str, object] = {**curve, "location": {**location, "geometry_sha256": "0" * 64}}
+    result, stale = review_regions({"real": curve, "changed": changed}, [layer], inventory)
+    assert result.footprint is not None, result.footprint_diagnostic
+    assert result.footprint.name == "A"
+    assert result.footprint.status == "crossing"
+    assert len(result.footprint.shares) == 2
+    assert sum(part.percent for part in result.footprint.shares) == pytest.approx(100, abs=0.01)
+    assert stale.footprint is None
+    assert "SHA-256" in str(stale.footprint_diagnostic)
+    assert stale.regions == result.regions

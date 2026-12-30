@@ -21,6 +21,8 @@ from typing import Any, Protocol, cast
 
 from ...functions.tuflow.command_plan import CommandPlan
 from ...functions.tuflow.soil_loss_validation import validated_soil_parameters
+from .rainfall_generation_evidence import RainfallGeneration, associate_generation
+from .rainfall_regions import RegionLayer
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,10 +108,18 @@ class RunAudit:
 @dataclass(frozen=True, slots=True)
 class RainfallAudit:
     runs: tuple[RunAudit, ...]
+    rainfall_generation: RainfallGeneration | None = None
 
     def to_dict(self) -> dict[str, object]:
         """Return unambiguous structured evidence suitable for a JSON report."""
-        return {"schema_version": 1, "model_execution": False, "runs": [asdict(run) for run in self.runs]}
+        document: dict[str, object] = {
+            "schema_version": 1,
+            "model_execution": False,
+            "runs": [asdict(run) for run in self.runs],
+        }
+        if self.rainfall_generation is not None:
+            document["rainfall_generation"] = self.rainfall_generation.to_dict()
+        return document
 
 
 class _GISAttributeReader(Protocol):
@@ -748,12 +758,22 @@ def audit_command_plan(
     plan: CommandPlan,
     *,
     model_factory: Callable[[Path], Any] | None = None,
+    rainfall_manifests: Sequence[Path] = (),
+    region_layers: Sequence[RegionLayer] = (),
+    catchment_inventory: Path | None = None,
 ) -> RainfallAudit:
     """Inspect selected model inputs for each inert planned run, without launching TUFLOW.
 
     ``model_factory`` permits fixture injection; production uses PyTUFLOW.TCF.
     Failures are retained per run rather than presenting partial evidence as PASS.
+    Explicit local rainfall manifests add generation evidence to resolved rainfall only.
     """
+    if catchment_inventory is not None and not region_layers:
+        msg = "Catchment review requires at least one region layer"
+        raise ValueError(msg)
+    if region_layers and not rainfall_manifests:
+        msg = "Region review requires an explicit rainfall manifest"
+        raise ValueError(msg)
     if model_factory is None:
         from pytuflow import TCF
 
@@ -799,7 +819,12 @@ def audit_command_plan(
                 working_directory=str(run.working_directory),
             )
         )
-    return RainfallAudit(tuple(audited))
+    generation = (
+        associate_generation(audited, rainfall_manifests, region_layers, catchment_inventory)
+        if rainfall_manifests
+        else None
+    )
+    return RainfallAudit(tuple(audited), generation)
 
 
 def _rainfall_inventory_complete(run: RunAudit) -> bool:

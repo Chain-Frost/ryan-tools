@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from importlib import import_module
 from itertools import product
 from math import fsum, isfinite
@@ -50,6 +51,7 @@ from ...functions.hydrology.nested_storms import (
     StormResult,
     generate_storm,
 )
+from ...functions.hydrology.rainfall_inputs.qualification import Location
 from ...functions.hydrology.rainfall_loss_screening import LossSpec
 from ...functions.versioning import get_tools_version
 
@@ -467,7 +469,17 @@ def _wa_curves(plan: BatchPlan) -> dict[tuple[str, str], RainfallCurve]:
     native = datapack_ifd.read_wa_curves(
         path, sites, config.wa_tokens, tuple(sorted(config.durations)), include_evidence=True, include_shorter=True
     )
-    return {key: replace(curve, ifd_baseline_year=1990, source_arf_override=1.0) for key, curve in native.items()}
+    # Regional review uses the centroid even when depth is averaged over a polygon.
+    locations = {c.identity: _centroid_location(c) for c in plan.catchments}
+    return {
+        key: replace(
+            curve,
+            ifd_baseline_year=1990,
+            source_arf_override=1.0,
+            **({"location": locations[key[0]]} if "location" in RainfallCurve.__dataclass_fields__ else {}),
+        )
+        for key, curve in native.items()
+    }
 
 
 def _requests(plan: BatchPlan) -> dict[tuple[str, bool], PointRequest]:
@@ -480,6 +492,32 @@ def _requests(plan: BatchPlan) -> dict[tuple[str, bool], PointRequest]:
             if key not in result:
                 result[key] = point_request(c, event.aep, event.duration, event.climate, config.snapshot)
     return result
+
+
+def _centroid_location(catchment: Catchment) -> Location:
+    crs = catchment.request_crs
+    if crs not in ("EPSG:4283", "EPSG:4326"):
+        msg = f"Unsupported sampling CRS: {crs}"
+        raise ValueError(msg)
+    return Location(
+        catchment.latitude,
+        catchment.longitude,
+        crs,
+        "centroid",
+        hashlib.sha256(catchment.geometry.wkb).hexdigest(),
+    )
+
+
+def _arr_curve_evidence(curve: RainfallCurve, location: Location, cached: CachedResponse) -> RainfallCurve:
+    metadata = {
+        "location": location,
+        # The cache hashes canonical JSON from PyTUFLOW's parsed response.
+        "source_sha256": cached.sha256,
+        "source_version": cached.source_version if isinstance(cached.source_version, str) else None,
+        "retrieved_utc": cached.retrieved_utc,
+    }
+    # Released Hydrology versions can still generate storms without these optional fields.
+    return replace(curve, **{item.name: metadata[item.name] for item in fields(curve) if item.name in metadata})
 
 
 def _rows(
@@ -620,6 +658,7 @@ def _write_batch(plan: BatchPlan, output: Path) -> bool:  # noqa: C901
         site: dict[str, StormResult] = {}
         storms[c.identity] = site
         curves: dict[tuple[str, Climate], RainfallCurve] = {}
+        location = _centroid_location(c) if config.wa_root is None else None
         for event in plan.events:
             key = {
                 "Catchment": c.identity,
@@ -632,7 +671,7 @@ def _write_batch(plan: BatchPlan, output: Path) -> bool:  # noqa: C901
             }
             try:
                 cached = None
-                if config.wa_root is not None:
+                if location is None:
                     curve = native[c.identity, event.aep]
                 else:
                     request = requests[c.identity, event.climate is not None]
@@ -642,7 +681,7 @@ def _write_batch(plan: BatchPlan, output: Path) -> bool:  # noqa: C901
                     cached = responses[request.key]
                     curve_key = event.aep, event.climate
                     if curve_key not in curves:
-                        curves[curve_key] = curve_from_arr_response(
+                        curve = curve_from_arr_response(
                             cached.response,
                             event.aep,
                             source=f"ARR point {c.latitude},{c.longitude} ({c.request_crs})",
@@ -651,6 +690,7 @@ def _write_batch(plan: BatchPlan, output: Path) -> bool:  # noqa: C901
                             area_km2=plan.areas[c.identity],
                             arf_override=None if config.apply_arf else 1.0,
                         )
+                        curves[curve_key] = _arr_curve_evidence(curve, location, cached)
                     curve = curves[curve_key]
                 if curve.anchors[0].duration_min > config.timestep:
                     msg = f"Minimum supported timestep is {curve.anchors[0].duration_min} min"
