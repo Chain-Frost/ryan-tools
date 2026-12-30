@@ -41,8 +41,8 @@ def test_pomm_units_match_workbook_and_oversize_csv(tmp_path: Path, monkeypatch:
     summary = raw[["Type", "AbsMax", "path"]].copy()
     output = tmp_path / "peaks.xlsx"
     save_to_excel(summary, summary, raw, output)
-    excel_dictionary = pd.read_excel(output, sheet_name=DATA_DICTIONARY_SHEET_NAME, keep_default_na=False)
-    excel_raw = pd.read_excel(output, sheet_name="POMM", dtype={"AbsMax": float, "Tmax": float})
+    excel_dictionary = pd.read_excel(output, sheet_name=DATA_DICTIONARY_SHEET_NAME, keep_default_na=False)  # pyright: ignore[reportUnknownMemberType]
+    excel_raw = pd.read_excel(output, sheet_name="POMM", dtype={"AbsMax": float, "Tmax": float})  # pyright: ignore[reportUnknownMemberType]
     pd.testing.assert_frame_equal(excel_raw, raw)
 
     monkeypatch.setattr(ExcelExporter, "MAX_EXCEL_ROWS", 3)
@@ -82,12 +82,12 @@ def test_named_pomm_report_retains_policy_and_units_without_raw_sheet(tmp_path: 
     )
     with pd.ExcelFile(tmp_path / "named_pomm_comparison_peaks.xlsx") as workbook:
         assert workbook.sheet_names == ["selections", "aep-duration", "critical-duration", DATA_DICTIONARY_SHEET_NAME]
-        durations = pd.read_excel(workbook, sheet_name="aep-duration")
+        durations = pd.read_excel(workbook, sheet_name="aep-duration")  # pyright: ignore[reportUnknownMemberType]
         assert durations["representative_value"].tolist() == [1.25]
         assert durations["file"].tolist() == ["Run_POMM.csv"]
-        selections = pd.read_excel(workbook, sheet_name="selections")
+        selections = pd.read_excel(workbook, sheet_name="selections")  # pyright: ignore[reportUnknownMemberType]
         assert selections["representative"].tolist() == [policy.representative.value]
-        dictionary = pd.read_excel(workbook, sheet_name=DATA_DICTIONARY_SHEET_NAME, keep_default_na=False)
+        dictionary = pd.read_excel(workbook, sheet_name=DATA_DICTIONARY_SHEET_NAME, keep_default_na=False)  # pyright: ignore[reportUnknownMemberType]
         indexed = dictionary.set_index(["sheet", "column"])
         assert indexed.loc[("aep-duration", "representative_value"), "unit"] == ""
         assert indexed.loc[("metadata", "Expected unit for Type Velocity"), "description"] == "m/s"
