@@ -70,6 +70,7 @@ These documents stay near the code they describe so that browsing a target direc
 | TUFLOW processors | [Processor development notes](../ryan_library/processors/tuflow/README.md) | Report selection and use. See [ryan-tuflow processor development](https://github.com/Chain-Frost/ryan-tuflow/blob/main/docs/PROCESSORS.md) for implementation. |
 | RORB Python scripts | [Calibration](../ryan-scripts/RORB-python/README.md#rorb-command-line-calibration), [storm conversion](../ryan-scripts/RORB-python/README.md#tuflow-rainfall-csv-to-rorb-stm) | RORB_CMD calibration, archive scoring and TUFLOW STEPPED rainfall conversion |
 | TUFLOW wrappers | [TUFLOW Python wrappers](../ryan-scripts/TUFLOW-python/README.md) | Maintained entry points, shared CLI behavior and wrapper selection |
+| TUFLOW HPC hourly dt hotspots | [Hourly timestep hotspot workflow](../ryan-scripts/TUFLOW-python/raster_processing/HOURLY_DT_HOTSPOTS.md) | Time-matched GeoTIFFs and optional XMDF vertex diagnostics |
 | Hydraulic trials | [Profiles and terrain](../ryan-scripts/TUFLOW-python/raster_processing/longitudinal_and_terrain_review.md) | Station plots, sampled road sags, paired terrain differences and volumes |
 | TUFLOW run preflight | [Proposed-run input preflight](TUFLOW_INPUT_PREFLIGHT.md) | Check event/scenario-dependent input references, boundary source CSVs and GPKG layers before launching simulations |
 | TUFLOW GPU scheduling | [GPU and CodeMeter validation](TUFLOW_GPU_CODEMETER_VALIDATION.md) | Licensed two-GPU procedure, polling benchmark, measured limitations and scheduler evidence |
@@ -156,6 +157,7 @@ but they are not current architectural policy when they conflict with the canoni
 | [TUFLOW proposed-run input preflight](work/2026-10-21-tuflow-input-preflight.md) | PR #143 read-only PyTUFLOW checks, integrated simulation preflight and standalone wrapper; merged as bcc8e5c, with separate follow-up records |
 | [TUFLOW batch preflight optimisation](work/2026-10-22-tuflow-batch-preflight-optimisation.md) | Historical merged #156/#143 batch preflight evidence |
 | [TUFLOW runner model checks](work/2026-10-23-tuflow-runner-model-checks.md) | PR #159 current decisions, implementation, validation and delivery state |
+| [Hourly HPC hotspot integration status](work/2026-10-28-hourly-hpc-dt-hotspots.md) | Retained raster acceptance, XMDF validation and script reconciliation |
 | [TUFLOW GPU availability alerts and CodeMeter validation](work/2026-11-03-tuflow-gpu-alerts-193.md) | PR #193 implementation, measured evidence, validation and delivery state |
 | [Coarse flow PO trial](work/2026-12-22-po-placement.md) | Reader checks, geometry controls and representative model handoff for IMP #99 |
 | [TUFLOW initialiser — current record](work/tuflow-initialiser/README.md) | Accepted migration/native evidence, #312 development, #247 archive/private closeout and #314 conditional retention review |
@@ -178,7 +180,7 @@ but they are not current architectural policy when they conflict with the canoni
 | [Installed scripts and MCP requirements](work/2026-10-17-installed-scripts-mcp-pip-distribution.md) | PR #130/#137: corrected wrapper copying, provisional packaging and outstanding engineering acceptance |
 | [Original script distribution requirements](audits/2026-10-17-installed-scripts-original-requirements.md) | Preserved original A–F requirements |
 | [QGIS batch drive replacement](work/2026-11-17-qgis-batch-repath.md) | Batch QGS/QGZ layer source repair and qualification evidence |
-| [Installed script inventory](audits/2026-10-19-installed-scripts-inventory.md) | All 180 source paths; 85 selected and 95 excluded; lifecycle sign-off outstanding |
+| [Installed script inventory](audits/2026-10-19-installed-scripts-inventory.md) | All 182 source paths; 85 selected and 97 excluded; lifecycle sign-off outstanding |
 | [Script remediation backlog](audits/2026-10-22-script-remediation-backlog.md) | 47 AB items: open/deferred work plus accepted-closed HY-8 evidence (AB-023); triaged safety, engineering and lifecycle tasks |
 | [CI resource efficiency and Windows acceptance](work/2026-11-08-ci-resource-efficiency.md) | Merged #272 implementation, post-merge validation and coordinated adoption by active stacks |
 | [Fast PR checks and hosted timing](work/2026-10-17-fast-pr-checks-129.md) | Historical PR #129 independent workflow implementation and timing evidence |
