@@ -29,15 +29,51 @@ def iter_po_closure_events(
     field: HydraulicField,
     source_complete: bool = False,
 ) -> Iterator[POEvent]:
-    """Opt-in closure adapter; never change the shared processor or its frame.
+    """Group one measured PO field into closure events without changing the source.
 
-    A PO processor supplies its existing file-level health evidence directly.
-    A partial or failed source yields an unusable source record, not a dry
-    event, even if all rejected observations have already been dropped.
-    Bare frames require the caller to affirm complete source observations
-    with source_complete=True after checking upstream rejection evidence.
-    This is not an expected-run manifest. Multivariate aligned inputs use
-    HydraulicSeries directly.
+    Parameters
+    ----------
+    data : DataFrame or BaseProcessor
+        PO observations with Type, Location, Time in hours and Value in field units. A
+        processor supplies its own file health and rejection evidence.
+    measurement_type : str
+        Type to match ignoring case. The caller must select the correct physical
+        quantity.
+    field : str
+        Target field, either discharge in m³/s, depth in m or velocity in m/s. Values
+        are assigned without unit conversion.
+    source_complete : bool, optional
+        For a bare frame, confirm upstream observations were complete. This cannot
+        override a failed processor.
+
+    Yields
+    ------
+    POEvent
+        Identity and series for a usable group, or an error with no series for a failed
+        source or invalid group.
+
+    Raises
+    ------
+    ValueError
+        If the frame lacks evidence of completeness or required columns, or
+        the processor type or target field is unsupported.
+
+    Notes
+    -----
+    Grouping uses location and available directory, run, AEP, duration and
+    temporal pattern labels. A mix of file paths in a group is ambiguous.
+    An absent group supplies no evidence of a dry event. Use aligned
+    HydraulicSeries directly for multivariate inputs.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from ryan_library.functions.tuflow.roadway_closure_po import iter_po_closure_events
+    >>> frame = pd.DataFrame({"Type": ["Flow"], "Location": ["A"], "Time": [0], "Value": [-99999]})
+    >>> events = iter_po_closure_events(frame, measurement_type="Flow", field="discharge", source_complete=True)
+    >>> event = next(events)
+    >>> event.series is None and bool(event.error)
+    True
     """
     if isinstance(data, BaseProcessor):
         if data.data_type != "PO":

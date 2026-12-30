@@ -43,10 +43,36 @@ OUTPUT_FIELDS = COMPARISON_FIELDS
 
 
 def digest(data: bytes) -> str:
+    """Identify a source snapshot by its exact bytes.
+
+    Parameters
+    ----------
+    data : bytes
+        Unmodified file contents.
+
+    Returns
+    -------
+    str
+        Hexadecimal SHA-256 digest.
+    """
     return hashlib.sha256(data).hexdigest()
 
 
 def object_dict(value: object, label: str) -> dict[str, object]:
+    """Require a JSON object with string keys.
+
+    Parameters
+    ----------
+    value : object
+        Decoded value.
+    label : str
+        Context for a validation error.
+
+    Returns
+    -------
+    dict
+        Original mapping after the shape check.
+    """
     if not isinstance(value, dict) or not all(isinstance(k, str) for k in cast(dict[object, object], value)):
         msg = f"{label}: expected JSON object"
         raise ValueError(msg)
@@ -54,13 +80,43 @@ def object_dict(value: object, label: str) -> dict[str, object]:
 
 
 def json_object(data: bytes, label: str) -> dict[str, object]:
+    """Decode a JSON document and require a top-level object.
+
+    Parameters
+    ----------
+    data : bytes
+        Encoded JSON document.
+    label : str
+        Diagnostic name for the document.
+
+    Returns
+    -------
+    dict
+        Decoded fields with their original values.
+    """
     return object_dict(json.loads(data), label)
 
 
 def read_csv(
     data: bytes, *, fields: tuple[str, ...] | None = None, source: str | Path = "Regional comparison input"
 ) -> list[dict[str, str]]:
-    """Read exact source headers and reject ragged rows."""
+    """Read catchment records in source order.
+
+    Parameters
+    ----------
+    data : bytes
+        CSV contents including the header.
+    fields : tuple of str or None, optional
+        Exact set of permitted headers, independent of order. The catchment_id header is
+        always required.
+    source : str or Path, optional
+        File label for diagnostics.
+
+    Returns
+    -------
+    list of dict
+        Text fields keyed by header, excluding the header row.
+    """
     headers, rows = read_csv_structure(data, source=source, strict=False)
     if "catchment_id" not in headers:
         msg = f"{source}: missing CSV header 'catchment_id'."
@@ -72,6 +128,18 @@ def read_csv(
 
 
 def positive_number(value: str) -> float | None:
+    """Parse a strictly positive finite value.
+
+    Parameters
+    ----------
+    value : str
+        Numeric text in the source field units.
+
+    Returns
+    -------
+    float or None
+        Parsed value, or None for zero, negative, nonfinite or nonnumeric input.
+    """
     try:
         number = float(value)
     except ValueError:
@@ -89,6 +157,32 @@ class Child:
 
 
 def inspect_child(child: Child | None, method: str, catchment: str, ari: int) -> tuple[float | None, str]:  # noqa: C901 - retain the benchmarked validation and calculation order
+    """Check whether a Pilbara result can enter a paired comparison.
+
+    Parameters
+    ----------
+    child : Child or None
+        Source row and calculation trace, or None for an absent event.
+    method : str
+        Expected Flavell Pilbara method identifier.
+    catchment : str
+        Expected catchment identifier.
+    ari : int
+        Source average recurrence interval in years, one of 2, 5, 10, 20, 50 or 100.
+
+    Returns
+    -------
+    tuple
+        Eligible flow in m³/s and an empty reason, or None and the first rejection
+        reason.
+
+    Notes
+    -----
+    The nominal percentage is a label. The annual probability must match the
+    partial-series Poisson conversion within 1e-12 percentage points. The trace
+    must agree with the reported flow and warnings. Blocked events and results
+    outside the sample range are excluded.
+    """
     if child is None:
         return None, "MISSING_CHILD"
     row = child.row
@@ -137,7 +231,40 @@ def inspect_child(child: Child | None, method: str, catchment: str, ari: int) ->
 def compare_event(
     catchment: str, ari: int, first: Child | None, second: Child | None, *, held: bool = False
 ) -> dict[str, object]:
-    """Select only two eligible, matching source-event results; never infer design acceptance."""
+    """Select the larger of two eligible Pilbara estimates for diagnostic review.
+
+    Parameters
+    ----------
+    catchment : str
+        Catchment identifier shared by the two runs.
+    ari : int
+        Source recurrence interval in years, one of 2, 5, 10, 20, 50 or 100.
+    first : Child or None
+        Flavell 2000 result, if present.
+    second : Child or None
+        Flavell 2006 result, if present.
+    held : bool, optional
+        Suppress both flows when the catchment has an engineering hold.
+
+    Returns
+    -------
+    dict
+        Source rows, annual probability in percent, flows in m³/s and review status.
+        Equal flows give BOTH. An unavailable pair has no combined flow.
+
+    Notes
+    -----
+    Both annual probabilities must agree exactly after the individual checks.
+    The maximum follows a workbook convention. It provides neither a confidence
+    bound nor approval of the regional equations for design.
+
+    Examples
+    --------
+    >>> from ryan_library.functions.hydrology.regional_flow_comparison.comparison import compare_event
+    >>> event = compare_event("site", 2, None, None)
+    >>> event["nominal_aep_percent"], event["aep_percent"], event["combined_flow_m3s"]
+    (50, None, None)
+    """
     a, reason_a = inspect_child(first, METHODS[0], catchment, ari)
     b, reason_b = inspect_child(second, METHODS[1], catchment, ari)
     reasons = [f"{method}: {reason}" for method, reason in zip(METHODS, (reason_a, reason_b), strict=True) if reason]
@@ -179,6 +306,24 @@ def compare_event(
 
 
 def load_source(source: Path) -> tuple[dict[str, object], str, dict[str, bytes]]:
+    """Verify the source manifest and read its six declared outputs.
+
+    Parameters
+    ----------
+    source : Path
+        Completed Pilbara review directory containing run_manifest.json.
+
+    Returns
+    -------
+    tuple
+        Decoded manifest, SHA-256 digest of the manifest bytes and file contents keyed
+        by name.
+
+    Raises
+    ------
+    ValueError
+        If the declared provenance, output set or file digests fail validation.
+    """
     raw = (source / "run_manifest.json").read_bytes()
     manifest = json_object(raw, "run manifest")
     if (
@@ -208,6 +353,26 @@ def load_source(source: Path) -> tuple[dict[str, object], str, dict[str, bytes]]
 def index_source(  # noqa: C901 - retain the benchmarked validation and calculation order
     manifest: Mapping[str, object], files: Mapping[str, bytes]
 ) -> tuple[list[str], dict[tuple[str, str, int], Child], set[str]]:
+    """Index Flavell results and collect catchments on engineering hold.
+
+    Parameters
+    ----------
+    manifest : Mapping
+        Manifest containing catchment, row and status counts.
+    files : Mapping
+        Source file bytes by name as returned by load_source.
+
+    Returns
+    -------
+    tuple
+        Catchment IDs in snapshot order, children keyed by catchment, method and ARI in
+        years, and the set of held IDs. ARR_RFFE rows cannot control the maximum.
+
+    Raises
+    ------
+    ValueError
+        If counts, identifiers or calculation inputs disagree, or an event key repeats.
+    """
     snapshots = read_csv(files["catchments.csv"], source="catchments.csv")
     catchments = [row["catchment_id"] for row in snapshots]
     if (
@@ -276,7 +441,27 @@ def index_source(  # noqa: C901 - retain the benchmarked validation and calculat
 
 
 def run_comparison(source: Path, output: Path) -> dict[str, int]:
-    """Read one completed run and create a traceable, separate comparison; no overwrite."""
+    """Publish a separate comparison of existing Pilbara results.
+
+    Parameters
+    ----------
+    source : Path
+        Completed source run. Its files and calculation traces must match the manifest
+        and snapshots.
+    output : Path
+        New directory outside the source run for the CSV and comparison manifest.
+
+    Returns
+    -------
+    dict
+        Event counts by comparison status, including unavailable events when present.
+
+    Notes
+    -----
+    Each catchment contributes six recurrence intervals in increasing order.
+    A decrease between available flows is flagged without filling gaps or
+    adjusting the curve. This operation does not recompute regional equations.
+    """
     if output.resolve().is_relative_to(source.resolve()):
         msg = "output must be outside the source run"
         raise ValueError(msg)
