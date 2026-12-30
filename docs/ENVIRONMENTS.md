@@ -260,8 +260,8 @@ checks, not replacements for the expected user environment.
 
 Run these commands from the repository root. Install the full hosted and strict-typing profiles after the Windows
 binary GIS bootstrap. The hosted profile includes the helper requirements, so both phases use the same pytest
-requirement without maintaining a second copy. The hosted command does not invoke Ruff, Pyright, pandas-stubs,
-pytest-cov or the build frontend; those tools are retained where needed by static checks or the Package job.
+requirement without maintaining a second copy. The minimum runtime installs pytest-cov separately on main, workflow changes and manual runs.
+Ruff, Pyright, pandas-stubs and the build frontend stay in the static checks or Package job.
 First-party tests do not import the interactive QGIS MCP bridge. Its normal installation/configuration contract is
 unchanged. Build isolation still installs the declared build backend.
 
@@ -330,7 +330,10 @@ Parallel installation costs additional runner minutes. All code changes retain t
 
 The ignored modules import `osgeo` directly or through production modules during collection, so marker deselection
 alone cannot define this hosted boundary. Rasterio/Fiona tests, native ASC processing, wrapper dry runs and mocked
-subprocess behaviour remain. The real 7-Zip integration module remains an optional local check. Tests marked
+subprocess behaviour remain. Windows 3.11 runs the 7-Zip and GDAL modules in separate processes.
+Manual runs can enable `mesh` to exercise XMDF with PyVista after the base environment checks.
+Ubuntu also exercises POSIX report permissions, CAD refusal and case-sensitive raster paths.
+Pytest treats future and deprecation warnings attributed to `ryan_library` as errors. Tests marked
 `external` require an explicitly supplied application or executable; ASC_to_ASC parity uses `ASC_TO_ASC_EXE` locally.
 The two pre-existing floodway deselections remain in their
 [exclusion record](work/2026-10-16-floodway-ci-exclusions.md).
@@ -361,7 +364,12 @@ The table and per-file JSON in `htmlcov` separate mapped forwarders, consumer im
 standalone scripts. All tracked Python sources in both trees count, including unexecuted files.
 Only the instrumented process contributes hits. Copied scripts, child interpreters and native
 applications require separate acceptance evidence. Record the commit, selection, failures and
-skips alongside percentages. This diagnostic does not enforce the combined local coverage threshold.
+skips alongside percentages. The optional `--check` flag requires 80% of consumer statements and 74% of
+consumer branches using unrounded counts. The separate local threshold is unchanged.
+
+On main, workflow changes and manual runs, Consumer coverage combines the general and TUFLOW
+Windows 3.11 hosted suites and runs this check. It publishes the three JSON reports for 14 days.
+Separate native and compatibility steps do not contribute to these counts.
 
 For a specialist checkout, measure its own source tree with
 `python -m coverage run --branch --source=src -m pytest tests` using that repository's supported

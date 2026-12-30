@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      mesh:
+        description: Exercise optional PyVista XMDF tests separately on Windows 3.11
+        type: boolean
+        default: false
       all_versions:
         description: Run all supported Windows Python runtime versions (3.11–3.15)
         type: boolean
@@ -205,8 +209,9 @@ jobs:
         with:
           python-version: ${{ contains(fromJSON(needs.fast-checks.outputs.runtime_versions), '3.15') && '3.15' || '3.11' }}
 
-      - name: Install focused test dependency
-        run: python -m pip install pytest
+      - name: Install dependencies for platform-specific file checks
+        run: |
+          python -m pip install --only-binary=:all: pytest ryan-core loguru openpyxl pandas pyarrow ezdxf "shapely>=2"
 
       - name: Check every installed-script static inventory entry
         run: |
@@ -233,6 +238,13 @@ jobs:
         # regression tests would otherwise be skipped. These tests need no
         # GIS dependencies or large test-data submodules.
         run: python -m pytest -q tests/mcp/test_installed_scripts.py
+
+      - name: Exercise POSIX report permissions, CAD refusal and case-sensitive raster paths
+        run: |
+          python -m pytest -q \
+            tests/functions/test_export_safety_194.py::test_published_reports_preserve_normal_file_permissions \
+            tests/scripts/cad/test_clean_dxf_overlapping_tin.py::test_posix_write_refuses_without_output \
+            tests/scripts/gdal/test_flt_tif_audit.py::test_case_collisions
 
   policy:
     needs: [fast-checks]
@@ -513,7 +525,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "passed=true" >> $env:GITHUB_OUTPUT
 
+      - name: Install coverage for the minimum runtime on main, workflow changes and manual runs
+        if: matrix.python-version == '3.11' && contains(fromJSON(needs.fast-checks.outputs.runtime_versions), '3.15')
+        run: python -m pip install pytest-cov
+
       - name: Run hosted test boundary
+        env:
+          MEASURE: ${{ matrix.python-version == '3.11' && contains(fromJSON(needs.fast-checks.outputs.runtime_versions), '3.15') }}
+          COVERAGE_FILE: ${{ github.workspace }}/test-results/current/coverage.${{ matrix.suite }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path test-results/current | Out-Null
@@ -522,6 +541,9 @@ jobs:
           $selection = $domains
           if ('${{ matrix.suite }}' -eq 'general') {
             $selection = @('tests') + @($domains | ForEach-Object { "--ignore=$_" })
+          }
+          if ($env:MEASURE -eq 'true') {
+            $selection += @('--cov=ryan_library', '--cov=ryan-scripts', '--cov-branch', '--cov-report=', '--cov-fail-under=0')
           }
           python -m pytest @selection --require-test-data `
             --ignore=tests/repo_scripts/test_ci_scope.py `
@@ -536,6 +558,30 @@ jobs:
             --durations=15 `
             --junitxml=test-results/current/hosted-tests.xml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Exercise native GIS workflows with the installed bindings
+        if: matrix.suite == 'general' && matrix.python-version == '3.11'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -c "from osgeo import gdal; print(gdal.VersionInfo())"
+          python -m pytest -q -rs tests/functions/gdal/test_synthetic_raster_workflows.py \
+            tests/orchestrators/gdal tests/scripts/gdal/test_cutline_publication_200.py \
+            tests/scripts/gdal/test_gdal_flood_extent.py tests/scripts/test_promoted_utilities.py \
+            --junitxml=test-results/current/gis.xml
+
+      - name: Test archive creation, extraction and overwrite refusal with installed 7-Zip
+        if: matrix.suite == 'general' && matrix.python-version == '3.11'
+        run: python -m pytest -q -rs tests/scripts/test_archive_compress.py --junitxml=test-results/current/archive.xml
+
+      - name: Check optional mesh readers in a separate process
+        if: inputs.mesh && matrix.suite == 'tuflow' && matrix.python-version == '3.11'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --only-binary=:all: pyvista h5py
+          python -c "import pyvista, h5py"
+          python -m pytest -q -rs tests/functions/tuflow/test_po_vector_reader.py --junitxml=test-results/current/mesh.xml
 
       # #227: a second pandas major series must preserve POMM/culvert
       # numeric values, representative-event identity and XLSX schemas.
@@ -608,6 +654,7 @@ jobs:
           retention-days: 7
           path: |
             test-results/current/*.xml
+            test-results/current/coverage.*
             mcp-profiling.xml
           if-no-files-found: warn
 
@@ -629,6 +676,38 @@ jobs:
           test "$ROUTING_RESULT" = success
           test "$MATRIX_RESULT" = success
           test "$MCP_CONTRACTS" = true
+
+  coverage:
+    name: Consumer coverage
+    needs: [fast-checks, hosted-test-versions]
+    if: needs.hosted-test-versions.result == 'success' && contains(fromJSON(needs.fast-checks.outputs.runtime_versions), '3.15')
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: hosted-test-report-3.11-*
+          path: incoming
+      - name: Combine both Windows selections and check consumer coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install coverage
+          shopt -s globstar
+          python -m coverage combine incoming/**/coverage.general incoming/**/coverage.tuflow
+          python repo-scripts/migration/report_coverage.py --check | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: consumer-coverage
+          path: htmlcov/*.json
+          retention-days: 14
 
   package:
     needs: [fast-checks]

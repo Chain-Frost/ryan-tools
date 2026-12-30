@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -14,6 +15,37 @@ from ryan_library.processors.tuflow.base_processor import BaseProcessor
 from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
 from tests.processors.tuflow.fixture_contract_assertions import assert_declared_outcome, load_declared_cases
 
+DECLARED_CASES = load_declared_cases()
+
+# Format limitations and empty source data outside the bounded #228 contract.
+EXPECTED_REJECTIONS = {
+    **{f"EG02_{run:03}_POMM.csv": "summary labels without any location columns" for run in (12, 13, 14)},
+    **{f"EG04_{run:03}.hpc.tlf": "HPC step log without a run completion record" for run in range(1, 5)},
+    "EG11_007_1d_L.csv": "unsupported BB LC 1 and BB LC 2 bridge coefficients",
+    "EG11_012_1d_L.csv": "unsupported BC LC arch bridge coefficient mixed with channel losses",
+    "EG02_013_PO.csv": "malformed file - empty",
+    "EG02_014_PO.csv": "malformed file - empty",
+    "EG08_011_1d_ccA_L.dbf": "empty file",
+    "EG08_012_1d_ccA_L.dbf": "empty file",
+    "EG08_013_1d_ccA_L.dbf": "empty file",
+    "EG11_005_1d_ccA_L.dbf": "empty file",
+    "EG11_006_1d_ccA_L.dbf": "empty file",
+    "EG11_006_1d_H.csv": "singular node values (N1, N2) instead of pipe ends (US, DS)",
+    "EG08_010_Results.gpkg": "empty 1d_ccA_L layer",
+    "EG08_011_Results.gpkg": "empty 1d_ccA_L layer",
+    "EG08_012_Results.gpkg": "empty 1d_ccA_L layer",
+    "EG08_013_Results.gpkg": "empty 1d_ccA_L layer",
+    "EG11_005_Results.gpkg": "empty 1d_ccA_L layer",
+    "EG11_006_Results.gpkg": "empty 1d_ccA_L layer",
+    "EG08_013.eof": "missing CULVERT AND PIPE DATA section",
+    "EG11_002.eof": "missing CULVERT AND PIPE DATA section",
+    "EG11_005.eof": "missing CULVERT AND PIPE DATA section",
+    "EG11_006.eof": "missing CULVERT AND PIPE DATA section",
+    "EG11_007.eof": "missing CULVERT AND PIPE DATA section",
+}
+
+EG11_CSV = "tuflow/TUFLOW_Example_Model_Dataset/EG11/plot/csv"
+
 
 @pytest.fixture(scope="module")
 def tuflow_test_data(project_test_data: Callable[[str], Path]) -> Path:
@@ -21,115 +53,69 @@ def tuflow_test_data(project_test_data: Callable[[str], Path]) -> Path:
     return project_test_data("tuflow/TUFLOW_Example_Model_Dataset")
 
 
-def get_processable_files(root_dir: Path) -> list[Path]:
-    """Recursively find all files that have a registered processor."""
-    suffixes_config = SuffixesConfig.get_instance()
-    processable_files: list[Path] = []
-
-    # We only care about files that map to a known data type
-    suffix_map = suffixes_config.invert_suffix_to_type()
-    all_suffixes = [s for suffixes in suffix_map.values() for s in suffixes]
-
-    for path in root_dir.rglob("*"):
-        # Check if the file ends with any known suffix.
-        if path.is_file() and any(path.name.endswith(suffix) for suffix in all_suffixes):
-            processable_files.append(path)
-
-    return processable_files
+@pytest.fixture(scope="module")
+def corpus_files(tuflow_test_data: Path) -> tuple[Path, ...]:
+    """Discover registered inputs once for both portions of the corpus check."""
+    suffixes = tuple(SuffixesConfig.get_instance().suffix_to_type)
+    files = tuple(
+        sorted(path for path in tuflow_test_data.rglob("*") if path.name.endswith(suffixes) and path.is_file())
+    )
+    assert files, f"No processable files found in {tuflow_test_data}"
+    return files
 
 
-def _unclassified_file_result(
-    file_path: Path, processor: BaseProcessor, known_problematic: dict[str, str]
-) -> tuple[str | None, str | None]:
-    """Keep legacy unknown-format diagnostics outside the strict manifest gate."""
-    if file_path.name in known_problematic:
-        if processor.processed:
-            return f"{file_path.name}: Expected failure but was processed successfully", None
-        return None, None
-    if not processor.processed and file_path.stat().st_size:
-        warning = f"{file_path.name}: Processor.processed is False (Size: {file_path.stat().st_size} bytes)"
-        return None, warning
-    # Unclassified zero-byte or processed-empty inputs remain historical
-    # diagnostic-only cases until their outcome is explicitly classified.
-    return None, None
+@pytest.mark.parametrize("fixture_name", DECLARED_CASES)
+def test_real_fixture_matches_declared_outcome(corpus_files: tuple[Path, ...], fixture_name: str) -> None:
+    """Apply the full contract exactly once to each explicitly declared input."""
+    matches = [path for path in corpus_files if path.name == fixture_name]
+    assert len(matches) == 1, f"Expected one registered corpus input named {fixture_name}, found {matches}"
+    processor = BaseProcessor.from_file(matches[0])
+    processor.process()
+    assert_declared_outcome(processor, DECLARED_CASES[fixture_name])
 
 
-def test_smoke_process_all_files(tuflow_test_data: Path) -> None:
-    """Smoke test: Ensure all processable files can be loaded and processed without error."""
-    files = get_processable_files(tuflow_test_data)
-    assert files, "No processable files found in test data directory"
+def _expected_rejection(path: Path) -> str | None:
+    """Identify empty structure maxima independently of the production parser."""
+    if path.name.endswith("_SHmx.csv"):
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            rows = csv.reader(stream)
+            header = next(rows)
+            values = [float(value) for row in rows for value in row[2:]]
+        assert header[1] == "ID (Lowest)", f"Unexpected SHmx header in {path}"
+        assert values, f"Unexpected SHmx layout in {path}"
+        if all(value == -99999 for value in values):
+            return "only missing-value sentinels in the source hydraulic fields"
+    return EXPECTED_REJECTIONS.get(path.name)
+
+
+def test_smoke_process_undeclared_files(tuflow_test_data: Path, corpus_files: tuple[Path, ...]) -> None:
+    """Process every other registered input and surface outcomes without a declared contract."""
+    discovered_names = {path.name for path in corpus_files}
+    missing = sorted(EXPECTED_REJECTIONS.keys() - discovered_names)
+    assert not missing, f"Expected rejected corpus inputs missing from discovery: {missing}"
 
     failures: list[str] = []
-    warnings: list[str] = []
-    declared_cases = load_declared_cases()
-    observed_declared: set[str] = set()
+    for path in corpus_files:
+        if path.name in DECLARED_CASES:
+            continue
 
-    # Files known to fail processing due to malformed data or missing columns
-    # We hardcode these to ensure they continue to fail gracefully (processed=False)
-    # rather than crashing or being processed incorrectly.
-    KNOWN_PROBLEMATIC_FILES = {
-        "EG02_012_PO.csv": "malformed file - empty",
-        "EG02_013_PO.csv": "malformed file - empty",
-        "EG02_014_PO.csv": "malformed file - empty",
-        "EG08_010_1d_ccA_L.dbf": "empty file",
-        "EG08_011_1d_ccA_L.dbf": "empty file",
-        "EG08_012_1d_ccA_L.dbf": "empty file",
-        "EG08_013_1d_ccA_L.dbf": "empty file",
-        "EG11_005_1d_ccA_L.dbf": "empty file",
-        "EG11_006_1d_ccA_L.dbf": "empty file",
-        "EG11_006_1d_Nmx.csv": "Nmx processor limitation - Singular node values (N1, N2), not pipe ends (US, DS)",
-        "EG11_006_1d_H.csv": "H processor limitation - Singular node values (N1, N2), not pipe ends (US, DS)",
-        # GPKG files with empty 1d_ccA_L layers
-        "EG08_010_Results.gpkg": "empty 1d_ccA_L layer",
-        "EG08_011_Results.gpkg": "empty 1d_ccA_L layer",
-        "EG08_012_Results.gpkg": "empty 1d_ccA_L layer",
-        "EG08_013_Results.gpkg": "empty 1d_ccA_L layer",
-        "EG11_005_Results.gpkg": "empty 1d_ccA_L layer",
-        "EG11_006_Results.gpkg": "empty 1d_ccA_L layer",
-        # EOF files missing "CULVERT AND PIPE DATA" section
-        "EG08_011.eof": "missing CULVERT AND PIPE DATA section",
-        "EG08_013.eof": "missing CULVERT AND PIPE DATA section",
-        "EG11_002.eof": "missing CULVERT AND PIPE DATA section",
-        "EG11_005.eof": "missing CULVERT AND PIPE DATA section",
-        "EG11_006.eof": "missing CULVERT AND PIPE DATA section",
-        "EG11_007.eof": "missing CULVERT AND PIPE DATA section",
-    }
-
-    for file_path in files:
-        if file_path.name in declared_cases:
-            observed_declared.add(file_path.name)
+        relative_path = path.relative_to(tuflow_test_data).as_posix()
         try:
-            processor = BaseProcessor.from_file(file_path)
+            processor = BaseProcessor.from_file(path)
             processor.process()
+            if reason := _expected_rejection(path):
+                assert not processor.processed, f"Unexpected success for expected rejection ({reason})"
+                assert processor.df.empty, f"Retained rows after expected rejection ({reason})"
+            else:
+                assert processor.processed, (
+                    f"Expected processed rows, got processed={processor.processed}, rows={len(processor.df)}, "
+                    f"input_health={processor.input_health}, size={path.stat().st_size} bytes"
+                )
+                assert not processor.df.empty, "Successful processing returned no rows"
+        except Exception as exc:
+            failures.append(f"{relative_path}: {type(exc).__name__}: {exc}")
 
-            # Only explicitly declared fixtures have a supported/rejected contract.
-            # They must never fall through to the historical warning-only path.
-            if case := declared_cases.get(file_path.name):
-                try:
-                    assert_declared_outcome(processor, case)
-                except AssertionError as exc:
-                    failures.append(f"{file_path.name}: {exc}")
-                continue
-
-            failure, warning = _unclassified_file_result(file_path, processor, KNOWN_PROBLEMATIC_FILES)
-            if failure is not None:
-                failures.append(failure)
-            if warning is not None:
-                warnings.append(warning)
-
-        except Exception as e:
-            failures.append(f"{file_path.name}: Raised exception {e}")
-
-    # Losing a registered suffix/discovery match must not silently remove a
-    # fixture from this broad smoke gate.
-    missing_declared = sorted(set(declared_cases) - observed_declared)
-    assert not missing_declared, f"Declared fixtures missing from discovery: {missing_declared}"
-
-    if warnings:
-        print(f"\nUnclassified outcomes (not accepted as supported): {len(warnings)} files")
-        print("\n".join(warnings))
-
-    assert not failures, f"Failures occurred in {len(failures)} files:\n" + "\n".join(failures[:10])
+    assert not failures, f"Corpus processing failed for {len(failures)} files:\n" + "\n".join(failures)
 
 
 @pytest.mark.parametrize(
@@ -148,7 +134,7 @@ def test_supported_manifest_case_rejects_false_success(processed: bool, has_data
         pd.DataFrame({"Runcode": ["wrong_run"], "EndStatus": ["Simulation FINISHED"]}) if has_data else pd.DataFrame()
     )
     with pytest.raises(AssertionError, match=message):
-        assert_declared_outcome(processor, load_declared_cases()["EG01_007.tlf"])
+        assert_declared_outcome(processor, DECLARED_CASES["EG01_007.tlf"])
 
 
 def test_rejected_manifest_case_cannot_retain_processed_rows() -> None:
@@ -157,60 +143,41 @@ def test_rejected_manifest_case_cannot_retain_processed_rows() -> None:
     processor.processed = False
     processor.df = pd.DataFrame({"Value": [1.0]})
     with pytest.raises(AssertionError, match="retained rows"):
-        assert_declared_outcome(processor, load_declared_cases()["EG02_012_PO.csv"])
+        assert_declared_outcome(processor, DECLARED_CASES["EG02_012_PO.csv"])
 
 
-def test_integration_collection_timeseries(tuflow_test_data: Path) -> None:
-    """Integration test: Combine timeseries files for a specific run."""
-    # Target EG11_001 run
-    run_id = "EG11_001"
-    search_dir = tuflow_test_data / "EG11"
-
-    # Find specific timeseries files for this run
-    # We look for _1d_H.csv, _1d_Q.csv, _1d_V.csv which are common timeseries
-    patterns = [f"{run_id}*_1d_H.csv", f"{run_id}*_1d_Q.csv", f"{run_id}*_1d_V.csv"]
-    files: list[Path] = []
-    for pattern in patterns:
-        files.extend(list(search_dir.rglob(pattern)))
-
-    assert files, f"No timeseries files found for {run_id}"
-
+def _eg11_collection(project_test_data: Callable[[str], Path], formats: tuple[str, ...]) -> ProcessorCollection:
     collection = ProcessorCollection()
-    for file_path in files:
-        processor = BaseProcessor.from_file(file_path)
+    for result_format in formats:
+        path = project_test_data(f"{EG11_CSV}/EG11_001_1d_{result_format}.csv")
+        processor = BaseProcessor.from_file(path)
         processor.process()
+        assert processor.processed, f"Could not process {path.name}"
+        assert not processor.df.empty, f"No processed rows in {path.name}"
         collection.add_processor(processor)
+    return collection
 
-    combined_df = collection.combine_1d_timeseries()
 
-    assert not combined_df.empty
-    assert "Time" in combined_df.columns
-    assert "Chan ID" in combined_df.columns
-    assert "internalName" in combined_df.columns
+def test_integration_collection_timeseries(project_test_data: Callable[[str], Path]) -> None:
+    """Combine water levels, discharge and velocity for a shared channel and timestep."""
+    collection = _eg11_collection(project_test_data, ("H", "Q", "V"))
+    combined = collection.combine_1d_timeseries().set_index(["internalName", "Chan ID", "Time"])
+    assert len(combined) == 543  # 3 source channels, each with 181 timesteps.
+    assert combined.index.is_unique
 
-    # Check for expected value columns based on input files
-    # H processor produces H_US, H_DS
-    # Q processor produces Q
-    # V processor produces V
-    expected_cols = ["H_US", "H_DS", "Q", "V"]
-    found_cols = [col for col in expected_cols if col in combined_df.columns]
-    assert found_cols, "None of the expected value columns found in combined DataFrame"
+    # EG11_001 1D H, Q and V CSVs, source row 61 at 1 h.
+    row = combined.loc[("EG11_001", "FC01.1_R", 1.0), ["US_H", "DS_H", "Q", "V"]]
+    assert row.to_numpy().tolist() == pytest.approx([49.4892, 47.3626, 44.811, 7.684])
 
 
 def test_integration_collection_maximums(project_test_data: Callable[[str], Path]) -> None:
-    """Integration test: Combine maximums files for a specific run."""
-    base = "tuflow/TUFLOW_Example_Model_Dataset/EG11/plot/csv"
-    collection = ProcessorCollection()
-    for filename in ("EG11_001_1d_Cmx.csv", "EG11_001_1d_Nmx.csv"):
-        file_path = project_test_data(f"{base}/{filename}")
-        processor = BaseProcessor.from_file(file_path)
-        processor.process()
-        collection.add_processor(processor)
+    """Join channel maxima with upstream and downstream node maxima."""
+    collection = _eg11_collection(project_test_data, ("Cmx", "Nmx"))
+    combined = collection.combine_1d_maximums().set_index(["internalName", "Chan ID"])
+    assert len(combined) == 3
+    assert combined.index.is_unique
+    assert "Time" not in combined.columns
 
-    combined_df = collection.combine_1d_maximums()
-
-    assert not combined_df.empty
-    assert "Chan ID" in combined_df.columns
-    assert "internalName" in combined_df.columns
-    # Maximums combination drops Time
-    assert "Time" not in combined_df.columns
+    # EG11_001 Cmx channel FC01.1_R and Nmx nodes FC01.1_R.1 and FC01.1_R.2.
+    row = combined.loc[("EG11_001", "FC01.1_R"), ["Q", "V", "US_h", "DS_h"]]
+    assert row.to_numpy().tolist() == pytest.approx([44.818, 7.6848, 49.4900, 47.3632])

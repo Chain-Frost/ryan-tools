@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import csv
 import json
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +13,6 @@ import pytest
 from ryan_library.functions.excel_export import ExcelExporter
 from ryan_library.processors.tuflow.base_processor import BaseProcessor
 from ryan_library.processors.tuflow.processor_collection import ProcessorCollection
-from tests.processors.tuflow.fixture_contract_assertions import assert_declared_outcome
 
 CONTRACT = Path(__file__).with_name("fixture_contract_wp11.json")
 VALID_OUTCOMES = {"supported", "empty", "unsupported", "malformed"}
@@ -40,20 +38,6 @@ def test_contract_is_bounded_explicit_and_unambiguous() -> None:
         else:
             assert "minimum_rows" not in case
             assert "values" not in case
-
-
-@pytest.fixture(scope="module")
-def fixture_root(project_test_data: Callable[[str], Path]) -> Path:
-    return project_test_data("tuflow/TUFLOW_Example_Model_Dataset")
-
-
-@pytest.mark.parametrize("case", load_contract()["cases"], ids=lambda item: item["id"])
-def test_real_fixture_matches_declared_outcome(fixture_root: Path, case: dict[str, Any]) -> None:
-    matches = list(fixture_root.rglob(case["id"]))
-    assert len(matches) == 1, f"Fixture ID {case['id']} must resolve to exactly one pinned file; got {matches}"
-    processor = BaseProcessor.from_file(matches[0])
-    processor.process()
-    assert_declared_outcome(processor, case)
 
 
 def _write_small_po(path: Path, q_offset: float) -> None:
