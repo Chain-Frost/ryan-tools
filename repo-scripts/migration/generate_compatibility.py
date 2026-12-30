@@ -94,6 +94,9 @@ def declared_names(statement: ast.stmt) -> list[str]:
 def module_exports(source: Path, exclusions: tuple[str, ...]) -> tuple[list[str], list[str] | None]:
     """Read the migrated typed exports and any literal star-import contract without importing it."""
     tree = ast.parse(source.read_text(encoding="utf-8-sig"), filename=str(source))
+    # A qualified exclusion applies only to an incidental relative import.
+    # Plain exclusions must still name an existing binding in every version.
+    required = {name for name in exclusions if "." not in name}
     public: set[str] = set()
     star: list[str] | None = None
     for statement in tree.body:
@@ -101,6 +104,17 @@ def module_exports(source: Path, exclusions: tuple[str, ...]) -> tuple[list[str]
         if "*" in names:
             msg = f"Cannot enumerate wildcard import in {source}:{statement.lineno}"
             raise ValueError(msg)
+        if (
+            isinstance(statement, ast.ImportFrom)
+            and statement.level
+            and statement.module
+            and statement.module.startswith("_")
+        ):
+            names = [
+                entry.asname or entry.name
+                for entry in statement.names
+                if entry.asname or f"{statement.module}.{entry.name}" not in exclusions
+            ]
         public.update(name for name in names if not name.startswith("_"))
         if "__all__" in names and isinstance(statement, (ast.Assign, ast.AnnAssign)):
             value = statement.value
@@ -110,10 +124,10 @@ def module_exports(source: Path, exclusions: tuple[str, ...]) -> tuple[list[str]
                 msg = f"Expected a literal list or tuple for __all__ in {source}:{statement.lineno}"
                 raise ValueError(msg)
             star = [item.value for item in value.elts if isinstance(item, ast.Constant) and isinstance(item.value, str)]
-    if unknown := (set(exclusions) | set(star or [])) - public:
+    if unknown := (required | set(star or [])) - public:
         msg = f"Undeclared exports or exclusions in {source}: {', '.join(sorted(unknown))}"
         raise ValueError(msg)
-    return sorted(public.difference(exclusions)), star
+    return sorted(public.difference(required)), star
 
 
 def typed_imports(entry: Mapping, source: Path, names: list[str]) -> str:

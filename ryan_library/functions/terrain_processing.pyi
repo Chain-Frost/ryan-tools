@@ -17,7 +17,6 @@ from loguru import logger as logger
 from ryan_core.functions.loguru_helpers import LogQueue as LogQueue
 from ryan_core.functions.loguru_helpers import finish_worker_pool as finish_worker_pool
 from ryan_core.functions.loguru_helpers import worker_initializer as worker_initializer
-from ryan_spatial.functions._raster_values import valid_float64_values as valid_float64_values
 from ryan_spatial.functions.terrain_processing import FullSaveFunction as FullSaveFunction
 from ryan_spatial.functions.terrain_processing import NodataValue as NodataValue
 from ryan_spatial.functions.terrain_processing import NodataValues as NodataValues

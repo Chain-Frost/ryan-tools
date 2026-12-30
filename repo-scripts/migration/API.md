@@ -35,7 +35,11 @@ The manifest records the explicit typed re-exports and any literal destination
 `__all__` in its original order. A dash means the source has no explicit
 `__all__`. Typed re-exports cover direct public module-scope declarations and
 imports, including the existing incidental bindings. The map retains the
-existing type-only exclusion for SciPy's `binary_dilation`. Runtime access
+existing type-only exclusion for SciPy's `binary_dilation`. Plain exclusions must resolve.
+A qualified exclusion such as `_raster_values.valid_float64_values` matches only an unaliased
+relative import from that private module. This keeps the incidental helper in Ryan Spatial
+26.12.30.54 out of the legacy typing surface across releases. Explicit aliases, local definitions
+and literal `__all__` declarations still undergo review. Runtime access
 through the shared module remains available. Check the actual installed imports
 in a suitable dependency environment when changing a forwarding policy.
 
