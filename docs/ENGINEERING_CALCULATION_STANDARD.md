@@ -34,6 +34,33 @@ Keep result types specific to the calculation. There is no repository-wide resul
 3. Keep equations and lookup tables in their owning library. Orchestrators coordinate steps. Wrappers expose settings. Reports read saved results without recalculating engineering values. A separate implementation is appropriate for an independent test oracle.
 4. Distinguish provider results from local calculations. Preserve the provider label, model or dataset version when supplied, and any transformations. Never infer a model version from the date or a filename. Keep private inputs and raw responses in the authorised environment.
 
+## Check the PMP Toolkit handoff
+
+| Exchange field | Effective unit | Examples of declared alternatives |
+| --- | --- | --- |
+| Catchment area | km² | km2, hectare (ha), m2 |
+| Event duration | Integer seconds (s) | second, min, hour |
+| Rainfall depth | mm | millimetre, cm |
+| Rainfall intensity | mm/h | mm/hr, mm/min |
+| Gross rainfall volume | m³ | m3, L, mm km2 |
+
+Use native GDA94 (EPSG:4283) longitude, latitude order for the
+[WA Datapack reader](https://github.com/Chain-Frost/ryan-hydrology/blob/main/src/ryan_hydrology/functions/hydrology/datapack_ifd.py).
+Transform projected catchments to that CRS before extraction. The reader calculates polygon weights in ellipsoidal
+m² and decodes packed depths to mm once. Carry the original event token, source digest, extraction evidence and
+integer-minute source clock. For example, 60 min converts to 3,600 s and 100 ha to 1 km². The returned values
+represent point depth or a catchment mean of point depths. Applying a depth uniformly across a footprint requires
+an explicit modelling assumption. Record ARF and climate treatment separately. Preserve zero and hold an
+extraction with missing contributing cells. Convert intensity to depth only with a declared duration and a
+defensible temporal basis.
+
+With a compatible PMP Toolkit installed in the test environment, run the optional handoff as well as the
+offline Ryan Tools exchange checks.
+
+```console
+python -m pytest -q tests/functions/test_engineering_units.py tests/functions/hydrology/test_datapack_ifd.py
+```
+
 ## Document a calculation once
 
 For public calculations use NumPy-style docstrings. Describe purpose, method variant, input definitions and units, return values, exceptions, assumptions and a worked example. Cite the publication, edition and equation, table or software version where applicable. Explain rounding, interpolation axes, exact nodes, extrapolation, default selection and alternatives when they affect results.
