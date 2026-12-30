@@ -53,6 +53,18 @@ If a log fails to parse, the workbook may contain only the completed runs. Check
 Use `ryan-scripts list` to find another script. Add `--dry-run` to the copy command to preview its
 destination. You can [edit the settings in your copy](ryan-scripts/README.md) or use command-line options.
 
+## Preview a TUFLOW batch
+
+From the project folder, substitute your TCF path, events and scenarios. This example previews four
+combinations across GPUs 0 and 1 and prints a compact JSON summary without starting the solver.
+
+```powershell
+tuflow-runner --tcf "runs/Model_~e1~_~s1~.tcf" --e1 Q20 Q100 --s1 EXG DES --gpu 0 1 --dry-run --compact --json
+```
+
+Check the planned runs against the [simulation runner settings](ryan-scripts/TUFLOW-python/README.md#simulation-runner-inputs-and-launch-settings)
+before launching a batch.
+
 ## Python packages
 
 Use `ryan_library` for [complete workflows](docs/WORKFLOW_EXAMPLES.md) and [notebook examples](examples/README.md).

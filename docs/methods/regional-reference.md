@@ -71,7 +71,7 @@ x : float
 Returns
 -------
 float
-    100 / X, without a series assumption or rounding.
+    Annual exceedance probability in percent, given by 100 / X.
 
 Raises
 ------
@@ -99,7 +99,7 @@ aep_percent : float
 Returns
 -------
 float
-    Reciprocal annual probability.
+    Dimensionless denominator, given by 100 divided by AEP in percent.
 
 Raises
 ------
@@ -155,14 +155,16 @@ Return the interval in years for the specified sampling convention.
 Parameters
 ----------
 aep_percent : float
-    Positive annual probability in percent, up to 100 for annual maxima.
+    Annual probability in percent. The annual basis accepts (0, 100]
+    and the partial basis requires (0, 100).
 basis : {'partial', 'annual'}
     Select reciprocal Poisson rate or reciprocal annual probability.
 
 Returns
 -------
 float
-    Mean interval in years. Only the annual result is AEP '1 in X'.
+    Interval in years under the selected sampling convention. The
+    annual result equals the annual '1 in X' denominator.
 
 Raises
 ------
@@ -192,7 +194,12 @@ basis : {'partial', 'annual'}
 Returns
 -------
 float
-    Reciprocal annual probability, without rounding.
+    Dimensionless reciprocal of the annual probability fraction.
+
+Raises
+------
+ValueError
+    If the interval, sampling convention or converted probability is invalid.
 
 Examples
 --------
@@ -220,7 +227,8 @@ float
 Raises
 ------
 ValueError
-    Probability outside the open interval (0, 100).
+    If the probability is outside (0, 100) percent or too small to
+    produce a positive representable rate.
 
 Examples
 --------
@@ -233,7 +241,7 @@ Examples
 `ryan_hydrology.functions.hydrology.event_frequency.aep_from_ey`
 
 ```text
-Convert independent Poisson exceedances per year to annual probability (%).
+Convert an expected annual count to annual exceedance probability.
 
 Parameters
 ----------
@@ -243,7 +251,9 @@ ey : float
 Returns
 -------
 float
-    100 (1 - exp(-EY)). Very frequent events can round to 100%.
+    Probability of one or more exceedances in a year, in percent. For
+    Poisson counts it is 100 (1 - exp(-EY)). Very frequent events can
+    round to 100%.
 
 Raises
 ------
@@ -263,7 +273,13 @@ Examples
 `ryan_hydrology.functions.hydrology.regional_methods.method_catalogue`
 
 ```text
-All implemented local calculation IDs, independent of catchment and event.
+List implemented regional flood comparison method identifiers.
+
+Returns
+-------
+tuple of str
+    ARR 1987 IDs with an available source, followed by Flavell method IDs
+    in catalogue order. The list is independent of catchment and event.
 ```
 
 ### method_info
@@ -316,37 +332,37 @@ Return physical and input evidence required for one calculation ID.
 `ryan_hydrology.functions.hydrology.regional_methods.map_regions`
 
 ```text
-Measure whole-catchment coverage and edge separation.
+Measure whole-catchment coverage and shortest polygon separation.
 
 Parameters
 ----------
 catchment : Polygon
-    Valid nonempty polygon or multipolygon.
-boundaries : mapping
-    Dissolved regional polygons keyed by catalogue region.
+    Valid nonempty polygon or multipolygon in the declared CRS.
+boundaries : mapping of str to Polygon
+    Valid nonempty dissolved boundary polygons keyed by catalogue region.
 source : str
-    Boundary map and edition.
+    Boundary map identifier and edition for the evidence record.
 crs : str
-    Common local projected CRS in metres for all inputs.
+    Common local projected CRS with metre units on both horizontal axes.
 
 Returns
 -------
 tuple of Region
-    Coverage and polygon distance in km for each region.
+    One record per boundary in mapping order with full coverage, polygon
+    separation in kilometres and boundary source and CRS metadata.
 
 Raises
 ------
 ValueError
-    Invalid geometry, region, evidence or projection units.
+    If geometry, region identity or source is invalid, or the CRS
+    is not projected with metre units on both horizontal axes.
+pyproj.exceptions.CRSError
+    If the CRS declaration cannot be parsed.
 
 Notes
 -----
-No reprojection. Verify actual coordinate systems before measuring.
-Partial overlap is nearby even when the distance is zero.
-
-Examples
---------
-map_regions(basin, zones, source="reviewed map", crs="EPSG:7850")
+Supply coordinates already in the common CRS. A partial overlap has zero
+separation and follows the fringe policy because coverage is incomplete.
 ```
 
 ### suggest_methods
@@ -354,34 +370,32 @@ map_regions(basin, zones, source="reviewed map", crs="EPSG:7850")
 `ryan_hydrology.functions.hydrology.regional_methods.suggest_methods`
 
 ```text
-List geographic candidates without calculating flows.
+List method candidates from regional evidence.
 
 Parameters
 ----------
 regions : sequence of Region
-    One entry per dissolved region with full-coverage flag and source.
+    One record per dissolved region, including source, coverage and
+    shortest polygon separation in kilometres.
 nearby_km : float
-    Nonnegative search radius in km. A crossing has zero distance.
+    Finite nonnegative maximum separation in kilometres. A partial overlap
+    can qualify as nearby even when the radius is zero.
 
 Returns
 -------
 tuple of Suggestion
-    Fully covered methods followed by fringe candidates by distance.
+    Methods with available sources, ordered by full coverage first, then
+    ascending distance and region name. Method order within each region
+    follows the source catalogue.
 
 Raises
 ------
 ValueError
-    Missing or repeated region or invalid radius.
+    If the radius is invalid, the region list is empty or a region is repeated.
 
 Notes
 -----
-No automatic ranking. Geographic inclusion alone cannot establish physical
-suitability. Pass the reviewed site to available_methods for preflight.
-
-Examples
---------
->>> suggest_methods([Region("leinster", "map", False, 2)], nearby_km=1)
-()
+Geographic coverage alone does not determine the suitability of any method.
 ```
 
 ### available_methods
@@ -389,37 +403,36 @@ Examples
 `ryan_hydrology.functions.hydrology.regional_methods.available_methods`
 
 ```text
-Preflight the input evidence for one original source event.
+Preflight regional comparison evidence for one source recurrence interval.
 
 Parameters
 ----------
 site : Inputs
-    Single catchment with consistent ID, geometry and branch evidence.
-ari : int
-    Original recurrence interval in years.
+    A single catchment with consistent ID, geometry and method-specific evidence.
 regions : sequence of Region
-    One entry per dissolved region with full-coverage flag and source.
+    One record per dissolved region with coverage, source and separation.
+ari : int
+    Original source recurrence interval in years, from 2, 5, 10, 20,
+    50 or 100. Particular methods have narrower limits.
 nearby_km : float
-    Nonnegative search radius in km. A crossing has zero distance.
+    Finite nonnegative geographic search radius in kilometres.
 
 Returns
 -------
 tuple of str
-    IDs from the preliminary screen, suitable for manual selection.
+    Candidate IDs surviving a preliminary review. Methods with missing
+    or incompatible branch evidence are omitted.
 
 Raises
 ------
 ValueError
-    Unsupported event, inconsistent evidence or failed screening.
+    If the source interval, site identity, shared geometry or region data
+    are inconsistent or invalid.
 
 Notes
 -----
-No raw file reads or discharge calculations. Final numerical limits and
-receipt verification can still block the calculation.
-
-Examples
---------
-available_methods(site, regions, 20, nearby_km=5)
+Preflight does not run discharge equations or read raw rainfall receipts.
+Calculations can still be blocked by numerical limits or provenance checks.
 ```
 
 ### compare_methods
@@ -427,41 +440,46 @@ available_methods(site, regions, 20, nearby_km=5)
 `ryan_hydrology.functions.hydrology.regional_methods.compare_methods`
 
 ```text
-Suggest or calculate regional comparisons for a single event.
+Preflight or calculate regional flood comparisons for one catchment and event.
 
 Parameters
 ----------
 site : Inputs
-    Single catchment with consistent ID, geometry and branch evidence.
-ari : int
-    Original recurrence interval in years.
+    Catchment with consistent identity and shared geometry. Method-specific
+    reviews and rainfall evidence determine which calculations can proceed.
 regions : sequence of Region
-    One entry per dissolved region with full-coverage flag and source.
+    One record per dissolved region with coverage, source and separation.
+ari : int
+    Original source recurrence interval in years, from 2, 5, 10, 20,
+    50 or 100. Particular methods have narrower limits.
 nearby_km : float
-    Nonnegative search radius in km. A crossing has zero distance.
-mode : {'suggest', 'applicable', 'nearby', 'both'}, optional
-    Default suggest, or both when IDs are supplied.
-methods : sequence of str, optional
-    Explicit catalogue IDs in the required output order.
+    Finite nonnegative geographic search radius in kilometres.
+mode : {'suggest', 'applicable', 'nearby', 'both'} or None
+    Run input preflight for both geographic groups, calculate only fully
+    covered methods, calculate only fringe methods, or calculate both groups,
+    respectively. None selects 'suggest' unless explicit IDs are supplied,
+    in which case it selects 'both'.
+methods : sequence of str or None
+    Explicit catalogue IDs in the required output order, or None for all
+    candidates in the selected geographic scope.
 
 Returns
 -------
 tuple of Outcome
-    Suggested, blocked with reason or calculated with comparison trace.
+    Method suggestions, blocked outcomes with reasons, or comparisons
+    with discharge in cubic metres per second and calculation provenance.
 
 Raises
 ------
 ValueError
-    Invalid site, selection, geography or event.
+    If catchment identity, shared geometry, selection, geography or
+    original source event is invalid.
 
 Notes
 -----
-Fringe eligibility changes only the geographic test. Project relevance
-remains an engineering decision. Use compare_catchments for batch recovery.
-
-Examples
---------
-compare_methods(site, regions, 20, nearby_km=5, methods=["ARR1987_PILBARA_IFM"])
+Fringe eligibility relaxes only the geographic test. Source records,
+method applicability and numerical inputs still govern the result.
+Discharges are retained as comparison values.
 ```
 
 ### compare_catchments
@@ -560,17 +578,19 @@ review : arr1987.screening.Review
     equal-area slope S (m/km), historical chart MAR P (mm/year) and clearing
     D (%) where applicable. Use L S in metres.
 method : str
-    Book IV branch ID. method_info gives its equation and physical criteria.
+    Book IV IFM branch identifier. The catalogue describes its physical
+    criteria and calibration sample bounds.
 ari : int
-    Original recurrence interval in years. See method_info(method).aris.
+    Original source recurrence interval in years, one of 2, 5, 10, 20 or 50.
 fringe_reference : str, optional
     Boundary evidence for an adjacent comparison. All other checks remain.
 
 Returns
 -------
 Comparison
-    Peak discharge in m³/s, source event, numerical trace, references and
-    warnings. Comparison only. No automatic adoption or frequency conversion.
+    Peak discharge in m³/s with the original ARI, reference index and event
+    factor, effective inputs, supporting references and warnings.
+    Use for comparison at the source event only.
 
 Raises
 ------
@@ -579,19 +599,41 @@ ValueError
 
 Notes
 -----
-Book IV §1.4.7. Multiply the regional index by a dimensionless event
-factor. Q5 anchors Pilbara, Wheatbelt and Albany. Q2 anchors the other
-implemented branches. Interpolate clearing linearly and area in log-log
+Multiply the regional index by a dimensionless event factor. The
+5-year peak anchors Pilbara, Wheatbelt and Albany. The 2-year peak anchors
+the other implemented branches. Interpolate clearing linearly and area in log-log
 space (MRWA Tables 2.1-2.2). P is screened even when absent from the
 regression. No event IFD is used.
-Inspect method_bounds(method) before use. Calibration ranges describe the
-sample and do not establish suitability. No event extrapolation.
+Review the catalogue bounds and independent applicability evidence before
+use. The event axis is discrete and retains its original ARI convention.
+
+References
+----------
+Australian Rainfall and Runoff (1987), Vol. 1, Book IV, §1.4.7
+(supplied excerpt, printing unconfirmed). Main Roads Western Australia,
+Streamflow Based Methods, Tables 2.1 and 2.2.
 
 Examples
 --------
-For a reviewed Pilbara loam site with A=100, L=20, S=3 and P=300,
-Q5 = 0.000673 A^0.72 P^1.51. The 20-year factor is 3.20.
-round(index_flood(review, "ARR1987_PILBARA_IFM", 20).flow_m3s, 1) gives 326.3.
+A synthetic Pilbara loam site at the 100 km² table knot has a 20-year
+factor of 3.20.
+
+>>> from ryan_hydrology.functions.hydrology.arr1987.screening import Quantity
+>>> quantities = {
+...     "area_km2": Quantity(100, "km²"),
+...     "mainstream_length_km": Quantity(20, "km"),
+...     "eas_m_per_km": Quantity(3, "m/km"),
+...     "mar_mm": Quantity(300, "mm/year"),
+... }
+>>> review = Review(
+...     "SYNTHETIC", ("pilbara",), "confirmed", "example map", "loam",
+...     "confirmed", "example soil", "example geometry",
+...     "equal_area_mainstream", "example profile", quantities,
+...     "ARR1987_chart", "example chart", "", "", "",
+... )
+>>> result = index_flood(review, "ARR1987_PILBARA_IFM", 20)
+>>> round(result.flow_m3s, 1)
+326.3
 ```
 
 ### rainfall_requests
@@ -649,11 +691,13 @@ review : arr1987.screening.Review
     equal-area slope S (m/km), historical chart MAR P (mm/year) and clearing
     D (%) where applicable. Use L S in metres.
 method : str
-    Book IV branch ID. method_info gives its equation and physical criteria.
+    Book IV PRM branch identifier. The catalogue describes its physical
+    criteria and calibration sample bounds.
 ari : int
-    Original recurrence interval in years. See method_info(method).aris.
+    Original source recurrence interval in years, one of 2, 5, 10, 20 or 50.
 rainfall : ARR87ContinuousResult
-    Verified historical continuous centroid curves for the requested event.
+    Qualified ARR1987 centroid curves with the exact method, catchment,
+    ARI and continuous duration required by `rainfall_requests`.
 centroid : Location
     Exact request point, including datum.
 raw_path : Path
@@ -664,32 +708,46 @@ fringe_reference : str, optional
 Returns
 -------
 Comparison
-    Peak discharge in m³/s, source event, numerical trace, references and
-    warnings. Comparison only. No automatic adoption or frequency conversion.
+    Peak discharge in m³/s with the original ARI, runoff coefficients,
+    event factor, duration in hours, intensity in mm/h, and rainfall
+    and catchment provenance. Use for comparison at the source event only.
 
 Raises
 ------
 ValueError
     Unsupported event, inconsistent evidence or failed screening.
+OSError
+    Archived rainfall evidence cannot be read.
 
 Notes
 -----
-Book IV eq 1.1 gives Q = 0.278 A C I. Multiply the regional reference
-runoff coefficient by its event ratio. Pilbara uses C2, others C10.
+Book IV equation 1.1 gives Q = 0.278 A C I. Multiply the dimensionless
+reference runoff coefficient by its event ratio. Pilbara uses the 2-year
+reference and the other branches use the 10-year reference.
 Clearing ratios interpolate linearly, length ratios log-log. Unverified
 Jarrah ratios are blocked. Eastern Goldfields has one calibration site.
-Use the exact rainfall_requests duration. I is in mm/h. Substituting
-2016 IFDs changes the calibration basis. No ARF or coefficient cap.
-Unreadable evidence can raise OSError.
-Inspect method_bounds(method) before use. Calibration ranges describe the
-sample and do not establish suitability. No event extrapolation.
+Use the exact `rainfall_requests` duration and historical point intensity
+in mm/h. The equation uses the unadjusted point intensity and uncapped
+event coefficient. The event axis retains the original ARI convention.
+Review catalogue bounds and independent applicability evidence before use.
+
+References
+----------
+Australian Rainfall and Runoff (1987), Vol. 1, Book IV, §1.4.7 and
+equation 1.1 (supplied excerpt, printing unconfirmed). The Kimberley
+and Mitchell Plateau coefficient ratios use a secondary calculation
+sheet from the Thunderbird surface hydrology study. Verify them against
+Book IV p. 19.
 
 Examples
 --------
-rational(review, "ARR1987_PILBARA_PRM", 2, rainfall=curves,
-         centroid=point, raw_path=archive)
-For L=20 km the reference coefficient is 0.307 * 20^-0.20.
-Multiply by 0.278 A and the verified 2-year intensity.
+For the 2-year Pilbara branch at L = 20 km, A = 100 km² and a
+hypothetical verified intensity of 12 mm/h, the reference coefficient
+is also the event coefficient. Applying equation 1.1 gives m³/s.
+
+>>> coefficient = 0.307 * 20**-0.20
+>>> round(0.278 * 100 * coefficient * 12, 3)
+56.255
 ```
 
 ### calculate
@@ -943,7 +1001,31 @@ At 150 km² compare both growth choices explicitly.
 `ryan_hydrology.functions.hydrology.regional_comparison.interpolate`
 
 ```text
-No extrapolation. Semi-log uses log area and linear factor.
+Interpolate a factor within verified source knots.
+
+Parameters
+----------
+nodes : tuple of tuple of float
+    Ordered pairs of finite axis values and positive finite dimensionless
+    factors. Axis values must increase strictly and be positive for log modes.
+x : float
+    Finite interpolation position in the same units as the knot axis.
+mode : {'linear', 'semi-log', 'log-log'}
+    Use linear axes, a logarithmic input axis, or logarithmic input and
+    factor axes, respectively.
+axis_unit : str or None
+    Input-axis unit to carry into the trace.
+
+Returns
+-------
+Factor
+    Factor value and its bracketing knots, interpolation weight and mode.
+    Exact knot matches return the source factor and a zero weight.
+
+Raises
+------
+ValueError
+    If knots, position or mode are invalid, or the position requires extrapolation.
 ```
 
 ## Limits

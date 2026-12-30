@@ -128,18 +128,16 @@ def test_native_depth_to_pmp_gross_storm(native_grid: tuple[Path, str]) -> None:
 
     # Explicit synthetic transfer of the point depth to a uniform 1 km² footprint.
     # Keep the native event token and source reference separate from the magnitude.
-    add_area = units.Quantity(100, "ha", kind="area")
+    area = units.Quantity(100, "ha", kind="area")
     duration = units.Quantity(anchor.duration_min, "min", kind="duration")
     depth = units.Quantity(anchor.point_depth_mm, curve.original_unit, kind="rainfall_depth")
-    subarea = models.SubareaRainfall.from_quantities(
-        subarea_id="site", area=add_area, gross_depth=depth, depths=(depth,)
-    )
+    subarea = models.SubareaRainfall.from_quantities(subarea_id="site", area=area, gross_depth=depth, depths=(depth,))
     parent = models.ParentGrossTarget.from_quantities(
         event_id=curve.aep,
         depth_kind="historical",
         depth_reference=reference,
         duration=duration,
-        area=add_area,
+        area=area,
         gross_depth=depth,
     )
     storm = models.GrossStorm.from_quantities(
@@ -155,11 +153,24 @@ def test_native_depth_to_pmp_gross_storm(native_grid: tuple[Path, str]) -> None:
     assert storm.total_volume_m3 == parent.volume_m3 == 2000
     assert storm.parent_target_verified
     assert (storm.event_id, storm.depth_reference) == ("01000", reference)
+    area_km2 = area.to("km²")
+    duration_seconds = duration.to("s")
+    assert (area_km2.value, area_km2.unit, area_km2.supplied) == (1, "km²", area)
+    assert (duration_seconds.value, duration_seconds.unit, duration_seconds.supplied) == (3600, "s", duration)
+    with pytest.raises(ValueError, match="Expected whole seconds"):
+        units.Quantity(0.5, "s", kind="duration").seconds()
+    with pytest.raises(ValueError, match="Expected rainfall_depth"):
+        models.SubareaRainfall.from_quantities(
+            subarea_id="site",
+            area=area,
+            gross_depth=units.Quantity(anchor.point_depth_mm, "mm", kind="epw"),
+            depths=(depth,),
+        )
     for invalid_unit in ("mm/h", ""):
         with pytest.raises(ValueError):
             models.SubareaRainfall.from_quantities(
                 subarea_id="site",
-                area=add_area,
+                area=area,
                 gross_depth=units.Quantity(anchor.point_depth_mm, invalid_unit),
                 depths=(depth,),
             )
