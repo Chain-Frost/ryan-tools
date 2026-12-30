@@ -1,5 +1,6 @@
 """Keep installed distribution evidence and legacy import ownership distinct."""
 
+import sys
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType
@@ -9,7 +10,8 @@ import pytest
 
 @pytest.fixture
 def ecosystem(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    monkeypatch.syspath_prepend(str(Path(__file__).absolute().parents[2] / "repo-scripts" / "migration"))
+    scripts = Path(__file__).absolute().parents[2] / "repo-scripts" / "migration"
+    monkeypatch.setattr(sys, "path", [str(scripts), *sys.path])
     return import_module("check_ecosystem")
 
 

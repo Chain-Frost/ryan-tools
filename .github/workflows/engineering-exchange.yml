@@ -9,6 +9,9 @@ on:
       - 'repo-scripts/migration/compatibility-map.tsv'
       - 'repo-scripts/pytuflow-requirement.txt'
       - 'pyproject.toml'
+      - 'examples/engineering/catchment_to_regional_flow.py'
+      - 'examples/engineering/tuflow_critical_event_report.py'
+      - 'examples/engineering/compare_frequency.py'
   workflow_dispatch:
 
 permissions:
@@ -53,8 +56,22 @@ jobs:
           cd "$RUNNER_TEMP"
           python -m pip check
           python -E -s "$script" "${{ matrix.route }}" | tee inventory.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: installed-${{ matrix.route }}
           path: ${{ runner.temp }}/inventory.json
           if-no-files-found: error
+      - name: Check regional flow and critical event selection against installed packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -X utf8 -I examples/engineering/catchment_to_regional_flow.py
+          python -X utf8 -I examples/engineering/tuflow_critical_event_report.py
+      - name: Compare FFA Toolkit estimates with the regional control
+        if: matrix.route == 'pip'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --pre ffa-toolkit
+          python -m pip check
+          python -X utf8 -I examples/engineering/compare_frequency.py

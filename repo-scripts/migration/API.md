@@ -32,8 +32,12 @@ Compare installed versions and engineering requirements, including optional extr
 markers. A null distribution is an absent optional integration. Forwarder counts refer
 to the checkout map. The probes read a synthetic TCF and verify the forwarded compatibility
 module. Batch validation is mandatory for the repository wheel. The index reader can omit
-that extension, as PyTUFLOW 1.4.1 does. A present but broken extension fails either route. They do not establish numerical equivalence, qualify
-native GIS or HY-8, or inventory QGIS plugins and separately distributed datasets.
+that extension, as PyTUFLOW 1.4.1 does. A present but broken extension fails either route.
+
+The workflow also runs the [engineering examples](../../examples/README.md#engineering-examples)
+for terrain and critical duration against the installed packages. After recording the standard
+pip inventory, it adds the optional FFA Toolkit and checks the regional comparison. These
+checks do not qualify native GIS or HY-8, QGIS plugins or separately distributed datasets.
 
 ## Updating a forwarding contract
 
