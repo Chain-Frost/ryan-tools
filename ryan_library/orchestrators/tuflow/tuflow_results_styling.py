@@ -133,7 +133,11 @@ class TUFLOWResultsStyler:
                 return _report_failure(source_file, f"QML style is missing or empty: {qml_path}")
 
             destination.write_text(qml_content, encoding="utf-8")
-        except (OSError, UnicodeError) as exc:
+        except OSError as exc:
+            # OSError renders filenames with repr(), escaping Windows separators.
+            reason = f"{exc.strerror}: {exc.filename}" if exc.strerror and exc.filename else str(exc)
+            return _report_failure(source_file, reason)
+        except UnicodeError as exc:
             return _report_failure(source_file, str(exc))
 
         logger.info("Wrote QML style for {} to {}", source_file, destination)

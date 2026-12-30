@@ -230,3 +230,20 @@ def test_styling_cli_exit_code(
 
     assert exit_info.value.code == (0 if style_exists else 1)
     assert source.with_suffix(".qml").exists() is style_exists
+
+
+def test_windows_error_preserves_copyable_path(
+    styler: tuflow_results_styling.TUFLOWResultsStyler,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    target = r"C:\TUFLOW results\run.qml"
+
+    def deny_read(path: Path) -> str:
+        assert path.name == "run.qml"
+        raise PermissionError(13, "Access denied", target)
+
+    monkeypatch.setattr(styler, "get_qml_content", deny_read)
+    failure = styler.process_data("run.tif", "qml", tmp_path, Path("run.qml"))
+    assert failure is not None
+    assert failure.reason == f"Access denied: {target}"
