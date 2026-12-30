@@ -6,6 +6,7 @@ describe. User-facing setup and introductory navigation remain in the root [`REA
 
 For package selection, start with [Ryan Tools and the specialist libraries](../README.md#ryan-tools)
 and [related engineering software](../README.md#related-engineering-software).
+See [workflow examples and file converters](WORKFLOW_EXAMPLES.md) for Python, modelling and GIS examples.
 Use the workflow guides below for current instructions. Dated records preserve the
 inputs, decisions and limitations of particular runs. Check the
 [active register](work/README.md) before treating a historical action as outstanding.
