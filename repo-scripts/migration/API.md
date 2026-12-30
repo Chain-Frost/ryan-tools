@@ -35,7 +35,8 @@ module. Batch validation is mandatory for the repository wheel. The index reader
 that extension, as PyTUFLOW 1.4.1 does. A present but broken extension fails either route.
 
 The workflow also runs the [engineering examples](../../examples/README.md#engineering-examples)
-for terrain and critical duration against the installed packages. After recording the standard
+for terrain, critical duration, IFD rainfall and crossing hydraulics, plus all five installed
+consumer probes. After recording the standard
 pip inventory, it adds the optional FFA Toolkit and checks the regional comparison. These
 checks do not qualify native GIS or HY-8, QGIS plugins or separately distributed datasets.
 
@@ -118,7 +119,13 @@ python -I ../ryan-tools/repo-scripts/migration/check_candidate.py ryan-core dist
 ```
 
 The probe compares the installed archive digest with the CI artifact, verifies legacy module identity
-and installation paths, and exercises a representative public operation. Its output identifies the
-consumer version and candidate digest. A mismatch blocks the specialist runtime job. This focused
+and installation paths, and checks deterministic results through every selected legacy import.
+The cases cover unit conversion and weighted ensemble selection in Core, roadway closure timing and
+ARR1987 factor interpolation in Hydrology, riprap sizing and culvert limits in Crossings, QGZ source
+resolution and LAZ conversion in Spatial, and result metadata and command plans in TUFLOW. The
+fixtures use temporary files and do not require a model executable, a QGIS session, or project data.
+
+A mismatch blocks the specialist runtime job and identifies the failed legacy module or provenance
+check. The success output records the installed consumer version and candidate digest. This focused
 check supplements the full consumer tests against independently released distributions. PR wheels
 use development metadata, so this check intentionally tests the API separately from version resolution.

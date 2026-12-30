@@ -10,7 +10,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from check_candidate import PROBES, forwarded, verify_wheel
+from check_candidate import PROBES, check_consumer, forwarded, verify_wheel
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
@@ -74,6 +74,8 @@ def main() -> None:
     elif distribution("pytuflow").read_text("direct_url.json") is not None:
         msg = "Expected an index-resolved PyTUFLOW, found a direct installation"
         raise RuntimeError(msg)
+    for owner in sorted(PROBES):
+        check_consumer(owner)
     reader = import_module("pytuflow")
     with TemporaryDirectory() as directory:
         control = Path(directory) / "synthetic.tcf"

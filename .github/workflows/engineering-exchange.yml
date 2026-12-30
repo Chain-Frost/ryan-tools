@@ -9,9 +9,7 @@ on:
       - 'repo-scripts/migration/compatibility-map.tsv'
       - 'repo-scripts/pytuflow-requirement.txt'
       - 'pyproject.toml'
-      - 'examples/engineering/catchment_to_regional_flow.py'
-      - 'examples/engineering/tuflow_critical_event_report.py'
-      - 'examples/engineering/compare_frequency.py'
+      - 'examples/engineering/**'
   workflow_dispatch:
 
 permissions:
@@ -61,10 +59,12 @@ jobs:
           name: installed-${{ matrix.route }}
           path: ${{ runner.temp }}/inventory.json
           if-no-files-found: error
-      - name: Check regional flow and critical event selection against installed packages
+      - name: Check rainfall, regional flow, critical event and crossing examples
         shell: bash
         run: |
           set -euo pipefail
+          python -X utf8 -I examples/engineering/ifd_to_tuflow_storm.py
+          python -X utf8 -I examples/engineering/tuflow_to_crossing.py
           python -X utf8 -I examples/engineering/catchment_to_regional_flow.py
           python -X utf8 -I examples/engineering/tuflow_critical_event_report.py
       - name: Compare FFA Toolkit estimates with the regional control

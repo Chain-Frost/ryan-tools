@@ -45,7 +45,7 @@ def save_full_csv(df: pd.DataFrame, output_dir: Path, base_filename: str) -> Non
         logger.exception("Failed to save CSV file %s", csv_filename)
 
 
-def main():
+def main() -> None:
     # Set up logging
     logging.basicConfig(
         level=logging.INFO,
