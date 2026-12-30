@@ -30,6 +30,7 @@ class Selection:
     ignore_globs: tuple[str, ...]
     filters: tuple[str, ...]
     conditions: tuple[str, ...]
+    doctests: tuple[str, ...]
 
     def selects(self, path: str) -> bool:
         """Check file selection independent of item filters."""
@@ -49,14 +50,22 @@ def _parse_selection(label: str, runner: str, arguments: list[str], conditions: 
     parser.add_argument("paths", nargs="*")
     for option in ("--ignore", "--ignore-glob", "--deselect", "-m", "-k"):
         parser.add_argument(option, action="append", default=[])
-    for option in ("-q", "-rs", "--require-test-data"):
+    for option in ("-q", "-rs", "--require-test-data", "--doctest-modules"):
         parser.add_argument(option, action="store_true")
     for option in ("-W", "--durations", "--junitxml"):
         parser.add_argument(option)
 
     parsed, unknown = parser.parse_known_intermixed_args(arguments)
     paths: list[str] = parsed.paths
-    if not paths or unknown or any(not _under(path.split("::", 1)[0], "tests") for path in paths):
+    # Direct library doctests are outside the test_*.py file population.
+    doctests = tuple(
+        path for path in paths if parsed.doctest_modules and _under(path, "ryan_library") and path.endswith(".py")
+    )
+    if (
+        not paths
+        or unknown
+        or any(path not in doctests and not _under(path.split("::", 1)[0], "tests") for path in paths)
+    ):
         msg = f"{label}: unsupported pytest selectors or options in {arguments!r}"
         raise ValueError(msg)
     marker_filters: list[str] = parsed.m
@@ -69,7 +78,7 @@ def _parse_selection(label: str, runner: str, arguments: list[str], conditions: 
         for option, values in (("-m", marker_filters), ("-k", keyword_filters), ("--deselect", deselected))
         for value in values
     )
-    return Selection(label, runner, tuple(paths), tuple(ignores), tuple(ignore_globs), filters, conditions)
+    return Selection(label, runner, tuple(paths), tuple(ignores), tuple(ignore_globs), filters, conditions, doctests)
 
 
 def _expand_selection(arguments: str, step: str) -> list[tuple[str, list[str], tuple[str, ...]]]:
@@ -163,7 +172,10 @@ def report(root: Path) -> str:
     for selection in selections:
         count = sum(selection in lanes for lanes in owners.values())
         noun = "file" if count == 1 else "files"
-        lines.append(f"{selection.label} [{selection.runner}] — {count} {noun}")
+        population = f"{count} {noun}"
+        if selection.doctests:
+            population = (f"{population} + " if count else "") + f"{len(selection.doctests)} library doctest modules"
+        lines.append(f"{selection.label} [{selection.runner}] — {population}")
         lines.append(f"  Paths: {', '.join(selection.paths)}")
         if exclusions := selection.ignores + selection.ignore_globs:
             lines.append(f"  Exclusions: {', '.join(exclusions)}")

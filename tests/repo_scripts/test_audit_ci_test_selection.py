@@ -40,6 +40,8 @@ jobs:
             --ignore tests/native `
             -m "not gdal and not external" `
             --deselect=tests/test_shared.py::test_exception
+      - name: Run library examples
+        run: python -m pytest -q --doctest-modules ryan_library/one.py ryan_library/two.py
       - name: Select one native file
         if: matrix.suite == 'general'
         run: python -m pytest -q tests/native/test_profiling.py
@@ -85,6 +87,7 @@ def test_splits_hosted_paths_and_accounts_for_focused_owners(checkout: Path) -> 
     assert "Run hosted test boundary / general [windows-latest] — 2 files" in result.stdout
     assert "optional installer checks [ubuntu-latest] — 1 file" in result.stdout
     assert "Select one native file [windows-latest] — 1 file" in result.stdout
+    assert "Run library examples [windows-latest] — 2 library doctest modules" in result.stdout
     assert "Item filters: -k overwrite" in result.stdout
     assert (
         "Item filters: -m not gdal and not external, --deselect tests/test_shared.py::test_exception" in result.stdout
@@ -121,8 +124,9 @@ def test_live_workflow_keeps_hosted_suites_disjoint() -> None:
         capture_output=True,
         text=True,
         encoding="utf-8",
-        check=True,
+        check=False,
     )
+    assert result.returncode == 0, result.stderr
     for suite in ("general", "tuflow"):
         assert f"Run hosted test boundary / {suite} [windows-latest]" in result.stdout
     for line in result.stdout.splitlines():
