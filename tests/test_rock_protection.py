@@ -118,3 +118,20 @@ def test_transcribed_outlet_transitions(diameter: float) -> None:
         lower = upper
     with pytest.raises(ValueError, match="No outlet rock-protection band"):
         review_multi_pipe_outlet(diameter, nextafter(lower, inf), pipe_count=2)
+
+
+@pytest.mark.parametrize("diameter_m", [0.9, 1.2, 1.5])
+def test_workbook_class_step_at_disputed_velocity(diameter_m: float) -> None:
+    # Fixed workbook regression for #631. Deriving the edge from the CSV would hide a moved threshold.
+    at_edge = review_multi_pipe_outlet(diameter_m, 4.5, pipe_count=2).result
+    above = review_multi_pipe_outlet(diameter_m, nextafter(4.5, inf), pipe_count=2).result
+
+    assert at_edge.nominal_d50_mm == 500
+    assert at_edge.rock_class == "1/4 Tonne"
+    assert at_edge.rock_d50_mm == 550
+    assert at_edge.rock_thickness_m == 1.0
+    assert above.nominal_d50_mm == 600
+    assert above.rock_class == "1/2 Tonne"
+    assert above.rock_d50_mm == 700
+    assert above.rock_thickness_m == 1.25
+    assert at_edge.apron_length_diameters == above.apron_length_diameters == 5
