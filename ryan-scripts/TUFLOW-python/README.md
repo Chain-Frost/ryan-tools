@@ -1495,7 +1495,15 @@ retain both source types in the raw POMM worksheet. Reporting-location line
 maximums retain their source `file`, `Chan ID`, signed `Q` (`Qmax`) and
 `Type = Q`; the common `Location` field is derived from `Chan ID`.
 POMM `Type = Flow` remains distinct from RLL `Type = Q`, so the reporting
-groups are not silently merged.
+groups stay separate.
+
+The POMM data dictionary records expected model hours for `Tmax` and
+`Tmin` and uses the existing `Type` labels to explain expected peak and
+statistic units. A missing or unrecognised type has unknown units. The
+dictionary records schema expectations. Check the original sources for
+observed units. If a single peak workbook exceeds Excel limits, its fallback
+CSV and Parquet outputs include a companion data dictionary with the same
+column definitions.
 
 For RLL, `AbsMax = abs(Qmax)` and `SignedAbsMax = Qmax`. This is the magnitude
 of the **reported signed maximum**, not a reconstructed absolute extremum
@@ -1840,6 +1848,10 @@ previous reports before rerunning. Publication uses Windows no-replace rename or
 
 The default sampled closure-duration mode retains its legacy raw
 `<timestamp>_durex.csv` and `<timestamp>_durex.parquet.gzip` tables.
+The raw CSV ships with `<timestamp>_durex_data-dictionary.csv`. It gives the
+closure duration unit (hours) and the expected threshold unit for the
+configured PO measurement type. Unknown measurement types stay explicit.
+The workbook uses the same column definitions.
 `EXPORT_MODE` / `--export-mode` chooses the formatted Excel/Parquet report
 formats; it does not disable those raw outputs. Summary calculation completes
 before any file is staged. Raw tables and formatted reports share one

@@ -524,6 +524,16 @@
       "description": "Storm-duration label or value parsed from the run code.",
       "value_type": "string"
     },
+    "min_duration_tested_minutes": {
+      "description": "Shortest recognised duration sampled for this AEP/location/type/run group, in minutes.",
+      "value_type": "float",
+      "unit": "min"
+    },
+    "max_duration_tested_minutes": {
+      "description": "Longest recognised duration sampled for this AEP/location/type/run group, in minutes.",
+      "value_type": "float",
+      "unit": "min"
+    },
     "Duration_m": {
       "description": "Storm duration expressed numerically in minutes.",
       "value_type": "float"
@@ -537,12 +547,13 @@
       "value_type": "int"
     },
     "ThresholdFlow": {
-      "description": "Flow threshold above which closure duration is calculated.",
+      "description": "Threshold above which closure duration is calculated, in the selected measurement's units.",
       "value_type": "float"
     },
     "Duration_Exceeding": {
       "description": "Total model time for which the result exceeds ThresholdFlow within the event.",
-      "value_type": "float"
+      "value_type": "float",
+      "unit": "h"
     },
     "out_path": {
       "description": "Directory containing the source result files for the closure-duration record.",
@@ -554,7 +565,8 @@
     },
     "Central_Value": {
       "description": "Calculated Duration_Exceeding at the critical duration. The default uses the upper middle observation.",
-      "value_type": "float"
+      "value_type": "float",
+      "unit": "h"
     },
     "Critical_Duration": {
       "description": "Storm duration associated with Central_Value.",
@@ -566,15 +578,18 @@
     },
     "Low_Value": {
       "description": "Lowest Duration_Exceeding value across the contributing scenarios.",
-      "value_type": "float"
+      "value_type": "float",
+      "unit": "h"
     },
     "High_Value": {
       "description": "Highest Duration_Exceeding value across the contributing scenarios.",
-      "value_type": "float"
+      "value_type": "float",
+      "unit": "h"
     },
     "Average_Value": {
       "description": "Arithmetic mean Duration_Exceeding value, including scenarios with zero exceedance.",
-      "value_type": "float"
+      "value_type": "float",
+      "unit": "h"
     },
     "Closest_Tpcrit": {
       "description": "Adopted temporal pattern at the critical duration. Blank if no representative was selected.",
@@ -582,7 +597,8 @@
     },
     "Closest_Value": {
       "description": "Observed closure duration for the adopted event. Blank when no representative was selected.",
-      "value_type": "float"
+      "value_type": "float",
+      "unit": "h"
     },
     "run_code": {
       "description": "Run identifier used by the timeseries diagnostic workflow.",
@@ -979,14 +995,6 @@
       }
     },
     "aep-mean-max": {
-      "min_duration_tested_minutes": {
-        "description": "Shortest recognised duration sampled for this AEP/location/type/run group, in minutes.",
-        "value_type": "float"
-      },
-      "max_duration_tested_minutes": {
-        "description": "Longest recognised duration sampled for this AEP/location/type/run group, in minutes.",
-        "value_type": "float"
-      },
       "durations_tested_minutes": {
         "description": "Sorted distinct recognised durations sampled in this group, in minutes.",
         "value_type": "string"

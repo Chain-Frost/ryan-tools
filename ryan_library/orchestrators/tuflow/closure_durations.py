@@ -22,8 +22,9 @@ from typing import Literal
 from loguru import logger
 from pandas import DataFrame
 
+from ...classes.suffixes_and_dtypes import Config
 from ...functions import ensemble_settings as params
-from ...functions.excel_export import ExcelExporter, ExportContent, RawTableExport
+from ...functions.excel_export import ExcelExporter, ExportContent, RawTableExport, build_data_dictionary
 from ...functions.live_dashboard import LiveWorkflowDashboard
 from ...functions.loguru_helpers import setup_logger
 from ...functions.pandas.median_calc import closure_policy
@@ -252,6 +253,7 @@ def _run_sampled_report(
         timestamp=timestamp,
         export_mode=export_mode,
         policy=policy,
+        measurement_type=data_type,
     )
     logger.info("Closure duration export complete.")
     dashboard.finish(outcome="SUCCESS", detail=f"{len(result_df)} duration row(s) exported")
@@ -265,6 +267,7 @@ def _export_closure_duration_artifacts(
     export_mode: Literal["excel", "parquet", "both"],
     median_rank: params.MedianRank | None = None,
     policy: params.Policy | None = None,
+    measurement_type: str = "Flow",
 ) -> None:
     """Export legacy raw tables and selected reports in one protected batch."""
     frames: list[DataFrame] = []
@@ -282,15 +285,23 @@ def _export_closure_duration_artifacts(
 
     file_label: str = f"{timestamp}_closure_durations"
     export_dict: dict[str, ExportContent] = {file_label: {"dataframes": frames, "sheets": sheet_names}}
-    raw_exports = (
-        (
-            RawTableExport(f"{timestamp}_durex.parquet.gzip", durations_df, "parquet"),
-            RawTableExport(f"{timestamp}_durex.csv", durations_df, "csv"),
+    expected_units = Config.get_instance().data_types["PO"].expected_measurement_units
+    metadata = {
+        "Workflow": "Closure durations",
+        "Threshold Type": f"PO measurement type {measurement_type!r}.",
+        "Expected threshold unit": expected_units.get(measurement_type, "Unknown"),
+        "Threshold unit evidence": "Processor expectation only. Thresholds use the source measurements as supplied.",
+    }
+    raw_exports: list[RawTableExport] = []
+    if not durations_df.empty:
+        dictionary = build_data_dictionary(sheet_frames={"Duration_Exceedance": durations_df}, metadata_rows=metadata)
+        raw_exports.extend(
+            (
+                RawTableExport(f"{timestamp}_durex.parquet.gzip", durations_df, "parquet"),
+                RawTableExport(f"{timestamp}_durex.csv", durations_df, "csv"),
+                RawTableExport(f"{timestamp}_durex_data-dictionary.csv", dictionary, "csv"),
+            )
         )
-        if not durations_df.empty
-        else ()
-    )
-    metadata = {"Workflow": "Closure durations"}
     policy = closure_policy(median_rank) if policy is None else policy
     statistic_label = policy.statistic.value.replace("_", "-")
     representative_label = policy.representative.value.replace("_", "-")

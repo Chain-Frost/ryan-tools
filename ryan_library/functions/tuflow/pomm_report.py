@@ -6,6 +6,7 @@ from __future__ import annotations
 __lazy_modules__: list[str] = ["pandas"]
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -13,15 +14,11 @@ from typing import Any, Literal
 from loguru import logger
 from pandas import DataFrame, Series
 
-from ...classes.column_definitions import ColumnMetadataRegistry
+from ...classes.column_definitions import DEFAULT_BASE_DEFINITIONS, ColumnDefinition, ColumnMetadataRegistry
+from ...classes.suffixes_and_dtypes import Config
 from .. import ensemble_settings as params
-from ..excel_export import (
-    DATA_DICTIONARY_SHEET_NAME,
-    ExcelExporter,
-    build_data_dictionary,
-)
 from ..versioning import get_tools_version
-from .peak_comparison import coverage_metadata, peak_workbook_options, write_peak_comparison
+from .peak_comparison import coverage_metadata, write_peak_comparison, write_peak_workbook
 from .pomm_statistics import (
     STANDARD_DURATIONS_MINUTES,
     compare_pomm_peaks,
@@ -34,6 +31,24 @@ from .pomm_statistics import (
     mean_ranking_column,
     select_pomm_peaks,
 )
+
+
+def _pomm_units() -> tuple[dict[str, ColumnDefinition], dict[str, str]]:
+    """Read expected peak units from the processor registry."""
+    processor = Config.get_instance().data_types["POMM"]
+    columns = {
+        name: replace(DEFAULT_BASE_DEFINITIONS[name], unit=unit)
+        for name, unit in processor.expected_column_units.items()
+        if name in DEFAULT_BASE_DEFINITIONS
+    }
+    metadata = {
+        "Unit evidence": "Dictionary units are expected model units or report calculation units. "
+        "Source declarations are not verified by this report. Blank units on peak values and "
+        "peak statistics indicate that units depend on Type.",
+        "Unlisted Type units": "Unknown. Do not infer units from a missing or unrecognised Type.",
+        **{f"Expected unit for Type {name}": unit for name, unit in processor.expected_measurement_units.items()},
+    }
+    return columns, metadata
 
 
 def save_to_excel(
@@ -53,8 +68,10 @@ def save_to_excel(
     critical_ranking: params.CriticalRanking = params.RANK.REPRESENTATIVE,
 ) -> None:
     """Save peak DataFrames to an Excel file."""
+    if aep_dur_sheet_name == aep_sheet_name:
+        msg = "Peak report worksheet names must be distinct."
+        raise ValueError(msg)
     logger.info("Output path: {}", output_path)
-    registry: ColumnMetadataRegistry = ColumnMetadataRegistry.default()
     metadata_rows: Mapping[str, str] = _build_metadata_rows(
         timestamp=timestamp,
         include_pomm=include_pomm,
@@ -79,39 +96,14 @@ def save_to_excel(
             "Critical duration ranking": f"Highest {selection.critical_ranking} value. First duration row wins ties.",
         }
 
-    sheet_frames: dict[str, DataFrame] = {
-        aep_dur_sheet_name: aep_dur_max,
-        aep_sheet_name: aep_max,
-    }
-    sheet_order: list[str] = [aep_dur_sheet_name, aep_sheet_name]
-    sheet_dfs: list[DataFrame] = [aep_dur_max, aep_max]
-
-    if include_pomm:
-        sheet_frames["POMM"] = aggregated_df
-        sheet_order.append("POMM")
-        sheet_dfs.append(aggregated_df)
-
-    data_dictionary_df: DataFrame = _build_data_dictionary(
-        registry=registry,
-        sheet_frames=sheet_frames,
-        metadata_rows=metadata_rows,
-    )
-
-    sheet_order.append(DATA_DICTIONARY_SHEET_NAME)
-    sheet_dfs.append(data_dictionary_df)
-
-    ExcelExporter().export_dataframes(
-        export_dict={
-            output_path.stem: {
-                "dataframes": sheet_dfs,
-                "sheets": sheet_order,
-            }
-        },
-        output_directory=output_path.parent,
-        file_name=output_path.name,
-        workbook_options=peak_workbook_options(
-            {aep_dur_sheet_name: aep_dur_max, aep_sheet_name: aep_max}, allow_oversize_fallback=True
-        ),
+    column_definitions, unit_metadata = _pomm_units()
+    write_peak_workbook(
+        output_path,
+        {aep_dur_sheet_name: aep_dur_max, aep_sheet_name: aep_max},
+        raw_tables={"POMM": aggregated_df} if include_pomm else None,
+        metadata={**metadata_rows, **unit_metadata},
+        registry=ColumnMetadataRegistry(base_definitions={**DEFAULT_BASE_DEFINITIONS, **column_definitions}),
+        allow_oversize_fallback=True,
     )
 
     logger.info("Peak data exported to {}", output_path)
@@ -196,19 +188,6 @@ def _build_metadata_rows(
     return metadata
 
 
-def _build_data_dictionary(
-    registry: ColumnMetadataRegistry,
-    sheet_frames: Mapping[str, DataFrame],
-    metadata_rows: Mapping[str, str],
-) -> DataFrame:
-    """Build the DataFrame backing the data dictionary worksheet."""
-    return build_data_dictionary(
-        registry=registry,
-        sheet_frames=sheet_frames,
-        metadata_rows=metadata_rows,
-    )
-
-
 def save_peak_report(
     aggregated_df: DataFrame,
     script_directory: Path,
@@ -276,11 +255,14 @@ def _save_comparison(
         expected_tp_count=expected_tp_count,
         expected_tps=expected_tps,
     )
+    column_definitions, unit_metadata = _pomm_units()
     write_peak_comparison(
         script_directory / f"{timestamp}_pomm_comparison_peaks.xlsx",
         results,
         population="Finite AbsMax values including zeroes. Exclusions are counted separately.",
         raw=aggregated_df if include_pomm else None,
+        metadata=unit_metadata,
+        column_definitions=column_definitions,
     )
 
 
@@ -311,7 +293,7 @@ def _save_selection(
         timestamp,
         "aep-dur-selection",
         "aep-selection-max",
-        selection=selection,
+        selection=result.policy,
     )
 
 

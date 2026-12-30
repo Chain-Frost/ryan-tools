@@ -114,7 +114,7 @@ class TestHelpers:
 
 
 class TestReporting:
-    @patch("ryan_library.functions.tuflow.pomm_report.ExcelExporter")
+    @patch("ryan_library.functions.tuflow.peak_comparison.ExcelExporter")
     def test_save_to_excel(self, mock_exporter: MagicMock, tmp_path: Path) -> None:
         """Test saving to Excel delegates to ExcelExporter."""
         df = pd.DataFrame({"A": [1]})
