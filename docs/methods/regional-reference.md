@@ -673,8 +673,22 @@ cannot verify archived curve bytes.
 
 Examples
 --------
-rainfall_requests(review, "ARR1987_PILBARA_PRM")[0].duration_hours
-For A=100 km² this gives about 3.22 hours.
+>>> from ryan_hydrology.functions.hydrology.arr1987.catalogue import METHODS
+>>> from ryan_hydrology.functions.hydrology.arr1987.screening import Quantity, Review
+>>> from ryan_hydrology.functions.hydrology.arr1987.rainfall import rainfall_requests
+>>> method = METHODS["ARR1987_PILBARA_PRM"]
+>>> review = Review(
+...     "trial", ("pilbara",), "confirmed", "region review",
+...     method.physical_class, "confirmed", "physical review",
+...     "geometry review", "equal_area_mainstream", "slope review",
+...     {"area_km2": Quantity(100, "km²"), "mainstream_length_km": Quantity(20, "km"),
+...      "eas_m_per_km": Quantity(3, "m/km"), "mar_mm": Quantity(300, "mm/year")},
+...     "ARR1987_chart", "historical MAR review", "ARR1987",
+...     "archived curve review", "input_checks_passed_not_engineering_approved"
+... )
+>>> requests = rainfall_requests(review, method.identifier)
+>>> round(requests[0].duration_hours, 3), [event.ari_year for event in requests]
+(3.222, [2, 5, 10, 20, 50])
 ```
 
 ### rational
@@ -786,8 +800,20 @@ for sample and proxy limits. No factor extrapolation or design adoption.
 
 Examples
 --------
-For A=1000, S=2 and L=50, X≈1414.21 and F=2.5.
-calculate(c, METHODS[0]).flows[50] uses 1.88 * Q20 at that node.
+At A=1000 km², S=2 m/km and L=50 km, the effective shape is 2.5.
+Table 3 gives Q50/Q20 = 1.88 at this area.
+
+>>> from ryan_hydrology.functions.hydrology.regional_flow.methods import Catchment, METHODS, calculate
+>>> c = Catchment({
+...     "area_km2": "1000", "mainstream_length_km": "50", "eas_m_per_km": "2",
+...     "coordinate_crs": "EPSG:4326", "centroid_lat_deg": "-22.5",
+...     "centroid_lon_deg": "118.5", "region": "pilbara_typical",
+...     "region_evidence": "region review", "geometry_source": "geometry review",
+...     "slope_source": "slope review", "slope_method": "equal_area_mainstream"
+... })
+>>> run = calculate(c, METHODS[0])
+>>> run.trace["shape_effective"], round(run.flows[50] / run.flows[20], 2)
+(2.5, 1.88)
 ```
 
 ### Regression.evaluate
@@ -835,12 +861,13 @@ method : Method
 ari : int
     50 or 100 source years.
 area_km2 : float
-    Full area in km² inside the published nodes.
+    Full area in km² within the published table bounds [0.1, 100000].
 
 Returns
 -------
-tuple
-    Dimensionless factor and lower/upper areas, factors and log weight.
+tuple of float and dict
+    Dimensionless factor and its interpolation trace, with lower and
+    upper node areas in km², node factors and dimensionless log weight.
 
 Raises
 ------
@@ -856,6 +883,7 @@ in log area. Table coverage alone does not establish calibration.
 
 Examples
 --------
+>>> from ryan_hydrology.functions.hydrology.regional_flow.methods import METHODS, frequency_factor
 >>> frequency_factor(METHODS[0], 50, 1000)[0]
 1.88
 ```
@@ -900,8 +928,19 @@ sample and do not establish suitability. No event extrapolation.
 
 Examples
 --------
-For A=4, L=4 and S=9, X=12 and F=4.
-leinster(review, "GF-L12-S", 10) applies the 10-year coefficient row.
+At A=4 km², L=4 km and S=9 m/km, the slope predictor is 12 and the
+effective shape is 4. The slope branch uses equation 34 for 10 years.
+
+>>> from ryan_hydrology.functions.hydrology import leinster_screening as g
+>>> from ryan_hydrology.functions.hydrology.flavell import leinster
+>>> review = g.Review(
+...     "trial", 4, 4, "geometry review", "leinster",
+...     "representative_incised_channel", "physical review", 9,
+...     "equal_area_mainstream", "slope review"
+... )
+>>> comparison = leinster(review, g.SLOPE, 10)
+>>> round(comparison.flow_m3s, 3)
+4.479
 ```
 
 ### kimberley

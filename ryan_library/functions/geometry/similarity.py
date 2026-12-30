@@ -22,28 +22,51 @@ def find_similarity_transform(
     estimate_scale: bool = True,
     initial_scale: float = 1.0,
 ) -> tuple[float, FloatArray, FloatArray]:
-    """Fit a 3D Helmert/similarity transform and return scale, rotation and translation.
+    """Fit a 3D similarity transform to paired control points.
 
-    Input point rows must each have three coordinates, with at least two
-    distinct source points. Corresponding source/target points share a row.
-    If `weights` is supplied, provide one finite nonnegative weight per
-    control point. Zero-weight source/target control pairs are removed before
-    numerical fitting, including nonfinite placeholders. At least two distinct
-    source points must retain positive weights, with finite active coordinates.
-    Invalid or degenerate inputs raise ValueError before numerical fitting.
+    Parameters
+    ----------
+    source_points : array-like
+        Source coordinates with one XYZ point per row, in consistent source units.
+    target_points : array-like
+        Corresponding XYZ rows in the target frame and its units, in the same order.
+    weights : array-like, optional
+        One finite nonnegative weight per pair. Zero-weight pairs are ignored,
+        including nonfinite placeholders. The default weights all pairs equally.
+    estimate_scale : bool, optional
+        Fit the scale when true. Otherwise keep the supplied initial scale.
+    initial_scale : float, optional
+        Nonzero starting multiplier. A negative value requests reflection.
 
-    Returns a dimensionless multiplier, a (3, 3) rotation matrix and a
-    (3, 1) translation vector. Transform an (n, 3) source array with
-    `(multiplier * rotation @ source.T + translation).T`.
+    Returns
+    -------
+    scale : float
+        Dimensionless multiplier for the source coordinates.
+    rotation : numpy.ndarray
+        Rotation matrix of shape (3, 3).
+    translation : numpy.ndarray
+        Column vector of shape (3, 1) in target units.
 
-    With `estimate_scale=False`, `initial_scale` fixes the multiplier.
-    A negative initial scale requests reflection as supported upstream.
-    The returned coordinates and translation use the target frame; input
-    points use the source frame. Each point set must have consistent units.
-    This is not a CRS transformation and does not perform reprojection.
+    Raises
+    ------
+    ValueError
+        If the arrays or weights are invalid, an active coordinate is nonfinite,
+        fewer than two distinct source points retain positive weight, or the
+        initial scale is zero.
 
-    The numerical method is delegated to `vendor.simil`; no duplicate
-    implementation is maintained in `ryan_library`.
+    Notes
+    -----
+    The vendored simil solver fits the supplied coordinates without CRS reprojection.
+    Two distinct points can constrain scale without uniquely determining rotation.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from ryan_library.functions.geometry import find_similarity_transform
+    >>> source = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [0., 0., 1.]])
+    >>> target = 2 * source + [3., 4., 5.]
+    >>> scale, rotation, translation = find_similarity_transform(source, target)
+    >>> np.testing.assert_allclose((scale * rotation @ source.T + translation).T, target)
     """
     return find(
         source_points,
