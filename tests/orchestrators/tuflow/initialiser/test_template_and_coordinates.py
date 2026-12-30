@@ -12,6 +12,8 @@ _TEMPLATE_ROOT = Path(__file__).resolve().parents[4] / "ryan_library" / "resourc
 
 
 def test_climate_event_is_independent_of_rainfall_method() -> None:
+    control = next((_TEMPLATE_ROOT / "runs").glob("__project__*.tcf")).read_text(encoding="utf-8")
+    assert re.search(r"(?m)^\s*Event File ==\s*.*EVENTS_01\.tef", control)
     text = (_TEMPLATE_ROOT / "model" / "EVENTS_01.tef").read_text(encoding="utf-8")
     block = text.split("Define Event == EnsembleILCL", maxsplit=1)[1].split("End Define", maxsplit=1)[0]
     assert "BC Event Source == ~EnsembleILCL~ | EnsembleILCL" in block

@@ -21,6 +21,9 @@ on:
       - "tests/functions/tuflow/test_pytuflow_compatibility.py"
       - "tests/functions/tuflow/test_run_progress.py"
       - "tests/orchestrators/tuflow/test_input_preflight.py"
+      - "ryan_library/orchestrators/tuflow/rainfall_input_audit.py"
+      - "ryan_library/orchestrators/tuflow/rainfall_generation_evidence.py"
+      - "tests/orchestrators/tuflow/test_nested_rainfall_evidence.py"
       - "tests/repo_scripts/test_install_latest_wheel.py"
       - "tests/repo_scripts/test_ci_gis_bootstrap.py"
   workflow_dispatch:
@@ -33,6 +36,25 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  rainfall-pypi:
+    name: Nested rainfall with PyPI PyTUFLOW
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: repo-scripts/migration/smoke-siblings.txt
+      # The regular Windows suite exercises the same cases with the accepted fork.
+      - name: Install the published reader and released specialist packages
+        run: python -m pip install pytest pytuflow -r repo-scripts/migration/smoke-siblings.txt
+      - name: Check both event commands and rainfall layouts
+        run: |
+          python -m pip show pytuflow ryan-hydrology
+          python -m pytest -q tests/orchestrators/tuflow/test_nested_rainfall_evidence.py
+
   public-validator:
     name: Pinned PyTUFLOW API
     runs-on: windows-latest

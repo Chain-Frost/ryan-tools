@@ -754,6 +754,32 @@ def _require_metric_units(inputs: Sequence[SelectedInput]) -> None:
             raise ValueError(message)
 
 
+def _rainfall_model(path: Path) -> Any:
+    """Let PyTUFLOW load one unconditional BC Event File if its TCF reader missed the alias."""
+    from pytuflow import TCF, TEF
+
+    model: Any = TCF(path)
+    # PyPI 1.4.1 retains the input but only loads events for "Event File".
+    # The accepted fork already loads both. Never merge competing event databases.
+    declarations = model.find_input(lhs=r"(?i)^(?:bc )?event file$", regex=True)
+    for item in declarations:
+        root = item.parent is model and not item.trd and [scope.type for scope in item.scope] == ["GLOBAL"]
+        if item.cf or item.lhs.casefold() != "bc event file":
+            if root and item.has_missing_files:
+                message = f"Missing event file: {item.value}"
+                raise ValueError(message)
+            continue
+        if len(declarations) != 1 or model.config.event_db:
+            message = "Ambiguous event file declarations"
+            raise ValueError(message)
+        files = tuple(item.files)
+        if not root or not item.resolved or len(files) != 1 or not Path(files[0]).is_file():
+            message = f"Expected one unconditional BC Event File in the root TCF, found {item.value}"
+            raise ValueError(message)
+        model.config.event_db.update(TEF.parse_event_file(files[0], model.config))
+    return model
+
+
 def audit_command_plan(
     plan: CommandPlan,
     *,
@@ -775,9 +801,7 @@ def audit_command_plan(
         msg = "Region review requires an explicit rainfall manifest"
         raise ValueError(msg)
     if model_factory is None:
-        from pytuflow import TCF
-
-        model_factory = TCF
+        model_factory = _rainfall_model
     cached: dict[str, Any] = {}
     audited: list[RunAudit] = []
     for run in plan.runs:
