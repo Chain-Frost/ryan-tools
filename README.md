@@ -46,8 +46,8 @@ ryan-scripts copy TUFLOW-python/log_processing/create_log_summary_report.py .
 python .\create_log_summary_report.py --no-pause
 ```
 
-The script searches its folder and subfolders for `.tlf` files. Look for an Excel workbook starting
-with `ModellingLog` and open the **Log Summary** sheet. If no runs completed, there is no workbook.
+The script searches its folder and subfolders for `.tlf` files. Look for a timestamped workbook ending
+with `_ModellingLog.xlsx` and open the **Log Summary** sheet. If no runs completed, there is no workbook.
 If a log fails to parse, the workbook may contain only the completed runs. Check the console for failures.
 
 Use `ryan-scripts list` to find another script. Add `--dry-run` to the copy command to preview its
