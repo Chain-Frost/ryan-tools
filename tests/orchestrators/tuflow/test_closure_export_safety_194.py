@@ -25,6 +25,7 @@ from ryan_library.processors.tuflow.processor_collection import ProcessorCollect
 STAMP = "20261107-1234"
 RAW_PARQUET = f"{STAMP}_durex.parquet.gzip"
 RAW_CSV = f"{STAMP}_durex.csv"
+RAW_DICTIONARY = f"{STAMP}_durex_data-dictionary.csv"
 # Preserve the existing formatted-report names, including their two timestamp prefixes.
 REPORT_STEM = f"{STAMP}_{STAMP}_closure_durations"
 WORKBOOK = f"{REPORT_STEM}.xlsx"
@@ -66,7 +67,13 @@ def test_raw_tables_retained_in_every_mode_with_selected_report_formats(
         durations_df=durations, summary_df=summary, timestamp=STAMP, export_mode=mode
     )
 
-    expected = {RAW_PARQUET, RAW_CSV}
+    expected = {RAW_PARQUET, RAW_CSV, RAW_DICTIONARY}
+    csv_dictionary = pd.read_csv(tmp_path / RAW_DICTIONARY, keep_default_na=False)
+    csv_rows = csv_dictionary.loc[csv_dictionary["sheet"] == "Duration_Exceedance"]
+    assert dict(zip(csv_rows["column"], csv_rows["unit"], strict=True)) == {
+        "Location": "",
+        "Duration_Exceeding": "h",
+    }
     if mode != "parquet":
         expected.add(WORKBOOK)
         with closing(load_workbook(tmp_path / WORKBOOK, read_only=True, data_only=True)) as workbook:
@@ -79,6 +86,13 @@ def test_raw_tables_retained_in_every_mode_with_selected_report_formats(
                 for row in workbook[exports.DATA_DICTIONARY_SHEET_NAME].iter_rows(values_only=True)
                 if row[0] == "metadata"
             }
+            worksheet = workbook[exports.DATA_DICTIONARY_SHEET_NAME]
+            headings, *rows = list(worksheet.values)
+            raw_rows = [
+                tuple("" if cell is None else cell for cell in row) for row in rows if row[0] == "Duration_Exceedance"
+            ]
+            assert headings == tuple(csv_dictionary.columns)
+            assert raw_rows == list(csv_rows.itertuples(index=False, name=None))
             assert "upper-middle temporal-pattern" in dictionary["Central_Value"]
             assert "including zeroes" in dictionary["Average_Value"]
             assert dictionary["Closest_Tpcrit and Closest_Value"] == (
@@ -93,7 +107,9 @@ def test_raw_tables_retained_in_every_mode_with_selected_report_formats(
     pd.testing.assert_frame_equal(pd.read_csv(tmp_path / RAW_CSV), durations.reset_index(drop=True))
 
 
-@pytest.mark.parametrize("existing_name", [RAW_PARQUET, RAW_CSV, WORKBOOK, DURATION_REPORT, SUMMARY_REPORT])
+@pytest.mark.parametrize(
+    "existing_name", [RAW_PARQUET, RAW_CSV, RAW_DICTIONARY, WORKBOOK, DURATION_REPORT, SUMMARY_REPORT]
+)
 def test_any_existing_raw_or_report_destination_prevents_all_writes(
     tmp_path: Path, durations: pd.DataFrame, summary: pd.DataFrame, existing_name: str
 ) -> None:
@@ -178,14 +194,19 @@ def synthetic_pipeline(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("synthetic_pipeline")
-def test_real_closure_calculation_exports_matching_raw_and_summary_values(tmp_path: Path) -> None:
-    workflow.run_closure_durations(paths=[tmp_path], thresholds=[1.0])
+@pytest.mark.parametrize("measurement_type", ["Flow", "flow"])
+def test_real_closure_calculation_exports_matching_raw_and_summary_values(
+    tmp_path: Path, measurement_type: str
+) -> None:
+    workflow.run_closure_durations(paths=[tmp_path], thresholds=[1.0], data_type=measurement_type)
     raw = pd.read_parquet(tmp_path / RAW_PARQUET)
     assert raw["Duration_Exceeding"].tolist() == [2.0]
     with closing(load_workbook(tmp_path / WORKBOOK, read_only=True, data_only=True)) as workbook:
         rows = list(workbook["Summary"].values)
         assert [row[rows[0].index("Central_Value")] for row in rows[1:]] == [2.0]
     assert pd.read_csv(tmp_path / RAW_CSV)["Duration_Exceeding"].tolist() == [2.0]
+    dictionary = pd.read_csv(tmp_path / RAW_DICTIONARY, keep_default_na=False).set_index(["sheet", "column"])
+    assert dictionary.loc[("metadata", "Expected threshold unit"), "description"] == "m³/s"
 
 
 @pytest.mark.usefixtures("synthetic_pipeline")
@@ -246,3 +267,17 @@ def test_copied_wrapper_exits_one_without_partial_outputs(tmp_path: Path, failur
     reports = {path.name: path.read_bytes() for path in tmp_path.glob(f"{STAMP}*")}
     assert reports == ({} if failure == "csv_writer" else {existing_name: b"previous report"})
     assert not list(tmp_path.glob(".ryan-export-*"))
+
+
+def test_unrecognised_threshold_unit_remains_unknown(tmp_path: Path, durations: pd.DataFrame) -> None:
+    workflow._export_closure_duration_artifacts(
+        durations_df=durations,
+        summary_df=pd.DataFrame(),
+        timestamp=STAMP,
+        export_mode="parquet",
+        measurement_type="Project result",
+    )
+    csv_dictionary = pd.read_csv(tmp_path / RAW_DICTIONARY, keep_default_na=False)
+    metadata = csv_dictionary.loc[csv_dictionary["sheet"] == "metadata"].set_index("column")["description"]
+    assert metadata["Threshold Type"] == "PO measurement type 'Project result'."
+    assert metadata["Expected threshold unit"] == "Unknown"

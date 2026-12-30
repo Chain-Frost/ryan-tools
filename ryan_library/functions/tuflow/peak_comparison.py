@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from itertools import chain
 from math import isclose, isinf, isnan
 from numbers import Integral, Real
@@ -11,7 +12,8 @@ import pandas as pd
 
 from ...classes.column_definitions import DEFAULT_BASE_DEFINITIONS, ColumnDefinition, ColumnMetadataRegistry
 from ..ensemble_settings import Policy
-from ..excel_export import ExcelExporter, WorkbookOptions
+from ..excel_export import DATA_DICTIONARY_SHEET_NAME, ExcelExporter, WorkbookOptions, build_data_dictionary
+from ..versioning import get_tools_version
 from ..workbook_verification import read_saved_workbook, verify_saved_rows
 
 
@@ -104,12 +106,45 @@ def coverage_metadata(first: pd.DataFrame, *others: pd.DataFrame) -> dict[str, s
     return settings
 
 
+def write_peak_workbook(
+    output_path: Path,
+    summaries: Mapping[str, pd.DataFrame],
+    *,
+    raw_tables: Mapping[str, pd.DataFrame] | None = None,
+    metadata: Mapping[str, str],
+    registry: ColumnMetadataRegistry,
+    allow_oversize_fallback: bool = False,
+) -> None:
+    """Publish literal peak tables and their dictionary, verifying the summary sheets.
+
+    The dictionary is a table in the same batch so the legacy oversized-report
+    fallback publishes it alongside the data in CSV and Parquet.
+    """
+    tables = {**summaries, **(raw_tables or {})}
+    if len(tables) != len(summaries) + len(raw_tables or {}) or DATA_DICTIONARY_SHEET_NAME in tables:
+        msg = "Peak report worksheet names must be distinct and cannot use 'data-dictionary'."
+        raise ValueError(msg)
+    tables[DATA_DICTIONARY_SHEET_NAME] = build_data_dictionary(
+        sheet_frames=tables,
+        metadata_rows=metadata,
+        registry=registry,
+    )
+    ExcelExporter().export_dataframes(
+        {output_path.stem: {"sheets": list(tables), "dataframes": list(tables.values())}},
+        output_directory=output_path.parent,
+        file_name=output_path.name,
+        workbook_options=peak_workbook_options(summaries, allow_oversize_fallback=allow_oversize_fallback),
+    )
+
+
 def write_peak_comparison(
     output_path: Path,
     results: Mapping[str, PeakSelectionResult],
     *,
     population: str,
     raw: pd.DataFrame | None = None,
+    metadata: Mapping[str, str] | None = None,
+    column_definitions: Mapping[str, ColumnDefinition] | None = None,
 ) -> None:
     """Write the comparison to a new Excel workbook with a policy key and optional raw data."""
     if not results or output_path.suffix.lower() != ".xlsx":
@@ -140,30 +175,28 @@ def write_peak_comparison(
     for frame in tables.values():
         names = frame.pop("selection_name")
         frame.insert(0, "selection_name", names)
-    summaries = tables.copy()
-    if raw is not None:
-        tables["raw-peaks"] = raw
     definitions = {
         **DEFAULT_BASE_DEFINITIONS,
+        **(column_definitions or {}),
         "selection_name": ColumnDefinition("selection_name", "Name linking the result to the selections worksheet."),
         "statistic": ColumnDefinition("statistic", "Calculated across eligible observations for each duration."),
         "representative": ColumnDefinition("representative", "Rule used to select an actual temporal pattern."),
         "critical_ranking": ColumnDefinition("critical_ranking", "Quantity used to choose the critical duration."),
     }
-    ExcelExporter().export_dataframes(
-        {output_path.stem: {"sheets": list(tables), "dataframes": list(tables.values())}},
-        output_directory=output_path.parent,
-        file_name=output_path.name,
-        include_data_dictionary=True,
-        data_dictionary_metadata={
+    write_peak_workbook(
+        output_path,
+        tables,
+        raw_tables={"raw-peaks": raw} if raw is not None else None,
+        metadata={
+            "Generated at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "Generator": f"ryan-tools {get_tools_version()}",
             **coverage_metadata(*(result.critical for result in results.values())),
             "Population": population,
             "Critical duration": "Find the maximum ranking value independently within each selection. "
             "Equal maxima retain the first duration summary row.",
             "Unavailable results": "Unusable duration groups have no ranking value. "
             "'none' as representative leaves adopted fields blank.",
+            **(metadata or {}),
         },
-        workbook_options=peak_workbook_options(
-            summaries, registry=ColumnMetadataRegistry(base_definitions=definitions)
-        ),
+        registry=ColumnMetadataRegistry(base_definitions=definitions),
     )
