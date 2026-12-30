@@ -190,10 +190,13 @@ def _get_d_matrix(
 
 
 def _get_r_quat(d_matrix: npt.NDArray[np.float64]) -> tuple[np.intp, npt.NDArray[np.float64]]:
-    eigvals, eigvects = np.linalg.eig(d_matrix)
+    # D is symmetric in exact arithmetic. Average both triangles to remove
+    # roundoff asymmetry before solving for a real rotation quaternion.
+    symmetric_d_matrix = 0.5 * d_matrix + 0.5 * d_matrix.T
+    eigvals, eigvects = np.linalg.eigh(symmetric_d_matrix)
     beta_1: intp = np.argmax(eigvals)
     r_quat = eigvects[:, beta_1]
-    return beta_1, r_quat  # type: ignore
+    return beta_1, r_quat
 
 
 def _get_lambda_next(
