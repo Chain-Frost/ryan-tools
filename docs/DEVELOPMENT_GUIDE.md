@@ -273,6 +273,13 @@ units, coverage rules and worked examples.
 | [RORB ensemble analysis](../ryan_library/functions/RORB/ensemble_analysis.py) | Python table API | Distinguish signed peaks and first-to-last exceedance spans from accumulated closures. |
 | [Outlet rock protection](../ryan_library/functions/rock_protection.py) | Multi-pipe outlet lookup | Check per-pipe diameter, band endpoints and the source workbook. |
 
+The [RORB batch reader](../ryan_library/functions/RORB/read_rorb_files.py) counts qualifying samples
+for the [closure wrapper](../ryan-scripts/RORB-python/RORB-find-closure-durations.py).
+The [standalone peak report](../ryan-scripts/RORB-python/rorb-peaks_v2.py) preserves legacy ranking
+unless explicit policies are supplied. See also [D8 routing](../ryan_library/functions/hydrology/d8.py),
+[culvert peaks](../ryan_library/functions/tuflow/culvert_peaks.py) and
+[peak revision checks](../ryan_library/functions/tuflow/peak_revisions.py).
+
 Related responsibilities across the repositories are summarised below.
 
 | Area | Ryan Tools responsibilities | Ownership boundary |

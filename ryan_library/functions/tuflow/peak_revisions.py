@@ -38,6 +38,7 @@ class ScheduledPeak:
     tolerance_reference: str
 
     def __post_init__(self) -> None:
+        """Validate scenario, units, AEP and absolute tolerance."""
         if any(not label.strip() for label in (self.scenario, self.unit, self.tolerance_reference)):
             msg = "Supply scenario, unit and tolerance reference"
             raise ValueError(msg)
@@ -81,6 +82,7 @@ class PeakReview:
 
     @property
     def status(self) -> Literal["Hold", "Review", "Within tolerance"]:
+        """Prioritise incomplete evidence over tolerance and context checks."""
         if self.holds or not self.pairs:
             return "Hold"
         if any(p.exceeds for p in self.pairs) or any(set(row.differences) - {"value"} for row in self.results.changes):
@@ -171,11 +173,41 @@ def peak_regression(
     current_plan: PopulationPlan,
     current_peaks: DataFrame,
 ) -> PeakReview:
-    """Check paired AbsMax extracts against both complete launch and receipt histories.
+    """Verify scheduled peaks against launch and receipt evidence for both revisions.
 
-    Supply unrounded source values. Retain verified pairs for diagnosis on a hold.
-    Missing deliverable links hold the comparison. Changed links and references
-    require review even for unchanged peaks. Use population_table for full ledgers.
+    Parameters
+    ----------
+    results : RevisionReview
+        Previous and current extracts aligned by independently expected item ID.
+    schedule : mapping of str to ScheduledPeak
+        One entry per expected item with run, site, quantity, scenario, AEP
+        in percent and an inclusive absolute tolerance in the declared unit.
+    previous_plan : PopulationPlan
+        Required baseline peaks and source evidence.
+    previous_peaks : pandas.DataFrame
+        Baseline source table with unrounded AbsMax values.
+    current_plan : PopulationPlan
+        Corresponding plan for the candidate revision.
+    current_peaks : pandas.DataFrame
+        Candidate peaks with matching run, location, quantity and units.
+
+    Returns
+    -------
+    PeakReview
+        Signed candidate minus baseline changes and evidence holds. Verified
+        pairs remain available for diagnosis even if another item is on hold.
+
+    Raises
+    ------
+    ValueError
+        Inconsistent schedules, duplicated keys or incompatible population plans.
+
+    Notes
+    -----
+    Supply common datums and extraction methods. Compare absolute differences
+    at the shared printed precision. Missing deliverable links hold the review.
+    Changed links or references require review even for unchanged peaks. See
+    ``population_table`` for the full ledgers.
     """
     holds = [f"{side}: unmapped {item}" for side, item in results.unmapped]
     expected = {spec.key for spec in schedule.values()}
@@ -192,12 +224,47 @@ def boundary_sensitivity(
     boundary: str,
     distances_m: Mapping[str, float],
 ) -> PeakReview:
-    """Withhold all site deltas unless one named active boundary alone changed per run.
+    """Compare peaks across a single reviewed active boundary perturbation per run.
 
-    Supply dependency_revisions.compare_revisions evidence covering every input
-    role, including model and command selections, with run IDs matching the
-    scheduled results. Confirm the intended physical perturbation separately.
-    Deliverable links are optional for this diagnostic. Distances are keyed by site.
+    Parameters
+    ----------
+    results : RevisionReview
+        Previous and current extracts aligned by independently expected item ID.
+    schedule : mapping of str to ScheduledPeak
+        One entry per expected item with run, site, quantity, scenario, AEP
+        in percent and an inclusive absolute tolerance in the declared unit.
+    inputs : DependencyReview
+        Evidence from dependency_revisions.compare_revisions for all model,
+        command and input roles, using the same revision labels and run IDs.
+    boundary : str
+        Name of the active dependency expected to change in content alone.
+    distances_m : mapping of str to float
+        One finite nonnegative distance in metres per site. Establish the
+        distance convention and projected CRS before supplying these values.
+
+    Returns
+    -------
+    PeakReview
+        Signed changes with site distances. A hold suppresses all pairs.
+        Deliverable links are optional for this diagnostic.
+
+    Raises
+    ------
+    ValueError
+        Revision labels, distance coverage, values or scheduled keys are invalid.
+
+    Notes
+    -----
+    Confirm the intended physical perturbation separately. Evidence of a
+    changed file cannot establish what the solver loaded or prove causality.
+
+    Examples
+    --------
+    A 50 mm inclusive limit on a level reported in metres at 1% AEP.
+
+    >>> site = ScheduledPeak(PeakKey("run1", "Bridge", "Level"), "Existing", 1, "m", "0.05", "Brief §4")
+    >>> site.tolerance, site.unit
+    ('0.05', 'm')
     """
     if (inputs.baseline, inputs.candidate) != (results.previous_revision, results.current_revision):
         msg = "Input and result revision labels must agree"

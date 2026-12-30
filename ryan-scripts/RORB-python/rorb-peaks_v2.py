@@ -36,6 +36,8 @@ class MIDDLE(StrEnum):
 
 
 class STAT(StrEnum):
+    """Statistic across finite event peaks."""
+
     MEAN = "mean"
     MEDIAN = "median"
     MEDIAN_LOWER = "median_lower"
@@ -43,6 +45,8 @@ class STAT(StrEnum):
 
 
 class REP(StrEnum):
+    """Rule for adopting an observed temporal pattern."""
+
     NONE = "none"
     NEAREST_LOWER = "nearest_lower"
     NEAREST_UPPER = "nearest_upper"
@@ -53,6 +57,8 @@ class REP(StrEnum):
 
 
 class RANK(StrEnum):
+    """Quantity used to rank durations."""
+
     STATISTIC = "statistic"
     REPRESENTATIVE = "representative"
 
@@ -78,7 +84,7 @@ _RUN_HEADER = "Run        Duration             AEP"
 
 
 def _inline_losses(line: str, parameters: dict[str, float]) -> None:
-    """The separate native loss table never contributed extra CSV columns."""
+    """Preserve legacy CSV columns by omitting the separate native loss table."""
     values = re.findall(r"[-+]?\d*\.\d+|\d+", line)
     if len(values) >= 2:
         parameters["Initial_loss_mm"] = float(values[0])
@@ -205,6 +211,7 @@ class Selection:
     ranking: RANK
 
     def __post_init__(self) -> None:
+        """Reject representative ranking without an adopted event."""
         if self.ranking == RANK.REPRESENTATIVE and self.representative == REP.NONE:
             msg = "Ranking by representative requires an event. Use --critical-ranking statistic."
             raise ValueError(msg)
@@ -333,7 +340,33 @@ def main(
     representative: str | None = REPRESENTATIVE,
     critical_ranking: str | None = CRITICAL_RANKING,
 ) -> None:
-    """Process files beside this script; do not mutate the caller's cwd."""
+    """Write processed_output.csv beside the script from recursively found .out files.
+
+    Parameters
+    ----------
+    median_rank : str, optional
+        Lower or upper observed middle peak in the legacy report.
+    statistic : str, optional
+        Mean, midpoint median or observed middle rank by site and duration.
+    representative : str, optional
+        Adopt an actual event using this rule or select "none" to omit it.
+    critical_ranking : str, optional
+        Rank durations by statistic or representative peak.
+
+    Raises
+    ------
+    FileNotFoundError
+        No .out file exists under the script directory.
+    ValueError
+        Selection settings are incompatible or no file yields usable data.
+
+    Notes
+    -----
+    The caller's working directory is unchanged. Peaks retain source units.
+    Legacy ranks include zeroes and missing peaks sorted last. Explicit
+    policies use finite values and retain tied critical durations per site,
+    file and printed frequency. Existing combined output is overwritten.
+    """
     rank = MIDDLE(median_rank.strip().lower())
     selection = None
     if statistic is not None or representative is not None or critical_ranking is not None:
