@@ -87,3 +87,14 @@ def test_json_analysis_matches_preview_and_reports_published_workbook(
         assert analysis["outputs"]
     assert "Processing" in captured.err
     assert [Path(path) for path in analysis["outputs"]] == list(tmp_path.glob("*.xlsx"))
+
+
+def test_qa_directories_distinguish_unset_and_empty_overrides(tmp_path: Path) -> None:
+    from ryan_library.functions.tuflow.report_cli import qa_directories
+
+    configured = [Path("configured")]
+    assert qa_directories(tmp_path, [], None) == (tmp_path, [tmp_path])
+    assert qa_directories(tmp_path, configured, None) == (tmp_path, [tmp_path / "configured"])
+    assert qa_directories(tmp_path, configured, []) == (tmp_path, [])
+    assert qa_directories(tmp_path, configured, [Path("cli"), tmp_path]) == (tmp_path, [tmp_path / "cli", tmp_path])
+    assert configured == [Path("configured")]

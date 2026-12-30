@@ -1,51 +1,52 @@
-"""Check QGIS project URI handling with native Windows paths."""
-
-# The internal Windows URI fallback is intentionally tested directly.
-# pyright: reportPrivateUsage=false
+"""Verify the consumer passes mapped drive settings to the installed QGIS repair API."""
 
 from __future__ import annotations
 
 import os
+import runpy
+import sys
 from pathlib import Path
-from xml.etree import ElementTree as ET
 
 import pytest
-from ryan_spatial.functions.qgis_project import (
-    _render_source_uri,
-    plan_source_path_changes,
-)
-
-
-def _xml(*layers: tuple[str, str, str, str]) -> bytes:
-    root = ET.Element("qgis", version="3.34")
-    parent = ET.SubElement(root, "projectlayers")
-    for identifier, name, provider, uri in layers:
-        layer = ET.SubElement(parent, "maplayer")
-        for tag, value in (("id", identifier), ("layername", name), ("provider", provider), ("datasource", uri)):
-            ET.SubElement(layer, tag).text = value
-    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
-
-
-@pytest.mark.skipif(os.name != "nt", reason="Requires Windows drive-letter semantics")
-def test_windows_cross_drive_repair_keeps_absolute_drive_path() -> None:
-    output = Path("C:/models/fixed.qgs")
-    source = Path("D:/survey/roads.gpkg")
-    uri = _render_source_uri(output, "./old/roads.gpkg|layername=roads", source, relative=True)
-    assert uri == "D:/survey/roads.gpkg|layername=roads"
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows drive and UNC paths are native only on Windows")
-def test_windows_root_remapping_accepts_equivalent_drive_and_unc_paths(tmp_path: Path) -> None:
+def test_repair_script_preserves_input_and_rewrites_mapped_drive_in_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = Path(__file__).absolute().parents[2] / "ryan-scripts/other/repair_qgis_project_paths.py"
     project = tmp_path / "network.qgs"
-    project.write_bytes(_xml(("road-id", "Roads", "ogr", r"Q:\Project\GIS\..\Data\roads.gpkg")))
-    changes = plan_source_path_changes(
-        project,
-        replace_root=(
-            Path(r"\\server\share\Project\Data"),
-            Path(r"\\server\share\NewData"),
-        ),
-        drive_mappings=(("Q:", r"\\server\share"),),
-        relative=False,
+    source = (
+        r"<qgis><projectlayers><maplayer><id>roads</id><layername>Roads</layername><provider>ogr</provider>"
+        r"<datasource>Q:\Project\GIS\..\Data\roads.gpkg|layername=roads</datasource></maplayer></projectlayers></qgis>"
     )
-    assert len(changes) == 1
-    assert changes[0].new_uri.lower() == "//server/share/newdata/roads.gpkg"
+    project.write_text(source, encoding="utf-8")
+    output = tmp_path / "fixed.qgs"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            str(script),
+            "--working-directory",
+            str(tmp_path),
+            "--project",
+            project.name,
+            "--output",
+            output.name,
+            "--drive-map",
+            "Q:",
+            r"\\server\share",
+            "--replace-root",
+            r"\\server\share\Project\Data",
+            r"\\server\share\NewData",
+            "--absolute-paths",
+            "--write",
+            "--no-pause",
+        ],
+    )
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as result:
+        runpy.run_path(str(script), run_name="__main__")
+    assert result.value.code == 0
+    assert project.read_text(encoding="utf-8") == source
+    assert "//server/share/newdata/roads.gpkg|layername=roads" in output.read_text(encoding="utf-8").lower()

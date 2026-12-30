@@ -13,6 +13,18 @@ MANIFEST = ROOT / "repo-scripts" / "migration" / "public-api.tsv"
 
 
 def _check_forwarding() -> None:
+    # These initializers keep their legacy package paths for nested imports.
+    # Check every supported export without exposing new owner APIs implicitly.
+    for consumer_path, owner_path in (
+        ("ryan_library.processors.tuflow", "ryan_tuflow.processors.tuflow"),
+        ("ryan_library.functions.culvert", "ryan_crossings.functions.culvert"),
+    ):
+        consumer = import_module(consumer_path)
+        specialist = import_module(owner_path)
+        assert set(consumer.__all__) <= set(specialist.__all__)
+        for name in consumer.__all__:
+            assert getattr(consumer, name) is getattr(specialist, name), name
+
     with MANIFEST.open(encoding="utf-8", newline="") as stream:
         entries = list(csv.DictReader(stream, delimiter="\t"))
     assert entries
