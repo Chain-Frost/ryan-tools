@@ -27,6 +27,23 @@ HELD_COLUMNS = (
 
 
 def objects(value: object) -> list[dict[str, object]]:
+    """Require a JSON array of integration review records.
+
+    Parameters
+    ----------
+    value : object
+        Decoded JSON value.
+
+    Returns
+    -------
+    list of dict
+        Records in source order.
+
+    Raises
+    ------
+    ValueError
+        Input is not an array of objects.
+    """
     if not isinstance(value, list):
         msg = "Expected integration review records"
         raise ValueError(msg)
@@ -34,6 +51,23 @@ def objects(value: object) -> list[dict[str, object]]:
 
 
 def cell(value: object) -> Cell:
+    """Keep a scalar integration review value for display.
+
+    Parameters
+    ----------
+    value : object
+        Decoded source value.
+
+    Returns
+    -------
+    str, int, float, bool or None
+        Original scalar, with None displayed as a blank cell.
+
+    Raises
+    ------
+    ValueError
+        Input is not a supported report scalar.
+    """
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     msg = "Invalid integration review cell"
@@ -41,6 +75,62 @@ def cell(value: object) -> Cell:
 
 
 def review_sheets(path: Path, manifest_sha256: str) -> tuple[tuple[Sheet, ...], str]:  # noqa: C901 - retain the benchmarked validation and calculation order
+    """Load the bound method inventory and held screening traces for review.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Integration review JSON in the regional-common-results-v1 schema,
+        beside the associated trace files.
+    manifest_sha256 : str
+        Expected SHA-256 of the original native run manifest bytes.
+
+    Returns
+    -------
+    tuple
+        Method inventory sheet, optionally followed by the held screening
+        sheet, plus the SHA-256 of the integration review JSON as read.
+        Rows retain source order. The held sheet preserves source event labels,
+        ARI in years when supplied, nominal AEP in percent and trace pointers.
+        Annual AEP and peak flow cells are blank for held screening rows.
+
+    Raises
+    ------
+    ValueError
+        Invalid schema or source binding, duplicate or unsupported inventory
+        entries, a held numerical result, or an invalid trace pointer or digest.
+    OSError
+        Integration review JSON or associated trace cannot be read.
+
+    Notes
+    -----
+    For ARR1987 batch screening the trace pointer includes a one-based record
+    number. Other held records point to a per-record trace file. The report
+    checks trace paths and exact file digests. Held or unsupported methods
+    carry screening evidence for engineering review.
+
+    References
+    ----------
+    The regional integration workflow and report are described in
+    docs/REGIONAL_HYDROLOGY.md.
+
+    Examples
+    --------
+    >>> from tempfile import TemporaryDirectory
+    >>> digest = "a" * 64
+    >>> with TemporaryDirectory() as directory:
+    ...     artifact = Path(directory) / "review.json"
+    ...     payload = (
+    ...         '{"schema":"regional-common-results-v1",'
+    ...         '"engineering_status":"REVIEW_ONLY_NO_DESIGN_ACCEPTANCE",'
+    ...         f'"native_run_manifest_sha256":"{digest}",'
+    ...         '"method_inventory":[],"held_screening_records":[]}'
+    ...     )
+    ...     _ = artifact.write_text(payload, encoding="utf-8")
+    ...     sheets, artifact_digest = review_sheets(artifact, digest)
+    >>> ([sheet.name for sheet in sheets], artifact_digest == sha(payload.encode()))
+    (['Method inventory'], True)
+    """
     raw = path.read_bytes()
     payload = obj(decode_json(raw), "integration review")
     if (

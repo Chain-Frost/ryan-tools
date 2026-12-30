@@ -63,6 +63,8 @@ class Sheet:
 
 @dataclass(frozen=True)
 class Report:
+    """Hold ordered review sheets, source manifest and artifact digests, and flow status counts."""
+
     sheets: tuple[Sheet, ...]
     manifest_sha256: str
     comparison_sha256: str | None
@@ -71,10 +73,41 @@ class Report:
 
 
 def sha(data: bytes) -> str:
+    """Fingerprint the exact bytes of a reporting artifact.
+
+    Parameters
+    ----------
+    data : bytes
+        Original artifact contents.
+
+    Returns
+    -------
+    str
+        Lowercase 64-character SHA-256 digest.
+    """
     return hashlib.sha256(data).hexdigest()
 
 
 def obj(value: object, label: str) -> dict[str, object]:
+    """Require a JSON object at the current validation site.
+
+    Parameters
+    ----------
+    value : object
+        Decoded JSON value.
+    label : str
+        Context used in the validation error.
+
+    Returns
+    -------
+    dict of str to object
+        The supplied dictionary.
+
+    Raises
+    ------
+    ValueError
+        Value is not a dictionary.
+    """
     if not isinstance(value, dict):
         msg = f"{label}: expected JSON object"
         raise ValueError(msg)
@@ -82,6 +115,24 @@ def obj(value: object, label: str) -> dict[str, object]:
 
 
 def decode_json(data: bytes) -> object:
+    """Decode reporting JSON with unique keys.
+
+    Parameters
+    ----------
+    data : bytes
+        Original JSON bytes.
+
+    Returns
+    -------
+    object
+        Decoded JSON value.
+
+    Raises
+    ------
+    ValueError
+        Invalid encoding or JSON, duplicate keys, or nonfinite JSON constants.
+    """
+
     def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
         result: dict[str, object] = {}
         for key, value in pairs:
@@ -99,6 +150,24 @@ def decode_json(data: bytes) -> object:
 
 
 def valid_hash(value: object) -> str:
+    """Require a lowercase SHA-256 digest from a manifest.
+
+    Parameters
+    ----------
+    value : object
+        Digest field from the manifest.
+
+    Returns
+    -------
+    str
+        Verified digest spelling, consisting of 64 lowercase hexadecimal
+        characters.
+
+    Raises
+    ------
+    ValueError
+        Digest is missing or has the wrong format.
+    """
     if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None:
         msg = "missing or invalid SHA-256"
         raise ValueError(msg)
@@ -108,6 +177,31 @@ def valid_hash(value: object) -> str:
 def read_bound(
     directory: Path, manifest_name: str, names: tuple[str, ...]
 ) -> tuple[dict[str, object], str, dict[str, bytes]]:
+    """Read exact artifact bytes and verify their manifest digests.
+
+    Parameters
+    ----------
+    directory : pathlib.Path
+        Directory containing the frozen manifest and its output files.
+    manifest_name : str
+        Manifest filename relative to the directory.
+    names : tuple of str
+        Complete expected set of artifact filenames relative to the directory.
+
+    Returns
+    -------
+    tuple
+        Decoded manifest, SHA-256 of its original bytes, and artifact bytes
+        keyed by filename.
+
+    Raises
+    ------
+    ValueError
+        Invalid manifest, unexpected output set, or absent or mismatched
+        artifact digests.
+    OSError
+        Required manifest or artifact cannot be read.
+    """
     raw = (directory / manifest_name).read_bytes()
     manifest = obj(decode_json(raw), manifest_name)
     hashes = obj(manifest.get("outputs"), "outputs")
@@ -123,6 +217,28 @@ def read_bound(
 
 
 def rows_from(data: bytes, fields: tuple[str, ...]) -> list[Row]:
+    """Read source rows against an exact CSV column set.
+
+    Parameters
+    ----------
+    data : bytes
+        UTF-8 CSV with an optional BOM.
+    fields : tuple of str
+        Required set of distinct header names. Source column order may vary.
+
+    Returns
+    -------
+    list of dict
+        String-valued rows in source record order. Empty cells remain empty
+        strings.
+
+    Raises
+    ------
+    ValueError
+        Invalid UTF-8, unexpected headers or ragged records.
+    csv.Error
+        CSV syntax fails strict parsing.
+    """
     reader = csv.DictReader(io.StringIO(data.decode("utf-8-sig"), newline=""), strict=True)
     if not reader.fieldnames or len(reader.fieldnames) != len(fields) or set(reader.fieldnames) != set(fields):
         msg = f"unsupported CSV schema; expected {fields}"
@@ -137,6 +253,28 @@ def rows_from(data: bytes, fields: tuple[str, ...]) -> list[Row]:
 
 
 def number(value: str, name: str, *, optional: bool = False) -> float | None:
+    """Read a finite numeric field.
+
+    Parameters
+    ----------
+    value : str
+        Source field in its original units.
+    name : str
+        Field label for diagnostics.
+    optional : bool, optional
+        Map an empty string to None if true.
+
+    Returns
+    -------
+    float or None
+        Numeric value in its source units, or None for an empty optional field.
+        A numeric zero is retained.
+
+    Raises
+    ------
+    ValueError
+        Value is invalid or nonfinite.
+    """
     if not value and optional:
         return None
     try:
@@ -151,7 +289,26 @@ def number(value: str, name: str, *, optional: bool = False) -> float | None:
 
 
 def raw_number(value: str, name: str) -> Cell:
-    """Invalid input attributes remain visible as text rather than disappearing or becoming zero."""
+    """Keep invalid numeric catchment attributes visible for review.
+
+    Parameters
+    ----------
+    value : str
+        Catchment input text in the field's declared units.
+    name : str
+        Field label for numeric validation.
+
+    Returns
+    -------
+    float, str or None
+        Finite numeric value when available, original text when invalid, or
+        None when the field is empty.
+
+    Examples
+    --------
+    >>> [raw_number(value, "area_km2") for value in ("", "0", "unknown")]
+    [None, 0.0, 'unknown']
+    """
     try:
         return number(value, name, optional=True)
     except ValueError:
@@ -159,15 +316,70 @@ def raw_number(value: str, name: str) -> Cell:
 
 
 def text_cell(value: str) -> Cell:
+    """Convert an empty source field to a blank report cell.
+
+    Parameters
+    ----------
+    value : str
+        Source text.
+
+    Returns
+    -------
+    str or None
+        Original text when nonempty, otherwise None.
+    """
     return value or None
 
 
 def tab(name: str, note: str, columns: tuple[str, ...], rows: list[tuple[Cell, ...]]) -> Sheet:
+    """Package ordered report rows for display.
+
+    Parameters
+    ----------
+    name : str
+        Display title of the sheet.
+    note : str
+        Sheet-specific provenance and interpretation.
+    columns : tuple of str
+        Column labels in display order.
+    rows : list of tuple
+        Rows in display order with values aligned to the columns.
+
+    Returns
+    -------
+    Sheet
+        Sheet with the supplied headings and rows stored as tuples.
+    """
     return Sheet(name, note, columns, tuple(rows))
 
 
 def flatten(value: object, prefix: str = "") -> list[tuple[str, Cell]]:
-    """JSON-pointer paths retain nesting, array order and empty containers."""
+    """Flatten a decoded source tree into JSON-pointer rows.
+
+    Parameters
+    ----------
+    value : object
+        Decoded JSON array, object or scalar to retain in the report.
+    prefix : str, optional
+        Parent JSON pointer. An empty string denotes the root.
+
+    Returns
+    -------
+    list of tuple
+        JSON pointer and scalar value pairs in source order. Empty arrays
+        and objects are represented as the strings "[]" and "{}".
+
+    Raises
+    ------
+    ValueError
+        A value is outside the supported JSON scalar types or is a
+        nonfinite float.
+
+    Examples
+    --------
+    >>> flatten({"a/b": [0, None], "~": {}})
+    [('/a~1b/0', 0), ('/a~1b/1', None), ('/~0', '{}')]
+    """
     if isinstance(value, dict):
         mapping = cast(dict[str, object], value)
         if not mapping:
@@ -190,6 +402,27 @@ def flatten(value: object, prefix: str = "") -> list[tuple[str, Cell]]:
 
 
 def check_counts(manifest: dict[str, object], rows: list[Row], status: str) -> dict[str, int]:
+    """Reconcile manifest row and status counts against the artifact.
+
+    Parameters
+    ----------
+    manifest : dict of str to object
+        Decoded manifest containing row and status counts.
+    rows : list of dict
+        Parsed artifact rows.
+    status : str
+        Name of the status column to tally.
+
+    Returns
+    -------
+    dict of str to int
+        Observed counts by exact status value.
+
+    Raises
+    ------
+    ValueError
+        Manifest row count or status counts differ from the artifact.
+    """
     counts = dict(Counter(row[status] for row in rows))
     if manifest.get("rows") != len(rows) or manifest.get("status_counts") != counts:
         msg = "manifest row/status counts do not match records"
@@ -198,6 +431,25 @@ def check_counts(manifest: dict[str, object], rows: list[Row], status: str) -> d
 
 
 def flow_number(row: Row, field: str) -> float | None:
+    """Read an optional positive peak discharge or interval endpoint.
+
+    Parameters
+    ----------
+    row : dict of str to str
+        Source row containing the flow field.
+    field : str
+        Name of the field in m³/s.
+
+    Returns
+    -------
+    float or None
+        Positive finite discharge in m³/s, or None for an empty field.
+
+    Raises
+    ------
+    ValueError
+        Field is nonnumeric, nonfinite, zero or negative.
+    """
     value = number(row[field], field, optional=True)
     if value is not None and value <= 0:
         msg = f"non-positive {field}"
@@ -206,6 +458,39 @@ def flow_number(row: Row, field: str) -> float | None:
 
 
 def check_flows(rows: list[Row], ids: list[str]) -> dict[tuple[str, str, int], tuple[int, Row]]:  # noqa: C901 - retain the benchmarked validation and calculation order
+    """Validate and index the frozen flow rows by catchment, method and event.
+
+    Parameters
+    ----------
+    rows : list of dict
+        Rows in source CSV order, with all flow-schema fields. Flow and
+        interval endpoints are in m³/s and probability fields are percentages.
+    ids : list of str
+        Catchment identifiers present in the frozen run.
+
+    Returns
+    -------
+    dict
+        Keys are (catchment ID, method ID, event). The event is source ARI
+        in years for Flavell and annual AEP in percent for RFFE. Values
+        contain a one-based source record number and the original row.
+
+    Raises
+    ------
+    ValueError
+        Unknown identity or event, mismatched convention or source, inconsistent
+        Flavell annual percentages for one source ARI, invalid status or numeric
+        result, missing reason, invalid interval, or incomplete or duplicate grid.
+
+    Notes
+    -----
+    The required event grids use 2, 5, 10, 20, 50 and 100 years for
+    Flavell and 50, 20, 10, 5, 2 and 1 percent annual AEP for RFFE.
+    Flavell retains source partial-series ARI, nominal reciprocal labels and
+    separate annual percentages on the assumed Poisson basis. Missing events
+    require explicit blocked rows and empty flows. Only RFFE rows may carry
+    paired interval endpoints, which must enclose the reported value.
+    """
     index: dict[tuple[str, str, int], tuple[int, Row]] = {}
     for n, row in enumerate(rows, 1):
         cid, method, status = row["catchment_id"], row["method"], row["status"]
@@ -279,13 +564,52 @@ def check_flows(rows: list[Row], ids: list[str]) -> dict[tuple[str, str, int], t
 
 
 def source_text_matches(raw: object, csv_value: str) -> bool:
-    """Respect PR #5 CSV escaping without rewriting source text in the workbook."""
+    """Match source text against the original CSV escaping convention.
+
+    Parameters
+    ----------
+    raw : object
+        Original decoded trace value.
+    csv_value : str
+        Corresponding CSV field.
+
+    Returns
+    -------
+    bool
+        True for identical strings or when the CSV has the original
+        formula-like string prefixed with a literal apostrophe.
+    """
     return isinstance(raw, str) and (
         raw == csv_value or (raw.lstrip().startswith(("=", "+", "-", "@")) and "'" + raw == csv_value)
     )
 
 
 def trace_sheet(data: bytes, catchments: list[Row], index: dict[tuple[str, str, int], tuple[int, Row]]) -> Sheet:  # noqa: C901 - retain the benchmarked validation and calculation order
+    """Reconcile the frozen Flavell calculation trace with source rows.
+
+    Parameters
+    ----------
+    data : bytes
+        JSON array of source trace records.
+    catchments : list of dict
+        Original catchment rows keyed within this function by catchment ID.
+    index : dict
+        Flow index from `check_flows`, keyed by catchment, method and event.
+
+    Returns
+    -------
+    Sheet
+        Calculation Trace rows in source record order. Each row carries the
+        one-based JSON record number, catchment, method, JSON pointer,
+        source value and the displayed value type.
+
+    Raises
+    ------
+    ValueError
+        Invalid trace structure, source, input, provenance text, flow (m³/s),
+    status, reason or warning, or missing or duplicate traces for a
+    catchment and method pair.
+    """
     by_id = {row["catchment_id"]: row for row in catchments}
     ids = list(by_id)
     records = decode_json(data)
@@ -378,7 +702,23 @@ STATUS_LABELS = {
 
 
 def summary_review(values: tuple[Cell, ...], statuses: tuple[str, ...], warning: bool) -> str:
-    """Compact diagnostic coverage; no engineering conclusion or substitution."""
+    """Summarize event availability and source statuses in one review cell.
+
+    Parameters
+    ----------
+    values : tuple
+        Event values. None marks an unavailable result.
+    statuses : tuple of str
+        Source status for each event, in display order.
+    warning : bool
+        Whether to direct the reader to the source warnings.
+
+    Returns
+    -------
+    str
+        Availability and distinct status labels in first-seen order, with a
+        warning pointer when needed.
+    """
     available = sum(v is not None for v in values)
     labels = list(dict.fromkeys(STATUS_LABELS.get(status, status) for status in statuses))
     if available == len(values):
@@ -399,6 +739,27 @@ def summary(
     rffe: bool,
     comparison: Sheet | None = None,
 ) -> Sheet:
+    """Arrange validated flows by catchment, method and original event convention.
+
+    Parameters
+    ----------
+    ids : list of str
+        Catchment identifiers in desired display order.
+    index : dict
+        Flow index from `check_flows`, keyed by catchment, method and event.
+    rffe : bool
+        Display RFFE annual AEP percentages when true. Otherwise display
+        Flavell source ARIs in years.
+    comparison : Sheet, optional
+        Verified RFFP Max audit sheet for inclusion with the Flavell summary.
+
+    Returns
+    -------
+    Sheet
+        One row per catchment and selected method in display order, with
+        events in fixed source order, peak flows in m³/s, blank unavailable
+        values, statuses and one-based source record pointers.
+    """
     events = AEPS if rffe else ARIS
     methods = METHODS[2:] if rffe else METHODS[:2]
     output: list[tuple[Cell, ...]] = []
@@ -463,6 +824,42 @@ def comparison_tab(  # noqa: C901 - retain the benchmarked validation and calcul
     source_sha: str,
     index: dict[tuple[str, str, int], tuple[int, Row]],
 ) -> tuple[Sheet, dict[str, object], str]:
+    """Validate and present a frozen Pilbara RFFP maximum comparison.
+
+    Parameters
+    ----------
+    directory : pathlib.Path
+        Directory with the comparison manifest and bound CSV.
+    source_manifest : dict of str to object
+        Decoded regional run manifest to which the comparison must bind.
+    source_sha : str
+        Digest of the original regional run manifest bytes.
+    index : dict
+        Validated source flow index keyed by catchment, Flavell method and
+        source ARI in years.
+
+    Returns
+    -------
+    tuple
+        Optional RFFP Max audit sheet, decoded comparison manifest and
+        SHA-256 of the manifest bytes. Each sheet row retains the one-based
+        comparison record number, source child pointers, probability basis,
+        statuses and reported discharges in m³/s.
+
+    Raises
+    ------
+    ValueError
+        Unsupported schema or version, mismatched run or child provenance,
+        inconsistent events or statuses, or invalid controller or discharge.
+    OSError
+        The comparison manifest or artifact cannot be read.
+
+    Notes
+    -----
+    The report verifies the declared controller and its relation to the
+    stored child discharges. The original comparison workflow evaluates
+    the maximum rule. The maximum is a diagnostic workbook convention.
+    """
     name = "pilbara_rffp_comparison.csv"
     manifest, comparison_sha, files = read_bound(directory, "comparison_manifest.json", (name,))
     if (
@@ -581,7 +978,46 @@ def comparison_tab(  # noqa: C901 - retain the benchmarked validation and calcul
 
 
 def prepare(source: Path, comparison: Path | None = None) -> Report:  # noqa: C901 - retain the benchmarked validation and calculation order
-    """Validate and read exact frozen source bytes; never change files or query external services."""
+    """Read a frozen regional run into an auditable review report.
+
+    Parameters
+    ----------
+    source : pathlib.Path
+        Run directory with `run_manifest.json` and its exact frozen CSV/JSON
+        files for catchments, flows, calculation traces and RFFE handoff.
+    comparison : pathlib.Path, optional
+        Directory with the optional Pilbara RFFP diagnostic comparison from
+        the same source run.
+
+    Returns
+    -------
+    Report
+        Ordered summary and audit sheets, run and optional comparison manifest
+        digests, source artifact digests and counts by flow status. The sheets
+        preserve source record pointers and unavailable flows appear blank.
+
+    Raises
+    ------
+    ValueError
+        Unsupported or invalid schemas, provenance mismatches, missing or
+        duplicate catchments or events, inconsistent trace or status metadata,
+        or invalid flow values or RFFE request bindings.
+    OSError
+        A required artifact cannot be read.
+
+    Notes
+    -----
+    The report presents frozen results in m³/s. Flavell events retain source
+    partial-series ARI in years and RFFE retains reviewed annual AEP in percent.
+    Matching nominal labels carry distinct probability bases. Artifact and
+    schema checks support review, and engineering acceptance remains separate.
+    This function reads local files only and returns workbook data in memory.
+
+    References
+    ----------
+    Flavell (2012), doi:10.7158/W11-865.2012.16.1. See the regional hydrology
+    batch and reporting guide in docs/REGIONAL_HYDROLOGY.md.
+    """
     manifest, manifest_sha, files = read_bound(source, "run_manifest.json", FILES)
     if (
         manifest.get("workflow_version") != VERSION

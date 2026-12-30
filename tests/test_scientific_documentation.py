@@ -32,3 +32,36 @@ def test_discovery_excludes_imports_and_private_helpers(monkeypatch: pytest.Monk
     assert "example" in functions
     assert "alias" not in functions
     assert "run_path" not in functions
+
+
+class ContractExample:
+    def instance(self, value: float) -> float:
+        return value
+
+    @classmethod
+    def construct(cls) -> "ContractExample":
+        return cls()
+
+    @staticmethod
+    def scale(value: float) -> float:
+        return value * 2
+
+    @property
+    def derived(self) -> float:
+        pytest.fail("Discovery must not execute a property")
+
+
+class ChildExample(ContractExample):
+    pass
+
+
+@pytest.mark.parametrize("name", ["instance", "construct", "scale"])
+def test_explicit_method_kinds(name: str) -> None:
+    method = _POLICY["declared_method"](f"{__name__}.ContractExample.{name}")
+    assert method.__qualname__ == f"ContractExample.{name}"
+
+
+@pytest.mark.parametrize("name", ["ContractExample.derived", "ChildExample.instance", "ContractExample.missing"])
+def test_properties_inherited_and_missing_methods_are_not_counted(name: str) -> None:
+    with pytest.raises(ValueError, match="declared"):
+        _POLICY["declared_method"](f"{__name__}.{name}")

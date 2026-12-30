@@ -9,10 +9,37 @@ from .d8 import incoming, next_cell
 
 
 def equal_area_slope(distances_m: NDArray[np.floating], elevations_m: NDArray[np.floating]) -> float:
-    """Equal-area profile slope, with distance measured UPSTREAM from outlet.
+    """Calculate signed equal-area slope relative to the outlet datum.
 
-    Equal-area slope = 2 * area between stream profile and outlet datum / L².
-    Returns dimensionless rise/run; values are signed to flag reversed slopes.
+    Parameters
+    ----------
+    distances_m : ndarray
+        One-dimensional distances in metres, increasing upstream from zero.
+    elevations_m : ndarray
+        Elevations in metres at the same stations, outlet first.
+
+    Returns
+    -------
+    float
+        Dimensionless rise per unit run. A negative value indicates a net
+        profile area below the outlet elevation.
+
+    Raises
+    ------
+    ValueError
+        If there are fewer than two finite pairs, the shapes disagree,
+        the arrays are not vectors or the distance sequence is invalid.
+
+    Notes
+    -----
+    Integrate elevation above the outlet by the trapezoidal rule and
+    divide twice that signed area by the squared profile length.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> equal_area_slope(np.array([0., 100.]), np.array([15., 17.]))
+    0.02
     """
     x = np.asarray(distances_m, dtype=np.float64)
     z = np.asarray(elevations_m, dtype=np.float64)
@@ -31,9 +58,30 @@ def equal_area_slope(distances_m: NDArray[np.floating], elevations_m: NDArray[np
 
 
 def stream_reaches(directions: NDArray[np.integer], stream: NDArray[np.bool_]) -> list[list[tuple[int, int]]]:
-    """Split threshold-derived D8 stream network at confluences and ends.
+    """Split a D8 stream network at sources, confluences and ends.
 
-    Each reach is an ordered list of (row, col) cell centres, upstream first.
+    Parameters
+    ----------
+    directions : ndarray
+        Two-dimensional GRASS drainage direction codes.
+    stream : ndarray
+        Aligned Boolean mask marking stream cells with True.
+
+    Returns
+    -------
+    list of list of tuple
+        Upstream-first (row, column) paths containing at least two cells.
+        Incoming and outgoing reaches share their junction cell.
+
+    Raises
+    ------
+    ValueError
+        If shapes disagree or a traversed path revisits a cell.
+
+    Notes
+    -----
+    Tracing starts only at cells with zero or multiple stream inflows.
+    An isolated cycle with one inflow per cell therefore has no start.
     """
     if directions.shape != stream.shape:
         msg = "Direction and stream arrays must match"

@@ -305,7 +305,11 @@ vendored code and launchers from example collection.
   and their source paths to the NumPy scope in [ruff.toml](../ruff.toml). Review those lists together.
   Ruff checks style. The [shared validator](../repo-scripts/check_scientific_docstrings.py) discovers
   public module-level Python functions defined there, including new functions. It reports passing
-  functions per module. The denominator excludes methods, imported helpers and unlisted modules.
+  functions per module, excluding imported helpers and unlisted modules.
+- List selected methods separately under `methods` using fully qualified `module.Class.method`
+  names. The checker reports these separately and runs examples in their defining modules.
+  Choose directly declared instance, class or static methods. Properties and inherited names
+  are rejected. Register an inherited implementation on its defining class.
 - PR01, PR02 and PR03 enforce parameter presence, spelling and order. RT01 requires Returns
   unless the return annotation is None. RT03 checks descriptions. These checks cannot verify
   physical meaning, equations or applicability. Review those against code and engineering evidence.
