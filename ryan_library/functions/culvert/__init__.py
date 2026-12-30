@@ -3,6 +3,8 @@
 from importlib import import_module
 from typing import TYPE_CHECKING
 
+from ryan_crossings.functions import culvert as _owner
+
 from .adapter import build_solver_barrel, build_solver_crossing, build_solver_group, build_solver_roadway
 from .assessment import assess_scenario
 from .candidate_generation import generate_circular_candidates, generate_rectangular_candidates
@@ -69,26 +71,6 @@ if TYPE_CHECKING:
         solve_tuflow_culvert_inverse,
     )
 
-# Keep these package-level exports available without importing workflow adapters
-# when callers use the numerical assessment APIs.
-_LAZY_EXPORTS = {
-    "plot_longitudinal_profile": ".plotting",
-    "plot_rating_curve": ".plotting",
-    "save_figure": ".plotting",
-    "TuflowCulvertAttributes": ".tuflow_attributes",
-    "inlet_from_mapping": ".tuflow_attributes",
-    "load_tuflow_culvert_attributes": ".tuflow_attributes",
-    "losses_from_mapping": ".tuflow_attributes",
-    "material_from_mapping": ".tuflow_attributes",
-    "parse_culvert_material": ".tuflow_attributes",
-    "resolve_circular_configuration": ".tuflow_attributes",
-    "resolve_tuflow_losses": ".tuflow_attributes",
-    "CulvertEngine": ".tuflow_engines",
-    "CulvertEngineResult": ".tuflow_engines",
-    "TuflowCircularCulvert": ".tuflow_engines",
-    "solve_tuflow_culvert_forward": ".tuflow_engines",
-    "solve_tuflow_culvert_inverse": ".tuflow_engines",
-}
 _LAZY_SUBMODULES = {"plotting", "tuflow_attributes", "tuflow_engines"}
 
 __all__: list[str] = [
@@ -154,9 +136,8 @@ def __getattr__(name: str) -> object:
     """Resolve a plotting or TUFLOW integration export on first access."""
     if name in _LAZY_SUBMODULES:
         return import_module(f".{name}", __name__)
-    if name in _LAZY_EXPORTS:
-        module = import_module(_LAZY_EXPORTS[name], __name__)
-        obj = getattr(module, name)
+    if name in __all__:
+        obj = getattr(_owner, name)
         globals()[name] = obj
         return obj
     msg = f"module {__name__!r} has no attribute {name!r}"

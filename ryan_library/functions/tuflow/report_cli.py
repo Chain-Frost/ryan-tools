@@ -10,6 +10,7 @@ from pathlib import Path
 from time import monotonic
 from typing import TypedDict
 
+from ..wrapper_utils import add_common_cli_arguments, add_export_mode_cli_argument
 from .tuflow_common import CombinationRun
 
 
@@ -38,6 +39,35 @@ def add_preview_arguments(parser: ArgumentParser) -> None:
         action=BooleanOptionalAction,
         default=None,
         help="Print a single JSON summary and disable banners, dashboards and pauses.",
+    )
+
+
+def qa_directories(
+    working_directory: Path, configured_roots: Sequence[Path], override: Sequence[Path] | None
+) -> tuple[Path, list[Path]]:
+    """Anchor QA inputs before changing directory, preserving an explicitly empty selection."""
+    working = Path(working_directory).expanduser().absolute()
+    roots = override if override is not None else (configured_roots or (working,))
+    return working, input_roots(working, roots)
+
+
+def add_qa_arguments(parser: ArgumentParser) -> None:
+    """Share location requirements, filters, input roots and output options across both QA checks."""
+    add_common_cli_arguments(parser=parser)
+    add_export_mode_cli_argument(parser=parser)
+    add_preview_arguments(parser)
+    parser.add_argument(
+        "--required-po-locations",
+        nargs="+",
+        metavar="NAME",
+        help="Require these locations in each selected PO CSV after filtering. An absent location fails the check.",
+    )
+    parser.add_argument(
+        "--paths-to-process",
+        nargs="+",
+        type=Path,
+        metavar="PATH",
+        help="Input directory roots relative to the working directory.",
     )
 
 
