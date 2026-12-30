@@ -344,6 +344,30 @@ Real QGIS/OSGeo4W acceptance remains a native-environment task. The hosted GIS b
 application-specific GDAL workflow is supported. Historical independent-workflow timings are preserved in the
 [17 October work record](work/2026-10-17-fast-pr-checks-129.md); they do not describe the consolidated workflow.
 
+### Audit hosted selection and coverage
+
+Run `python repo-scripts/audit_ci_test_selection.py` from the checkout to list the test files
+outside every pytest invocation in `ci.yml` and those selected by multiple invocations. It reads
+the current workflow and working tree without importing the tests. It includes conditional steps
+and displays item filters. Compare with JUnit for actual collection, skips and parameter counts.
+A repeated file can exercise another operating system or dependency version.
+
+For a consumer baseline use a clean checkout with the developer dependencies and the same fixture
+revisions as CI. On Windows Python 3.11, run the combined hosted command above, replacing its
+`python -m pytest` prefix with
+`python -m coverage run --branch --source=ryan_library,ryan-scripts -m pytest`.
+After the run, use `python repo-scripts/migration/report_coverage.py` from the same checkout.
+The table and per-file JSON in `htmlcov` separate mapped forwarders, consumer implementation and
+standalone scripts. All tracked Python sources in both trees count, including unexecuted files.
+Only the instrumented process contributes hits. Copied scripts, child interpreters and native
+applications require separate acceptance evidence. Record the commit, selection, failures and
+skips alongside percentages. This diagnostic does not enforce the combined local coverage threshold.
+
+For a specialist checkout, measure its own source tree with
+`python -m coverage run --branch --source=src -m pytest tests` using that repository's supported
+selection and fixture setup. Run `python -m coverage json` and compare covered lines and branches
+with their respective totals. Keep the selections and platform consistent when comparing revisions.
+
 ### TUFLOW input regression
 
 [`tuflow-input-validation.yml`](../.github/workflows/tuflow-input-validation.yml) keeps its targeted PR paths and

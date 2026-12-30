@@ -118,7 +118,8 @@ def test_repair_cli_version_and_help(capsys: pytest.CaptureFixture[str]) -> None
     assert cast(str, runpy.run_path(str(SCRIPT))["WRAPPER_VERSION"]) in text
 
 
-def test_repair_rejects_missing_project(tmp_path: Path) -> None:
+def test_repair_rejects_missing_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
     main, _ = _functions()
     assert main(working_directory=tmp_path) == 1
     assert main(working_directory=tmp_path, project_path=Path("model.qgs")) == 1

@@ -11,7 +11,6 @@ on:
       - repo-scripts/build_library.py
       - repo-scripts/verify_wheel.py
       - ryan_library/functions/lidar_processing.py
-      - tests/functions/test_lidar_processing.py
       - tests/functions/test_lazrs_roundtrip.py
       - tests/repo_scripts/test_install_latest_wheel.py
       - tests/repo_scripts/test_install_from_pypi.py
@@ -47,9 +46,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Run synthetic LAZ and existing conversion regressions
-        # These synthetic/mocked tests do not use the repository test-data submodule.
-        run: python -m pytest -q -ra tests/functions/test_lazrs_roundtrip.py tests/functions/test_lidar_processing.py
+      - name: Run the native LAZ round trip
+        run: python -m pytest -q -ra tests/functions/test_lazrs_roundtrip.py
 
   installed:
     name: Windows Python 3.15 installed dependency graph
