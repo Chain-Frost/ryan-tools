@@ -62,9 +62,25 @@ class _BuildPyWithQgisStyles(build_py):
             raise RuntimeError(msg)
         return selected
 
+    def _stage_recipes(self) -> None:
+        """Bundle the maintained, allowlisted examples as text for offline discovery."""
+        source = PROJECT_ROOT / "examples" / "engineering"
+        manifest = source / "recipes.json"
+        recipes: list[dict[str, object]] = json.loads(manifest.read_text(encoding="utf-8"))
+        for recipe in recipes:
+            name = str(recipe["example"])
+            path = source / name
+            if path.parent != source or path.suffix != ".py" or path.is_symlink():
+                msg = f"Invalid engineering example: {name}"
+                raise ValueError(msg)
+            recipe["example"] = path.read_text(encoding="utf-8")
+        target = Path(self.build_lib) / "ryan_library" / "capabilities.json"
+        target.write_text(json.dumps(recipes), encoding="utf-8")
+
     def run(self) -> None:
         """Build Python modules, then stage QML files from the resource submodule."""
         super().run()
+        self._stage_recipes()
 
         source_dir: Path = PROJECT_ROOT / "qgis-resources" / "styles" / "TUFLOW"
         qml_files: list[Path] = sorted(source_dir.glob("*.qml"))

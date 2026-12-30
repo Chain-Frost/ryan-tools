@@ -58,7 +58,7 @@ def test_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pyte
     assert "never execute" in capsys.readouterr().out
     assert capabilities.describe_result(key)["result"] == {"return": "Flow in m³/s"}
     assert main(["packages", "--json"]) == 0
-    assert len(json.loads(capsys.readouterr().out)["warnings"]) == 4
+    assert len(json.loads(capsys.readouterr().out)["warnings"]) == 5
     assert main(["capabilities", "unknown"]) == 0
     assert json.loads(capsys.readouterr().out)["total"] == 0
 

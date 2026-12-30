@@ -9,7 +9,7 @@ from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 from typing import Any, cast
 
-_PACKAGES = ("ryan-core", "ryan-crossings", "ryan-hydrology", "ryan-spatial", "ryan-tuflow")
+_PACKAGES = ("ryan-core", "ryan-crossings", "ryan-hydrology", "ryan-spatial", "ryan-tuflow", "ryan-tools")
 _TEXT = ("id", "module", "function", "title", "limits", "example", "expected")
 _FIELDS = (*_TEXT, "keywords", "inputs", "result", "requires", "native")
 _Record = dict[str, Any]
@@ -27,11 +27,11 @@ def _mapping(value: object) -> bool:
     return all(isinstance(item, str) and item.strip() for item in cast("dict[str, object]", value).values())
 
 
-def _valid(row: _Record, root: str) -> bool:
+def _valid(row: _Record, roots: tuple[str, ...]) -> bool:
     return (
         all(isinstance(row.get(key), str) and row[key].strip() for key in _TEXT)
         and re.fullmatch(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+", row["id"]) is not None
-        and str(row["module"]).split(".")[0] == root
+        and str(row["module"]).split(".")[0] in roots
         and all(part.isidentifier() for part in str(row["module"]).split("."))
         and row["function"].isidentifier()
         and isinstance(row.get("native"), bool)
@@ -44,7 +44,8 @@ def _valid(row: _Record, root: str) -> bool:
 
 def _read(package: str) -> tuple[_Record, list[_Record]]:
     info: _Record = {"package": package, "version": None, "count": 0}
-    root = package.replace("-", "_")
+    root = "ryan_library" if package == "ryan-tools" else package.replace("-", "_")
+    roots = (root, "ryan_hydrology", "pyrorb") if package == "ryan-tools" else (root,)
     try:
         dist = distribution(package)
         info["version"] = dist.version
@@ -69,7 +70,7 @@ def _read(package: str) -> tuple[_Record, list[_Record]]:
         return info, []
     rows: list[_Record] = []
     for value in cast("list[object]", payload):
-        if not isinstance(value, dict) or not _valid(cast("_Record", value), root):
+        if not isinstance(value, dict) or not _valid(cast("_Record", value), roots):
             info["warning"] = "Invalid capability metadata."
             return info, []
         entry = cast("_Record", value)
@@ -95,7 +96,7 @@ def _catalogue() -> tuple[list[_Record], list[_Record], list[str]]:
 
 
 def list_packages() -> dict[str, object]:
-    """List installed specialist versions, catalogue sizes and discovery warnings."""
+    """List installed Ryan package versions, catalogue sizes and discovery warnings."""
     inventory, _, warnings = _catalogue()
     return {"packages": inventory, "warnings": warnings}
 
@@ -117,7 +118,7 @@ def search_capabilities(query: str = "", limit: int = 10) -> dict[str, object]:
         text = " ".join((row["id"], row["title"], row["package"], row["function"], *row["keywords"]))
         if words <= _terms(text):
             matches.append({key: row[key] for key in ("id", "title", "package", "version", "requires", "native")})
-    matches.sort(key=lambda row: (row["id"] != query.casefold(), row["id"]))
+    matches.sort(key=lambda row: (row["id"] != query.casefold(), len(_terms(row["title"]) - words), row["id"]))
     return {"matches": matches[:limit], "total": len(matches), "warnings": warnings}
 
 

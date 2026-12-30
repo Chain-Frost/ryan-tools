@@ -22,7 +22,7 @@ exit does not establish that an engineering result is fit for its intended use.
 
 ## Python calculations
 
-Use `list_packages()` to check the five installed specialist wheels and versions.
+Use `list_packages()` to check Ryan Tools and the five specialist wheels and versions.
 Search by task with `search_capabilities(query="rainfall depth")`. Follow the ID
 with `describe_capability`, `describe_result` and `get_example`. Check units,
 limits and expected results before adapting an example. Recipes are text and
@@ -38,6 +38,11 @@ ryan-tools capabilities "culvert headwater" --json
 ryan-tools describe rainfall.read_bom_ifd_csv --json
 ryan-tools guide rainfall.read_bom_ifd_csv
 ```
+
+The Ryan Tools wheel also includes four cross-package examples. Try
+`ryan-tools guide tuflow.critical_event_report`, `regional.catchment_flow`,
+`frequency.compare_regional` or `rainfall.check_storm_export`. The last two require
+separately installed applications for execution. Read the prerequisites first.
 
 Use `guide` with a topic such as `units` to find matching IDs. Searching without
 a domain returns script workflows and a separate Python capabilities section.
