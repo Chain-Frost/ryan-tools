@@ -11,9 +11,10 @@ from ryan_library.functions.tuflow.command_plan import CommandPlan, PlannedRun
 from ryan_library.orchestrators.tuflow.rainfall_input_audit import audit_command_plan
 
 
+@pytest.mark.parametrize("command", ["BC Event File", "Event File"])
 @pytest.mark.parametrize("combined", [True, False])
 @pytest.mark.parametrize("kind", ["gross", "excess"])
-def test_generated_rainfall_evidence(tmp_path: Path, combined: bool, kind: RainKind) -> None:
+def test_generated_rainfall_evidence(tmp_path: Path, combined: bool, kind: RainKind, command: str) -> None:
     folder = tmp_path / "inputs"
     storms = {
         event: generate_storm(
@@ -33,7 +34,7 @@ def test_generated_rainfall_evidence(tmp_path: Path, combined: bool, kind: RainK
         write_tuflow_bundle(folder, storms, boundary_name="RF", kind=kind)
     tcf = folder / "model.tcf"
     tcf.write_text(
-        "BC Event File == Event_File.tef\nBC Database == bc_dbase.csv\nBC Control File == model.tbc\n", encoding="utf-8"
+        f"{command} == Event_File.tef\nBC Database == bc_dbase.csv\nBC Control File == model.tbc\n", encoding="utf-8"
     )
     (folder / "model.tbc").write_text("Global Rainfall BC == RF\n", encoding="utf-8")
     source = folder / "runs.txt"
@@ -53,8 +54,8 @@ def test_generated_rainfall_evidence(tmp_path: Path, combined: bool, kind: RainK
     boundary = original.runs[0].rainfall[0]
     assert boundary.column == ("FUTURE" if combined else "Rainfall")
     assert "rainfall_generation" not in original.to_dict()
-    if "source_sha256" not in RainfallCurve.__dataclass_fields__:
-        pytest.skip("Installed Ryan Hydrology predates generation receipts (ryan-hydrology#7)")
+    expected = folder / ("RF.csv" if combined else "rf_inflow/rain_FUTURE.csv")
+    assert tuple(map(Path, boundary.resolved_sources)) == (expected,)
     manifests = (folder / "manifest.json",)
     audited = audit_command_plan(plan, rainfall_manifests=manifests)
     assert audited.runs == original.runs

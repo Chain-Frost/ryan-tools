@@ -105,6 +105,15 @@ Plain `pip install ryan-tools` resolves the published `pytuflow>=1.2` version ra
 It does **not** automatically discover the wheel stored beside these repository scripts.
 That normal PyPI contract is unchanged; use the repository installer to require the accepted fork.
 
+For nested rainfall audits, use `Event File == Event_File.tef` in new TCFs. The accepted fork wheel
+(1.3.1) and PyPI 1.4.1 both support this form. The fork already handles `BC Event File`
+([fork #61](https://github.com/Chain-Frost/PyTuflow/issues/61)). PyPI 1.4.1 leaves that command unloaded.
+For this reader the audit uses PyTUFLOW's TEF parser for a single unconditional root declaration
+with one resolved file and no competing events. It does not rewrite the model or choose between
+ambiguous sources. Use the accepted wheel for more complex legacy controls and batch validation.
+The rainfall comparison covers gross and excess series in combined and individual CSVs, including
+manifest and checksum verification. It does not qualify other PyTUFLOW APIs.
+
 ## Disable Python bytecode for the Windows user
 
 To opt out of `.pyc` writes across Python installations for your Windows user, run:

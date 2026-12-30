@@ -22,7 +22,7 @@
 
 	Geometry Control File ==	..\model\GEOM_01.tgc
 	BC Control File ==			..\model\BOUND_01.tbc
-	BC Event File ==			..\model\EVENTS_01.tef
+	Event File ==			..\model\EVENTS_01.tef
 	! ESTRY Control File ==		..\model\ECF_001.ecf
 
 	Read Materials File ==		..\model\Materials_01.csv
