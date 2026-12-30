@@ -11,9 +11,10 @@ from ....orchestrators.hydrology.regional_hydrology_workflow import run_project
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, type=Path)
+    parser.add_argument("--report-format", choices=("consolidated", "legacy"), default="consolidated")
     args = parser.parse_args()
     try:
-        print(run_project(args.config))
+        print(run_project(args.config, report_format=args.report_format))
     except (OSError, ValueError, csv.Error) as exc:
         print(f"Integration incomplete: {exc}", file=sys.stderr)
         return 2

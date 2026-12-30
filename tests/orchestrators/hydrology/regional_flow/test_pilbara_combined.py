@@ -132,7 +132,7 @@ def test_reviewed_rffe_and_held_catchment_through_parent(tmp_path: Path) -> None
     assert [float(row["upper_m3s"]) for row in imported] == [20, 40, 60, 80, 100, 120]
     assert all(row["status"] == "EXTERNAL_RESULT_REVIEW" and not row["source_ari_years"] for row in imported)
     assert all("RAW_REPLAY_NOT_RUN" in row["source"] for row in imported)
-    assert (output / "excel" / "regional_flow_report.xlsx").is_file()
+    assert (output / "excel" / "regional_hydrology_consolidated.xlsx").is_file()
     common = json.loads((output / "common_results.json").read_text(encoding="utf-8"))
     assert len(common["records"]) == 36
     assert all(

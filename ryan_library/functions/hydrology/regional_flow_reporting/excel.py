@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import replace
 from importlib import import_module
 from importlib.metadata import version
@@ -142,6 +143,9 @@ HEADINGS = {
 
 
 def heading(key: str) -> str:
+    if key.startswith("Q_method_"):
+        method = key.removeprefix("Q_method_")
+        return METHOD_LABELS.get(method, method.replace("_", " ")) + " (m³/s)"
     match = re.fullmatch(r"(Q|status)_(\d+)_(source_ARI_yr|annual_AEP_pct)(?:_m3s)?", key)
     if match:
         event = event_label(int(match[2]) if match[3] == "source_ARI_yr" else 100 // int(match[2]))
@@ -149,9 +153,11 @@ def heading(key: str) -> str:
     return HEADINGS.get(key, key.replace("_", " ").capitalize())
 
 
-def presentation(sheet: Sheet) -> tuple[Sheet, int]:
+def presentation(sheet: Sheet) -> tuple[Sheet, int]:  # noqa: C901 - retain report-specific column ordering
     """Order normal review fields first, preserving **all** original fields in the audit group."""
     keys = sheet.columns
+    if sheet.name == "Flow Results":
+        return sheet, 13
     if sheet.name in {"Flavell Summary", "RFFE Summary"}:
         front = ("catchment_id", "method_label", *(k for k in keys if k.startswith("Q_")), "summary_review")
     elif sheet.name == "Catchments":
@@ -195,6 +201,11 @@ def presentation(sheet: Sheet) -> tuple[Sheet, int]:
         return sheet, len(keys) - 2
     else:
         return sheet, len(keys)
+    front = tuple(
+        key
+        for key in front
+        if key in keys or key in {"method_label", "status_label", "controller_label", "region_label", "event"}
+    )
     columns = (*front, *(key for key in keys if key not in front))
     result: list[tuple[Cell, ...]] = []
     for row in sheet.rows:
@@ -280,7 +291,9 @@ def _style_workbook(report: Report, book: Any) -> None:  # noqa: C901 - preserve
                     14, len(heading(label)) + 2, max((min(60, len(str(v))) for v in values if v is not None), default=0)
                 ),
             )
-            if label.startswith("Q_"):
+            if label.startswith("Q_method_"):
+                width = 25
+            elif label.startswith("Q_"):
                 width = 16
             elif label == "event":
                 width = 18
@@ -419,7 +432,13 @@ def _style_workbook(report: Report, book: Any) -> None:  # noqa: C901 - preserve
         ws.page_setup.fitToHeight = 0
 
 
-def write_workbook(report: Report, path: Path) -> str:
+def write_workbook(
+    report: Report,
+    path: Path,
+    *,
+    customise: Callable[[Any], None] | None = None,
+    verify: Callable[[Path], None] | None = None,
+) -> str:
     """Use the shared verified exporter and retain the regional layout/round-trip contract."""
     if path.exists() or path.is_symlink():
         raise FileExistsError(path)
@@ -435,14 +454,25 @@ def write_workbook(report: Report, path: Path) -> str:
         )
         for sheet in sheets
     ]
+
+    def style(book: Any) -> None:
+        _style_workbook(report, book)
+        if customise is not None:
+            customise(book)
+
+    def check(staged: Path) -> None:
+        verify_workbook(report, staged)
+        if verify is not None:
+            verify(staged)
+
     ExcelExporter().export_dataframes(
         {"regional": {"dataframes": frames, "sheets": [sheet.name for sheet in sheets]}},
         output_directory=path.parent,
         file_name=path.name,
         auto_adjust_width=False,
         workbook_options=WorkbookOptions(
-            customise=lambda book: _style_workbook(report, book),
-            verify=lambda staged: verify_workbook(report, staged),
+            customise=style,
+            verify=check,
         ),
     )
     return str(xlsx.__version__)
