@@ -36,7 +36,7 @@ def _inputs(root: Path, *, tp_first: bool = False) -> None:
         for tp in (1, 2):
             tp_token = f"TP{tp:02d}"
             timing = f"{tp_token}_{duration}" if tp_first else f"{duration}_{tp_token}"
-            (grids / f"site_DEV_01.0p_{timing}_d_HR_Max.tif").touch()
+            (grids / f"site_DEV_01.0p_{timing}_d_HR_Max.tif").write_bytes(b"mock raster input")
 
 
 def _stage(*, jobs: Sequence[RasterOperationJob], **_kwargs: object) -> StageExecutionSummary:
@@ -87,6 +87,33 @@ def test_stage_failure_prevents_styling(tmp_path: Path) -> None:
     with patch(
         "ryan_library.orchestrators.tuflow.asc2asc_stat_then_max_by_search.run_raster_operation_stage",
         return_value=StageExecutionSummary(2, 0, 2),
-    ):
+    ) as stage:
         assert _run(tmp_path) == 1
+        stage.assert_called_once()
     assert not (tmp_path / "outputs").exists()
+
+
+@pytest.mark.parametrize("has_unaffected_maximum", [False, True])
+def test_incomplete_group_still_styles_successful_outputs(tmp_path: Path, has_unaffected_maximum: bool) -> None:
+    if has_unaffected_maximum:
+        _inputs(tmp_path)
+    grids = tmp_path / "model" / "grids"
+    grids.mkdir(parents=True, exist_ok=True)
+    for timing in ("0030m_TP01", "0030m_TP02", "0060m_TP01"):
+        (grids / f"site_DEV_02.0p_{timing}_d_HR_Max.tif").write_bytes(b"mock raster input")
+    output = tmp_path / "outputs"
+    withheld = output / "max_of_medians" / "DEV" / "02.0p" / "site_DEV_02.0p_TPMedian-DurMax_d_HR_Max_src.qml"
+    withheld.parent.mkdir(parents=True)
+    withheld.write_bytes(b"existing withheld style")
+
+    with patch(
+        "ryan_library.orchestrators.tuflow.asc2asc_stat_then_max_by_search.run_raster_operation_stage",
+        side_effect=_stage,
+    ) as stage:
+        assert _run(tmp_path) == 1
+        assert stage.call_count == (2 if has_unaffected_maximum else 1)
+
+    created_styles = set(output.rglob("*.qml")) - {withheld}
+    assert withheld.read_bytes() == b"existing withheld style"
+    assert len(created_styles) == (4 if has_unaffected_maximum else 1)
+    assert "site_DEV_02.0p_0030m_TPMedian_d_HR_Max_src.qml" in {path.name for path in created_styles}

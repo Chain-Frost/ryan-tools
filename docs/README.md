@@ -134,6 +134,9 @@ but they are not current architectural policy when they conflict with the canoni
 | [Hydraulic review trials](work/2026-12-22-hydraulic-trials.md) | Worked synthetic project, flood timing, grid checks and experiment outcomes |
 | [Raster source provenance and duration styles](work/2026-12-07-raster-provenance-qgis.md) | Optional source rasters, duration styles, validation and separate resource/repather handoff |
 | [Nested-frequency storms — JSON and catchment batch](work/2026-12-07-nested-storm-batch.md) | Unified wrapper, workbook method and normalized JSON, catchment polygons and provider/QA evidence; #391/#394 |
+| [Raster ensemble performance](work/2026-11-18-raster-ensemble-performance.md) | Cache, block-aware reads, source-preserving statistics and provenance, concurrency, profiling and bounded performance acceptance |
+| [Raster source output and incomplete TP bins](work/2026-11-05-raster-source-pr207.md) | PR #207 historical validation and incomplete TP-bin controls |
+| [Raster processing integration](work/2026-11-29-raster-processing-integration.md) | WP-A integrated #207/#325, #333 row normalization, #343 direct maximum and separate acceptance gates |
 | [Spatial IFD rainfall grids](work/2026-11-28-spatial-ifd-grids.md) | Owner-accepted bounded native-grid/catchment delivery; 11,700 comparisons; provider and live-request follow-up #369 non-blocking |
 | [Rainfall-loss screening development](work/2026-11-16-rainfall-loss-screening.md) | Merged screening; #317/#319 source and native engine gates; #389/#390 held |
 | [TUFLOW rainfall and loss audit development](work/2026-11-18-tuflow-rainfall-audit.md) | #323/#324 read-only BC/rainfall, material/soil loss and spatial grouping implementation; review and native qualification gates |
