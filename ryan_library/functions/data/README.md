@@ -97,9 +97,11 @@ Neither comparison verifies the original figure or the workbook formulas.
   1/4 Tonne to 1/2 Tonne, actual d50 from 550 to 700 mm and thickness from
   1.00 to 1.25 m. Length remains five diameters. This is a sensitivity
   check, not a recommendation to increase the input velocity.
-- **Length.** None of the eight length differences falls on a velocity
-  boundary for its diameter. Changing which band owns equality cannot
-  resolve them. For example, at 2.4 m and 1 m/s the difference is
+- **Length.** For all eight disputed lengths the 2017 graph agrees with
+  the CSV, while the tables in that same fact sheet differ.
+  The 0.9 m case at 4.5 m/s lies on a size boundary, but both bands give
+  5D. The other seven are inside bands. Changing the equality rule
+  cannot resolve these differences. At 2.4 m and 1 m/s compare
   3 × 2.4 = 7.2 m versus 4 × 2.4 = 9.6 m before any site adjustments.
 - **Extent.** Figure 1 on p. 2 of the 2017 fact sheet ends at 2500 mm.
   All six 2.7 m bands lack coverage in that graph and the sampled tables.
