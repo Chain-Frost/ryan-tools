@@ -27,7 +27,6 @@ from typing import cast as cast
 import pandas as _pd  # noqa: ICN001 - private binding for explicit re-export
 import pyarrow.parquet as _pq
 from pandas import DataFrame as DataFrame
-from ryan_core.functions.engineering_units import Quantity as Quantity
 from ryan_core.functions.file_publication import publish_new_path as publish_new_path
 from ryan_core.functions.file_verification import is_junction as is_junction
 from ryan_tuflow.processors.tuflow._parquet_frames import frame_contract as frame_contract
