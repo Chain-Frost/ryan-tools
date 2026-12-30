@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import warnings
+import csv
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -19,6 +19,10 @@ DECLARED_CASES = load_declared_cases()
 
 # Format limitations and empty source data outside the bounded #228 contract.
 EXPECTED_REJECTIONS = {
+    **{f"EG02_{run:03}_POMM.csv": "summary labels without any location columns" for run in (12, 13, 14)},
+    **{f"EG04_{run:03}.hpc.tlf": "HPC step log without a run completion record" for run in range(1, 5)},
+    "EG11_007_1d_L.csv": "unsupported BB LC 1 and BB LC 2 bridge coefficients",
+    "EG11_012_1d_L.csv": "unsupported BC LC arch bridge coefficient mixed with channel losses",
     "EG02_013_PO.csv": "malformed file - empty",
     "EG02_014_PO.csv": "malformed file - empty",
     "EG08_011_1d_ccA_L.dbf": "empty file",
@@ -70,6 +74,20 @@ def test_real_fixture_matches_declared_outcome(corpus_files: tuple[Path, ...], f
     assert_declared_outcome(processor, DECLARED_CASES[fixture_name])
 
 
+def _expected_rejection(path: Path) -> str | None:
+    """Identify empty structure maxima independently of the production parser."""
+    if path.name.endswith("_SHmx.csv"):
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            rows = csv.reader(stream)
+            header = next(rows)
+            values = [float(value) for row in rows for value in row[2:]]
+        assert header[1] == "ID (Lowest)", f"Unexpected SHmx header in {path}"
+        assert values, f"Unexpected SHmx layout in {path}"
+        if all(value == -99999 for value in values):
+            return "only missing-value sentinels in the source hydraulic fields"
+    return EXPECTED_REJECTIONS.get(path.name)
+
+
 def test_smoke_process_undeclared_files(tuflow_test_data: Path, corpus_files: tuple[Path, ...]) -> None:
     """Process every other registered input and surface outcomes without a declared contract."""
     discovered_names = {path.name for path in corpus_files}
@@ -77,7 +95,6 @@ def test_smoke_process_undeclared_files(tuflow_test_data: Path, corpus_files: tu
     assert not missing, f"Expected rejected corpus inputs missing from discovery: {missing}"
 
     failures: list[str] = []
-    unclassified: list[str] = []
     for path in corpus_files:
         if path.name in DECLARED_CASES:
             continue
@@ -86,24 +103,18 @@ def test_smoke_process_undeclared_files(tuflow_test_data: Path, corpus_files: tu
         try:
             processor = BaseProcessor.from_file(path)
             processor.process()
-            if reason := EXPECTED_REJECTIONS.get(path.name):
+            if reason := _expected_rejection(path):
                 assert not processor.processed, f"Unexpected success for expected rejection ({reason})"
                 assert processor.df.empty, f"Retained rows after expected rejection ({reason})"
-            elif not processor.processed or processor.df.empty:
-                if not processor.processed:
-                    assert processor.df.empty, "Unclassified rejection retained rows"
-                unclassified.append(
-                    f"{relative_path}: processed={processor.processed}, rows={len(processor.df)}, "
+            else:
+                assert processor.processed, (
+                    f"Expected processed rows, got processed={processor.processed}, rows={len(processor.df)}, "
                     f"input_health={processor.input_health}, size={path.stat().st_size} bytes"
                 )
+                assert not processor.df.empty, "Successful processing returned no rows"
         except Exception as exc:
             failures.append(f"{relative_path}: {type(exc).__name__}: {exc}")
 
-    if unclassified:
-        warnings.warn(
-            f"Unclassified TUFLOW outcomes for {len(unclassified)} corpus files:\n" + "\n".join(unclassified),
-            stacklevel=1,
-        )
     assert not failures, f"Corpus processing failed for {len(failures)} files:\n" + "\n".join(failures)
 
 
