@@ -3,6 +3,7 @@
 import runpy
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,12 +16,57 @@ def example(*, value: float) -> float:
 
 
 def test_scientific_contract() -> None:
-    """Keep all five checks for values and allow a correctly annotated procedure."""
-    errors = [(code, "problem") for code in ("PR01", "PR02", "PR03", "RT01", "RT03", "EX01")]
+    """Require structure without mandating irrelevant sections or procedure returns."""
+    expected = (
+        "GL06 GL07 GL08 PR01 PR02 PR03 PR04 PR05 PR06 PR07 PR08 PR09 PR10 RT01 RT02 RT03 RT04 RT05 YD01 SA02 SA03 SA04"
+    )
+    errors = [(code, "problem") for code in (expected + " SA01 EX01 ES01").split()]
     findings = _POLICY["findings"]
-    expected = ["PR01 problem", "PR02 problem", "PR03 problem", "RT01 problem", "RT03 problem"]
-    assert findings(example, errors) == expected
-    assert findings(test_scientific_contract, errors) == [item for item in expected if not item.startswith("RT01")]
+    problems = [f"{code} problem" for code in expected.split()]
+    assert findings(example, errors) == problems
+    assert findings(test_scientific_contract, errors) == [item for item in problems if not item.startswith("RT01")]
+
+
+def test_validation_detects_incomplete_parameter_and_missing_return() -> None:
+    """Exercise the real parser wherever the documentation dependencies are installed."""
+    validate = pytest.importorskip("numpydoc.validate").validate
+    errors = validate(f"{__name__}.incomplete_contract")["errors"]
+    problems = _POLICY["findings"](incomplete_contract, errors)
+    assert {problem.split()[0] for problem in problems} >= {"PR04", "PR07", "RT01"}
+
+
+def test_missing_docstring_cannot_bypass_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A missing docstring short-circuits all parameter and return checks."""
+    validate = pytest.importorskip("numpydoc.validate").validate
+    monkeypatch.setattr(example, "__doc__", None)
+    errors = validate(f"{__name__}.example")["errors"]
+    assert any(problem.startswith("GL08 ") for problem in _POLICY["findings"](example, errors))
+
+
+def incomplete_contract(value: float) -> float:
+    """Return a value with deliberately incomplete documentation.
+
+    Parameters
+    ----------
+    value
+    """
+    return value
+
+
+def test_coverage_guard() -> None:
+    check = _POLICY["check_coverage"]
+    assert check("contracts", 4, 4)
+    assert check("contracts", 5, 4)
+    assert not check("examples", 3, 4)
+    with pytest.raises(ValueError, match="positive"):
+        check("examples", 0, 0)
+
+
+def test_only_successful_example_calls_count() -> None:
+    counter = _POLICY["ExampleCounter"]()
+    for phase, passed in [("setup", True), ("call", False), ("call", True), ("teardown", True)]:
+        counter.pytest_runtest_logreport(SimpleNamespace(when=phase, passed=passed))
+    assert counter.passed == 1
 
 
 def test_discovery_excludes_imports_and_private_helpers(monkeypatch: pytest.MonkeyPatch) -> None:

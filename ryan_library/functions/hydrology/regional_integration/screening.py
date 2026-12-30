@@ -31,6 +31,23 @@ ROW_FIELDS = {
 
 
 def mapping(value: object) -> dict[str, object]:
+    """Check that a screening trace component is a dictionary.
+
+    Parameters
+    ----------
+    value : object
+        Decoded component to inspect.
+
+    Returns
+    -------
+    dict
+        Original dictionary without copying or checking individual keys.
+
+    Raises
+    ------
+    ValueError
+        If the component is not a dictionary.
+    """
     if not isinstance(value, dict):
         msg = "Expected screening trace object"
         raise ValueError(msg)
@@ -38,6 +55,23 @@ def mapping(value: object) -> dict[str, object]:
 
 
 def nonblank(value: object) -> str:
+    """Require text containing at least one non-whitespace character.
+
+    Parameters
+    ----------
+    value : object
+        Evidence field from a screening trace.
+
+    Returns
+    -------
+    str
+        Original text, preserving surrounding whitespace.
+
+    Raises
+    ------
+    ValueError
+        If the input is blank or is not a string.
+    """
     if not isinstance(value, str) or not value.strip():
         msg = "Missing screening evidence"
         raise ValueError(msg)
@@ -50,7 +84,33 @@ def normalize_trace(  # noqa: C901 - retain the benchmarked validation and calcu
     geometry_hold: str | None,
     families: tuple[str, ...],
 ) -> dict[str, object]:
-    """Accept only supported held events with unconverted source ARI and exact handoff references."""
+    """Validate a held regional screening trace and preserve its source event.
+
+    Parameters
+    ----------
+    trace : dict
+        Kimberley or Wheatbelt trace with declared inputs and a held result.
+    catchment : dict
+        Reviewed catchment identifier and geometry and slope references.
+    geometry_hold : str or None
+        Reason for withholding geometry, or None when geometry is available.
+    families : tuple of str
+        Requested screening families.
+
+    Returns
+    -------
+    dict
+        Screening evidence with the partial-series ARI in years and a nominal
+        AEP label in percent. Annual AEP and discharge estimates in m³/s remain
+        unset because the method is unqualified.
+
+    Raises
+    ------
+    ValueError
+        If the schema, event basis, evidence, hold status or references disagree.
+    KeyError
+        If the reviewed catchment lacks a required identifier or reference.
+    """
     schema = nonblank(trace.get("schema"))
     if schema not in SCHEMAS:
         msg = "Unsupported screening trace schema"

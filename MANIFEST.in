@@ -1,2 +1,5 @@
 recursive-include ryan-scripts *.py *.md *.bat *.ps1 *.gms *.xces
 global-exclude *.pyc *.pyo
+include examples/engineering/recipes.json
+include examples/engineering/*.py
+include examples/engineering/*.csv

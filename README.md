@@ -78,6 +78,10 @@ For a smaller installation, choose a library below and install the extras your c
 | [ryan-spatial](https://github.com/Chain-Frost/ryan-spatial) | GDAL raster and vector operations, terrain and QGIS projects |
 | [ryan-tuflow](https://github.com/Chain-Frost/ryan-tuflow) | Model inputs, result processors, caches and TUFLOW-specific raster operations |
 
+Search installed Python calculations with `ryan-tools capabilities "rainfall depth" --json`.
+Run `ryan-tools packages --json` to see catalogue coverage and `ryan-tools guide rainfall.read_bom_ifd_csv`
+for the offline example. See the [agent guide](ryan_library/resources/mcp/start.md) for CLI and MCP usage.
+
 ## Related engineering software
 
 | Task | Software | Installation |

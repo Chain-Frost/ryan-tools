@@ -1,9 +1,27 @@
 # MCP Server Setup — ryan-tools
 
-The **ryan-tools** MCP server gives AI agents a small set of focused inspection tools and a staged catalogue of
-repository CLI workflows. The MCP server discovers scripts and returns safe command arrays; it does not execute the
-catalogued scripts. The agent runs a selected script through its normal shell after reviewing the script's current
-`--help`, input and output paths, mutation metadata and approval requirements.
+The **ryan-tools** MCP server gives AI agents focused inspection tools, discovery of installed engineering Python
+APIs and a staged catalogue of repository CLI workflows. The MCP server discovers scripts and returns command
+arrays for the agent to run through its normal shell. Before running a script, review its current `--help`, input and
+output paths, mutation metadata and approval requirements.
+
+## Installed engineering API catalogue
+
+These five tools read metadata supplied by installed packages and are available under every MCP profile.
+They do not call the published APIs or run the returned examples.
+
+| Tool | Use |
+| --- | --- |
+| `search_capabilities(query="rainfall depth", limit=10)` | Find capability IDs by task keywords. Set a limit from 1 to 25. Check `total` and `warnings` in the response. |
+| `describe_capability(capability_id)` | Read the capability details for an ID returned by search. |
+| `get_example(capability_id)` | Read the published example, expected behaviour, prerequisites and limits. |
+| `describe_result(capability_id)` | Read the published result contract and its limits. |
+| `list_packages()` | Check installed catalogue coverage and versions. |
+
+From the shell, use `ryan-tools search "rainfall depth" --json`, then
+`ryan-tools describe CAPABILITY_ID --json` or `ryan-tools guide CAPABILITY_ID` with the returned ID.
+Use `ryan-tools packages --json` to inspect coverage. CLI workflow discovery still uses `list_workflows` and
+`get_workflow` in MCP with the configured profile.
 
 ## C/F integration and engineering acceptance
 
@@ -362,9 +380,7 @@ On systems where Python bytecode files are prohibited, add `-B` before `-m` and 
 The repository ships `.vscode/mcp.json`. Opening the workspace registers the server with the workspace path as the
 development `RYAN_TOOLS_REPOSITORY_ROOT` fallback and uses the `create` profile.
 
-## Agent workflow
-
-An agent should:
+## Running a catalogued CLI workflow
 
 1. Call `list_workflows`, optionally filtering by domain.
 2. Call `get_workflow` with the selected id.

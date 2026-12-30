@@ -10,7 +10,52 @@ from typing import Any, cast
 
 import pytest
 
-CHECKS = frozenset({"PR01", "PR02", "PR03", "RT01", "RT03"})
+CHECKS = frozenset(
+    [
+        "GL06",
+        "GL07",
+        "GL08",
+        "PR01",
+        "PR02",
+        "PR03",
+        "PR04",
+        "PR05",
+        "PR06",
+        "PR07",
+        "PR08",
+        "PR09",
+        "PR10",
+        "RT01",
+        "RT02",
+        "RT03",
+        "RT04",
+        "RT05",
+        "YD01",
+        "SA02",
+        "SA03",
+        "SA04",
+    ]
+)
+
+
+class ExampleCounter:
+    """Count successful doctest items, excluding skipped and failed calls."""
+
+    passed: int = 0
+
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        """Count only the call phase of the dedicated example run."""
+        if report.when == "call" and report.passed:
+            self.passed += 1
+
+
+def check_coverage(label: str, actual: int, minimum: int) -> bool:
+    """Expose losses in the reviewed API or example inventory."""
+    if minimum < 1:
+        msg = f"Expected a positive minimum for {label}"
+        raise ValueError(msg)
+    print(f"{label}: {actual} (minimum {minimum})")
+    return actual >= minimum
 
 
 def public_functions(module: ModuleType) -> dict[str, Callable[..., Any]]:
@@ -61,12 +106,14 @@ def main() -> int:
     if not modules or len(set(modules)) != len(modules):
         msg = "Expected a nonempty list of distinct scientific modules"
         raise ValueError(msg)
+    contracts = len(methods)
     failures = 0
     for name in modules:
         functions = public_functions(import_module(name))
         if not functions:
             msg = f"No public functions defined in {name}"
             raise ValueError(msg)
+        contracts += len(functions)
         passed = 0
         for key, function in functions.items():
             target = f"{name}.{key}"
@@ -91,8 +138,11 @@ def main() -> int:
     if methods:
         print(f"{len(methods) - failed_methods}/{len(methods)} selected methods passed")
     failures += failed_methods
-    examples = pytest.main(["-q", "--doctest-modules", "--pyargs", *example_modules])
-    return 1 if failures else int(examples)
+    counter = ExampleCounter()
+    examples = pytest.main(["-q", "--doctest-modules", "--pyargs", *example_modules], plugins=[counter])
+    contracts_ok = check_coverage("Scientific APIs", contracts, scope["minimum-contracts"])
+    examples_ok = check_coverage("Passing examples", counter.passed, scope["minimum-examples"])
+    return 1 if failures or not contracts_ok or not examples_ok else int(examples)
 
 
 if __name__ == "__main__":

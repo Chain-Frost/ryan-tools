@@ -271,6 +271,9 @@ units, coverage rules and worked examples.
 | [PO wave timing](../ryan_library/functions/tuflow/flood_wave.py) | [Flood-wave review](../ryan-scripts/TUFLOW-python/po_and_timeseries/review_flood_waves.py) | Interpret model hours, censored crossings, rates and signed lags on a common clock. |
 | [Flow and revision comparisons](../ryan_library/functions/tuflow/flow_comparison.py) | The same flood-wave review and direct Python calls in the [hydraulic trials](work/2026-12-22-hydraulic-trials.md) | Match stations and discharge orientation before comparing net and forward volumes. The experimental flags require engineering review. |
 | [RORB ensemble analysis](../ryan_library/functions/RORB/ensemble_analysis.py) | Python table API | Distinguish signed peaks and first-to-last exceedance spans from accumulated closures. |
+| [Sampled PO closures](../ryan_library/functions/tuflow/closure_durations_functions.py) | Python table API | Count samples strictly above each threshold. A missing or irregular clock makes the event unusable. |
+| [3D similarity fit](../ryan_library/functions/geometry/similarity.py) | Python point-array API | Pair control points by row. Review the coordinate frames and weights before interpreting the fitted scale. |
+| [Regional screening traces](../ryan_library/functions/hydrology/regional_integration/screening.py) | Regional comparison handoff | Preserve the source ARI. A nominal frequency label cannot supply a qualified annual probability or discharge. |
 | [Outlet rock protection](../ryan_library/functions/rock_protection.py) | Multi-pipe outlet lookup | Check per-pipe diameter, band endpoints and the source workbook. |
 
 The [RORB batch reader](../ryan_library/functions/RORB/read_rorb_files.py) counts qualifying samples
@@ -290,16 +293,20 @@ Related responsibilities across the repositories are summarised below.
 
 ### Scientific documentation standard
 
-Apply this standard in Ryan Tools and the five specialist repositories. Document the calculation
+Use this standard for reviewed public APIs in Ryan Tools and the five specialist repositories.
+Choose details that affect a caller’s decision. A path helper needs no physical units or datum.
+For a stage calculation, distinguish the datum of an elevation from the origin of a depth.
+For an ensemble, explain the axes, ties and missing runs if these affect the answer. Document the calculation
 once in its owner. Keep wrappers concise and link to the calculation. Exclude generated forwarders,
 vendored code and launchers from example collection.
 
-- Describe each input and returned quantity, including units and applicable bounds. For tables,
+- Describe inputs and outputs with units and bounds where applicable. For tables,
   identify grouping keys, ordering, source fields, missing values and the treatment of zero.
 - State assumptions such as clock alignment, CRS, datum, sign and interpolation where relevant.
-  Document result attributes and provenance. Use Notes for equations and limits, Raises for
+  Use Attributes for non-obvious result fields and explain relevant provenance. Use Notes for equations and limits, Raises for
   rejected inputs and References for the controlling method or edition.
-- Use a small deterministic Examples block where interpretation is ambiguous. Keep independent
+- Use a small deterministic Examples block where interpretation is ambiguous. Include imports so a reader
+  can run the example in a fresh interpreter. Keep independent
   numerical assertions in regression tests. Simple private helpers can use a single sentence.
 - Add import-safe modules to the scientific-docstrings list in [pyproject.toml](../pyproject.toml)
   and their source paths to the NumPy scope in [ruff.toml](../ruff.toml). Review those lists together.
@@ -310,9 +317,14 @@ vendored code and launchers from example collection.
   names. The checker reports these separately and runs examples in their defining modules.
   Choose directly declared instance, class or static methods. Properties and inherited names
   are rejected. Register an inherited implementation on its defining class.
-- PR01, PR02 and PR03 enforce parameter presence, spelling and order. RT01 requires Returns
-  unless the return annotation is None. RT03 checks descriptions. These checks cannot verify
-  physical meaning, equations or applicability. Review those against code and engineering evidence.
+- GL06–08 check section names, order and docstring presence. PR01–10 check parameters against the signature,
+  type labels and descriptions. RT01–05 check return documentation for value-producing
+  functions, with an RT01 exemption for explicit None annotations. YD01 checks generators.
+  SA02–04 check references when See Also is present. Examples, See Also and extended
+  summaries are optional. Review physical meaning and applicability against engineering evidence.
+- Each owner records minimum counts for validated APIs and passing doctest items. Raise the
+  counts when adding coverage. Explain removals or replacements in review. A passing count
+  cannot detect a substitution, so inspect manifest changes alongside the source diff.
 
 Run from the Ryan Tools root with development dependencies installed.
 
