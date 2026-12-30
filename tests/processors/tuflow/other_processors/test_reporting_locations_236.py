@@ -1,5 +1,6 @@
 """Source-backed reporting-line and reporting-region result contracts (WP12/#236)."""
 
+import json
 from datetime import datetime
 from pathlib import Path
 from shutil import copy2
@@ -8,6 +9,7 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
+from ryan_library.functions.excel_export import ExcelExporter
 from ryan_library.mcp.server import inspect_tuflow_result
 from ryan_library.orchestrators.tuflow.reporting_lines import export_results as export_lines
 from ryan_library.orchestrators.tuflow.reporting_lines import main_processing as run_lines
@@ -478,3 +480,94 @@ def test_complete_line_pair_does_not_emit_optional_companion_warning(
         assert export_lines(results=collection, export_mode="parquet")
 
     warning.assert_not_called()
+
+
+def test_reporting_location_unit_dictionary_preserves_source_identity_and_export_parity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    collection = ProcessorCollection()
+    expected_paths: list[Path] = []
+    for label, location in (("first", "Selected"), ("second", "Selected"), ("excluded", "Other")):
+        directory = tmp_path / label
+        directory.mkdir()
+        source = _write_series(directory, suffix="RLL_Q", tag="Q", location=location, samples=["-2", "0"])
+        processor = BaseProcessor.from_file(source, entity_filter=["Selected"])
+        processor.process()
+        collection.add_processor(processor)
+        if location == "Selected":
+            expected_paths.append(source)
+
+    maximum = tmp_path / f"{RUN}_RLL_Qmx.csv"
+    maximum.write_text("ID,Qmax,Time Qmax,dQmax,Time dQmax,H\nSelected,2,1,1,0,5\n", encoding="utf-8")
+    maximum_processor = BaseProcessor.from_file(maximum)
+    maximum_processor.process()
+    assert maximum_processor.processed
+    collection.add_processor(maximum_processor)
+
+    workbook_dir = tmp_path / "workbook"
+    workbook_dir.mkdir()
+    monkeypatch.chdir(workbook_dir)
+    assert export_lines(results=collection, export_mode="both")
+    workbook = next(workbook_dir.glob("*.xlsx"))
+    dictionary = pd.read_excel(workbook, sheet_name="data-dictionary")  # pyright: ignore[reportUnknownMemberType]
+    parquet_dictionary = pd.read_parquet(next(workbook_dir.glob("*_data-dictionary.parquet.gzip")))
+    series = pd.read_parquet(next(workbook_dir.glob("*_Line_Flow_Series.parquet.gzip")))
+    assert series["Value"].tolist() == [-2.0, 0.0, -2.0, 0.0]
+    assert set(series["path"]) == {str(path) for path in expected_paths}
+    assert "Unit" not in series.columns
+
+    csv_dir = tmp_path / "fallback"
+    csv_dir.mkdir()
+    monkeypatch.chdir(csv_dir)
+    monkeypatch.setattr(ExcelExporter, "MAX_EXCEL_ROWS", 3)
+    assert export_lines(results=collection)
+    csv_dictionary = pd.read_csv(next(csv_dir.glob("*_data-dictionary.csv")))
+    csv_series = pd.read_csv(next(csv_dir.glob("*_Line_Flow_Series.csv")))
+    assert csv_series.columns.tolist() == series.columns.tolist()
+    assert csv_series["Value"].tolist() == series["Value"].tolist()
+
+    for frame in (dictionary, parquet_dictionary, csv_dictionary):
+        observed = frame.loc[frame["value_type"].eq("source")]
+        assert dict(zip(observed["source_path"], map(json.loads, observed["source_column_units"]), strict=True)) == {
+            **{str(path): {"Time": "h"} for path in expected_paths},
+            str(maximum): {},
+        }
+        definitions = frame.loc[frame["sheet"].eq("Line_Flow_Series") & frame["column"].notna()]
+        assert definitions.loc[definitions["column"].eq("Value"), "unit"].item() == "m³/s"
+        assert definitions.loc[definitions["column"].eq("Time"), "unit"].item() == "h"
+
+
+def test_reporting_location_rejects_incompatible_source_evidence_before_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _write_series(tmp_path, suffix="RLL_Q", tag="Q", location="Selected", samples=["-2", "0"])
+    processor = BaseProcessor.from_file(source)
+    processor.process()
+    assert processor.processed
+    processor.source_column_units["Time"] = "min"
+    collection = ProcessorCollection()
+    collection.add_processor(processor)
+
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match="Invalid source unit metadata"):
+        export_lines(results=collection)
+    assert list(tmp_path.iterdir()) == [source]
+
+
+def test_reporting_location_dictionary_respects_omitted_source_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _write_series(tmp_path, suffix="RLL_Q", tag="Q", location="Selected", samples=["-2", "0"])
+    processor = BaseProcessor.from_file(source, include_path_columns=False)
+    processor.process()
+    assert processor.processed
+    collection = ProcessorCollection()
+    collection.add_processor(processor)
+
+    monkeypatch.chdir(tmp_path)
+    assert export_lines(results=collection, export_mode="parquet")
+    data = pd.read_parquet(next(tmp_path.glob("*_Line_Flow_Series.parquet.gzip")))
+    dictionary = pd.read_parquet(next(tmp_path.glob("*_data-dictionary.parquet.gzip")))
+    assert "path" not in data.columns
+    assert "source_path" not in dictionary.columns
+    assert dictionary.loc[dictionary["column"].eq("Value"), "unit"].item() == "m³/s"

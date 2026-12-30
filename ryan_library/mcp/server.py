@@ -195,6 +195,7 @@ def _unit_metadata(processor: BaseProcessor) -> dict[str, object]:
         "expected_measurement_units": measurement_units,
         "measurement_unit_columns": measurement_columns,
         "source_column_units": processor.source_column_units.copy(),
+        "source_measurement_units": processor.source_measurement_units.copy(),
     }
 
 
@@ -500,9 +501,11 @@ def tuflow_processor_guidance_resource() -> str:
             ),
             "unit_semantics": (
                 "Per-processor unit_metadata separates expected SI/model-hour column units and Type-keyed mixed "
-                "measurement units from explicitly observed source_column_units. Missing entries mean unknown or "
-                "not registered, not verified SI. Samples and combined frames are not unit-qualified solely by this "
-                "metadata. Do not pool incompatible quantities or infer unsupported units from numeric magnitudes."
+                "measurement units from explicitly observed source_column_units and Type-keyed "
+                "source_measurement_units. Missing source entries mean unknown. A source declaration accepted by "
+                "the processor has the registered scale, and the processor retains the source spelling. Use Type "
+                "with each mixed measurement column. Use the shared engineering units API for explicit conversion "
+                "to another scale. Do not pool incompatible quantities or infer units from numeric magnitudes."
             ),
             "python_api": {
                 "single_file_import": ("from ryan_library.processors.tuflow.base_processor import BaseProcessor"),
