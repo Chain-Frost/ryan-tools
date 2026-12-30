@@ -286,10 +286,13 @@ def _export_closure_duration_artifacts(
     file_label: str = f"{timestamp}_closure_durations"
     export_dict: dict[str, ExportContent] = {file_label: {"dataframes": frames, "sheets": sheet_names}}
     expected_units = Config.get_instance().data_types["PO"].expected_measurement_units
+    # Match the sampled calculation's case-insensitive Type selection.
+    matching_units = {unit for name, unit in expected_units.items() if name.lower() == measurement_type.lower()}
+    threshold_unit = next(iter(matching_units)) if len(matching_units) == 1 else "Unknown"
     metadata = {
         "Workflow": "Closure durations",
         "Threshold Type": f"PO measurement type {measurement_type!r}.",
-        "Expected threshold unit": expected_units.get(measurement_type, "Unknown"),
+        "Expected threshold unit": threshold_unit,
         "Threshold unit evidence": "Processor expectation only. Thresholds use the source measurements as supplied.",
     }
     raw_exports: list[RawTableExport] = []

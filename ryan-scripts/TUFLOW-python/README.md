@@ -1851,7 +1851,9 @@ The default sampled closure-duration mode retains its legacy raw
 The raw CSV ships with `<timestamp>_durex_data-dictionary.csv`. It gives the
 closure duration unit (hours) and the expected threshold unit for the
 configured PO measurement type. Unknown measurement types stay explicit.
-The workbook uses the same column definitions.
+The workbook uses the same column definitions. The sampled output groups
+observations by source directory, location and event. Check the original
+PO evidence for file-level declarations.
 `EXPORT_MODE` / `--export-mode` chooses the formatted Excel/Parquet report
 formats; it does not disable those raw outputs. Summary calculation completes
 before any file is staged. Raw tables and formatted reports share one

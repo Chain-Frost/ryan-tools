@@ -194,14 +194,19 @@ def synthetic_pipeline(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("synthetic_pipeline")
-def test_real_closure_calculation_exports_matching_raw_and_summary_values(tmp_path: Path) -> None:
-    workflow.run_closure_durations(paths=[tmp_path], thresholds=[1.0])
+@pytest.mark.parametrize("measurement_type", ["Flow", "flow"])
+def test_real_closure_calculation_exports_matching_raw_and_summary_values(
+    tmp_path: Path, measurement_type: str
+) -> None:
+    workflow.run_closure_durations(paths=[tmp_path], thresholds=[1.0], data_type=measurement_type)
     raw = pd.read_parquet(tmp_path / RAW_PARQUET)
     assert raw["Duration_Exceeding"].tolist() == [2.0]
     with closing(load_workbook(tmp_path / WORKBOOK, read_only=True, data_only=True)) as workbook:
         rows = list(workbook["Summary"].values)
         assert [row[rows[0].index("Central_Value")] for row in rows[1:]] == [2.0]
     assert pd.read_csv(tmp_path / RAW_CSV)["Duration_Exceeding"].tolist() == [2.0]
+    dictionary = pd.read_csv(tmp_path / RAW_DICTIONARY, keep_default_na=False).set_index(["sheet", "column"])
+    assert dictionary.loc[("metadata", "Expected threshold unit"), "description"] == "m³/s"
 
 
 @pytest.mark.usefixtures("synthetic_pipeline")
