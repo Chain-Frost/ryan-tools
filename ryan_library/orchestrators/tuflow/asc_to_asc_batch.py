@@ -96,7 +96,7 @@ def run_raster_operation_stage(
                 try:
                     output_file: Path = future.result()
                     dashboard.mark_finished(index=index, status="OK", detail=output_file.name, refresh=False)
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001 - Record the worker failure and continue queued jobs.
                     error_message = str(error)
                     failed_jobs.append((job.label, error_message))
                     dashboard.mark_finished(index=index, status="FAIL", detail=error_message, refresh=False)

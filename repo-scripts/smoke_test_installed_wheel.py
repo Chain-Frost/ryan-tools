@@ -48,7 +48,7 @@ def _check_installed_import_isolation(expected_root: Path) -> None:
     environment.pop("RYAN_TOOLS_REPOSITORY_ROOT", None)
     probe = Path(__file__).with_name("check_compatibility_imports.py")
     with TemporaryDirectory(prefix="ryan-wheel-import-isolation-") as directory:
-        result = subprocess.run(
+        result = subprocess.run(  # noqa: S603 - Run the repository import probe in an isolated temporary directory.
             [sys.executable, "-B", str(probe), "--expected-root", str(expected_root)],
             cwd=directory,
             env=environment,
@@ -223,7 +223,7 @@ def _run_installed_wrapper(
     environment["PYTHONPATH"] = str(expected_root)
     environment["PYTHONNOUSERSITE"] = "1"
     environment.pop("RYAN_TOOLS_REPOSITORY_ROOT", None)
-    return subprocess.run(
+    return subprocess.run(  # noqa: S603 - Run the installed wrapper with synthetic fixture arguments.
         [sys.executable, str(script), *arguments],
         cwd=work,
         env=environment,
@@ -455,7 +455,7 @@ def _check_installed_script_help() -> None:
     scripts_directory = Path(ryan_library.__file__).absolute().parent.parent / "ryan-scripts"
     for relative in ("culvert.py", "floodway.py"):
         script = scripts_directory / relative
-        result = subprocess.run(
+        result = subprocess.run(  # noqa: S603 - Probe the installed wrapper's help with this interpreter.
             [sys.executable, str(script), "--help"],
             check=False,
             capture_output=True,

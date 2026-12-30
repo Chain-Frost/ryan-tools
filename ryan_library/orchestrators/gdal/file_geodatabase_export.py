@@ -123,13 +123,13 @@ def export_file_geodatabase(
         except VectorOutputExistsError:
             skip = FileGeodatabaseSkippedOutput(source_path, output_path)
             return FileGeodatabaseExportResult(source_path, 0, 1, (), (skip,))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - Return the driver failure for this database.
             return FileGeodatabaseExportResult(source_path, 0, 0, (str(exc),))
         return FileGeodatabaseExportResult(source_path, 1, 0, ())
 
     try:
         layer_names = get_vector_layer_names(source_path)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - Report a failed layer inventory for this source.
         return FileGeodatabaseExportResult(source_path, 0, 0, (str(exc),))
 
     output_directory = destination_root / sanitize_windows_filename(source_path.stem)
@@ -148,7 +148,7 @@ def export_file_geodatabase(
             )
         except VectorOutputExistsError:
             skipped_outputs.append(FileGeodatabaseSkippedOutput(source_path, output_path, layer_name))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - Keep successful layers and name the failed translation.
             errors.append(f"{layer_name}: {exc}")
         else:
             converted += 1

@@ -195,13 +195,16 @@ def runtime_source(entry: Mapping, imports: str) -> str:
     )
 
 
-def expected_files(consumer: Path, sources: Path) -> dict[Path, str]:
-    """Build the full output set before checking or writing any files."""
+def expected_files(consumer: Path, sources: Path, *, owner_root: Path | None = None) -> dict[Path, str]:
+    """Build all outputs or the read-only subset belonging to a candidate package."""
     outputs: dict[Path, str] = {}
     manifest = ["legacy_module\ttarget_module\ttyped_exports\texplicit_runtime_all"]
     for entry in read_mappings(consumer / TOOL_DIRECTORY / "compatibility-map.tsv"):
         namespace, *parts = entry.target.split(".")
-        source = sources / OWNER_PACKAGES[namespace] / "src" / namespace / Path(*parts)
+        if owner_root is not None and namespace != owner_root.name:
+            continue
+        package = owner_root if owner_root is not None else sources / OWNER_PACKAGES[namespace] / "src" / namespace
+        source = package / Path(*parts)
         source = source / "__init__.py" if entry.mode == "package" else source.with_suffix(".py")
         names, star = module_exports(source, entry.exclusions)
         imports = typed_imports(entry, source, names)
@@ -217,6 +220,22 @@ def expected_files(consumer: Path, sources: Path) -> dict[Path, str]:
     return outputs
 
 
+def check_owner(consumer: Path, owner_root: Path) -> int:
+    """Compare one specialist against its existing forwarders, stubs and manifest rows."""
+    if owner_root.name not in OWNER_PACKAGES or not owner_root.is_dir():
+        msg = f"Expected an existing specialist package directory, got {owner_root}"
+        raise ValueError(msg)
+    outputs = expected_files(consumer, consumer.parent, owner_root=owner_root)
+    if len(outputs) == 1:
+        msg = f"No compatibility mappings for {owner_root.name}"
+        raise ValueError(msg)
+    manifest = TOOL_DIRECTORY / "public-api.tsv"
+    header, *rows = (consumer / manifest).read_text(encoding="utf-8").splitlines()
+    selected = [row for row in rows if row.partition("\t")[2].startswith(f"{owner_root.name}.")]
+    actual = "\n".join([header, *selected]) + "\n"
+    return compare_outputs(consumer, outputs, write=False, scoped_manifest=actual)
+
+
 def reconcile(consumer: Path, outputs: dict[Path, str], *, write: bool) -> int:
     """Detect generated file drift or update the declared generated files."""
     unmapped = sorted(
@@ -228,10 +247,22 @@ def reconcile(consumer: Path, outputs: dict[Path, str], *, write: bool) -> int:
         for path in unmapped:
             print(f"Undeclared compatibility stub: {path.as_posix()}", file=sys.stderr)
         return 1
+    return compare_outputs(consumer, outputs, write=write)
+
+
+def compare_outputs(
+    consumer: Path, outputs: dict[Path, str], *, write: bool, scoped_manifest: str | None = None
+) -> int:
+    """Report drift in the selected outputs. Only a full generation can write files."""
+    if write and scoped_manifest is not None:
+        msg = "Cannot write partial compatibility outputs"
+        raise ValueError(msg)
     changed = 0
     for relative, expected in outputs.items():
         path = consumer / relative
         actual = path.read_text(encoding="utf-8") if path.exists() else None
+        if scoped_manifest is not None and relative == TOOL_DIRECTORY / "public-api.tsv":
+            actual = scoped_manifest
         if actual == expected:
             continue
         changed += 1
@@ -258,10 +289,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.set_defaults(check=CHECK)
     parser.add_argument("--consumer-root", type=Path, default=CONSUMER_ROOT, help="consumer checkout")
     parser.add_argument("--sources-root", type=Path, default=SOURCES_ROOT, help="directory containing source checkouts")
+    parser.add_argument("--owner-root", type=Path, help="check one candidate package, for example src/ryan_core")
     args = parser.parse_args(argv)
+    if args.owner_root is not None and (not args.check or args.sources_root is not None):
+        parser.error("--owner-root is read-only and cannot be combined with --write or --sources-root")
     consumer: Path = args.consumer_root.absolute()
     sources = consumer.parent if args.sources_root is None else args.sources_root.absolute()
     try:
+        if args.owner_root is not None:
+            return check_owner(consumer, Path(args.owner_root).absolute())
         return reconcile(consumer, expected_files(consumer, sources), write=not args.check)
     except (OSError, SyntaxError, ValueError) as error:
         print(f"Cannot generate compatibility files: {error}", file=sys.stderr)

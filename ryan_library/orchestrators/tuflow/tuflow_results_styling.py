@@ -1,15 +1,14 @@
 # ryan_library/orchestrators/tuflow/tuflow_results_styling.py
 """TUFLOW Results Styling.
 
-This module automates the application of QGIS layer styles (.qml) to TUFLOW result files (e.g., raster .flt/.tif,
-vector .shp/.gpkg). It recursively scans a directory and copies the appropriate .qml file next to the result file
-based on filename matching (e.g. *_d_Max.flt gets depth_for_legend_max2m.qml).
+Recursively scan a directory and copy QGIS layer styles (.qml) next to matching TUFLOW result files.
+For example, *_d_Max.flt gets depth_for_legend_max2m.qml. GeoPackage layers are left to QGIS.
 """
 
-import sqlite3
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import TypedDict
 
 from loguru import logger
 
@@ -30,6 +29,22 @@ class MappingEntry(BaseMappingEntry, total=False):
     """Extended mapping type allowing for optional layer name (for GPKG/database styles)."""
 
     layer_name: str
+
+
+@dataclass(frozen=True)
+class StylingFailure:
+    """A result file or directory that could not be processed."""
+
+    path: Path
+    reason: str
+
+
+@dataclass(frozen=True)
+class StylingResult:
+    """Counts of applied sidecar styles and details of failures in a batch."""
+
+    styled_count: int
+    failures: tuple[StylingFailure, ...] = ()
 
 
 class TUFLOWResultsStyler:
@@ -100,152 +115,142 @@ class TUFLOWResultsStyler:
 
     def get_qml_content(self, qml_path: Path) -> str:
         """Retrieves the content of a QML file, either from user-provided path or default styles path."""
-        if qml_path.is_absolute() and qml_path.exists():
-            logger.debug("Loading QML from user path: {}", qml_path)
-            with qml_path.open("r", encoding="utf-8") as file:
-                return file.read()
-        else:
-            full_qml_path = self.default_styles_path / qml_path.name
-            if full_qml_path.exists():
-                logger.debug("Loading QML from default styles path: {}", full_qml_path)
-                with full_qml_path.open("r", encoding="utf-8") as file:
-                    return file.read()
-            else:
-                logger.error(f"QML file '{qml_path.name}' not found in default styles path.")
-                return ""
-
-    def process_data(self, filename: str, ext: str, current_path: Path, qml_path: Path) -> None:
-        """Processes raster and vector data by applying the QML style."""
+        style_path = qml_path if qml_path.is_absolute() else self.default_styles_path / qml_path.name
+        logger.debug("Loading QML from {}", style_path)
         try:
-            source_file: Path = current_path / filename
-            new_filename: str = f"{source_file.stem}.{ext}"
-            destination: Path = current_path / new_filename
-            logger.info(f"Copying {source_file} to {destination}")
+            return style_path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            logger.error("QML file not found: {}", style_path)
+            return ""
 
-            # Retrieve QML content
-            qml_content: str = self.get_qml_content(qml_path)
-            if not qml_content:
-                logger.warning(f"No QML content for {filename}. Skipping.")
-                return
-
-            # Write QML content to destination
-            with destination.open("w", encoding="utf-8") as f:
-                f.write(qml_content)
-
-        except Exception as e:
-            logger.error(f"Error processing data for {filename}: {e}")
-
-    def process_gpkg(self, filename: str, layer_name: str, current_path: Path, qml_path: Path) -> None:
-        """Processes GeoPackage files by applying styles to specific layers.
-
-        Currently a placeholder implementation pending future development (SQL logic).
-        """
-        # not implemented
+    def process_data(self, filename: str, ext: str, current_path: Path, qml_path: Path) -> StylingFailure | None:
+        """Write the adjacent QML style and return details if it could not be applied."""
+        source_file = current_path / filename
+        destination = current_path / f"{source_file.stem}.{ext}"
         try:
-            gpkg_path: Path = current_path / filename
-            logger.info(f"Processing GeoPackage: {gpkg_path}")
+            qml_content = self.get_qml_content(qml_path)
+            if not qml_content.strip():
+                return _report_failure(source_file, f"QML style is missing or empty: {qml_path}")
 
-            conn: sqlite3.Connection = sqlite3.connect(gpkg_path)
-            cursor: sqlite3.Cursor = conn.cursor()
+            destination.write_text(qml_content, encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            return _report_failure(source_file, str(exc))
 
-            cursor.execute(
-                "SELECT styleName, styleQML FROM layer_styles WHERE f_table_name = ?;",
-                (layer_name,),
-            )
-            styles: list[tuple[str, str]] = cursor.fetchall()
+        logger.info("Wrote QML style for {} to {}", source_file, destination)
+        return None
 
-            for style_name, _style_qml in styles:
-                logger.info(
-                    f"Applying style '{style_name}' to layer '{layer_name}'",
-                )
-                # Implement style application logic here
-                # For example, you could update the styleQML in the database or apply it using QGIS APIs
+    def process_gpkg(
+        self,
+        filename: str,
+        layer_name: str,
+        current_path: Path,
+        qml_path: Path,
+    ) -> StylingFailure:
+        """Report an unsupported GeoPackage style request without opening the database."""
+        return _report_failure(
+            current_path / filename,
+            f"GeoPackage styling is unsupported for layer {layer_name!r} (requested style: {qml_path})",
+        )
 
-            conn.close()
-        except Exception as e:
-            logger.error(f"Error processing GeoPackage {filename}: {e}")
+    def tree_process(self, current_path: Path) -> StylingResult:
+        """Apply mapped styles recursively and collect failures after all jobs finish."""
+        logger.info("Processing directory: {}", current_path)
+        try:
+            items = list(current_path.iterdir())
+        except OSError as exc:
+            return StylingResult(styled_count=0, failures=(_report_failure(current_path, str(exc)),))
 
-    def tree_process(self, current_path: Path) -> None:
-        """Recursively processes directories to apply QML styles based on file mappings."""
-        logger.info(f"Processing directory: {current_path}")
+        styled_count = 0
+        failures: list[StylingFailure] = []
         with ThreadPoolExecutor() as executor:
-            futures: list[Any] = []
-            for item in current_path.iterdir():
-                if item.is_file():
-                    for key, value in self.mappings.items():
-                        for ext in value["exts"]:  # Now recognized as list[str]
-                            if item.name.lower().endswith(f"{key.lower()}.{ext.lower()}"):
-                                if ext.lower() == "gpkg":
-                                    futures.append(
-                                        executor.submit(
-                                            self.process_gpkg,
-                                            item.name,
-                                            value.get("layer_name", ""),
-                                            current_path,
-                                            value["qml"],
-                                        )
-                                    )
-                                else:
-                                    futures.append(
-                                        executor.submit(
-                                            self.process_data,
-                                            item.name,
-                                            "qml",
-                                            current_path,
-                                            value["qml"],
-                                        )
-                                    )
-                elif item.is_dir():
-                    futures.append(executor.submit(self.tree_process, item))
+            futures: dict[Future[StylingResult], Path] = {}
+            for item in items:
+                try:
+                    self._submit_item(item, executor, futures)
+                except OSError as exc:
+                    failures.append(_report_failure(item, str(exc)))
 
             for future in as_completed(futures):
                 try:
-                    future.result()
-                except Exception as e:
-                    logger.error(f"Error in thread execution: {e}")
+                    result = future.result()
+                except Exception as exc:  # noqa: BLE001 - Collect a failed worker with its path and continue joining later jobs.
+                    logger.exception("Worker failed while processing {}", futures[future])
+                    failures.append(StylingFailure(futures[future], str(exc)))
+                else:
+                    styled_count += result.styled_count
+                    failures.extend(result.failures)
+
+        return StylingResult(
+            styled_count=styled_count, failures=tuple(sorted(failures, key=lambda entry: (entry.path, entry.reason)))
+        )
+
+    def _submit_item(
+        self,
+        item: Path,
+        executor: ThreadPoolExecutor,
+        futures: dict[Future[StylingResult], Path],
+    ) -> None:
+        if item.is_dir():
+            futures[executor.submit(self.tree_process, item)] = item
+            return
+        if not item.is_file():
+            return
+
+        for key, value in self.mappings.items():
+            for ext in value["exts"]:
+                if not item.name.lower().endswith(f"{key.lower()}.{ext.lower()}"):
+                    continue
+                futures[executor.submit(self._process_style, item, ext, value)] = item
+
+    def _process_style(self, item: Path, ext: str, mapping: MappingEntry) -> StylingResult:
+        if ext.lower() == "gpkg":
+            failure = self.process_gpkg(item.name, mapping.get("layer_name", ""), item.parent, mapping["qml"])
+        else:
+            failure = self.process_data(item.name, "qml", item.parent, mapping["qml"])
+
+        if failure is None:
+            return StylingResult(styled_count=1)
+        return StylingResult(styled_count=0, failures=(failure,))
 
     def validate_qml_paths(self) -> None:
-        """Validates that user-provided QML paths exist."""
+        """Warn about missing paths supplied as user overrides."""
         for key, qml_path_str in self.user_qml_overrides.items():
-            qml_path: Path = Path(qml_path_str)
+            qml_path = Path(qml_path_str)
             if qml_path.is_absolute() and not qml_path.exists():
-                logger.warning(f"User-provided QML path for '{key}' does not exist: {qml_path}")
+                logger.warning("User-provided QML path for '{}' does not exist: {}", key, qml_path)
 
-    def apply_styles(self) -> None:
-        """Main function to apply QML styles to QGIS results."""
-        # Validate QML paths only for user overrides
-        if self.user_qml_overrides:
-            self.validate_qml_paths()
-
-        # Set current path to the script's directory or the desired processing directory
+    def apply_styles(self) -> StylingResult:
+        """Apply styles in the working directory and report completed writes and failures."""
+        self.validate_qml_paths()
         current_path = Path.cwd()
-        logger.info(f"Current working directory: {current_path}")
-        logger.debug("File mappings:")
-        logger.debug(self.mappings)
+        logger.debug("File mappings: {}", self.mappings)
+        result = self.tree_process(current_path=current_path)
+        if result.failures:
+            logger.error(
+                "Styling completed with failures. Styles written: {}. Failures: {}.",
+                result.styled_count,
+                len(result.failures),
+            )
+        else:
+            logger.info("Styles written: {}.", result.styled_count)
+        return result
 
-        # Start processing
-        try:
-            self.tree_process(current_path=current_path)
-        except Exception as e:
-            logger.critical(f"An unexpected error occurred: {e}")
+
+def _report_failure(path: Path, reason: str) -> StylingFailure:
+    logger.error("Could not apply QGIS styles for {}: {}", path, reason)
+    return StylingFailure(path, reason)
 
 
-def main() -> None:
-    """Wrapper entry point for direct execution."""
+def main() -> int:
+    """Run the styling workflow and return its process exit code."""
     from ryan_library.functions.loguru_helpers import is_loguru_configured, setup_logger
 
-    # If the caller already configured Loguru, reuse it instead of reconfiguring.
     if is_loguru_configured():
-        logger.info("Starting TUFLOW Results Styling...")
-        styler = TUFLOWResultsStyler()
-        styler.apply_styles()
-        return
+        return int(bool(TUFLOWResultsStyler().apply_styles().failures))
 
     with setup_logger(console_log_level="INFO"):
-        logger.info("Starting TUFLOW Results Styling...")
-        styler = TUFLOWResultsStyler()
-        styler.apply_styles()
+        return int(bool(TUFLOWResultsStyler().apply_styles().failures))
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

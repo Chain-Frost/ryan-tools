@@ -50,7 +50,7 @@ def main(args: argparse.Namespace | None = None) -> int:
             if args.bridge is None:
                 msg = "Supply --bridge pointing to the trusted native_run.py from the regional incubation repository"
                 raise ValueError(msg)
-            subprocess.run(
+            subprocess.run(  # noqa: S603 - Run the explicitly selected trusted bridge with this interpreter.
                 [
                     sys.executable,
                     str(args.bridge),

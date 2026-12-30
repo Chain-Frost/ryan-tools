@@ -29,7 +29,7 @@ class CIScope:
 
 def _git(root: Path, *arguments: str, errors: str = "surrogateescape") -> str:
     """Read Git metadata without shell expansion or submodule traversal."""
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603 - Run fixed Git queries with separate checkout, revision and path arguments.
         ["git", "-C", str(root), *arguments],  # noqa: S607 - Git is supplied by the CI runner.
         check=True,
         capture_output=True,
@@ -42,6 +42,9 @@ def _git(root: Path, *arguments: str, errors: str = "surrogateescape") -> str:
 def _changed_paths(root: Path, base_sha: str, head_sha: str) -> list[str] | None:
     """Return all changed paths, or None when a trustworthy diff is unavailable."""
     if not base_sha or not base_sha.strip("0"):
+        return None
+    # The final -- separates pathspecs. Git still parses options before it.
+    if base_sha.startswith("-") or head_sha.startswith("-"):
         return None
     try:
         # Renames must include the deleted path: source.py -> notes.md is code work.

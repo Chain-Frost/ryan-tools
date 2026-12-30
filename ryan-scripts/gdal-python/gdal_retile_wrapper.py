@@ -78,7 +78,8 @@ def main(args: argparse.Namespace) -> int:
     ]
     logger.debug("Command: {}", subprocess.list2cmdline(command))
     try:
-        result = subprocess.run(command, check=False, text=True, capture_output=True)
+        # Run the GDAL module with this interpreter and separate paths.
+        result = subprocess.run(command, check=False, text=True, capture_output=True)  # noqa: S603
         if result.returncode == 0:
             logger.success("Retiling complete.")
             return 0
@@ -87,7 +88,8 @@ def main(args: argparse.Namespace) -> int:
         if fallback is None:
             return 1
         fallback_command = [fallback, *command[3:]]
-        fallback_result = subprocess.run(fallback_command, check=False, text=True, capture_output=True)
+        # Run the located GDAL script with the same argument list.
+        fallback_result = subprocess.run(fallback_command, check=False, text=True, capture_output=True)  # noqa: S603
         if fallback_result.returncode != 0:
             logger.error(
                 "gdal_retile.py failed with code {}: {}", fallback_result.returncode, fallback_result.stderr.strip()

@@ -715,8 +715,8 @@ class ExcelExporter:
             column_widths (dict[str, float]):
                 A dictionary mapping column names to their desired widths.
 
-        Raises:
-            TypeError: If column indices are not integers.
+        Invalid widths and missing or ambiguous column labels are logged per column.
+        Remaining columns still receive their requested widths.
         """
         for col_name, width in column_widths.items():
             if col_name not in df.columns:
@@ -742,7 +742,7 @@ class ExcelExporter:
                 )
             except AssertionError as e:
                 logger.exception("{}", e)
-            except Exception as e:
+            except (KeyError, ValueError, OverflowError) as e:
                 logger.exception(
                     "Unexpected error when setting width for column '{}' in sheet '{}': {}", col_name, sheet_name, e
                 )

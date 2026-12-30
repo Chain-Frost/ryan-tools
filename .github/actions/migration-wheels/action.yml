@@ -1,19 +1,35 @@
 name: Verify released migration wheels
 description: Download the five specialist PyPI wheels and check the generated import forwarders.
 inputs:
+  snapshot:
+    description: Reuse the wheel artifact produced by this run's preflight.
+    default: ""
   profile:
     description: Optionally install the minimum dependencies for focused consumer tests.
     default: build
 runs:
   using: composite
   steps:
-    - name: Resolve specialist distributions and check compatibility
+    - name: Restore this run's specialist wheels
+      if: inputs.snapshot != ''
+      uses: actions/download-artifact@v8
+      with:
+        name: ${{ inputs.snapshot }}
+        path: ${{ runner.temp }}/siblings
+
+    - name: Resolve specialist distributions
+      if: inputs.snapshot == ''
       shell: bash
       run: |
         set -euo pipefail
         mkdir -p "$RUNNER_TEMP/siblings"
         # Resolve these five wheels against a fresh index even when setup-python restores an older pip cache.
         python -m pip --isolated download --no-cache-dir --index-url https://pypi.org/simple --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/siblings" -r repo-scripts/migration/smoke-siblings.txt
+
+    - name: Verify the five specialist wheels and generated compatibility files
+      shell: bash
+      run: |
+        set -euo pipefail
         # Keep independent checks for reviewed files without constraining newer releases.
         python - <<'PY'
         import hashlib
@@ -23,7 +39,11 @@ runs:
         folder = Path(os.environ["RUNNER_TEMP"]) / "siblings"
         ledger = Path("repo-scripts/migration/released-wheels.txt")
         reviewed = {name: digest for digest, name in (line.split() for line in ledger.read_text().splitlines())}
-        for wheel in sorted(folder.glob("*.whl")):
+        wheels = sorted(folder.glob("*.whl"))
+        owners = {"ryan_core", "ryan_crossings", "ryan_hydrology", "ryan_spatial", "ryan_tuflow"}
+        if len(wheels) != len(owners) or {wheel.name.partition("-")[0] for wheel in wheels} != owners:
+            raise SystemExit("Expected exactly one wheel for each of the five specialist packages")
+        for wheel in wheels:
             digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
             print(digest, wheel.name)
             if wheel.name in reviewed and reviewed[wheel.name] != digest:

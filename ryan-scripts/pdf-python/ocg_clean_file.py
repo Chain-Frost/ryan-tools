@@ -9,6 +9,7 @@ Usage:
   python3 ocg_clean_file.py
 
 Outputs must use a new filename and a real directory.
+The script exits with an error if page cleanup fails, before publishing a PDF.
 Keep _ocg_output.py beside this script.
 """
 
@@ -119,6 +120,7 @@ def _resolve_ocg_name(ocg_obj: Any) -> str | None:
                     try:
                         entry = entry.get_object()
                     except Exception:
+                        # One unreadable group supplies no label. Keep probing its siblings.
                         continue
                 if isinstance(entry, dict):
                     entry_dict = cast("dict[Any, Any]", entry)
@@ -169,25 +171,20 @@ def _remove_ocg_xobjects(resources: dict[Any, Any]) -> tuple[set[str], int]:
             try:
                 xobj = xobj.get_object()
             except Exception:
+                # Leave an unreadable XObject in place because its subtype is unknown.
                 continue
         if not isinstance(xobj, dict):
             continue
         xobj_dict = cast("dict[Any, Any]", xobj)
         subtype = _name_to_key(xobj_dict.get("/Subtype"))
         if subtype == "/Form" and "/OC" in xobj_dict:
+            del xobjects_obj[name]
             key = _name_to_key(name)
             if key:
                 ocg_names.add(key)
-            try:
-                del xobjects_obj[name]
-            except Exception:
-                pass
 
     if not xobjects_obj:
-        try:
-            resources.pop("/XObject")
-        except Exception:
-            pass
+        del resources["/XObject"]
 
     return ocg_names, len(ocg_names)
 
@@ -291,15 +288,9 @@ def _strip_js_from_action(action: Any) -> bool:
             next_list = []
         for item in list(next_list):
             if _strip_js_from_action(item):
-                try:
-                    next_list.remove(item)
-                except Exception:
-                    pass
+                next_list.remove(item)
         if not next_list:
-            try:
-                del action_dict["/Next"]
-            except Exception:
-                pass
+            del action_dict["/Next"]
         else:
             action_dict[NameObject("/Next")] = next_list
     return False
@@ -325,16 +316,14 @@ def _remove_js_from_annotations(page: _PageLike) -> int:
             try:
                 annot = annot.get_object()
             except Exception:
+                # Leave an unreadable annotation in place and inspect the next entry.
                 continue
         if not isinstance(annot, dict):
             continue
         annot_dict = cast("dict[Any, Any]", annot)
         action = annot_dict.get("/A")
         if action and _strip_js_from_action(action):
-            try:
-                del annot_dict["/A"]
-            except Exception:
-                pass
+            del annot_dict["/A"]
             removed += 1
         aa = annot_dict.get("/AA")
         if aa:
@@ -342,16 +331,10 @@ def _remove_js_from_annotations(page: _PageLike) -> int:
             if aa_dict:
                 for key in list(aa_dict.keys()):
                     if _strip_js_from_action(aa_dict.get(key)):
-                        try:
-                            del aa_dict[key]
-                        except Exception:
-                            pass
+                        del aa_dict[key]
                         removed += 1
                 if not aa_dict:
-                    try:
-                        del annot_dict["/AA"]
-                    except Exception:
-                        pass
+                    del annot_dict["/AA"]
     return removed
 
 
@@ -390,10 +373,7 @@ def _remove_widget_annotations(page: _PageLike) -> int:
     if kept:
         page[NameObject("/Annots")] = ArrayObject(kept)
     else:
-        try:
-            del page["/Annots"]
-        except Exception:
-            pass
+        del page["/Annots"]
     return removed
 
 
@@ -410,22 +390,13 @@ def _remove_doc_level_js(writer: PdfWriter) -> bool:
     if names:
         names_dict = _resolve_dict(names)
         if names_dict and "/JavaScript" in names_dict:
-            try:
-                del names_dict["/JavaScript"]
-                removed = True
-            except Exception:
-                pass
+            del names_dict["/JavaScript"]
+            removed = True
             if not names_dict:
-                try:
-                    del root["/Names"]
-                except Exception:
-                    pass
+                del root["/Names"]
     open_action = root.get("/OpenAction")
     if open_action and _strip_js_from_action(open_action):
-        try:
-            del root["/OpenAction"]
-        except Exception:
-            pass
+        del root["/OpenAction"]
         removed = True
     aa = root.get("/AA")
     if aa:
@@ -433,20 +404,15 @@ def _remove_doc_level_js(writer: PdfWriter) -> bool:
         if aa_dict:
             for key in list(aa_dict.keys()):
                 if _strip_js_from_action(aa_dict.get(key)):
-                    try:
-                        del aa_dict[key]
-                    except Exception:
-                        pass
+                    del aa_dict[key]
                     removed = True
             if not aa_dict:
-                try:
-                    del root["/AA"]
-                except Exception:
-                    pass
+                del root["/AA"]
     return removed
 
 
 def main() -> int:
+    """Clean one PDF and return a nonzero status for incomplete page cleanup."""
     if len(sys.argv) > 1:
         pdf_path = Path(sys.argv[1])
         output_path = Path(sys.argv[2]) if len(sys.argv) > 2 else _default_output_path(pdf_path)
@@ -487,6 +453,7 @@ def main() -> int:
     def process_page(page: _PageLike, page_num: int) -> None:
         nonlocal total_ocg_blocks, total_xforms, total_do_removed, total_js_annots, total_widgets_removed
 
+        # Collect stage failures across pages. Any such failure blocks publication.
         def record_error(stage: str, exc: Exception) -> None:
             errors.append(f"Page {page_num} [{stage}]: {type(exc).__name__}: {exc}")
 
@@ -543,6 +510,11 @@ def main() -> int:
         process_page(page, page_num)
 
     writer.clone_document_from_reader(reader, after_page_append=process_page_with_progress)
+    if errors:
+        print(f"Cleanup failed for {pdf_path}. No output was published.", file=sys.stderr)
+        for error in errors:
+            print(f"- {error}", file=sys.stderr)
+        return 1
     doc_js_removed = _remove_doc_level_js(writer)
 
     publish_pdf(writer, output_path)
@@ -557,11 +529,6 @@ def main() -> int:
         print("-" * 40)
         for warning in warnings:
             print(f"- {warning}")
-    if errors:
-        print("\nErrors")
-        print("-" * 40)
-        for error in errors:
-            print(f"- {error}")
     print("\nSummary")
     print("-" * 40)
     print(f"Pages processed: {processed_pages['value']}")

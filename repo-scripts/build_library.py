@@ -123,13 +123,15 @@ def _ensure_build_installed() -> None:
 def _run_build(output_dir: Path) -> int:
     """Build a wheel into temporary storage and return the frontend exit status."""
     command = [sys.executable, "-m", "build", "--wheel", "--outdir", str(output_dir)]
-    return subprocess.run(command, cwd=PROJECT_ROOT, check=False).returncode
+    # Run the build module with this interpreter and a separate staging path.
+    return subprocess.run(command, cwd=PROJECT_ROOT, check=False).returncode  # noqa: S603
 
 
 def _run_verification(wheel: Path) -> int:
     """Verify a staged wheel without importing from the source checkout."""
     command = [sys.executable, str(PROJECT_ROOT / "repo-scripts" / "verify_wheel.py"), str(wheel)]
-    return subprocess.run(command, cwd=PROJECT_ROOT, check=False).returncode
+    # Run the checkout's wheel verifier with the staged path as data.
+    return subprocess.run(command, cwd=PROJECT_ROOT, check=False).returncode  # noqa: S603
 
 
 def clean_generated_build_state() -> None:

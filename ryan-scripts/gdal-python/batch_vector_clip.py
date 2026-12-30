@@ -200,7 +200,8 @@ def clip_vector(
 
     try:
         try:
-            result = subprocess.run(command, check=False, text=True, capture_output=True)
+            # Pass dataset paths separately to the selected ogr2ogr executable.
+            result = subprocess.run(command, check=False, text=True, capture_output=True)  # noqa: S603
         except OSError as error:
             logger.error("Could not execute ogr2ogr for {}: {}", input_path, error)
             return False

@@ -107,7 +107,7 @@ def run_asc2asc(current_raster: Path, subtract_raster: Path, output_file: Path, 
     command.extend(["-dif", str(current_raster), str(subtract_raster)])
 
     logger.debug("Running asc2asc: {}", " ".join(command))
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603 - Use the fixed ASC-to-ASC path and separate raster arguments.
         command,
         input="\n",
         stdout=subprocess.PIPE,

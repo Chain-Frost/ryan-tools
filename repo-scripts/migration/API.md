@@ -53,6 +53,23 @@ python repo-scripts/migration/generate_compatibility.py --check
 python repo-scripts/migration/generate_compatibility.py --write
 ```
 
+Before publishing a specialist, check just that package from the consumer checkout.
+For example, run this against the candidate Core source or the same directory extracted
+from its wheel.
+
+```console
+python repo-scripts/migration/generate_compatibility.py --owner-root ../ryan-core/src/ryan_core
+```
+
+This reads only the mapped source files for that package, checks their forwarders,
+stubs and manifest rows, and refuses partial writes. Use private aliases such as
+`from typing import Self as _Self` for helpers that should stay private. Review changes
+to public imports, functions, explicit aliases and literal `__all__` declarations before
+regenerating. A source-only change to a private alias needs no consumer update.
+The shared specialist runtime action reports drift on Windows 3.11 against the consumer
+revision selected by the caller. The report is advisory. The full consumer check
+continues to enforce compatibility against all five released wheels.
+
 The check is read-only. It exits with status 1 for a missing file, a mismatch, or
 an undeclared stub under `ryan_library`. Use `--write` after an intentional change
 and review the forwarding code, stubs and [public API manifest](public-api.tsv)
@@ -100,7 +117,10 @@ python -m pip check
 
 The [CI action](../../.github/actions/migration-wheels/action.yml) resolves the latest available
 specialist wheels meeting the [minimum requirements](smoke-siblings.txt) and checks the generated
-imports against their sources. Keep the minimums aligned with `pyproject.toml`. Record the resolved
+imports against their sources. In Python CI, preflight resolves the five wheels once.
+Type, cache, runtime and package jobs retrieve that run's artifact and recheck it.
+A retry of a failed downstream job uses the same files. A new run resolves afresh.
+Standalone callers without a snapshot keep their own resolution step. Keep the minimums aligned with `pyproject.toml`. Record the resolved
 filenames and SHA-256 digests in CI. The [reviewed checksums](released-wheels.txt) provide an
 additional check when those exact files are selected. New releases use PyPI integrity checks and
 must pass compatibility tests. Use the [routing register](ROUTING.md) for

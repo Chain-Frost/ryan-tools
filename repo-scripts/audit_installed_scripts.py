@@ -26,7 +26,7 @@ def tracked_scripts(root: Path) -> tuple[str, ...]:
     if git_executable is None:
         msg = "git executable is required to list tracked scripts."
         raise RuntimeError(msg)
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603 - Use the located Git to list tracked scripts in the given checkout.
         [git_executable, "ls-files", "-z", "--", "ryan-scripts"],
         cwd=root,
         check=True,

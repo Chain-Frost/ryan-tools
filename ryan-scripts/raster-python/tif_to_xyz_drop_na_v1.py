@@ -123,4 +123,5 @@ if __name__ == "__main__":
 
     print("end")
     command_interpreter = os.environ.get("COMSPEC", "cmd.exe")
-    subprocess.run([command_interpreter, "/C", "PAUSE"], check=False)
+    # Only the constant PAUSE command goes to the Windows interpreter.
+    subprocess.run([command_interpreter, "/C", "PAUSE"], check=False)  # noqa: S603

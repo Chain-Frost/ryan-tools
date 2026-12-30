@@ -141,7 +141,7 @@ def read_selections(source: str) -> list[Selection]:
 
 
 def _test_files(root: Path) -> list[str]:
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603 - Pass the checkout path separately to a fixed Git query.
         # Resolve Git through the same PATH as the CI checkout.
         ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "tests"],  # noqa: S607
         check=True,

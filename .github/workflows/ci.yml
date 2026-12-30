@@ -195,6 +195,21 @@ jobs:
           python repo-scripts/check_loguru_formatting.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # Resolve once per run. Retrying a downstream job must reuse this exact set.
+      - name: Resolve and verify the specialist wheels
+        if: steps.scope.outputs.full != 'false' || steps.scope.outputs.type_files != '[]'
+        uses: ./.github/actions/migration-wheels
+
+      - name: Share verified wheels with Windows jobs
+        if: steps.scope.outputs.full != 'false' || steps.scope.outputs.type_files != '[]'
+        uses: actions/upload-artifact@v7
+        with:
+          name: specialist-wheels-${{ github.run_id }}
+          path: ${{ runner.temp }}/siblings/*.whl
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+
   posix-wrapper-security:
     needs: [fast-checks]
     # Unknown scope requests full validation; a failed required preflight blocks merging.
@@ -297,6 +312,8 @@ jobs:
 
       - uses: ./.github/actions/migration-wheels
         if: needs.fast-checks.outputs.has_types == 'true'
+        with:
+          snapshot: specialist-wheels-${{ github.run_id }}
 
       - name: Check changed Python types in the Windows import environment
         if: needs.fast-checks.outputs.has_types == 'true'
@@ -403,6 +420,8 @@ jobs:
 
       - uses: ./.github/actions/migration-wheels
         if: needs.fast-checks.outputs.cache_smoke == 'true'
+        with:
+          snapshot: specialist-wheels-${{ github.run_id }}
 
       - name: Check PO cache identity and concurrent publication
         if: needs.fast-checks.outputs.cache_smoke == 'true'
@@ -473,6 +492,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: ./.github/actions/migration-wheels
+        with:
+          snapshot: specialist-wheels-${{ github.run_id }}
 
       - name: Install runtime, MCP and hosted-test dependencies
         shell: pwsh
@@ -743,6 +764,8 @@ jobs:
             repo-scripts/wheel-smoke-requirements.txt
 
       - uses: ./.github/actions/migration-wheels
+        with:
+          snapshot: specialist-wheels-${{ github.run_id }}
 
       - name: Install packaging and smoke-test dependencies
         shell: pwsh

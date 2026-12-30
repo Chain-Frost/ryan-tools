@@ -242,7 +242,7 @@ def inspect_tuflow_result(
         return {"error": time_error}
     try:
         processor: BaseProcessor = _process_tuflow_file(file_path=file_path, locations=locations)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - Report third-party processor failures to the requesting tool.
         return {"file_path": file_path, "error": str(error)}
     time_filter = _apply_time_bounds(
         processor,
@@ -283,7 +283,7 @@ def inspect_tuflow_collection(
     for file_path in file_paths:
         try:
             processor: BaseProcessor = _process_tuflow_file(file_path=file_path, locations=locations)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - Keep other results and include this file in the error list.
             errors.append({"file_path": file_path, "error": str(error)})
             continue
         processed_file_count += 1
@@ -377,7 +377,7 @@ def inspect_raster_metadata(raster_path: str) -> dict[str, Any]:
                 },
                 "nodata": source.nodata,
             }
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - Return the raster driver error with its source filename.
         return {"file_name": path.name, "error": str(error)}
 
 

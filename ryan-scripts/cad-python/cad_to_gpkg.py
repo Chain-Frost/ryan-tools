@@ -297,7 +297,8 @@ def _export_dwg_to_dxf(
     )
     command = [str(console_path), "/i", str(source), "/s", str(script_path), "/l", "en-US"]
     try:
-        completed = subprocess.run(
+        # Run the selected AutoCAD console with separate drawing and script paths.
+        completed = subprocess.run(  # noqa: S603
             command,
             check=False,
             capture_output=True,

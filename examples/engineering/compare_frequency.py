@@ -15,13 +15,15 @@ from ryan_hydrology.functions.hydrology.ffa_exchange import read_ffa_comparison
 
 def compare() -> float:
     """Fit the bundled AMS and return its deterministic 1% AEP estimate in m³/s."""
-    executable = which("ffa")
-    if not executable:
+    located_executable = which("ffa")
+    if not located_executable:
         msg = "Install FFA Toolkit and activate its environment first."
         raise FileNotFoundError(msg)
+    executable = str(Path(located_executable).absolute())
     with TemporaryDirectory() as directory:
-        run([executable, "examples", "--output", "inputs"], cwd=directory, check=True)
-        run(
+        # Export bundled fixtures with the selected FFA executable.
+        run([executable, "examples", "--output", "inputs"], cwd=directory, check=True)  # noqa: S603
+        run(  # noqa: S603 - Fit the bundled inputs with fixed FFA arguments in the temporary directory.
             [
                 executable,
                 "fit",

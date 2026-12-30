@@ -253,7 +253,7 @@ def run_robocopy(source_folder: Path, destination_folder: Path) -> None:
     ]
 
     console.print(f"[bold]Running robocopy with {ROBOCOPY_THREADS} threads...[/bold]")
-    process = subprocess.Popen(
+    process = subprocess.Popen(  # noqa: S603 - Run Windows Robocopy with separate source and destination paths.
         command,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

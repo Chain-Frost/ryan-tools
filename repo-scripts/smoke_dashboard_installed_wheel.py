@@ -45,7 +45,7 @@ def _run(script: Path, work: Path, root: Path, *args: str) -> subprocess.Complet
     environment["PYTHONPATH"] = str(root)
     environment["PYTHONNOUSERSITE"] = "1"
     environment.pop("RYAN_TOOLS_REPOSITORY_ROOT", None)
-    return subprocess.run(
+    return subprocess.run(  # noqa: S603 - Probe the copied wrapper in the staged work directory.
         [sys.executable, str(script), "--working-directory", str(work), "--no-pause", *args],
         cwd=work,
         env=environment,

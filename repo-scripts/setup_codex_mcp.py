@@ -267,7 +267,8 @@ def _write(path: Path, data: str, *, dry_run: bool, expected_original: bytes | N
 def _run(command: list[str], *, dry_run: bool) -> None:
     print(subprocess.list2cmdline(command))
     if not dry_run:
-        subprocess.run(command, check=True)
+        # Run setup or import checks with the selected Python interpreter.
+        subprocess.run(command, check=True)  # noqa: S603
 
 
 def main(argv: list[str] | None = None) -> int:
