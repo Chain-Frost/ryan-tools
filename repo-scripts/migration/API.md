@@ -83,7 +83,13 @@ python -I ../ryan-tools/repo-scripts/migration/check_candidate.py ryan-core dist
 ```
 
 The probe compares the installed archive digest with the CI artifact, verifies legacy module identity
-and installation paths, and exercises a representative public operation. Its output identifies the
-consumer version and candidate digest. A mismatch blocks the specialist runtime job. This focused
+and installation paths, and checks deterministic results through every selected legacy import.
+The cases cover unit conversion and weighted ensemble selection in Core, roadway closure timing and
+ARR1987 factor interpolation in Hydrology, riprap sizing and culvert limits in Crossings, QGZ source
+resolution and LAZ conversion in Spatial, and result metadata and command plans in TUFLOW. The
+fixtures use temporary files and do not require a model executable, a QGIS session, or project data.
+
+A mismatch blocks the specialist runtime job and identifies the failed legacy module or provenance
+check. The success output records the installed consumer version and candidate digest. This focused
 check supplements the full consumer tests against independently released distributions. PR wheels
 use development metadata, so this check intentionally tests the API separately from version resolution.
