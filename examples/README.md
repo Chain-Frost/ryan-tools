@@ -26,6 +26,10 @@ Read the [engineering guide](../ryan_library/resources/mcp/engineering.md) for i
 | `python examples/engineering/compare_frequency.py` | FFA Toolkit CLI and Ryan Hydrology with analysis | 21.675 versus 22.000 m³/s at 1% AEP |
 | `python examples/engineering/check_storm_export.py` | PMP Toolkit with models and PyRORB | 5 mm including a dry interval, equivalent to 5,000 m³ over 1 km² |
 | `python examples/engineering/tuflow_critical_event_report.py` | Ryan Tools with its specialist dependencies | 60 minutes, mean 30 m³/s, selected TP03 peak 20 m³/s |
+| `python examples/engineering/ifd_to_tuflow_storm.py` | Ryan Tools with Hydrology and PyTUFLOW | 24 mm gross rain over 60 minutes, equivalent to 24,000 m³ on 1 km² |
+| `python examples/engineering/tuflow_to_crossing.py` | Ryan Tools with TUFLOW, Crossings and the culvert solver | Q 6 m³/s, coincident tailwater 10.2 m AHD, headwater 11.210 m AHD |
+
+See the [exchange conventions](../docs/WORKFLOW_EXAMPLES.md#exchange-engineering-data-between-packages) for the retained frequency, clock, unit and source information.
 
 Use the [PyRomb example](https://github.com/Chain-Frost/pyromb/blob/main/examples/catg_workflow.py)
 from its own checkout with `python examples/catg_workflow.py new-output`. For the

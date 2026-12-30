@@ -1,0 +1,5 @@
+All Design Rainfall Intensity (mm/h)
+Duration,Duration in min,1% AEP,2% AEP
+15 min,15,48,40
+30 min,30,36,30
+1 hour,60,24,20
