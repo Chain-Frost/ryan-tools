@@ -261,7 +261,7 @@ Multiple local commits do not require multiple pushes. See the
 ### Scientific docstring inventory
 
 Use the [compatibility map](../repo-scripts/migration/compatibility-map.tsv) before editing a
-scientific contract. The first NumPy-style group covers the following retained TUFLOW calculations.
+scientific contract. The following retained calculations use NumPy-style docstrings.
 The linked wrappers document settings and exit codes. The library owns the equations, assumptions,
 units, coverage rules and worked examples.
 
@@ -270,8 +270,10 @@ units, coverage rules and worked examples.
 | [POMM statistics](../ryan_library/functions/tuflow/pomm_statistics.py) | [Mean and named comparisons](../ryan-scripts/TUFLOW-python/po_and_timeseries/create_pomm_mean_peak_report.py) and [median](../ryan-scripts/TUFLOW-python/po_and_timeseries/create_pomm_median_peak_report.py) | Distinguish observed runs from calculated statistics. Check [TP coverage and ranking](../ryan-scripts/TUFLOW-python/README.md#choosing-a-storm-or-raster-statistic) before adopting a duration. |
 | [PO wave timing](../ryan_library/functions/tuflow/flood_wave.py) | [Flood-wave review](../ryan-scripts/TUFLOW-python/po_and_timeseries/review_flood_waves.py) | Interpret model hours, censored crossings, rates and signed lags on a common clock. |
 | [Flow and revision comparisons](../ryan_library/functions/tuflow/flow_comparison.py) | The same flood-wave review and direct Python calls in the [hydraulic trials](work/2026-12-22-hydraulic-trials.md) | Match stations and discharge orientation before comparing net and forward volumes. The experimental flags require engineering review. |
+| [RORB ensemble analysis](../ryan_library/functions/RORB/ensemble_analysis.py) | Python table API | Distinguish signed peaks and first-to-last exceedance spans from accumulated closures. |
+| [Outlet rock protection](../ryan_library/functions/rock_protection.py) | Multi-pipe outlet lookup | Check per-pipe diameter, band endpoints and the source workbook. |
 
-Other retained work identified during the ownership review is outside this first group.
+Related responsibilities across the repositories are summarised below.
 
 | Area | Ryan Tools responsibilities | Ownership boundary |
 | --- | --- | --- |
@@ -279,15 +281,41 @@ Other retained work identified during the ownership review is outside this first
 | Catchments and regional reporting | D8 routing, profiles, closure reporting and [hydrology entry points](../ryan-scripts/hydrology-python) | Check individual map rows for Ryan Hydrology methods and Ryan Spatial raster operations. |
 | Crossings and protection | Multi-pipe outlet rock selection, audit workbooks and the [culvert](../ryan-scripts/culvert.py) and [floodway](../ryan-scripts/floodway.py) launchers | Ryan Crossings owns mapped assessment and floodway hydraulics modules. |
 
-For the first group, Ruff checks NumPy style and [six signature checks](../tests/test_scientific_documentation.py)
-compare parameter names and order and check return descriptions. They cannot verify engineering meaning or
-detect an entirely absent Returns section. Run the following from the repository root with development
-dependencies installed. Keep collection explicit to avoid importing launchers or GIS applications.
+### Scientific documentation standard
+
+Apply this standard in Ryan Tools and the five specialist repositories. Document the calculation
+once in its owner. Keep wrappers concise and link to the calculation. Exclude generated forwarders,
+vendored code and launchers from example collection.
+
+- Describe each input and returned quantity, including units and applicable bounds. For tables,
+  identify grouping keys, ordering, source fields, missing values and the treatment of zero.
+- State assumptions such as clock alignment, CRS, datum, sign and interpolation where relevant.
+  Document result attributes and provenance. Use Notes for equations and limits, Raises for
+  rejected inputs and References for the controlling method or edition.
+- Use a small deterministic Examples block where interpretation is ambiguous. Keep independent
+  numerical assertions in regression tests. Simple private helpers can use a single sentence.
+- Add import-safe modules to the scientific-docstrings list in [pyproject.toml](../pyproject.toml)
+  and their source paths to the NumPy scope in [ruff.toml](../ruff.toml). Review those lists together.
+  Ruff checks style. The [shared validator](../repo-scripts/check_scientific_docstrings.py) discovers
+  public module-level Python functions defined there, including new functions. It reports passing
+  functions per module. The denominator excludes methods, imported helpers and unlisted modules.
+- PR01, PR02 and PR03 enforce parameter presence, spelling and order. RT01 requires Returns
+  unless the return annotation is None. RT03 checks descriptions. These checks cannot verify
+  physical meaning, equations or applicability. Review those against code and engineering evidence.
+
+Run from the Ryan Tools root with development dependencies installed.
 
 ```sh
+python -m repo-scripts.check_scientific_docstrings
 python -m pytest -q tests/test_scientific_documentation.py
-python -m pytest -q --doctest-modules ryan_library/functions/tuflow/pomm_statistics.py ryan_library/functions/tuflow/flood_wave.py ryan_library/functions/tuflow/flow_comparison.py
 ```
+
+Specialists use the pinned [runtime action](../.github/actions/specialist-runtime/action.yml)
+once on Windows Python 3.11 after their installed-wheel tests. It reads the owner manifest from
+the working directory, installs the development pin from Ryan Tools and runs pytest doctests only
+for the listed modules. To reproduce, install the specialist wheel with its test dependencies, pytest
+and the matching numpydoc pin. From the specialist root run the shared validator by its file path
+in a checkout of the pinned Ryan Tools revision. Base import checks remain independent of these tools.
 
 ## Data, scale and safety
 

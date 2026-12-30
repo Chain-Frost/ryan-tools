@@ -176,3 +176,12 @@ root = "tests/scripts/promoted_scripts"
 [[tool.pyright.executionEnvironments]]
 extraPaths = ["vendor", "ryan-scripts/RORB-python"]
 root = "."
+
+[tool.scientific-docstrings]
+modules = [
+  "ryan_library.functions.RORB.ensemble_analysis",
+  "ryan_library.functions.rock_protection",
+  "ryan_library.functions.tuflow.pomm_statistics",
+  "ryan_library.functions.tuflow.flood_wave",
+  "ryan_library.functions.tuflow.flow_comparison",
+]
