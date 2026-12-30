@@ -4,8 +4,11 @@ import argparse
 import csv
 import json
 from collections import Counter
+from importlib import import_module
 from importlib.metadata import PackageNotFoundError, distribution
+from importlib.util import find_spec
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from check_candidate import PROBES, forwarded, verify_wheel
 from packaging.requirements import Requirement
@@ -71,13 +74,20 @@ def main() -> None:
     elif distribution("pytuflow").read_text("direct_url.json") is not None:
         msg = "Expected an index-resolved PyTUFLOW, found a direct installation"
         raise RuntimeError(msg)
-    for owner, suffixes in PROBES.items():
-        for suffix in suffixes:
-            forwarded(owner, suffix)
-    from ryan_library.functions.tuflow.pytuflow_compatibility import require_validation_api
-
+    reader = import_module("pytuflow")
+    with TemporaryDirectory() as directory:
+        control = Path(directory) / "synthetic.tcf"
+        control.write_text("Start Time == 0\nEnd Time == 1\n", encoding="utf-8")
+        if reader.TCF(control).context({}) is None:
+            msg = "No model context from the installed TCF reader"
+            raise RuntimeError(msg)
+    compatibility = forwarded("ryan-tuflow", "functions.tuflow.pytuflow_compatibility")
+    if route == "repository" or find_spec("pytuflow.batch_validation") is not None:
+        status = compatibility.require_validation_api().diagnostic
+    else:
+        status = compatibility.check_validation_capabilities()
     report["route"] = route
-    report["reader"] = require_validation_api().diagnostic.message
+    report["batch_validation"] = {"available": status.available, "diagnostic": status.message}
     print(json.dumps(report, indent=2, sort_keys=True))
 
 
