@@ -167,7 +167,7 @@ def _run_7zip_to_stage(
         *(str(value) for value in inputs),
         *exclusions,
     ]
-    result = subprocess.run(command, cwd=input_directory, capture_output=not zip_format, text=True, check=False)
+    result = subprocess.run(command, cwd=input_directory, capture_output=not zip_format, text=True, check=False)  # noqa: S603 - Pass archive inputs as separate 7-Zip arguments.
     if result.returncode != 0:
         diagnostic = (result.stderr or "").strip() or (result.stdout or "").strip() or "see console output"
         msg = f"7z exit code {result.returncode}: {diagnostic}"
@@ -215,7 +215,7 @@ def _staged_archive_outputs(
 
 def _verify_7zip_members(executable: Path, archive: Path, expected: set[str]) -> None:
     """Compare the staged archive's technical listing to the source inventory."""
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603 - List the staged archive with the selected 7-Zip executable.
         [str(executable), "l", "-spd", "-slt", "-ba", "-sccUTF-8", str(archive.absolute())],
         capture_output=True,
         encoding="utf-8",
@@ -384,7 +384,7 @@ def extract_archive(*, archive_path: Path, output_directory: Path, executable: P
     if executable is None:
         shutil.unpack_archive(filename=str(archive_path), extract_dir=str(output_directory))
         return
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603 - Extract using the selected 7-Zip executable.
         [str(executable), "x", "-y", f"-o{output_directory}", str(archive_path)],
         capture_output=True,
         text=True,
