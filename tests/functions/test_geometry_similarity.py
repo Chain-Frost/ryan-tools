@@ -39,6 +39,22 @@ def test_similarity_fixed_scale_and_weights() -> None:
     assert np.isfinite(translation).all()
 
 
+@pytest.mark.filterwarnings("error:Casting complex values to real")
+def test_similarity_estimates_real_scale_from_two_points() -> None:
+    """Recover a real similarity transform when the largest eigenvalue is repeated."""
+    source = np.array([[0.3, 0.2, -0.3], [-0.3, 0.2, -0.3]])
+    target = 1.5 * source + np.array([1.0, 2.0, 3.0])
+
+    scale, rotation, translation = find_similarity_transform(source, target)
+
+    assert scale == pytest.approx(1.5, abs=1e-10)
+    assert np.isrealobj(rotation)
+    assert np.isrealobj(translation)
+    np.testing.assert_allclose(rotation.T @ rotation, np.eye(3), atol=1e-10)
+    assert np.linalg.det(rotation) == pytest.approx(1.0, abs=1e-10)
+    np.testing.assert_allclose((scale * rotation @ source.T + translation).T, target, atol=1e-10)
+
+
 def test_similarity_rejects_insufficient_control_points() -> None:
     """Preserve upstream input validation without replacing its solver."""
     with pytest.raises(ValueError, match="two distinct source points"):
