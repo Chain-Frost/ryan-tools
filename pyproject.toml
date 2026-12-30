@@ -180,6 +180,10 @@ root = "."
 [tool.scientific-docstrings]
 modules = [
   "ryan_library.functions.RORB.ensemble_analysis",
+  "ryan_library.functions.RORB.read_rorb_files",
+  "ryan_library.functions.hydrology.d8",
+  "ryan_library.functions.tuflow.peak_revisions",
+  "ryan_library.functions.tuflow.culvert_peaks",
   "ryan_library.functions.rock_protection",
   "ryan_library.functions.tuflow.pomm_statistics",
   "ryan_library.functions.tuflow.flood_wave",

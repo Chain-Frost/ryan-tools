@@ -1,4 +1,11 @@
-"""Compute culvert duration statistics, representative events and critical peaks on loaded tables."""
+"""Summarise TUFLOW culvert responses by duration and find governing events.
+
+Grouping uses the available ``aep_text``, ``duration_text``, and ``trim_runcode``
+keys and requires ``Chan ID``. Critical-duration ranking omits
+``duration_text`` from the grouping. Rows with missing group keys are
+omitted by pandas grouping. Magnitudes retain the source units. Input
+measures must use consistent units within each column and cohort.
+"""
 
 from __future__ import annotations
 
@@ -33,6 +40,20 @@ StatisticName = Literal["mean", "median", "statistic"]
 
 
 def governing_discharge_column(statistic: StatisticName, critical_ranking: params.RANK) -> str:
+    """Name the discharge column used to compare duration bins.
+
+    Parameters
+    ----------
+    statistic : {"mean", "median", "statistic"}
+        Output prefix for the calculated discharge.
+    critical_ranking : RANK
+        Use the calculated discharge statistic or the adopted run's discharge.
+
+    Returns
+    -------
+    str
+        Column name, without checking whether it exists in a table.
+    """
     if critical_ranking == params.RANK.REPRESENTATIVE:
         return "adopted_Q"
     return f"{statistic}_Q"
@@ -44,12 +65,26 @@ def find_culvert_aep_dur_mean(
     mean_representative: params.MeanRepresentative = params.MEAN.NEAREST_LOWER,
     expected_tps: Sequence[str] | None = None,
 ) -> pd.DataFrame:
-    """Return mean statistics grouped by AEP, Duration, run variant and Culvert.
+    """Calculate arithmetic means and adopt one run for each culvert duration.
 
-    Temporal patterns are intentionally collapsed here so each duration row represents
-    the mean response across contributing TPs. Also determines "adopted" values: for
-    each group, the representative rule selects an actual Q relative to the
-    arithmetic mean Q. That run supplies Q, V, DS_h and US_h.
+    Parameters
+    ----------
+    aggregated_df : pandas.DataFrame
+        Run-level rows with ``Chan ID`` and discharge ``Q``. Include AEP,
+        duration and run-variant keys where needed to identify cohorts.
+    mean_representative : MeanRepresentative, optional
+        Rule for choosing an observed discharge relative to the arithmetic
+        mean of finite discharges, including zero.
+    expected_tps : sequence of str or None, optional
+        Independent expected temporal-pattern IDs for membership diagnostics.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per duration group with column-wise means, counts and
+        observed values from the run selected by discharge. Adopted
+        fields include available velocity, water levels and source identifiers.
+        Each numeric field retains its source unit.
     """
     return find_culvert_aep_dur_statistic(
         aggregated_df=aggregated_df,
@@ -65,11 +100,24 @@ def find_culvert_aep_dur_median(
     median_rank: params.MedianRank = params.MIDDLE.UPPER_MIDDLE,
     expected_tps: Sequence[str] | None = None,
 ) -> pd.DataFrame:
-    """Return ranked medians grouped by AEP, duration, run variant and culvert.
+    """Calculate observed middle ranks and adopt one run per culvert duration.
 
-    Temporal patterns are intentionally collapsed here so each duration row represents
-    the selected middle rank across contributing TPs. The run at that rank
-    of Q supplies the adopted Q, V, DS_h and US_h.
+    Parameters
+    ----------
+    aggregated_df : pandas.DataFrame
+        Run-level rows with ``Chan ID`` and discharge ``Q``. Include AEP,
+        duration and run-variant keys where needed to identify cohorts.
+    median_rank : {"lower_middle", "upper_middle"}, optional
+        Which middle rank to select when the finite contributor count is even.
+    expected_tps : sequence of str or None, optional
+        Independent expected temporal-pattern IDs for membership diagnostics.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per duration group, including independently ranked numeric
+        fields and values from the actual run at the selected discharge rank.
+        Each numeric field retains its source unit.
     """
     return find_culvert_aep_dur_statistic(
         aggregated_df=aggregated_df,
@@ -82,7 +130,25 @@ def find_culvert_aep_dur_median(
 def select_culvert_peaks(
     aggregated_df: pd.DataFrame, selection: params.Policy, *, expected_tps: Sequence[str] | None = None
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Return per-duration and critical peaks for the same independent choices."""
+    """Calculate duration statistics and pick the governing culvert peaks.
+
+    Parameters
+    ----------
+    aggregated_df : pandas.DataFrame
+        Run-level observations with ``Chan ID``, discharge ``Q`` and available
+        grouping and temporal-pattern identifiers.
+    selection : Policy
+        Independent choices for the statistic, representative event and
+        discharge measure used to rank durations.
+    expected_tps : sequence of str or None, optional
+        Independent expected temporal-pattern IDs for membership diagnostics.
+
+    Returns
+    -------
+    tuple of pandas.DataFrame
+        Per-duration results followed by governing rows for each culvert
+        cohort. Adopting no representative leaves adopted values missing.
+    """
     result = compare_culvert_peaks(aggregated_df, {"single": selection}, expected_tps=expected_tps)["single"]
     return result.durations, result.critical
 
@@ -93,7 +159,33 @@ def compare_culvert_peaks(
     *,
     expected_tps: Sequence[str] | None = None,
 ) -> dict[str, PeakSelectionResult]:
-    """Run named selections against the same finite and ordered discharge groups."""
+    """Compare named culvert peak selections on the same set of source runs.
+
+    Parameters
+    ----------
+    aggregated_df : pandas.DataFrame
+        Run-level observations grouped by culvert, duration and any
+        available AEP and run-variant keys. Only rows with finite ``Q``
+        contribute to statistics.
+    selections : mapping of str to Policy
+        Named combinations of calculation, event selection and duration
+        ranking. Names must be nonempty and distinct ignoring case, with
+        no surrounding whitespace.
+    expected_tps : sequence of str or None, optional
+        Independent expected temporal-pattern IDs for membership diagnostics.
+
+    Returns
+    -------
+    dict of str to PeakSelectionResult
+        Each named policy and its per-duration and critical-duration
+        results, in the supplied selection order.
+
+    Raises
+    ------
+    ValueError
+        If selections are empty or invalid, or the expected temporal-pattern
+        schedule is invalid.
+    """
     validate_selections(selections)
     tables = _duration_tables(aggregated_df, "statistic", selections, expected_tps)
     results: dict[str, PeakSelectionResult] = {}
@@ -113,7 +205,63 @@ def find_culvert_aep_dur_statistic(
     median_rank: params.MIDDLE = params.MIDDLE.UPPER_MIDDLE,
     expected_tps: Sequence[str] | None = None,
 ) -> pd.DataFrame:
-    """Resolve the historic output prefix and defaults before computing each group."""
+    """Calculate culvert duration statistics with a specified output prefix.
+
+    Parameters
+    ----------
+    aggregated_df : pandas.DataFrame
+        Run-level observations with required ``Chan ID`` and discharge ``Q``.
+        The available ``aep_text``, ``duration_text`` and ``trim_runcode``
+        columns distinguish cohorts. Optional velocity ``V``, downstream
+        water level ``DS_h`` and upstream water level ``US_h`` must use consistent
+        units. Supply elevations in metres on a shared vertical datum.
+        The workflow does not convert units or subtract invert elevations.
+    statistic : {"mean", "median", "statistic"}
+        Prefix for calculated fields. Without an explicit policy, "mean"
+        selects an arithmetic mean and the other prefixes use a middle rank.
+    selection : Policy or None, optional
+        Override the default calculation and event selection. With the
+        "statistic" prefix, also determines the reported ranking value.
+    mean_representative : MEAN, optional
+        Rule for adopting one event relative to the mean when the "mean"
+        prefix uses the default policy.
+    median_rank : MIDDLE, optional
+        Middle rank when the default policy calculates an observed median.
+    expected_tps : sequence of str or None, optional
+        Expected distinct, nonblank temporal-pattern IDs. Membership is
+        checked on all grouped rows and recorded independently of whether
+        their discharges contribute.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One record per duration group with calculated columns, available
+        hydraulic ranges and adopted values, and membership and population
+        diagnostics. An empty input or a missing required column yields
+        an empty frame.
+
+    Raises
+    ------
+    ValueError
+        If the supplied temporal-pattern schedule is invalid.
+
+    Notes
+    -----
+    Finite discharge qualifies each observation, including zero discharge.
+    Each other calculated field uses its own finite values among those rows.
+    Adopted hydraulic and source fields all come from the same run selected
+    by discharge. Maximums fields can peak at different times within that
+    run and cannot establish a concurrent hydraulic state.
+    Equal discharge values are ordered by available
+    temporal-pattern and source identifiers before applying a selection rule.
+
+    Examples
+    --------
+    >>> runs = pd.DataFrame({"Chan ID": ["A", "A"], "Q": [2.0, 8.0], "V": [1.0, 3.0]})
+    >>> row = find_culvert_aep_dur_statistic(runs, "mean").iloc[0]
+    >>> [float(row[col]) for col in ("mean_Q", "adopted_Q", "adopted_V")]
+    [5.0, 2.0, 1.0]
+    """
     if selection is None:
         if statistic == "mean":
             selection = params.Policy(params.STAT.MEAN, params.REP(mean_representative), params.RANK.STATISTIC)
@@ -225,16 +373,43 @@ def _duration_tables(
 def find_culvert_aep_mean_max(
     aep_dur_mean: pd.DataFrame, *, critical_ranking: params.CriticalRanking = params.RANK.STATISTIC
 ) -> pd.DataFrame:
-    """Return the duration row with the highest calculated or adopted Q in each group."""
+    """Find the governing duration in each culvert mean-statistic cohort.
+
+    Parameters
+    ----------
+    aep_dur_mean : pandas.DataFrame
+        Duration summaries with ``Chan ID``, ``mean_Q`` and any available
+        AEP and run-variant identifiers. Adopted ranking also needs
+        ``adopted_Q``.
+    critical_ranking : {"statistic", "representative"}, optional
+        Compare the calculated mean discharge or the selected run's discharge.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Governing duration rows with counts of rankable bins and any
+        temporal-pattern coverage diagnostics.
+    """
     return find_culvert_aep_statistic_max(
         aep_dur_stat=aep_dur_mean, statistic="mean", critical_ranking=params.RANK(critical_ranking)
     )
 
 
 def find_culvert_aep_median_max(aep_dur_median: pd.DataFrame) -> pd.DataFrame:
-    """Return the duration row containing the highest median discharge for each AEP/culvert group.
+    """Find the duration with the largest finite median discharge per cohort.
 
-    This finds the "Critical Duration" based on the median-across-TP results calculated previously.
+    Parameters
+    ----------
+    aep_dur_median : pandas.DataFrame
+        Duration summaries with ``Chan ID``, ``median_Q`` and any available
+        AEP and run-variant identifiers.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Governing duration rows with counts of rankable bins and any
+        temporal-pattern coverage diagnostics. Equal maxima keep the
+        first row in the input order.
     """
     return find_culvert_aep_statistic_max(aep_dur_stat=aep_dur_median, statistic="median")
 
@@ -245,7 +420,29 @@ def find_culvert_aep_statistic_max(
     *,
     critical_ranking: params.RANK = params.RANK.STATISTIC,
 ) -> pd.DataFrame:
-    """Return the duration row containing the highest statistic for each AEP/culvert group."""
+    """Select the duration row with maximum finite discharge per culvert cohort.
+
+    Parameters
+    ----------
+    aep_dur_stat : pandas.DataFrame
+        Per-duration summaries with unique index labels, a calculated
+        discharge column, required ``Chan ID`` and available ``aep_text``
+        and ``trim_runcode`` identifiers. Discharges must use a common unit
+        within each cohort.
+    statistic : {"mean", "median", "statistic"}
+        Prefix of the calculated discharge column and bin count.
+    critical_ranking : RANK, optional
+        Rank by the calculated discharge or by ``adopted_Q``. The calculated
+        discharge column is required for either ranking basis.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Governing duration rows sorted by cohort keys with the number of
+        finite, rankable durations per cohort. Equal maxima keep the first
+        input row. Cohorts without a finite ranking value are omitted.
+        Missing required columns or no qualifying rows yield an empty frame.
+    """
     if aep_dur_stat.empty:
         return pd.DataFrame()
 
@@ -295,7 +492,20 @@ def find_culvert_aep_statistic_max(
 
 
 def group_key_values(group_columns: list[str], key: object) -> dict[str, object]:
-    """Return grouping column values for a pandas groupby key."""
+    """Map a pandas grouping key to its column names.
+
+    Parameters
+    ----------
+    group_columns : list of str
+        Grouping columns in the same order used for the pandas groupby.
+    key : object
+        Scalar key for one grouping column or a tuple of key components.
+
+    Returns
+    -------
+    dict of str to object
+        Group key components by column name.
+    """
     if isinstance(key, tuple):
         key_values: tuple[object, ...] = cast("tuple[object, ...]", key)
         return dict(zip(group_columns, key_values, strict=False))
@@ -303,7 +513,23 @@ def group_key_values(group_columns: list[str], key: object) -> dict[str, object]
 
 
 def preferred_metric_column(aep_dur_stat: pd.DataFrame, statistic: StatisticName) -> str | None:
-    """Return the preferred statistic column used to identify maximum durations (e.g. mean_Q)."""
+    """Name the preferred prefixed metric available in a duration table.
+
+    Parameters
+    ----------
+    aep_dur_stat : pandas.DataFrame
+        Duration summary with statistic columns.
+    statistic : {"mean", "median", "statistic"}
+        Prefix to match before the underscore in each candidate column.
+
+    Returns
+    -------
+    str or None
+        First available match in discharge, velocity, downstream level
+        and upstream level order. If none match those measures, the
+        first prefixed column in table order is returned. A table with
+        no matching prefix yields None.
+    """
     prefix: str = f"{statistic}_"
     candidate_columns: list[str] = [column for column in aep_dur_stat.columns if column.startswith(prefix)]
     if not candidate_columns:

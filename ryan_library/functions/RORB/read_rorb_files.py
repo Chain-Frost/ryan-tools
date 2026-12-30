@@ -15,7 +15,18 @@ from ._pyrorb import require_result_readers
 
 
 def find_batch_files(paths: Iterable[Path]) -> list[Path]:
-    """Return ``batch.out`` files found recursively under ``paths``."""
+    """Find RORB batch outputs recursively.
+
+    Parameters
+    ----------
+    paths : iterable of Path
+        Roots searched for files matching *batch.out.
+
+    Returns
+    -------
+    list of Path
+        Sorted matches. Overlapping roots can yield repeated paths.
+    """
     files: list[Path] = []
     for root in paths:
         files.extend(path for path in root.rglob("*batch.out") if path.is_file())
@@ -23,11 +34,26 @@ def find_batch_files(paths: Iterable[Path]) -> list[Path]:
 
 
 def parse_batch_output(batchout_file: Path) -> pd.DataFrame:
-    """Return strictly validated runs with corroborated CSV paths.
+    """Read validated batch runs and corroborate hydrograph associations.
 
-    Invalid tables raise ValueError instead of silently returning a prefix.
-    Missing or ambiguous associations remain null; downstream workflows must
-    reject them. Absent and inapplicable parameters remain null, never zero.
+    Parameters
+    ----------
+    batchout_file : Path
+        Supported RORB batch output with run and parameter tables.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Runs with source paths, CSV association status, available model
+        parameters, reader status and diagnostics in table attributes.
+        Missing or ambiguous associations must be rejected downstream.
+        Absent and inapplicable parameters remain null, never zero.
+
+    Raises
+    ------
+    ValueError
+        Invalid or unsupported table, or multiple distinct values for a
+        parameter requiring run-specific interpretation.
     """
     require_result_readers()
     from .associations import associate_batch_csvs
@@ -59,10 +85,23 @@ def parse_batch_output(batchout_file: Path) -> pd.DataFrame:
 
 
 def read_hydrograph_csv(filepath: Path) -> pd.DataFrame:
-    """Return a validated RORB hydrograph table, excluding Inc for existing callers.
+    """Read a validated RORB hydrograph table.
 
-    The richer read_rorb_file API retains Inc, provenance and diagnostics.
-    Malformed data raises ValueError rather than producing partial results.
+    Parameters
+    ----------
+    filepath : Path
+        RORB hydrograph CSV containing a common model clock and location series.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Time in hours and hydrograph values in source units. Use
+        ``read_rorb_file`` to retain line numbers, Inc, provenance and diagnostics.
+
+    Raises
+    ------
+    ValueError
+        Invalid or unsupported input. No partial table is returned.
     """
     from .readers import read_rorb_file
 
@@ -85,7 +124,28 @@ def _location_name(column: str) -> str:
 
 
 def validate_flow_thresholds(thresholds: Iterable[float]) -> list[float]:
-    """Materialise the requested finite thresholds without reordering or dropping any."""
+    """Materialise the requested flow limits in input order.
+
+    Parameters
+    ----------
+    thresholds : iterable of float
+        Finite values in the same units as the source discharge.
+
+    Returns
+    -------
+    list of float
+        Validated limits, retaining duplicates and zero.
+
+    Raises
+    ------
+    ValueError
+        Empty input or invalid limit.
+
+    Examples
+    --------
+    >>> validate_flow_thresholds([5, 0, 5])
+    [5.0, 0.0, 5.0]
+    """
     values = [finite_float(value, "Flow threshold") for value in thresholds]
     if not values:
         msg = "At least one threshold is required"
@@ -101,11 +161,46 @@ def analyze_hydrograph(
     out_path: Path,
     thresholds: list[float],
 ) -> pd.DataFrame:
-    """Return durations exceeding ``thresholds`` for one hydrograph file.
+    """Count sampled exceedance hours for one RORB event.
 
-    One row is emitted for every location and threshold, including a duration
-    of zero when the threshold is never exceeded. This retains the full
-    temporal-pattern population needed by the summary statistics.
+    Parameters
+    ----------
+    aep : str
+        Source annual exceedance probability label.
+    duration : str
+        Storm duration label retained as supplied.
+    tp : int
+        Temporal pattern identifier for this run.
+    csv_path : Path
+        Associated hydrograph with uniformly spaced model hours.
+    out_path : Path
+        Batch output path recorded as provenance.
+    thresholds : list of float
+        Finite flow limits in the source discharge unit, normally m³/s.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per usable location and threshold including zero hours for
+        no exceedance, preserving the temporal pattern population. A column
+        containing nonnumeric flow is skipped after logging. An empty table,
+        missing time field or lack of flow columns yields an empty result
+        if the reader has accepted the file.
+
+    Raises
+    ------
+    ValueError
+        Invalid thresholds, malformed hydrograph or detected insufficient,
+        nonpositive or nonuniform time steps.
+
+    Notes
+    -----
+    Duration_Exceeding equals the number of samples strictly above the
+    limit times the first time step in hours. Step differences up to 1e-9
+    hours are tolerated. Each qualifying sample, including the last, counts
+    for a full step. Two separate high samples at half-hour spacing of the
+    model clock contribute one hour regardless of intervening low samples.
+    No crossing interpolation or first-to-last span calculation is applied.
     """
     thresholds = validate_flow_thresholds(thresholds)
     hydrograph: DataFrame = read_hydrograph_csv(filepath=csv_path)

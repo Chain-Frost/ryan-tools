@@ -74,25 +74,40 @@ def main(
     representative: params.Representative | None = None,
     critical_ranking: params.CriticalRanking | None = None,
 ) -> int:
-    """Resolve wrapper settings and run the shared RORB closure workflow.
+    """Run the RORB batch hydrograph exceedance report.
 
-    Args:
-        working_directory: Output and process working directory. Defaults to
-            ``WORKING_DIR``.
-        paths_to_process: Folder roots searched recursively for ``batch.out``
-            files. Defaults to ``PATHS_TO_PROCESS`` or the working directory.
-        thresholds: Flow thresholds used for exceedance calculations. ``None``
-            selects the library's default range.
-        console_log_level: Loguru console level such as ``INFO`` or ``DEBUG``.
-        pool_size: Worker count. ``None`` selects a size automatically.
-        median_rank: Legacy middle rank used when selection settings are omitted.
-        statistic: Calculated measure of closure hours for each storm duration.
-        representative: Rule for selecting an actual temporal pattern.
-        critical_ranking: Whether the statistic or representative governs the duration.
+    Parameters
+    ----------
+    working_directory : Path, optional
+        Process and output directory. Defaults to WORKING_DIR.
+    paths_to_process : tuple of Path, optional
+        Recursive batch.out search roots, defaulting to the configured paths
+        or the working directory.
+    thresholds : tuple of float, optional
+        Flow limits in hydrograph units, normally m³/s. The library supplies
+        its range when both the override and editable setting are absent.
+    console_log_level : str, optional
+        Loguru console level, for example INFO.
+    pool_size : int, optional
+        Worker count. Automatic when unset.
+    median_rank : MedianRank, optional
+        Legacy middle rank when selection settings are omitted.
+    statistic : Statistic, optional
+        Statistic across temporal patterns for closure hours at each duration.
+    representative : Representative, optional
+        Rule for adopting an actual temporal pattern.
+    critical_ranking : CriticalRanking, optional
+        Choose the statistic or adopted value for duration ranking.
 
-    Returns:
-        ``0`` after the orchestrator completes, or ``1`` for an invalid setting
-        or working directory.
+    Returns
+    -------
+    int
+        Zero after orchestration or 1 for invalid settings or working directory.
+
+    Notes
+    -----
+    See ``ryan_library.orchestrators.rorb.closure_durations.run_closure_durations``
+    for the hydrograph workflow. The Parquet first-to-last span is a separate API.
     """
     print_wrapper_banner(
         wrapper_source="RORB-python/RORB-find-closure-durations.py",

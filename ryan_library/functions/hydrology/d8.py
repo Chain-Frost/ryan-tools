@@ -67,7 +67,23 @@ def _check_unknown_upstream_boundary(visited: NDArray[np.bool_], valid_cells: ND
 
 
 def next_cell(directions: NDArray[np.integer], row: int, col: int) -> tuple[int, int] | None:
-    """Return downstream cell or None for sink/edge/outgoing direction."""
+    """Follow one D8 step from a valid cell.
+
+    Parameters
+    ----------
+    directions : numpy.ndarray
+        Two-dimensional GRASS D8 integer grid. Rows increase southwards.
+    row : int
+        Zero-based row of the cell.
+    col : int
+        Zero-based column of the cell.
+
+    Returns
+    -------
+    tuple of int or None
+        Downstream row and column, or None for a sink, outgoing code or
+        step beyond the raster edge.
+    """
     direction = int(directions[row, col])
     if direction <= 0:
         return None
@@ -79,7 +95,23 @@ def next_cell(directions: NDArray[np.integer], row: int, col: int) -> tuple[int,
 
 
 def incoming(directions: NDArray[np.integer], row: int, col: int) -> list[tuple[int, int]]:
-    """Direct upstream neighbours of a D8 cell."""
+    """Find the direct upstream neighbours of a grid cell.
+
+    Parameters
+    ----------
+    directions : numpy.ndarray
+        Two-dimensional GRASS D8 integer grid. Rows increase southwards.
+    row : int
+        Zero-based row of the cell.
+    col : int
+        Zero-based column of the cell.
+
+    Returns
+    -------
+    list of tuple of int
+        In-grid row and column pairs whose positive code drains to the cell,
+        in direction-code order.
+    """
     height, width = directions.shape
     result: list[tuple[int, int]] = []
     for direction, (dr, dc) in OFFSETS.items():
@@ -97,10 +129,41 @@ def contributing_cells(  # noqa: C901 - bounded D8 reverse traversal and safety 
     require_complete: bool = True,
     valid_cells: NDArray[np.bool_] | None = None,
 ) -> NDArray[np.bool_]:
-    """Delineate all cells draining into ANY AOI cell, not a single outlet.
+    """Delineate the union of cells draining to any selected area of interest.
 
-    Each cell is visited once. Neighbour checks are constant-time, so the
-    algorithm scales linearly with contributing cell count.
+    Parameters
+    ----------
+    directions : numpy.ndarray
+        Two-dimensional integer grid of GRASS D8 codes from -8 through 8.
+    aoi : numpy.ndarray
+        Boolean seed mask on the same grid. Select at least one cell.
+    allow_unknown_boundary : bool, optional
+        Permit adjacent unknown cells, accepting possible omitted contributors.
+    require_complete : bool, optional
+        Reject a contributing area touching any edge of the raster.
+    valid_cells : numpy.ndarray, optional
+        Aligned mask of known flow directions. Unknown seeds are always
+        rejected when supplied. Encode unknown cells with nonrouting values
+        because the mask itself does not prune the upstream search.
+
+    Returns
+    -------
+    numpy.ndarray
+        Boolean mask including the seeds and all cells draining to them.
+
+    Raises
+    ------
+    TypeError
+        Flow direction data are not integers.
+    ValueError
+        Invalid grids, empty or unknown seeds, a detected routing cycle or
+        a boundary that fails the chosen completeness checks.
+
+    Notes
+    -----
+    Supply aligned rasters in a common CRS with identical extent, resolution
+    and origin. Array shapes alone cannot establish georeferencing. Reverse
+    traversal visits each contributing cell once with at most eight neighbours.
     """
     _check(directions, aoi)
     _check_valid_cells(directions, aoi, valid_cells)
@@ -148,7 +211,34 @@ def contributing_cells(  # noqa: C901 - bounded D8 reverse traversal and safety 
 
 
 def stream_mask(accumulation: NDArray[np.floating], *, cell_area_m2: float, min_area_m2: float) -> NDArray[np.bool_]:
-    """Area-thresholded stream cells; unrelated to full AOI catchment extent."""
+    """Identify stream cells meeting an inclusive drainage area threshold.
+
+    Parameters
+    ----------
+    accumulation : numpy.ndarray
+        Finite contributing cell counts with NoData removed. Supply counts
+        on a grid with uniform ground area per cell.
+    cell_area_m2 : float
+        Positive area per cell in m².
+    min_area_m2 : float
+        Positive minimum drainage area in m².
+
+    Returns
+    -------
+    numpy.ndarray
+        Boolean stream mask where count times cell area meets the threshold.
+        This excludes smaller drainage paths within the catchment.
+
+    Raises
+    ------
+    ValueError
+        A nonpositive area or nonfinite accumulation was detected.
+
+    Examples
+    --------
+    >>> stream_mask(np.array([[1., 2.]]), cell_area_m2=25, min_area_m2=50).tolist()
+    [[False, True]]
+    """
     if cell_area_m2 <= 0 or min_area_m2 <= 0:
         msg = "Cell area and stream threshold must be positive"
         raise ValueError(msg)
@@ -165,10 +255,37 @@ def headwater_extensions(  # noqa: C901 - preserve D8 route semantics and path v
     *,
     allowed_cells: NDArray[np.bool_] | None = None,
 ) -> list[list[tuple[int, int]]]:
-    """Trace synthetic upstream paths from stream initiation cells to divides.
+    """Trace synthetic headwater paths upstream of stream initiation cells.
 
-    Select the highest-accumulation upstream branch at each junction.
-    These are *inferred overland flow paths*, not mapped natural channels.
+    Parameters
+    ----------
+    directions : numpy.ndarray
+        Two-dimensional GRASS D8 direction grid.
+    stream : numpy.ndarray
+        Aligned boolean mask of threshold stream cells.
+    accumulation : numpy.ndarray
+        Aligned upstream accumulation, comparable across neighbouring cells.
+    allowed_cells : numpy.ndarray, optional
+        Restrict paths to this aligned boolean mask containing all stream cells.
+
+    Returns
+    -------
+    list of list of tuple of int
+        Paths of at least two (row, column) pairs ordered downstream to
+        the first stream cell. These are inferred overland paths.
+
+    Raises
+    ------
+    ValueError
+        Inconsistent shapes, stream cells outside the mask or a traced cycle.
+
+    Notes
+    -----
+    Follow the largest upstream accumulation at each junction. Equal values
+    favour the smallest row then the smallest column. The routine uses grid
+    indices and cannot establish mapped channel positions or lengths.
+    A trace stops when no eligible upstream neighbour remains. A raster
+    edge or mask can stop it before the actual drainage divide.
     """
     if directions.shape != stream.shape or stream.shape != accumulation.shape:
         msg = "Mismatched raster shapes"
