@@ -222,7 +222,7 @@ def test_batch_offline_replay_equivalence_and_no_clobber(tmp_path: Path, monkeyp
     assert manifest["sha256"] == {
         file.relative_to(config.output).as_posix(): hashlib.sha256(file.read_bytes()).hexdigest()
         for file in config.output.rglob("*")
-        if file.is_file() and file.name != "manifest.json"
+        if file.is_file() and file != config.output / "qa/manifest.json"
     }
     assert manifest["configuration"]["output"] == str(config.output)
     assert manifest["arf_override"] is None
