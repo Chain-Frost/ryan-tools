@@ -521,8 +521,8 @@ def test_reporting_location_unit_dictionary_preserves_source_identity_and_export
     monkeypatch.chdir(csv_dir)
     monkeypatch.setattr(ExcelExporter, "MAX_EXCEL_ROWS", 3)
     assert export_lines(results=collection)
-    csv_dictionary = pd.read_csv(next(csv_dir.glob("*_data-dictionary.csv")))  # pyright: ignore[reportUnknownMemberType]
-    csv_series = pd.read_csv(next(csv_dir.glob("*_Line_Flow_Series.csv")))  # pyright: ignore[reportUnknownMemberType]
+    csv_dictionary = pd.read_csv(next(csv_dir.glob("*_data-dictionary.csv")))
+    csv_series = pd.read_csv(next(csv_dir.glob("*_Line_Flow_Series.csv")))
     assert csv_series.columns.tolist() == series.columns.tolist()
     assert csv_series["Value"].tolist() == series["Value"].tolist()
 
