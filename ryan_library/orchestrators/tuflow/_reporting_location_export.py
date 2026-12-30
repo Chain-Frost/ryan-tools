@@ -95,7 +95,9 @@ def export_reporting_location_results(
                     "description": "Declarations recorded by the source processor",
                     "value_type": "source",
                     "source_path": str(processor.resolved_file_path),
-                    "source_column_units": json.dumps(processor.source_column_units, ensure_ascii=False, sort_keys=True),
+                    "source_column_units": json.dumps(
+                        processor.source_column_units, ensure_ascii=False, sort_keys=True
+                    ),
                 }
             )
 
