@@ -250,7 +250,7 @@ def crs_warning(source_layer: ogr.Layer, target_layer: ogr.Layer) -> str:
     return "WARNING: source has no CRS; assuming template CRS without transforming coordinates"
 
 
-def spatial_transform(source_layer: ogr.Layer, target_layer: ogr.Layer):
+def spatial_transform(source_layer: ogr.Layer, target_layer: ogr.Layer) -> osr.CoordinateTransformation | None:
     source_srs = source_layer.GetSpatialRef()
     target_srs = target_layer.GetSpatialRef()
     if source_srs is None:

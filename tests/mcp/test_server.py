@@ -237,6 +237,7 @@ def test_tuflow_processor_guidance_resource_is_valid_json() -> None:
     ]
     assert "BaseProcessor.from_file" in guidance["python_api"]["single_file_pattern"]
     assert "source_column_units" in guidance["unit_semantics"]
+    assert "source_measurement_units" in guidance["unit_semantics"]
     assert "get_processors_by_data_type" in guidance["python_api"]["collection_methods"]
 
 
@@ -380,13 +381,15 @@ def test_processor_metadata_distinguishes_expected_and_declared_units(tmp_path: 
     q = tmp_path / "Run_01.0p_0060m_TP01_1d_Q.csv"
     q.write_text("Index,Time (h),Q C1 [run]\n1,0,1\n2,1,2\n", encoding="utf-8")
     po = tmp_path / "Run_01.0p_0060m_TP01_PO.csv"
-    po.write_text("Dummy,Time,H,Q\nDummy,Time,Loc,Loc\nDummy,0,10,2\nDummy,1,11,3\n", encoding="utf-8")
+    po.write_text("Dummy,Time,H (metre),Q\nDummy,Time,Loc,Loc\nDummy,0,10,2\nDummy,1,11,3\n", encoding="utf-8")
     q_metadata = inspect_tuflow_result(str(q), sample_rows=0)["unit_metadata"]
     assert q_metadata["expected_column_units"] == {"Time": "h", "Q": "m³/s"}
     assert q_metadata["source_column_units"] == {"Time": "h"}
+    assert q_metadata["source_measurement_units"] == {}
     po_metadata = inspect_tuflow_result(str(po), sample_rows=0)["unit_metadata"]
     assert po_metadata["expected_column_units"] == {"Time": "h"}
     assert po_metadata["source_column_units"] == {}
+    assert po_metadata["source_measurement_units"] == {"H": "metre"}
     assert po_metadata["expected_measurement_units"]["H"] == "m"
     assert po_metadata["expected_measurement_units"]["Q"] == "m³/s"
     assert po_metadata["measurement_unit_columns"] == ["Value", "AbsValue"]

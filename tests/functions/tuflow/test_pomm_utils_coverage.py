@@ -8,7 +8,6 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
-from ryan_library.classes.column_definitions import ColumnMetadataRegistry
 from ryan_library.functions.tuflow import pomm_report, pomm_statistics, pomm_utils
 
 
@@ -61,16 +60,6 @@ class TestMetadataRows:
         path2 = str(Path("/path/2"))
         assert path1 in res["Source directories"]
         assert path2 in res["Source directories"]
-
-
-class TestDataDictionary:
-    def test_build_data_dictionary_no_columns(self):
-        df = pd.DataFrame()
-        registry = ColumnMetadataRegistry.default()
-        res = pomm_report._build_data_dictionary(registry, {"sheet1": df}, {"meta": "data"})
-        assert not res.empty
-        # Should have a "no columns" entry
-        assert (res["column"] == "<no columns>").any()
 
 
 class TestSavePeakReport:

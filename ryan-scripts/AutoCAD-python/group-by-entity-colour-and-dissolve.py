@@ -57,7 +57,7 @@ def make_layer_name(true_color: int | None, index_color: int) -> str:
 
 def group_and_dissolve_by_color(input_file: str, output_file: str, progress_interval: int = 1000) -> None:
     print(f"Loading DXF '{input_file}'...")
-    doc: Drawing = ezdxf.readfile(input_file)  # type: ignore
+    doc: Drawing = ezdxf.readfile(input_file)  # pyright: ignore[reportUnknownMemberType, reportPrivateImportUsage]
     msp: Modelspace = doc.modelspace()
 
     total = len(msp)

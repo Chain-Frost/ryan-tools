@@ -25,7 +25,18 @@ from ..pandas.median_calc import closure_policy, summarise_closure_group
 
 
 def first_value(series: pd.Series) -> str:
-    """Return the first non-empty string value from ``series``."""
+    """Return the first nonempty value as stripped text.
+
+    Parameters
+    ----------
+    series : pandas.Series
+        Values in source order. Missing values and whitespace are ignored.
+
+    Returns
+    -------
+    str
+        First usable label, or an empty string if none is available.
+    """
     for value in series:
         if pd.notna(value):
             text: str = str(value).strip()
@@ -35,12 +46,34 @@ def first_value(series: pd.Series) -> str:
 
 
 def timestep_from_series(time_values: pd.Series) -> float | None:
-    """Retain the first printed step only for an increasing, uniform PO clock.
+    """Return the first printed interval for a uniform, increasing PO clock.
 
-    Native Module 09 minute clocks alternate 0.016666 and 0.016667 h.
-    A uniform series printed to six decimals has at most one last-place
-    difference between gaps and one last-place departure from the straight
-    line between the endpoints. Test both to catch progressive clock drift.
+    Parameters
+    ----------
+    time_values : pandas.Series
+        Model times in hours, in the original sample order.
+
+    Returns
+    -------
+    float or None
+        First interval in hours. Fewer than two samples, invalid times,
+        the -99999 sentinel, reversals, duplicate times or irregular spacing
+        give None.
+
+    Notes
+    -----
+    Minute clocks printed to six decimal places can alternate between
+    0.016666 and 0.016667 hours. The check limits both the spread of gaps
+    and departures from the straight line between the endpoints.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from ryan_library.functions.tuflow.closure_durations_functions import timestep_from_series
+    >>> timestep_from_series(pd.Series([0., 0.016667, 0.033333]))
+    0.016667
+    >>> timestep_from_series(pd.Series([0., 1., 3.])) is None
+    True
     """
     times: list[float] = (
         pd.to_numeric(time_values, errors="coerce").to_numpy(dtype="float64", na_value=float("nan")).tolist()
@@ -67,14 +100,37 @@ def timestep_from_series(time_values: pd.Series) -> float | None:
 
 
 def validate_sampled_thresholds(thresholds: list[float]) -> None:
-    """Reject invalid comparison levels before discovery or reduction."""
+    """Check that every sampled comparison level is finite.
+
+    Parameters
+    ----------
+    thresholds : list of float
+        Levels in the same units as the selected measurement.
+
+    Raises
+    ------
+    ValueError
+        If a level is infinite or NaN.
+    """
     if not all(isfinite(threshold) for threshold in thresholds):
         message = "Sampled closure thresholds must be finite numbers"
         raise ValueError(message)
 
 
 def collect_po_data(collection: ProcessorCollection) -> DataFrame:
-    """Concatenate PO processor DataFrames into a single DataFrame."""
+    """Combine the PO tables in processor order.
+
+    Parameters
+    ----------
+    collection : ProcessorCollection
+        Processors to inspect for the PO data type.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Concatenated observations with a fresh index, or an empty table
+        when the collection contains no PO processors.
+    """
     frames: list[DataFrame] = [processor.df for processor in collection.processors if processor.data_type == "PO"]
     return pd.concat(frames, ignore_index=True) if frames else DataFrame()
 
@@ -84,11 +140,41 @@ def calculate_threshold_durations(
     thresholds: list[float],
     measurement_type: str,
 ) -> DataFrame:
-    """Return one closure observation for every observed event and threshold.
+    """Count sampled exceedances for each observed event and threshold.
 
-    Zero exceedances are a valid closure of zero hours. Invalid samples or an
-    unusable timestep make the event unusable, not a dry event: its duration is
-    NaN and it remains visible in the raw population and summary counts.
+    Parameters
+    ----------
+    po_df : pandas.DataFrame
+        Observations with Type, Location, Time in hours and Value. Keep samples
+        in time order within each location and available path, run, AEP,
+        storm duration and temporal pattern group.
+    thresholds : list of float
+        Finite comparison levels in the units of Value.
+    measurement_type : str
+        Case-insensitive Type label selecting the measurement to compare.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per event and threshold. Duration_Exceeding is the number
+        of samples strictly above the level times the first interval in hours.
+        An unusable clock or invalid sample, including -99999, gives NaN and
+        UNUSABLE. A valid event with no exceedances gives zero hours.
+
+    Raises
+    ------
+    ValueError
+        If a threshold is nonfinite.
+
+    Examples
+    --------
+    With half-hour samples the value equal to the threshold contributes no time.
+
+    >>> import pandas as pd
+    >>> from ryan_library.functions.tuflow.closure_durations_functions import calculate_threshold_durations
+    >>> samples = pd.DataFrame({"Type": "Flow", "Location": "A", "Time": [0., 0.5, 1.], "Value": [1., 2., 3.]})
+    >>> calculate_threshold_durations(samples, [2., 3.], "flow")["Duration_Exceeding"].tolist()
+    [0.5, 0.0]
     """
     validate_sampled_thresholds(thresholds)
     if po_df.empty:
@@ -170,7 +256,39 @@ def summarise_results(
     representative: params.Representative | None = None,
     critical_ranking: params.CriticalRanking | None = None,
 ) -> DataFrame:
-    """Summarise each scenario's finite events using independent selection settings."""
+    """Select the governing duration and summarise each closure population.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Event rows from calculate_threshold_durations, with exceedance times in hours.
+    median_rank : MedianRank, optional
+        Legacy lower or upper middle choice for the default statistic and
+        representative. The default uses the upper middle.
+    statistic : Statistic, optional
+        Override the quantity calculated across patterns within each duration.
+    representative : Representative, optional
+        Override the rule for selecting an observed pattern.
+    critical_ranking : CriticalRanking, optional
+        Choose whether the statistic or representative governs duration selection.
+        The default ranks by statistic.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per path, run, location, threshold and AEP. Closure values are
+        in hours. Critical_Duration identifies the storm duration. Counts retain
+        unusable observations and distinguish partial from unusable populations.
+
+    Raises
+    ------
+    ValueError
+        If the settings are invalid or ranking requires a disabled representative.
+
+    See Also
+    --------
+    calculate_threshold_durations : Build the event rows from sampled PO data.
+    """
     policy = closure_policy(
         median_rank, statistic=statistic, representative=representative, critical_ranking=critical_ranking
     )

@@ -178,9 +178,12 @@ extraPaths = ["vendor", "ryan-scripts/RORB-python"]
 root = "."
 
 [tool.scientific-docstrings]
-minimum-contracts = 82
-minimum-examples = 14
+minimum-contracts = 92
+minimum-examples = 17
 modules = [
+  "ryan_library.functions.geometry.similarity",
+  "ryan_library.functions.hydrology.regional_integration.screening",
+  "ryan_library.functions.tuflow.closure_durations_functions",
   "ryan_library.functions.RORB.ensemble_analysis",
   "ryan_library.functions.RORB.read_rorb_files",
   "ryan_library.functions.hydrology.d8",

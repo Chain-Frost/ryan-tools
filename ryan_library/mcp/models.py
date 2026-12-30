@@ -177,10 +177,7 @@ class WorkflowSpec:
             "headless_arguments",
             "keywords",
         }
-        metadata: dict[str, Any] = {}
-        for key, value in raw.items():
-            if key not in known_keys:
-                metadata[key] = value
+        metadata: dict[str, Any] = {key: value for key, value in raw.items() if key not in known_keys}
 
         return cls(
             workflow_id=required_string("id"),

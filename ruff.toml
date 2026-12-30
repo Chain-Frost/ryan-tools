@@ -24,6 +24,12 @@ select = [
     "PLW",    # Pylint warnings
     "RUF",    # Ruff-specific rules
 
+    "ANN",    # typed function boundaries
+    "PGH003", # no blanket type ignores
+    "PGH004", # no blanket noqa
+    "PYI",    # stub contracts (scoped below)
+    "PLR1730", # prefer min/max for simple bounds
+
     # Modern Python.
     "UP",     # pyupgrade
     "FURB",   # refurb
@@ -76,12 +82,12 @@ select = [
 ]
 
 ignore = [
+    "ANN401", # dynamic GIS and application APIs expose Any
     # Ruff formatter compatibility.
     "E111",   # indentation with invalid multiple
     "E114",   # indentation with invalid multiple in comments
     "E117",   # over-indented
     "ISC001", # conflicts with Ruff's formatter
-    "E731",   # conditional named lambdas are retained where they select a small strategy
     "RET504", # named return values aid typing, debugging, and domain readability
     "SIM105", # explicit exception suppression is clearer in cleanup and compatibility code
     "SIM108", # expanded branches are preferred when they make workflow choices clearer
@@ -91,12 +97,8 @@ ignore = [
     "TRY301", # local validation raises do not warrant one-use helper functions
     "TRY004", # configuration validation consistently exposes ValueError for invalid values and shapes
     "PLC0415", # local imports intentionally defer optional, GIS, and application-environment dependencies
-    "N999",   # processor modules retain format-derived names used by dynamic discovery
-    "NPY002", # migrating legacy random streams would change reproducibility and requires dedicated tests
     "PERF401", # explicit accumulation loops preserve room for validation and diagnostic steps
-    "PERF403", # explicit mapping construction is clearer for conditional domain transformations
     "PT011",  # exception-message matching is useful when chosen per test, not as a blanket migration rewrite
-    "S603",   # subprocess execution is an explicit repository function; shell and path risks remain checked separately
 
     # The repository uses built-in exceptions with contextual call-site messages;
     # requiring a custom exception class for each message would add noise.
@@ -110,8 +112,13 @@ ignore = [
 convention = "numpy"
 
 [lint.per-file-ignores]
+"!*.pyi" = ["PYI"]
+# Audit reusable subprocess boundaries first. Standalone launchers are tracked separately.
+"!ryan_library/**" = ["S603"]
+"ryan-scripts/hydrology-python/EAS.py" = ["NPY002"] # preserve seeded example profiles
+"ryan_library/processors/tuflow/**/*.{py,pyi}" = ["N999"] # published format names
 # Limit NumPy checks to retained calculations and their maintained entry points.
-"!{ryan_library/functions/hydrology/closure_reporting,ryan_library/functions/hydrology/profiles,ryan_library/functions/hydrology/regional_flow_reporting/integration_review,ryan_library/functions/hydrology/regional_flow_reporting/report,ryan-scripts/RORB-python/{RORB-find-closure-durations,rorb-peaks_v2},ryan_library/functions/hydrology/d8,ryan_library/functions/RORB/{ensemble_analysis,read_rorb_files},ryan_library/functions/rock_protection,ryan_library/functions/tuflow/{culvert_peaks,flood_wave,flow_comparison,peak_revisions,pomm_statistics},ryan-scripts/TUFLOW-python/po_and_timeseries/{create_pomm_mean_peak_report,create_pomm_median_peak_report,review_flood_waves}}.py" = ["D"]
+"!{ryan_library/functions/geometry/similarity,ryan_library/functions/hydrology/regional_integration/screening,ryan_library/functions/tuflow/closure_durations_functions,ryan_library/functions/hydrology/{closure_plots,closure_reporting},ryan_library/functions/hydrology/profiles,ryan_library/functions/hydrology/regional_flow_reporting/integration_review,ryan_library/functions/hydrology/regional_flow_reporting/report,ryan-scripts/RORB-python/{RORB-find-closure-durations,rorb-peaks_v2},ryan_library/functions/hydrology/d8,ryan_library/functions/RORB/{ensemble_analysis,read_rorb_files},ryan_library/functions/rock_protection,ryan_library/functions/tuflow/{culvert_peaks,flood_wave,flow_comparison,peak_revisions,pomm_statistics},ryan-scripts/TUFLOW-python/po_and_timeseries/{create_pomm_mean_peak_report,create_pomm_median_peak_report,review_flood_waves}}.py" = ["D"]
 "typings/shapefile/__init__.pyi" = [
     "N802", # external pyshp method names must retain their published spelling
     "N803", # external pyshp parameter names are part of its keyword-call contract
@@ -122,13 +129,13 @@ convention = "numpy"
     "ERA001", # mutable wrappers intentionally keep commented configuration examples for users
 ]
 "tests/**/*.py" = [
-    "A",      # test doubles may need signatures that mirror APIs using built-in-like names
     "E402",   # tests may import after monkeypatching modules or environment state
     "INP001", # tests are collected by pytest and do not need to be importable packages
     "N",      # mock classes and compatibility API names intentionally retain source naming
     "S101",   # assert is expected in pytest tests.
     "S108",   # tests use literal fake paths without creating shared temporary files
     "SLF001", # tests may inspect or patch private state to verify behaviour
+    "ANN",    # test doubles and pytest fixtures may infer their types
 ]
 "ryan-scripts/**/*.py" = [
     "E402",   # scripts may configure application environments before dependent imports
@@ -218,58 +225,6 @@ convention = "numpy"
 "repo-scripts/**/*.py" = [
     "INP001", # repository maintenance commands are standalone scripts rather than an importable package
 ]
-"ryan_library/functions/pandas/median_calc.py" = [
-    "N806",   # TP and AEP are established hydrology abbreviations in calculation variables
-]
-"ryan_library/functions/dashboard_workflow.py" = [
-    "BLE001", # serial, multiprocessing, and async-result boundaries isolate failed work items
-    "PLW0603", # process-worker state is deliberately installed through a multiprocessing initializer
-]
-"ryan_library/processors/tuflow/maximums_1d/ccAProcessor.py" = [
-    "BLE001", # DBF and GeoPackage parser boundaries return an empty frame for any backend failure
-    "N801",   # class name matches TUFLOW's ccA result name and dynamic processor lookup contract
-]
-"ryan_library/processors/tuflow/base_processor.py" = [
-    "BLE001", # the CSV boundary converts pandas and filesystem failures into processor status
-    "C901",   # dynamic discovery and configuration validation remain cohesive contracts
-]
-"ryan_library/processors/tuflow/max_data_processor.py" = [
-    "BLE001", # the CSV boundary converts pandas and filesystem failures into processor status
-]
-"ryan_library/processors/tuflow/maximums_1d/CmxProcessor.py" = [
-    "BLE001", # top-level processor boundaries fail closed to an empty frame
-]
-"ryan_library/processors/tuflow/maximums_1d/NmxProcessor.py" = [
-    "BLE001", # processor and reshape boundaries fail closed to an empty frame
-]
-"ryan_library/processors/tuflow/other_processors/ChanProcessor.py" = [
-    "BLE001", # the top-level processor boundary fails closed to an empty frame
-]
-"ryan_library/processors/tuflow/other_processors/EOFProcessor.py" = [
-    "BLE001", # the top-level parser boundary fails closed to an empty frame
-    "C901",   # ordered EOF section parsing is kept as one auditable transaction
-    "PTH123", # builtins.open is an intentional seam used by processor tests
-]
-"ryan_library/processors/tuflow/other_processors/POMMProcessor.py" = [
-    "BLE001", # the top-level processor boundary fails closed to an empty frame
-]
-"ryan_library/processors/tuflow/other_processors/POProcessor.py" = [
-    "BLE001", # the CSV boundary converts pandas and filesystem failures into an empty frame
-    "C901",   # header discovery and long-form reshaping are one format-specific parse
-]
-"ryan_library/processors/tuflow/other_processors/RLLQmxProcessor.py" = [
-    "BLE001", # the top-level processor boundary fails closed to an empty frame
-]
-"ryan_library/processors/tuflow/processor_collection.py" = [
-    "BLE001", # cache rehydration skips individual corrupt processor records
-    "C901",   # collection joins preserve explicit staged domain transformations
-]
-"ryan_library/processors/tuflow/timeseries_1d/HProcessor.py" = [
-    "BLE001", # the format normalizer returns failure status for unexpected pandas errors
-]
-"ryan_library/processors/tuflow/timeseries_processor.py" = [
-    "BLE001", # pipeline boundaries convert unexpected parser errors into processor status
-]
 "ryan_library/orchestrators/tuflow/asc2asc_stat_then_max_by_search.py" = [
     "C901",   # validation, two-stage job planning, and execution form one workflow transaction
 ]
@@ -293,45 +248,13 @@ convention = "numpy"
     "BLE001", # GDAL driver failures become structured per-source and per-layer results
     "C901",   # single-database and per-layer export policy remain one transaction
 ]
-"ryan_library/functions/gdal/profiling.py" = [
-    "C901",   # sampling geometry, raster windows, interpolation, and error translation form one operation
-]
-"ryan_library/functions/gdal/vector_conversion.py" = [
-    "C901",   # atomic GDAL translation and partial-output rollback remain one transaction
-]
-"ryan_library/functions/RORB/read_rorb_files.py" = [
-    "C901",   # sequential batch.out section parsing remains one explicit state machine
-]
 "ryan_library/functions/excel_export.py" = [
     "BLE001", # backend and per-column failures are isolated at explicit export boundaries
     "C901",   # multi-format export validation and workbook generation form one public transaction
 ]
-"ryan_library/functions/file_utils.py" = [
-    "BLE001", # filesystem races and worker failures are isolated so traversal can continue
-    "C901",   # threaded traversal and its worker retain one shared queue and locking contract
-]
-"ryan_library/functions/path_stuff.py" = [
-    "BLE001", # optional mapping configuration must never prevent importing path helpers
-]
-"ryan_library/functions/loguru_helpers.py" = [
-    "BLE001", # logging transport failures must fall back to stderr without crashing listeners or workers
-    "SLF001", # the context manager coordinates its own process-wide active-instance class state
-]
-"ryan_library/functions/parse_tlf.py" = [
-    "BLE001", # file and parser boundaries return empty or partial records so one damaged log does not stop a batch
-    "C901",   # line-oriented TLF parsing remains explicit to preserve ordered legacy and current format precedence
-]
 "ryan_library/functions/process_12D_culverts.py" = [
+    "N999",   # published 12D module spelling
     "BLE001", # pandas parsing failures are isolated per 12d text export so other source files remain usable
-]
-"ryan_library/functions/terrain_processing.py" = [
-    "BLE001", # raster drivers and array conversion failures become an empty per-file result for batch processing
-]
-"ryan_library/functions/tlf_missing_runs.py" = [
-    "C901", # CLI rollups and matching table rows share one ordered presentation contract
-]
-"ryan_library/classes/suffixes_and_dtypes.py" = [
-    "C901", # strict configuration decoding keeps field precedence and validation in one constructor
 ]
 "ryan_library/mcp/server.py" = [
     "BLE001", # MCP inspection boundaries return structured tool errors and isolate individual collection inputs
@@ -366,9 +289,6 @@ convention = "numpy"
 "ryan-scripts/TUFLOW-python/gis_processing/rename_geopackage_layer_to_filename.py" = [
     "BLE001", # console fallback and each transactional GeoPackage replacement must isolate backend failures
 ]
-"ryan-scripts/TUFLOW-python/model_management/run_tuflow_simulations.py" = [
-    "C901", # validation, command parsing, launch monitoring, and main remain explicit standalone launcher workflows
-]
 "ryan-scripts/12D-python/generate_culvert_lines.py" = [
     "BLE001", # GeoPackage backend failures are reported at the single output boundary
     "ERA001", # commented working-directory alternative documents editable script syntax
@@ -378,9 +298,7 @@ convention = "numpy"
     "ERA001", # commented input-path alternative documents editable script syntax
 ]
 "ryan-scripts/12D-python/thin-raster-terrain-for-12D_v5.py" = [
-    "ARG001", # input_file is retained by the public thinning-selection extension hook
     "BLE001", # each raster tile catches backend and array failures so the worker pool can continue
-    "ERA001", # commented all-raster glob documents the editable alternative to the single-file default
 ]
 "ryan-scripts/12D-python/tif-to-LAS-valid-only_v6.py" = [
     "BLE001", # each independent LAS write reports its own backend or data-conversion failure
@@ -453,10 +371,6 @@ convention = "numpy"
 "ryan-scripts/RORB-python/plot_ensemble_results.py" = [
     "BLE001", # maintained wrapper converts unexpected orchestration failures into a nonzero process result
 ]
-"ryan-scripts/RORB-python/rorb-peaks_v2.py" = [
-    "BLE001", # legacy import-time batch skips unreadable files; deeper restructuring is required before narrowing
-    "PTH123", # keep the isolated legacy read unchanged until the import-time workflow is made type-checkable
-]
 "ryan-scripts/RORB-python/hydrograph_extract_rorb_csv.py" = [
     "BLE001", # per-file import and top-level plotting or workbook boundaries report backend failures to the user
     "C901", # filename selection and hydrograph validation remain one explicit interactive import workflow
@@ -497,20 +411,11 @@ convention = "numpy"
 "tests/scripts/tuflow/test_tuflow_logsummary.py" = [
     "ERA001", # commented expression documents the incomplete status represented by the mocked tuple
 ]
-"tests/orchestrators/gdal/test_raster_maintenance_coverage.py" = [
-    "ARG005", # mock side effects retain the production callback signatures while returning only the output path
-]
 "tests/orchestrators/gdal/test_raster_merge.py" = [
     "ERA001", # tuple comment documents the positional extent convention used by the assertions
 ]
 "tests/orchestrators/gdal/test_raster_workflows_coverage.py" = [
     "ARG001", # patched collaborators and failure callbacks retain the signatures exercised by each workflow branch
-]
-"tests/orchestrators/tuflow/test_orchestrator_tlf_missing_runs.py" = [
-    "ARG001", # patched CSV writers must stay injected even where only the selected reader and output path are asserted
-]
-"tests/orchestrators/tuflow/test_orchestrator_tuflow_logsummary.py" = [
-    "ERA001", # expression comment documents the mocked non-success status value
 ]
 "tests/processors/tuflow/module11_logging_harness.py" = [
     "ARG001", # level is retained for parity between the serial and threaded harness entry points
@@ -518,22 +423,8 @@ convention = "numpy"
 "tests/processors/tuflow/test_robustness.py" = [
     "BLE001", # robustness sweep records every unexpected processor exception as data instead of aborting early
 ]
-"tests/functions/RORB/test_read_rorb_files.py" = [
-    "ERA001", # parser trace comments document the positional mutation represented by the synthetic run line
-]
 "tests/functions/generate_expected_files.py" = [
     "PTH123", # retain the legacy import-time fixture generator unchanged until it is converted to a callable tool
-]
-"tests/functions/test_data_processing.py" = [
-    "ERA001", # legacy direct-execution path notes remain pending a dedicated typing cleanup of this older test module
-]
-"tests/functions/test_parse_tlf_real_world.py" = [
-    "ERA001", # disabled warning line documents the deliberately non-strict missing-snapshot behavior
-    "PTH123", # defer the fixture read until this real-world regression module receives a strict typing pass
-]
-"tests/functions/tuflow/test_asc_to_asc_runner.py" = [
-    "ARG001", # subprocess side effect accepts the production variadic call signature
-    "ERA001", # deletion-position comments label the cases immediately below them rather than disabled code
 ]
 "tests/functions/tuflow/test_pomm_utils.py" = [
     "ARG002", # class fixture remains part of the shared test setup although this case builds a specialized frame
@@ -566,28 +457,11 @@ convention = "numpy"
 "ryan-scripts/TUFLOW-python/culvert_results/tuflow_to_hy8.py" = [
     "BLE001", # maintained wrapper logs unexpected conversion failures and returns a nonzero process result
 ]
-"ryan_library/functions/hy8/run_hy8_bridge.py" = [
-    "S101",   # assertions narrow values immediately after explicit missing-value validation
-]
-"ryan_library/functions/tuflow/asc_to_asc_raster_operations.py" = [
-    "C901",   # statistic dispatch keeps validation and output policy in one transaction
-]
 "ryan_library/functions/tuflow/logsummary_excel_append.py" = [
     "BLE001", # filename parsing failures deliberately fall back to the logfile stem
 ]
 "ryan_library/functions/tuflow/notebook_helpers.py" = [
     "ARG001", # compatibility-only log_level options retain the public notebook API
-]
-"ryan_library/functions/tuflow/po_timeseries_checks.py" = [
-    "BLE001", # per-file parser failures are returned as structured status records
-    "C901",   # staged CSV validation and peak classification are cohesive passes
-]
-"ryan_library/functions/tuflow/pomm_utils.py" = [
-    "C901",   # grouped median calculation is kept as one auditable operation
-]
-"ryan_library/functions/tuflow/tuflow_common.py" = [
-    "BLE001", # the file boundary converts processor failures into absent results
-    "C901",   # path normalization, deduplication, and matching form one discovery contract
 ]
 "ryan-scripts/pdf-python/ocg_clean_file.py" = [
     "BLE001", # malformed PDF object probing is best-effort and records or skips failures at each optional structure
@@ -602,9 +476,6 @@ convention = "numpy"
     "S110",   # alternate PDF cleanup deliberately skips unsupported optional structures
     "S112",
     "SLF001", # pypdf exposes required object registration and catalog state through private integration points
-]
-"ryan-scripts/pdf-python/break_pdf_signatures.py" = [
-    "SLF001", # signature removal requires pypdf catalog access that has no equivalent public API
 ]
 "ryan-scripts/pdf-python/remove_pdf_restrictions.py" = [
     "ERA001", # commented input and output assignments document editable wrapper configuration syntax

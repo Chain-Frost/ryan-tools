@@ -271,6 +271,9 @@ units, coverage rules and worked examples.
 | [PO wave timing](../ryan_library/functions/tuflow/flood_wave.py) | [Flood-wave review](../ryan-scripts/TUFLOW-python/po_and_timeseries/review_flood_waves.py) | Interpret model hours, censored crossings, rates and signed lags on a common clock. |
 | [Flow and revision comparisons](../ryan_library/functions/tuflow/flow_comparison.py) | The same flood-wave review and direct Python calls in the [hydraulic trials](work/2026-12-22-hydraulic-trials.md) | Match stations and discharge orientation before comparing net and forward volumes. The experimental flags require engineering review. |
 | [RORB ensemble analysis](../ryan_library/functions/RORB/ensemble_analysis.py) | Python table API | Distinguish signed peaks and first-to-last exceedance spans from accumulated closures. |
+| [Sampled PO closures](../ryan_library/functions/tuflow/closure_durations_functions.py) | Python table API | Count samples strictly above each threshold. A missing or irregular clock makes the event unusable. |
+| [3D similarity fit](../ryan_library/functions/geometry/similarity.py) | Python point-array API | Pair control points by row. Review the coordinate frames and weights before interpreting the fitted scale. |
+| [Regional screening traces](../ryan_library/functions/hydrology/regional_integration/screening.py) | Regional comparison handoff | Preserve the source ARI. A nominal frequency label cannot supply a qualified annual probability or discharge. |
 | [Outlet rock protection](../ryan_library/functions/rock_protection.py) | Multi-pipe outlet lookup | Check per-pipe diameter, band endpoints and the source workbook. |
 
 The [RORB batch reader](../ryan_library/functions/RORB/read_rorb_files.py) counts qualifying samples
@@ -302,7 +305,8 @@ vendored code and launchers from example collection.
 - State assumptions such as clock alignment, CRS, datum, sign and interpolation where relevant.
   Use Attributes for non-obvious result fields and explain relevant provenance. Use Notes for equations and limits, Raises for
   rejected inputs and References for the controlling method or edition.
-- Use a small deterministic Examples block where interpretation is ambiguous. Keep independent
+- Use a small deterministic Examples block where interpretation is ambiguous. Include imports so a reader
+  can run the example in a fresh interpreter. Keep independent
   numerical assertions in regression tests. Simple private helpers can use a single sentence.
 - Add import-safe modules to the scientific-docstrings list in [pyproject.toml](../pyproject.toml)
   and their source paths to the NumPy scope in [ruff.toml](../ruff.toml). Review those lists together.

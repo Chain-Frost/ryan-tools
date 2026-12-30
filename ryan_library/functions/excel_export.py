@@ -695,8 +695,7 @@ class ExcelExporter:
         max_length: int = 0
         for value in series.to_numpy(dtype=object, copy=False):
             value_length: int = len("" if pd.isna(value) else str(value))
-            if value_length > max_length:
-                max_length = value_length
+            max_length = max(max_length, value_length)
 
         return max_length
 
