@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
-WRAPPER_VERSION = "2026-12-22.2"
+WRAPPER_VERSION = "2026-12-30.1"
 PAUSE_ON_FINISH = True
 DRY_RUN = False
 JSON_SUMMARY = False
@@ -54,15 +54,13 @@ from loguru import logger
 
 from ryan_library.functions.tuflow.report_cli import (
     QAOverrides,
-    add_preview_arguments,
-    input_roots,
+    add_qa_arguments,
+    qa_directories,
     run_qa_preview_or_summary,
 )
 from ryan_library.functions.tuflow.tuflow_common import CombinationRun
 from ryan_library.functions.wrapper_utils import (
     CommonWrapperOptions,
-    add_common_cli_arguments,
-    add_export_mode_cli_argument,
     change_working_directory,
     parse_common_cli_arguments,
     pause_console,
@@ -108,11 +106,9 @@ def main(
             wrapper_version=WRAPPER_VERSION,
         )
 
-    script_directory: Path = (
-        Path(working_directory if working_directory is not None else WORKING_DIR).expanduser().absolute()
+    script_directory, effective_paths_to_process = qa_directories(
+        WORKING_DIR if working_directory is None else working_directory, PATHS_TO_PROCESS, paths_to_process
     )
-    configured_paths = paths_to_process if paths_to_process is not None else (PATHS_TO_PROCESS or (script_directory,))
-    effective_paths_to_process = input_roots(script_directory, configured_paths)
     if not (preview or as_json) and not change_working_directory(target_dir=script_directory):
         return 1
 
@@ -180,22 +176,7 @@ def _parse_cli_arguments() -> argparse.Namespace:
             "Command-line options override the hard-coded values near the top of this file."
         )
     )
-    add_common_cli_arguments(parser=parser)
-    add_export_mode_cli_argument(parser=parser)
-    add_preview_arguments(parser)
-    parser.add_argument(
-        "--required-po-locations",
-        nargs="+",
-        metavar="NAME",
-        help="Require these locations in each selected PO CSV after filtering. An absent location fails the check.",
-    )
-    parser.add_argument(
-        "--paths-to-process",
-        nargs="+",
-        type=Path,
-        metavar="PATH",
-        help="Input directory roots relative to the working directory.",
-    )
+    add_qa_arguments(parser)
     return parser.parse_args()
 
 
