@@ -1,0 +1,60 @@
+name: Installed engineering packages
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/engineering-exchange.yml'
+      - 'repo-scripts/migration/check_ecosystem.py'
+      - 'repo-scripts/migration/check_candidate.py'
+      - 'repo-scripts/migration/compatibility-map.tsv'
+      - 'repo-scripts/pytuflow-requirement.txt'
+      - 'pyproject.toml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installed:
+    name: Windows 3.11 (${{ matrix.route }})
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [pip, repository]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            repo-scripts/pytuflow-requirement.txt
+      - name: Install published Ryan Tools with the index reader
+        if: matrix.route == 'pip'
+        run: python -m pip install ryan-tools
+      - name: Build and install the checkout with the verified repository reader
+        if: matrix.route == 'repository'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git submodule update --init qgis-resources
+          python repo-scripts/vendor_pytuflow_wheel.py
+          python repo-scripts/build_library.py --no-bump
+          python -m pip install dist/ryan_tools-*.whl -r repo-scripts/pytuflow-requirement.txt
+          python repo-scripts/vendor_pytuflow_wheel.py --installed
+      - name: Check installed dependencies and public APIs outside the checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          script="$PWD/repo-scripts/migration/check_ecosystem.py"
+          cd "$RUNNER_TEMP"
+          python -m pip check
+          python -E -s "$script" "${{ matrix.route }}" | tee inventory.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installed-${{ matrix.route }}
+          path: ${{ runner.temp }}/inventory.json
+          if-no-files-found: error
