@@ -1,5 +1,6 @@
 """Keep installed distribution evidence and legacy import ownership distinct."""
 
+import json
 import sys
 from importlib import import_module
 from pathlib import Path
@@ -35,3 +36,18 @@ def test_exchange_dependencies_keep_markers(ecosystem: ModuleType) -> None:
     requirements = ["numpy", "Ryan_Core[full]>=1", 'run-hy8>=1; extra == "external-validation"', "unrelated-ryan-core"]
     expected = ["Ryan_Core[full]>=1", 'run-hy8>=1; extra == "external-validation"']
     assert ecosystem.engineering_requirements(requirements) == expected
+
+
+def test_reader_messages_stay_out_of_json(
+    ecosystem: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def noisy_reader(route: str) -> dict[str, str]:
+        print("reader diagnostic")
+        return {"route": route}
+
+    monkeypatch.setattr(ecosystem, "check_installation", noisy_reader)
+    monkeypatch.setattr(sys, "argv", ["check_ecosystem.py", "repository"])
+    ecosystem.main()
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {"route": "repository"}
+    assert "reader diagnostic" in captured.err

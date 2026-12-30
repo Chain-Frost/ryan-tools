@@ -3,7 +3,9 @@
 import argparse
 import csv
 import json
+import sys
 from collections import Counter
+from contextlib import redirect_stdout
 from importlib import import_module
 from importlib.metadata import PackageNotFoundError, distribution
 from importlib.util import find_spec
@@ -62,11 +64,8 @@ def inventory() -> dict[str, object]:
     return {"forwarders_by_owner": dict(counts), "distributions": packages}
 
 
-def main() -> None:
-    """Check reader provenance and installed forwarding targets before reporting."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("route", choices=("pip", "repository"))
-    route: str = parser.parse_args().route
+def check_installation(route: str) -> dict[str, object]:
+    """Exercise the installed packages and record reader capabilities."""
     report = inventory()
     if route == "repository":
         requirement = (SCRIPTS / "pytuflow-requirement.txt").read_text(encoding="utf-8").strip()
@@ -90,6 +89,17 @@ def main() -> None:
         status = compatibility.check_validation_capabilities()
     report["route"] = route
     report["batch_validation"] = {"available": status.available, "diagnostic": status.message}
+    return report
+
+
+def main() -> None:
+    """Check reader provenance and installed forwarding targets before reporting."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("route", choices=("pip", "repository"))
+    route: str = parser.parse_args().route
+    # Some reader versions bind their log handler to stdout at import time.
+    with redirect_stdout(sys.stderr):
+        report = check_installation(route)
     print(json.dumps(report, indent=2, sort_keys=True))
 
 

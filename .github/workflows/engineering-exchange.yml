@@ -54,6 +54,7 @@ jobs:
           cd "$RUNNER_TEMP"
           python -m pip check
           python -E -s "$script" "${{ matrix.route }}" | tee inventory.json
+          python -m json.tool inventory.json > /dev/null
       - uses: actions/upload-artifact@v7
         with:
           name: installed-${{ matrix.route }}
