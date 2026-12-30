@@ -290,14 +290,17 @@ Related responsibilities across the repositories are summarised below.
 
 ### Scientific documentation standard
 
-Apply this standard in Ryan Tools and the five specialist repositories. Document the calculation
+Use this standard for reviewed public APIs in Ryan Tools and the five specialist repositories.
+Choose details that affect a caller’s decision. A path helper needs no physical units or datum.
+For a stage calculation, distinguish the datum of an elevation from the origin of a depth.
+For an ensemble, explain the axes, ties and missing runs if these affect the answer. Document the calculation
 once in its owner. Keep wrappers concise and link to the calculation. Exclude generated forwarders,
 vendored code and launchers from example collection.
 
-- Describe each input and returned quantity, including units and applicable bounds. For tables,
+- Describe inputs and outputs with units and bounds where applicable. For tables,
   identify grouping keys, ordering, source fields, missing values and the treatment of zero.
 - State assumptions such as clock alignment, CRS, datum, sign and interpolation where relevant.
-  Document result attributes and provenance. Use Notes for equations and limits, Raises for
+  Use Attributes for non-obvious result fields and explain relevant provenance. Use Notes for equations and limits, Raises for
   rejected inputs and References for the controlling method or edition.
 - Use a small deterministic Examples block where interpretation is ambiguous. Keep independent
   numerical assertions in regression tests. Simple private helpers can use a single sentence.
@@ -310,9 +313,14 @@ vendored code and launchers from example collection.
   names. The checker reports these separately and runs examples in their defining modules.
   Choose directly declared instance, class or static methods. Properties and inherited names
   are rejected. Register an inherited implementation on its defining class.
-- PR01, PR02 and PR03 enforce parameter presence, spelling and order. RT01 requires Returns
-  unless the return annotation is None. RT03 checks descriptions. These checks cannot verify
-  physical meaning, equations or applicability. Review those against code and engineering evidence.
+- GL06–07 check section names and order. PR01–10 check parameters against the signature,
+  type labels and descriptions. RT01–05 check return documentation for value-producing
+  functions, with an RT01 exemption for explicit None annotations. YD01 checks generators.
+  SA02–04 check references when See Also is present. Examples, See Also and extended
+  summaries are optional. Review physical meaning and applicability against engineering evidence.
+- Each owner records minimum counts for validated APIs and passing doctest items. Raise the
+  counts when adding coverage. Explain removals or replacements in review. A passing count
+  cannot detect a substitution, so inspect manifest changes alongside the source diff.
 
 Run from the Ryan Tools root with development dependencies installed.
 
