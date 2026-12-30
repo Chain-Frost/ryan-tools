@@ -154,6 +154,26 @@ Extract the complete ZIP into an empty directory. With PMP Toolkit installed, ru
 `pmp-toolkit data verify --config preburst.json` for the historical GSAM pre-burst data.
 Record the release, profile and catchment coverage used in the assessment.
 
+## Exchange engineering data between packages
+
+Keep the source identifier or file, original event label and quantity units with the exchanged values.
+Also record the choices that affect interpretation, such as a duration-selection policy, loss model or
+vertical datum. The source file, generated report and model input may each carry different metadata.
+
+| Handoff | Fields to verify before use | Worked control |
+| --- | --- | --- |
+| IFD → TUFLOW rainfall boundary | Retain the exact IFD frequency label, source unit, file digest, area, areal reduction and losses. Convert intensity in mm/h to depth with the **source** duration in hours. Give the boundary event a separate model token. The boundary uses model hours and interval depth in mm. Identify gross or excess so losses are applied once. | The synthetic IFD's 1% AEP depths at 15, 30 and 60 minutes are 12, 18 and 24 mm. The 60-minute front-loaded event passes 12, 6, 3 and 3 mm to the reader, with zero boundary rows before and after. That is 24,000 m³ gross over 1 km². |
+| TUFLOW POMM → critical event | Keep the source run, location, duration, temporal pattern and frequency token. Record the ensemble statistic, duration ranking and representative-event rule. Signed discharge and magnitude are separate fields. | The 60-minute mean magnitude is 30 m³/s. Observed TP03 has 20 m³/s magnitude and −20 m³/s signed discharge. The 120-minute mean is 23 m³/s. |
+| TUFLOW PO → crossing solve | Match positive flow direction to the culvert geometry. Select flow in m³/s at the crossing and the downstream elevation in metres on the same datum as the culvert inverts. Pair samples by model hour within the same run. A missing water level stops the handoff. | In `Demo_01p_0060m_TP01_PO.csv`, the forward peak is 6 m³/s at 0.25 model h. Its tailwater is 10.2 m AHD and calculated headwater is 11.210 m AHD. The later −8 m³/s and 10.8 m AHD observations remain part of the source record. |
+| Terrain → regional flow | Retain a projected, metre-based CRS for area and profile distances, the outlet and geometry source, and the mainstream slope method and units. Convert m² to km² and m/m to m/km before calling the regional method. Preserve the source ARI convention. | A 1,000 km² synthetic Pilbara catchment with equal-area slope 2 m/km has a review-stage 100-year source ARI estimate of 2,080.832 m³/s. |
+| FFA → regional comparison | Match discharge units, numeric AEP and site. Keep the fitted statistic, regional method and probability convention with each value. An FFA non-exceedance fraction of 0.99 maps to a 0.01 AEP fraction, or 1% AEP. | The deterministic fitted 1% AEP discharge is 21.675 m³/s versus a synthetic regional value of 22.000 m³/s. |
+
+Run the [engineering examples](../examples/README.md#engineering-examples) from the checkout with the indicated
+packages installed. The rainfall and crossing examples use checked-in synthetic CSVs and need no native model
+executable. The rainfall control demonstrates event resolution, timing and mass balance at the parser boundary.
+The crossing control checks one steady hydraulic boundary at a selected timestep. A project assessment can also
+require review of other timesteps, events, flow directions and tailwater boundary conditions.
+
 ## Excel and QGIS resources
 
 The resource submodules contain project templates and application assets:
