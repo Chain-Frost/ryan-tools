@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
 
+from ryan_library import capabilities
+from ryan_library.mcp import server
 from ryan_library.mcp.server import (
     MAX_COLLECTION_FILES,
     check_repo_health,
@@ -53,6 +56,46 @@ def test_generic_discovery_returns_cli_metadata() -> None:
     assert workflow["available"] is True
     assert workflow["help_command"][-1] == "--help"
     assert "execution_note" in workflow
+
+
+def test_registered_capability_tools_share_catalogue_responses() -> None:
+    if server.mcp is None:
+        pytest.skip("MCP SDK is not installed")
+    mcp = cast("Any", server.mcp)
+    query = "rainfall depth"
+    missing_id = "nonexistent-capability-xyz"
+    cases: tuple[tuple[str, dict[str, object], dict[str, object]], ...] = (
+        ("search_capabilities", {"query": query, "limit": 1}, capabilities.search_capabilities(query, limit=1)),
+        ("describe_capability", {"capability_id": missing_id}, capabilities.describe_capability(missing_id)),
+        ("get_example", {"capability_id": missing_id}, capabilities.get_example(missing_id)),
+        ("describe_result", {"capability_id": missing_id}, capabilities.describe_result(missing_id)),
+        ("list_packages", {}, capabilities.list_packages()),
+    )
+
+    async def exercise() -> None:
+        tools: list[Any] = await mcp.list_tools()
+        names = {tool.name for tool in tools}
+        assert {"list_workflows", "get_workflow"} <= names
+        assert {name for name, _, _ in cases} <= names
+        for name, arguments, expected in cases:
+            response = await mcp.call_tool(name, arguments)
+            assert response.structured_content == expected
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("invalid", [True, "1", 1.0])
+def test_registered_capability_search_rejects_coerced_limits(invalid: object) -> None:
+    exceptions = pytest.importorskip("mcp.server.mcpserver.exceptions")
+    if server.mcp is None:
+        pytest.skip("MCP SDK is not installed")
+    mcp = cast("Any", server.mcp)
+
+    async def exercise() -> None:
+        with pytest.raises(exceptions.ToolError, match="limit"):
+            await mcp.call_tool("search_capabilities", {"limit": invalid})
+
+    asyncio.run(exercise())
 
 
 def test_catalogue_resource_is_valid_json() -> None:

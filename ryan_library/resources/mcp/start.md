@@ -20,7 +20,29 @@ The discovery server returns command arguments. Any execution is separate. Use
 a fresh output directory and review a dry run where available. A successful process
 exit does not establish that an engineering result is fit for its intended use.
 
+## Python calculations
+
+Use `list_packages()` to check the five installed specialist wheels and versions.
+Search by task with `search_capabilities(query="rainfall depth")`. Follow the ID
+with `describe_capability`, `describe_result` and `get_example`. Check units,
+limits and expected results before adapting an example. Recipes are text and
+discovery never executes them. Older wheels or editable installations without
+a packaged catalogue may report a warning. This curated index is incomplete.
+
 ## Without MCP resources
+
+```console
+ryan-tools packages --json
+ryan-tools search "critical duration" --json
+ryan-tools capabilities "culvert headwater" --json
+ryan-tools describe rainfall.read_bom_ifd_csv --json
+ryan-tools guide rainfall.read_bom_ifd_csv
+```
+
+Use `guide` with a topic such as `units` to find matching IDs. Searching without
+a domain returns script workflows and a separate Python capabilities section.
+The latter is independent of script profiles and grants no execution privileges.
+
 
 Run `ryan-tools guide engineering` for the same worked-example index. Use
 `ryan-tools search crop --domain gdal --json` and then
