@@ -313,7 +313,7 @@ vendored code and launchers from example collection.
   names. The checker reports these separately and runs examples in their defining modules.
   Choose directly declared instance, class or static methods. Properties and inherited names
   are rejected. Register an inherited implementation on its defining class.
-- GL06–07 check section names and order. PR01–10 check parameters against the signature,
+- GL06–08 check section names, order and docstring presence. PR01–10 check parameters against the signature,
   type labels and descriptions. RT01–05 check return documentation for value-producing
   functions, with an RT01 exemption for explicit None annotations. YD01 checks generators.
   SA02–04 check references when See Also is present. Examples, See Also and extended

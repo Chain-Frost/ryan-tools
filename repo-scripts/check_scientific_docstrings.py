@@ -14,6 +14,7 @@ CHECKS = frozenset(
     [
         "GL06",
         "GL07",
+        "GL08",
         "PR01",
         "PR02",
         "PR03",

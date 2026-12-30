@@ -18,7 +18,7 @@ def example(*, value: float) -> float:
 def test_scientific_contract() -> None:
     """Require structure without mandating irrelevant sections or procedure returns."""
     expected = (
-        "GL06 GL07 PR01 PR02 PR03 PR04 PR05 PR06 PR07 PR08 PR09 PR10 RT01 RT02 RT03 RT04 RT05 YD01 SA02 SA03 SA04"
+        "GL06 GL07 GL08 PR01 PR02 PR03 PR04 PR05 PR06 PR07 PR08 PR09 PR10 RT01 RT02 RT03 RT04 RT05 YD01 SA02 SA03 SA04"
     )
     errors = [(code, "problem") for code in (expected + " SA01 EX01 ES01").split()]
     findings = _POLICY["findings"]
@@ -33,6 +33,14 @@ def test_validation_detects_incomplete_parameter_and_missing_return() -> None:
     errors = validate(f"{__name__}.incomplete_contract")["errors"]
     problems = _POLICY["findings"](incomplete_contract, errors)
     assert {problem.split()[0] for problem in problems} >= {"PR04", "PR07", "RT01"}
+
+
+def test_missing_docstring_cannot_bypass_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A missing docstring short-circuits all parameter and return checks."""
+    validate = pytest.importorskip("numpydoc.validate").validate
+    monkeypatch.setattr(example, "__doc__", None)
+    errors = validate(f"{__name__}.example")["errors"]
+    assert any(problem.startswith("GL08 ") for problem in _POLICY["findings"](example, errors))
 
 
 def incomplete_contract(value: float) -> float:
