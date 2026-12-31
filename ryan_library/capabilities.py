@@ -11,7 +11,7 @@ from typing import Any, cast
 
 _PACKAGES = ("ryan-core", "ryan-crossings", "ryan-hydrology", "ryan-spatial", "ryan-tuflow", "ryan-tools")
 _APPLICATIONS = {
-    "ffa-toolkit": "ffa_methods",
+    "ffa-toolkit": "ffa_toolkit",
     "pmp-toolkit": "pmp_toolkit",
     "pyrorb": "pyrorb",
     "pyromb": "pyromb",

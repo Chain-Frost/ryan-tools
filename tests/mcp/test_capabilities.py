@@ -100,7 +100,7 @@ def test_application_import_roots_and_pagination(
         "pmp-toolkit": ("pmp_toolkit", "gsdm.calculate_manual", "api"),
         "pyrorb": ("pyrorb", "rorb.calculate_storm", "api"),
         "pyromb": ("pyromb", "rorb.author_route_catg", "recipe"),
-        "ffa-toolkit": ("ffa_methods", "flood_frequency.fit_gumbel_annual_maxima", "recipe"),
+        "ffa-toolkit": ("ffa_toolkit", "flood_frequency.fit_gumbel_annual_maxima", "recipe"),
     }
     original = capabilities.distribution
 
