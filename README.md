@@ -18,6 +18,28 @@ run TUFLOW batches, compare culvert performance and turn model results into maps
 | Read RORB hydrographs or 12D culvert exports | [Python examples](docs/WORKFLOW_EXAMPLES.md#use-other-library-helpers) |
 | Connect an AI assistant | [MCP setup](docs/MCP_SETUP.md) · [Agent guide](ryan_library/resources/mcp/start.md) |
 
+## Find a script or calculation
+
+From a Python environment without a checkout, install the applications needed for the task.
+For MCP discovery across Ryan Tools, PMP and FFA, run
+
+```console
+python -m pip install "ryan-tools[mcp]" pmp-toolkit ffa-toolkit
+ryan-tools guide
+ryan-tools packages --json
+```
+
+| Command | What it lists |
+| --- | --- |
+| `ryan-scripts list` | Reviewed scripts shipped for copying, including Word, file inventories and archives. Filter by path with `ryan-scripts list archive`. |
+| `ryan-tools list` | Curated CLI workflows visible under the active profile, with separate help and prerequisite checks. |
+| `ryan-tools capabilities "size a culvert"` | Installed calculation contracts and worked examples. |
+| `ryan-tools api search parse_catg` | Indexed Python exports, including APIs without a worked example. |
+
+The [source script directory](https://github.com/Chain-Frost/ryan-tools/tree/main/ryan-scripts)
+also contains project-specific and historical utilities. Inspect each script before use.
+The Windows setup below covers additional GIS dependencies and the repository reader.
+
 ## Install on Windows
 
 Use Python 3.11–3.15. [Download and extract the repository](https://github.com/Chain-Frost/ryan-tools/archive/refs/heads/main.zip)

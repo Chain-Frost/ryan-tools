@@ -196,8 +196,20 @@ def list_packages() -> dict[str, object]:
 
 
 def _terms(text: str) -> set[str]:
-    tokens = re.findall(r"[^\W_]+", text.casefold())
+    tokens = re.findall(r"[^\W_]+", text.casefold().replace("³", "3").replace("²", "2"))
     return {"minute" if word == "minutes" else word for word in tokens}
+
+
+def _task_terms(query: str) -> set[str]:
+    """Recognise task language without inferring a probability basis or converting a value."""
+    text = query.casefold()
+    text = re.sub(r"\b(?:\d+[ -]years?[ -])?return[ -]period\b", "ari", text)
+    text = re.sub(r"\bfailed simulations?\b", "failed run", text)
+    text = re.sub(r"\bsize (?:a |the )?culvert\b", "culvert sizing", text)
+    words = _terms(text)
+    if {"double", "counting", "climate", "change"} <= words:
+        words.remove("change")
+    return words - {"a", "an", "the", "calculate", "avoid", "for", "to"} or words
 
 
 def _rank(row: _Record, words: set[str]) -> int | None:
@@ -222,7 +234,8 @@ def search_capabilities(query: str = "", limit: int = 10, offset: int = 0) -> di
         return {"error": "Use 1 to 25 results and at most 256 query characters."}
     if type(offset) is not int or offset < 0:
         return {"error": "Use a nonnegative integer offset."}
-    words = _terms(query)
+    original = _terms(query)
+    words = _task_terms(query)
     if query.strip() and not words:
         return {"error": "Include a word or number in the query."}
     _, records, warnings = _catalogue()
@@ -239,7 +252,14 @@ def search_capabilities(query: str = "", limit: int = 10, offset: int = 0) -> di
         "version_warnings",
     )
     for row in records:
-        rank = _rank(row, words)
+        # Prefer literal metadata, then task synonyms, then incidental contract text.
+        rank = _rank(row, original)
+        if rank in (2, None) and words != original:
+            task_rank = _rank(row, words)
+            if task_rank is not None:
+                rank = task_rank + 2 if task_rank < 2 else 4
+            elif rank == 2:
+                rank = 4
         if rank is not None:
             order = (-1 if row["id"] == query.casefold() else rank, len(_terms(row["title"]) - words), row["id"])
             ranked.append((order, {key: row[key] for key in summary}))

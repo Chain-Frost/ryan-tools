@@ -530,3 +530,20 @@ def test_registry_overview_filters_query_domain_and_availability_before_counting
     unknown = registry.list_workflows(query="not-found-anywhere-xyz", overview=True, include_unavailable=True)
     assert unknown["workflow_count"] == 0
     assert unknown["domain_overview"] == []
+
+
+def test_gdal_help_requires_bindings(monkeypatch: pytest.MonkeyPatch) -> None:
+    registry = WorkflowRegistry(configured_profile="create", repository_root=PROJECT_ROOT)
+
+    def probe(_name: str) -> object | None:
+        return binding
+
+    binding: object | None = None
+    monkeypatch.setattr(registry_module, "find_spec", probe)
+    clip = registry.get_workflow("clip_rasters_to_polygon")
+    assert clip["available"]
+    assert clip["external_prerequisites"]["status"] == "missing"
+    assert "osgeo" in clip["external_prerequisites"]["note"]
+    assert registry.get_workflow("calculate_stage_storage")["external_prerequisites"]["status"] != "missing"
+    binding = object()
+    assert registry.get_workflow("clip_rasters_to_polygon")["external_prerequisites"]["status"] == "not_verified"

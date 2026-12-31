@@ -47,6 +47,7 @@
     },
     {
       "id": "translate_rasters_to_geotiff",
+      "requires_osgeo": true,
       "script": "gdal_translate_TIF_ovr.py",
       "purpose": "Convert GDAL-readable terrain rasters to GeoTIFF and optionally create external overviews.",
       "mutation": "creates_outputs",
@@ -121,6 +122,7 @@
     },
     {
       "id": "build_external_overviews",
+      "requires_osgeo": true,
       "keywords": ["pyramids"],
       "script": "gdaladdo_tif_pyramids.py",
       "purpose": "Create or refresh external overview sidecars for existing GeoTIFFs.",
@@ -163,6 +165,7 @@
     },
     {
       "id": "create_raster_footprints",
+      "requires_osgeo": true,
       "script": "gdal_raster_footprint.py",
       "purpose": "Create valid-data vector footprints for matching rasters.",
       "mutation": "creates_outputs",
@@ -221,6 +224,7 @@
     },
     {
       "id": "clip_rasters_to_polygon",
+      "requires_osgeo": true,
       "keywords": ["crop", "cropping"],
       "script": "gdalwarp_clip_to_polygon.py",
       "purpose": "Clip TIFF rasters using source CRS metadata, an independent target CRS and owned no-clobber staging. Preflight all batch destinations; overwrite is explicit.",
@@ -230,6 +234,7 @@
     },
     {
       "id": "split_vector_by_attribute",
+      "requires_osgeo": true,
       "script": "split_vector_by_attribute.py",
       "purpose": "Write one vector dataset per distinct attribute value.",
       "mutation": "creates_outputs",

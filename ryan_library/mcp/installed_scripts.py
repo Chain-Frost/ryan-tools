@@ -191,7 +191,8 @@ def main(argv: list[str] | None = None) -> int:
     """Show installed wrappers or copy a selected original to a project directory."""
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
-    actions.add_parser("list", help="List installed copyable scripts.")
+    listing = actions.add_parser("list", help="List installed copyable scripts.")
+    listing.add_argument("terms", nargs="*", help="Match all terms in the relative script path, ignoring case.")
     copier = actions.add_parser("copy", help="Copy one original script; does not execute it.")
     copier.add_argument("script", help="Exact script path shown by the list command.")
     copier.add_argument("destination", type=Path, help="Existing project directory.")
@@ -200,7 +201,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.action == "list":
         for item in available_wrappers():
-            print(item)
+            if all(term.casefold() in item.casefold() for term in args.terms):
+                print(item)
         return 0
     try:
         copied = copy_wrapper(
