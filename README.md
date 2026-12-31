@@ -82,6 +82,9 @@ Search installed Python calculations with `ryan-tools capabilities "rainfall dep
 Run `ryan-tools packages --json` to see catalogue coverage and `ryan-tools guide rainfall.read_bom_ifd_csv`
 for the offline example. See the [agent guide](ryan_library/resources/mcp/start.md) for CLI and MCP usage.
 
+Search `PMP`, `RORB`, `CATG` or `FFA` to find [application examples](docs/MCP_SETUP.md#engineering-applications).
+Direct examples require a wheel from the owning project that includes its catalogue.
+
 ## Related engineering software
 
 | Task | Software | Installation |

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 _PACKAGES = ("ryan-core", "ryan-crossings", "ryan-hydrology", "ryan-spatial", "ryan-tuflow", "ryan-tools")
+_APPLICATIONS = {"ffa-toolkit": "ffa_methods", "pmp-toolkit": "pmp_toolkit", "pyrorb": "pyrorb", "pyromb": "pyromb"}
 _TEXT = ("id", "module", "function", "title", "limits", "example", "expected")
 _FIELDS = (*_TEXT, "keywords", "inputs", "result", "requires", "native")
 _Record = dict[str, Any]
@@ -34,6 +35,7 @@ def _valid(row: _Record, roots: tuple[str, ...]) -> bool:
         and str(row["module"]).split(".")[0] in roots
         and all(part.isidentifier() for part in str(row["module"]).split("."))
         and row["function"].isidentifier()
+        and row.get("scope", "api") in ("api", "recipe")
         and isinstance(row.get("native"), bool)
         and _strings(row.get("keywords"))
         and _strings(row.get("requires"))
@@ -44,7 +46,7 @@ def _valid(row: _Record, roots: tuple[str, ...]) -> bool:
 
 def _read(package: str) -> tuple[_Record, list[_Record]]:
     info: _Record = {"package": package, "version": None, "count": 0}
-    root = "ryan_library" if package == "ryan-tools" else package.replace("-", "_")
+    root = "ryan_library" if package == "ryan-tools" else _APPLICATIONS.get(package, package.replace("-", "_"))
     roots = (root, "ryan_hydrology", "pyrorb") if package == "ryan-tools" else (root,)
     try:
         dist = distribution(package)
@@ -57,7 +59,10 @@ def _read(package: str) -> tuple[_Record, list[_Record]]:
             return info, []
         payload: object = json.loads(data)
     except PackageNotFoundError:
-        info["warning"] = "Package is not installed."
+        if package in _APPLICATIONS:
+            info["status"] = "not_installed"
+        else:
+            info["warning"] = "Package is not installed."
         return info, []
     except FileNotFoundError:
         info["warning"] = "No catalogue in this installation. Check the installed wheel version."
@@ -76,7 +81,7 @@ def _read(package: str) -> tuple[_Record, list[_Record]]:
         entry = cast("_Record", value)
         row = {key: entry[key] for key in _FIELDS}
         composed = package == "ryan-tools" or entry["id"] == "crossing.assess_scenario"
-        row["scope"] = "recipe" if composed else "api"
+        row["scope"] = "recipe" if composed else entry.get("scope", "api")
         if package == "ryan-tools" and _mapping(entry.get("fixtures")):
             row["fixtures"] = entry["fixtures"]
         rows.append({**row, "package": package, "version": dist.version})
@@ -88,12 +93,16 @@ def _catalogue() -> tuple[list[_Record], list[_Record], list[str]]:
     inventory: list[_Record] = []
     records: list[_Record] = []
     warnings: list[str] = []
-    for package in _PACKAGES:
+    for package in (*_PACKAGES, *_APPLICATIONS):
         info, rows = _read(package)
         inventory.append(info)
         records.extend(rows)
         if "warning" in info:
             warnings.append(f"{package}: {info['warning']}")
+    missing = {info["package"] for info in inventory if info.get("status") == "not_installed"}
+    for row in records:
+        required = {item.partition("[")[0].partition(" ")[0] for item in row["requires"]}
+        row["missing_packages"] = sorted(missing & required)
     counts = Counter(str(row["id"]) for row in records)
     warnings.extend(f"Ambiguous capability: {key}" for key, count in counts.items() if count > 1)
     return inventory, [row for row in records if counts[row["id"]] == 1], warnings
@@ -106,32 +115,58 @@ def list_packages() -> dict[str, object]:
 
 
 def _terms(text: str) -> set[str]:
-    return set(re.findall(r"[^\W_]+", text.casefold()))
+    tokens = re.findall(r"[^\W_]+", text.casefold())
+    return {"minute" if word == "minutes" else word for word in tokens}
 
 
-def search_capabilities(query: str = "", limit: int = 10) -> dict[str, object]:
-    """Find Python calculations by all query words. Return up to 25 summaries without running code."""
+def _rank(row: _Record, words: set[str]) -> int | None:
+    """Prefer direct metadata hits and use documented inputs and results for detailed prompts."""
+    if words and any(_terms(keyword) == words for keyword in row["keywords"]):
+        return 0
+    title = _terms(row["title"])
+    primary = title | _terms(" ".join((row["id"], row["package"], row["function"], *row["keywords"])))
+    if words <= primary:
+        return 1
+    # Keep numerical tokens and units. Never search executable example text.
+    significant = words - {"a", "an", "the", "with", "compare", "identify", "extract", "check"}
+    if not significant or not significant & primary:
+        return None
+    contract = " ".join((row["expected"], *row["inputs"].values(), *row["result"].values()))
+    return 2 if significant <= primary | _terms(contract) else None
+
+
+def search_capabilities(query: str = "", limit: int = 10, offset: int = 0) -> dict[str, object]:
+    """Find calculations using task keywords and documented inputs and results. Return up to 25 summaries without running code."""
     if type(limit) is not int or not 1 <= limit <= 25 or type(query) is not str or len(query) > 256:
         return {"error": "Use 1 to 25 results and at most 256 query characters."}
+    if type(offset) is not int or offset < 0:
+        return {"error": "Use a nonnegative integer offset."}
     words = _terms(query)
     if query.strip() and not words:
         return {"error": "Include a word or number in the query."}
     _, records, warnings = _catalogue()
-    matches: list[_Record] = []
-    summary = ("id", "title", "package", "version", "scope", "requires", "native")
+    ranked: list[tuple[tuple[int, int, str], _Record]] = []
+    summary = ("id", "title", "package", "version", "scope", "requires", "native", "missing_packages")
     for row in records:
-        text = " ".join((row["id"], row["title"], row["package"], row["function"], *row["keywords"]))
-        if words <= _terms(text):
-            matches.append({key: row[key] for key in summary})
-    matches.sort(key=lambda row: (row["id"] != query.casefold(), len(_terms(row["title"]) - words), row["id"]))
-    return {"matches": matches[:limit], "total": len(matches), "warnings": warnings}
+        rank = _rank(row, words)
+        if rank is not None:
+            order = (-1 if row["id"] == query.casefold() else rank, len(_terms(row["title"]) - words), row["id"])
+            ranked.append((order, {key: row[key] for key in summary}))
+    matches = [item for _, item in sorted(ranked, key=lambda pair: pair[0])]
+    end = offset + limit
+    return {
+        "matches": matches[offset:end],
+        "total": len(matches),
+        "next_offset": end if end < len(matches) else None,
+        "warnings": warnings,
+    }
 
 
 def _lookup(capability_id: str, fields: tuple[str, ...]) -> dict[str, object]:
     _, records, warnings = _catalogue()
     for row in records:
         if row["id"] == capability_id:
-            keys = ("id", "package", "version", "scope", "limits", *fields)
+            keys = ("id", "package", "version", "scope", "limits", "missing_packages", *fields)
             return {key: row[key] for key in keys if key in row}
     return {"error": "Unknown or ambiguous capability. Search installed capabilities first.", "warnings": warnings}
 

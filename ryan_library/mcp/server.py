@@ -387,9 +387,10 @@ def inspect_raster_metadata(raster_path: str) -> dict[str, Any]:
 def search_capabilities(
     query: Annotated[str, _strict_validation] = "",
     limit: Annotated[int, _strict_validation] = 10,
+    offset: Annotated[int, _strict_validation] = 0,
 ) -> dict[str, object]:
-    """Search installed engineering API metadata by keywords and return at most 25 matches."""
-    return capabilities.search_capabilities(query=query, limit=limit)
+    """Search installed engineering API metadata by keywords. Follow next_offset for additional matches."""
+    return capabilities.search_capabilities(query=query, limit=limit, offset=offset)
 
 
 def list_workflows(

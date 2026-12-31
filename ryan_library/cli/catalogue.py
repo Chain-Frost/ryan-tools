@@ -37,11 +37,11 @@ def _display(result: dict[str, Any], *, as_json: bool, describe: bool) -> None:
             if scenario.get("note"):
                 print(scenario["note"])
     else:
+        for match in result.get("capabilities", {}).get("matches", []):
+            print(f"{match['id']}  [{match['package']}]  {match['title']}")
         for item in result["workflows"]:
             suffix = "" if item["available"] else " [unavailable]"
             print(f"{item['id']}  [{item['domain']}]  {item['title']}{suffix}")
-        for match in result.get("capabilities", {}).get("matches", []):
-            print(f"{match['id']}  [{match['package']}]  {match['title']}")
         if not result["workflow_count"] and not result.get("capabilities", {}).get("matches"):
             print("No matching workflows.")
 
@@ -60,6 +60,8 @@ def _python_guide(topic: str) -> int:
     print("Inputs", json.dumps(details["inputs"], indent=2))
     print("Result", json.dumps(details["result"], indent=2))
     print("Requires", details["requires"], "Native", details["native"])
+    if details["missing_packages"]:
+        print("Missing packages", details["missing_packages"])
     print(details["limits"])
     if "fixtures" in recipe:
         print("Save the listed CSV files beside the example in a fresh folder.")
@@ -78,6 +80,7 @@ def main(argv: list[str] | None = None) -> int:
     packages = actions.add_parser("packages", help="Inspect installed specialist catalogue versions.")
     packages.add_argument("--json", action="store_true")
     capabilities = actions.add_parser("capabilities", help="Find Python calculations in installed wheels.")
+    capabilities.add_argument("--offset", type=int, default=0, help="Continue from next_offset.")
     capabilities.add_argument("terms", nargs="*")
     capabilities.add_argument("--json", action="store_true")
     for action, help_text in (
@@ -105,7 +108,11 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         print(engineering_guide() if args.topic == "engineering" else start_guide(), end="")
         return 0
     if args.action in {"packages", "capabilities"}:
-        data = list_packages() if args.action == "packages" else search_capabilities(" ".join(args.terms), limit=25)
+        data = (
+            list_packages()
+            if args.action == "packages"
+            else search_capabilities(" ".join(args.terms), limit=25, offset=args.offset)
+        )
         print(json.dumps(data, indent=2))
         return int("error" in data)
     if args.action == "describe" and re.fullmatch(r"[a-z]\w*(?:\.\w+)+", args.workflow_id):
