@@ -38,13 +38,13 @@ Keep result types specific to the calculation. There is no repository-wide resul
 
 Use the three drainage parts of the Austroads *Guide to Road Design* together. Record the
 publication number, edition, applicable jurisdictional supplement and exact clause, figure or
-worked example used in the calculation. The publisher links can move to newer editions.
+worked example used in the calculation. The publisher links can move to newer editions. Page numbers below are printed pages.
 
 | Guide and edition | Where to look |
 | --- | --- |
-| [Part 5, AGRD05-25](https://austroads.gov.au/publications/road-design/agrd05), ed. 4.1, 30 July 2025 | General drainage and hydrology. Check erosion and scour (§3.6), flood immunity and freeboard (§§4.4–4.6), and hydrology (§6). |
-| [Part 5A, AGRD05A-24](https://austroads.gov.au/publications/road-design/agrd05a), ed. 2.2, 23 December 2024 | Road surface drainage (§3), drainage outfalls (§6.2.2), starting hydraulic grade line and tailwater (§6.6.3), basins (§7) and subsurface drainage (§8). |
-| [Part 5B, AGRD05B-23](https://austroads.gov.au/publications/road-design/agrd05b), ed. 1.2, 30 January 2023 | Channels (§2), culvert outlet protection (§3.13 and worked example §3.15.2), floodway closure (§4.4) and crossing protection examples (§4.7). |
+| [Part 5, AGRD05-25](https://austroads.gov.au/publications/road-design/agrd05), ed. 4.1, 30 July 2025 | General drainage and hydrology. Check scour protection (§3.6.4, p. 59), flood immunity and freeboard (§§4.4–4.6, pp. 94–96) and design rainfall (§6.7.3, p. 199). |
+| [Part 5A, AGRD05A-24](https://austroads.gov.au/publications/road-design/agrd05a), ed. 2.2, 23 December 2024 | Road surface drainage (§3), drainage outfalls (§6.2.2, p. 99), starting hydraulic grade line and tailwater (§6.6.3, p. 112), basins (§7) and subsurface drainage (§8). |
+| [Part 5B, AGRD05B-23](https://austroads.gov.au/publications/road-design/agrd05b), ed. 1.2, 30 January 2023 | Channels (§2), culvert outlets (§3.13, pp. 96–99), single-pipe example (§3.15.2, pp. 107–109), floodway closure (§4.4, p. 128) and protection examples (§4.7, p. 146). |
 
 For an outlet review, trace the adopted event and discharge through the receiving-water
 conditions to the protection check. Record how the barrel arrangement, tailwater and

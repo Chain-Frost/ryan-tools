@@ -46,9 +46,37 @@ for the hydrology, outfall and tailwater checks that precede outlet sizing.
 
 [Austroads AGRD05B-23, edition 1.2](https://austroads.gov.au/publications/road-design/agrd05b)
 is the publication cited by the workbook. The bundled lookup is a secondary transcription.
-The K15 correction is an interpretation of the worksheet. Confirm the velocity breaks,
-apron lengths and corrected row against a permitted copy of the printed figure before
-claiming independent source agreement. The rock class schedule is a separate workbook choice.
+The K15 correction and rock class schedule remain workbook decisions.
+
+### Direct check of Part 5B Figure 3.17
+
+Use §3.13, printed pp. 96–99. Figure 3.17 is on printed p. 99 (PDF page 109).
+The example in §3.15.2 uses Figure 3.15 for a single pipe. Its tailwater adjustment
+does not verify the multi-pipe calculation.
+
+We compared the 72 probes defined below against the original multi-pipe chart and
+the public review API. Of 71 comparable points, all 71 agree on the minimum length
+and 68 agree on nominal size. At 4.50 m/s for 0.9, 1.2 and 1.5 m pipes the chart
+indicates **600 mm** and the CSV returns **500 mm**. Both adjacent bands give 5D.
+At 2.4 m and 4.75 m/s the probe is above the last plotted size band and the API
+refuses it. The eight length differences below concern the separate published
+tables. They are absent in this comparison with the Austroads chart.
+
+The chart covers 36 of the 42 upper edges. Its horizontal axis ends at 2500 mm,
+leaving all six 2.7 m entries outside the figure. The 1.2 m probe at 4.75 m/s
+supports the result of the K15 interpretation. It cannot establish the intended
+worksheet cell or the exact endpoints. See [#631](https://github.com/Chain-Frost/ryan-tools/issues/631)
+for the reading method, uncertainty and pending design decision. Do not treat the
+digitised bands as exact published limits.
+
+Review the receiving channel and jet exposure independently. Section 3.13 relates
+doubling the multi-pipe length to the objective of minimising downstream scour.
+It also addresses apron width and depth, restricted channel width and alternative
+energy dissipation. The lookup does not evaluate those conditions. In particular,
+the returned thickness comes from the project class schedule and requires a
+separate check against the adopted rock and grading.
+
+### Workbook regression checks
 
 The [outlet checks](../../../tests/test_rock_protection.py) distinguish three claims.
 
