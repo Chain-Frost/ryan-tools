@@ -12,7 +12,7 @@ They do not call the published APIs or run the returned examples.
 
 | Tool | Use |
 | --- | --- |
-| `search_capabilities(query="rainfall depth", limit=10)` | Find capability IDs by task keywords. Set a limit from 1 to 25. Check `total` and `warnings` in the response. |
+| `search_capabilities(query="rainfall depth", limit=10, offset=0)` | Find capability IDs by task keywords. Set a limit from 1 to 25. Pass `next_offset` as the next offset until it is null. |
 | `describe_capability(capability_id)` | Read the capability details for an ID returned by search. |
 | `get_example(capability_id)` | Read the published example, expected behaviour, prerequisites and limits. |
 | `describe_result(capability_id)` | Read the published result contract and its limits. |
@@ -22,6 +22,26 @@ From the shell, use `ryan-tools search "rainfall depth" --json`, then
 `ryan-tools describe CAPABILITY_ID --json` or `ryan-tools guide CAPABILITY_ID` with the returned ID.
 Use `ryan-tools packages --json` to inspect coverage. CLI workflow discovery still uses `list_workflows` and
 `get_workflow` in MCP with the configured profile.
+
+### Engineering applications
+
+Use `list_packages()` to check the installed distribution version and entry count.
+An absent application has status `not_installed`. An installed wheel without a catalogue
+reports a warning. Discovery reads package metadata without importing the applications.
+A recipe can still be reviewed if a dependency is missing. Check `missing_packages` and
+`requires` before execution. Installed metadata alone cannot verify optional extras or licences.
+
+| Task | Capability ID | Provider |
+| --- | --- | --- |
+| Calculate preliminary GSDM rainfall using supplied chart depths | `gsdm.calculate_manual` | PMP Toolkit |
+| Route a synthetic single storm | `rorb.calculate_storm` | PyRORB |
+| Build a CATG and compare two outlet peaks | `rorb.author_route_catg` | Chain-Frost PyRomb wheel and PyRORB |
+| Fit a Gumbel curve to annual maxima | `flood_frequency.fit_gumbel_annual_maxima` | FFA Toolkit CLI |
+
+For example, run `ryan-tools capabilities RORB --json` and `ryan-tools guide rorb.calculate_storm`.
+Use `ryan-tools capabilities --offset 25 --json` if the first page returns `next_offset` of 25.
+Matching uses keywords first, then documented inputs, results and expected values. A match
+does not establish that a method applies to a particular site, event or design decision.
 
 ## C/F integration and engineering acceptance
 

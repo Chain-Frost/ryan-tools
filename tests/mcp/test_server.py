@@ -66,6 +66,7 @@ def test_registered_capability_tools_share_catalogue_responses() -> None:
     missing_id = "nonexistent-capability-xyz"
     cases: tuple[tuple[str, dict[str, object], dict[str, object]], ...] = (
         ("search_capabilities", {"query": query, "limit": 1}, capabilities.search_capabilities(query, limit=1)),
+        ("search_capabilities", {"offset": 1}, capabilities.search_capabilities(offset=1)),
         ("describe_capability", {"capability_id": missing_id}, capabilities.describe_capability(missing_id)),
         ("get_example", {"capability_id": missing_id}, capabilities.get_example(missing_id)),
         ("describe_result", {"capability_id": missing_id}, capabilities.describe_result(missing_id)),

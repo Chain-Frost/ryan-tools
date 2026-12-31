@@ -22,9 +22,12 @@ exit does not establish that an engineering result is fit for its intended use.
 
 ## Python calculations
 
-Use `list_packages()` to check Ryan Tools and the five specialist wheels and versions.
+Use `list_packages()` to check Ryan Tools, specialist wheels and installed applications.
 Search by task with `search_capabilities(query="rainfall depth")`. Follow the ID
-with `describe_capability`, `describe_result` and `get_example`. Check units,
+with `describe_capability(capability_id=...)`, `describe_result(capability_id=...)`
+and `get_example(capability_id=...)`. Follow `next_offset` for more results.
+Search for `PMP`, `RORB`, `CATG` or `FFA` to find available application recipes.
+Check `missing_packages` and `requires` before running them. Check units,
 limits and expected results before adapting an example. Recipes are text and
 discovery never executes them. Older wheels or editable installations without
 a packaged catalogue may report a warning. This curated index is incomplete.

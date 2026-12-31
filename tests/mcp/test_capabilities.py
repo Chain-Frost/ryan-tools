@@ -3,7 +3,7 @@
 import json
 from importlib.metadata import PackageNotFoundError
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -19,7 +19,7 @@ def _install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             return tmp_path / path
 
     def installed(name: str) -> Wheel:
-        if name == "ryan-spatial":
+        if name in {"ryan-spatial", "pyromb", "pyrorb", "ffa-toolkit", "pmp-toolkit"}:
             raise PackageNotFoundError(name)
         return Wheel()
 
@@ -84,3 +84,47 @@ def test_duplicate_and_bounds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
 @pytest.mark.parametrize(("query", "limit"), [(None, 1), (42, 1), ("flow", True), ("flow", 1.5)])
 def test_direct_invalid_search(query: Any, limit: Any) -> None:
     assert "error" in capabilities.search_capabilities(query, limit)
+
+
+def test_application_import_roots_and_pagination(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _install(tmp_path, monkeypatch)
+    (record,) = json.loads(path.read_text(encoding="utf-8"))
+    providers = {
+        "pmp-toolkit": ("pmp_toolkit", "gsdm.calculate_manual", "api"),
+        "pyrorb": ("pyrorb", "rorb.calculate_storm", "api"),
+        "pyromb": ("pyromb", "rorb.author_route_catg", "recipe"),
+        "ffa-toolkit": ("ffa_methods", "flood_frequency.fit_gumbel_annual_maxima", "recipe"),
+    }
+    original = capabilities.distribution
+
+    def installed(name: str) -> Any:
+        return original("ryan-core" if name in providers else name)
+
+    monkeypatch.setattr(capabilities, "distribution", installed)
+    for root, key, scope in providers.values():
+        folder = tmp_path / root
+        folder.mkdir()
+        entry = {**record, "id": key, "module": f"{root}.not_imported", "scope": scope}
+        (folder / "capabilities.json").write_text(json.dumps([entry]), encoding="utf-8")
+    for package, (_, key, scope) in providers.items():
+        details = capabilities.describe_capability(key)
+        assert details["package"] == package
+        assert details["scope"] == scope
+    first = capabilities.search_capabilities(limit=2)
+    assert first["next_offset"] == 2
+    assert main(["capabilities", "--offset", "2", "--json"]) == 0
+    last = json.loads(capsys.readouterr().out)
+    assert last["next_offset"] is None
+    assert len({row["id"] for row in [*cast("list[dict[str, str]]", first["matches"]), *last["matches"]]}) == 5
+    assert "error" in capabilities.search_capabilities(offset=-1)
+    assert "error" in capabilities.search_capabilities(offset=True)
+
+
+def test_unavailable_prerequisites(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _install(tmp_path, monkeypatch)
+    (record,) = json.loads(path.read_text(encoding="utf-8"))
+    record["requires"] = ["pmp-toolkit[models]", "ffa-toolkit (ffa CLI)"]
+    path.write_text(json.dumps([record]), encoding="utf-8")
+    assert capabilities.get_example(record["id"])["missing_packages"] == ["ffa-toolkit", "pmp-toolkit"]
