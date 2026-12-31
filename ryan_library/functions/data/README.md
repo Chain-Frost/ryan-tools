@@ -115,3 +115,57 @@ reading method. Check rock shape and grading separately. The lookup has no
 rounded-rock adjustment and does not model tailwater or jetting. The
 fact sheet discusses rock shape on p. 1 and jetting in the notes to
 Tables 4–5. Resolve those conditions before using a minimum length.
+
+### Why the three size differences occur
+
+The [Australian Water School review, slides 49 and 55–56](https://awschool.com.au/content/uploads/AWS-Riprap-Sizing.pdf#page=49)
+traces the origin of the outlet charts. The following check reconstructs a published comparator.
+It does not replace the workbook lookup or establish an Austroads correction.
+
+Use G.M. Witheridge, [Background to Rock Sizing and Rock Roughness Equations, October 2023,
+version 1](https://catchmentsandcreeks.com.au/wp-content/uploads/2023/10/Background-to-Rock-Sizing-and-Rock-Roughness-Equations-screen.pdf#page=48),
+pp. 23, 29, 32, 48–52 and 69. For each printed diameter and velocity, follow these steps.
+
+1. Read the single-pipe size in mm from Tables 1.6.2–3. This check takes that table as input.
+2. Evaluate low-turbulence Isbash (Eq. 3.39) for angular rock. With velocity `V` in m/s,
+   use `I_mm = 1000 V² / (2 g K² (Sr − 1))`, with `g = 9.81 m/s²`, `K = 1.2` and `Sr = 2.4`.
+3. Take the larger of the single-pipe size and `I_mm`, cap at one pipe diameter in mm,
+   then round up to a multiple of 100 mm. Compare exactly with Tables 2.3.2–3 before
+   applying any project class. This inferred order can yield a rounded size above the
+   diameter. For example, a 525 mm cap can round to 600 mm.
+
+At 4.5 m/s the single-pipe inputs for 900, 1200 and 1500 mm pipes are 400, 500 and 500 mm.
+Isbash gives 511.96 mm, so all three round to **600 mm**. Solving for 500 mm gives
+4.447 m/s. Rounding that break to one decimal and retaining the lower band at equality
+would explain the CSV result. The original worksheet derivation remains unverified.
+
+| Reconstruction | Exact size matches through 4.75 m/s |
+| --- | ---: |
+| Eq. 3.39, K = 1.2 | 168/168 |
+| Modified trial on p. 48, K = 1.1 | 134/168 |
+| Abbreviated coefficient 0.035 in Eq. 3.40 | 159/168 |
+
+Keep full precision until binning. At 4 m/s the abbreviated equation gives exactly 400 mm
+and the full equation gives 404.51 mm. For a 1200 mm pipe the single-pipe input is 400 mm,
+so these yield different bins. Compare using exact arithmetic at such boundaries.
+
+Across all 238 sizes the full equation reproduces 222. The 16 exceptions at 5.25–5.75 m/s
+fall above every packaged band. A constant multiplier on velocity squared cannot fit all rows.
+For a 900 mm pipe at 4.75 m/s, a 600 mm bin requires a multiplier at most 600/4.75² ≈ 26.59.
+For a 2400 mm pipe at 5.25 m/s, a 900 mm bin requires more than 800/5.25² ≈ 29.02.
+Both single-pipe inputs are below the respective target bins and neither diameter cap explains
+the gap. See the [calculation replay](https://github.com/Chain-Frost/ryan-tools/issues/631#issuecomment-8241567993)
+and [unresolved source questions](https://github.com/Chain-Frost/ryan-tools/issues/634).
+
+### Why size cannot settle apron length
+
+At 1 m/s, the 1800 and 2400 mm pipes both have a 200 mm tabulated size, yet the minimum
+lengths differ (3D and 4D). Tables 1.5.4–5 and 2.3.4–5 agree at all 230 populated cells.
+The stepped chart groups lengths by rock size. Its grouping accounts for all eight
+disagreements with the tables. The size equation supplies no independent length rule.
+
+Record the chosen source, rock shape, grading, tailwater and downstream exposure. The
+p. 52 notes flag jetting above half the pipe diameter. Page 50 discusses submerged outlets
+and separately considers doubling length where downstream bed scour must be minimised.
+A longer apron alone may leave a downstream bank exposed to the jet. The lookup makes
+none of these site decisions. Keep single-outlet, channel and floodway checks separate.
