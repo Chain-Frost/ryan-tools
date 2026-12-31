@@ -7,7 +7,7 @@ output paths, mutation metadata and approval requirements.
 
 ## Installed engineering API catalogue
 
-These five tools read metadata supplied by installed packages and are available under every MCP profile.
+These tools inspect installed metadata or wheel source and are available under every MCP profile.
 They do not call the published APIs or run the returned examples.
 
 | Tool | Use |
@@ -17,11 +17,45 @@ They do not call the published APIs or run the returned examples.
 | `get_example(capability_id)` | Read the published example, expected behaviour, prerequisites and limits. |
 | `describe_result(capability_id)` | Read the published result contract and its limits. |
 | `list_packages()` | Check installed catalogue coverage and versions. |
+| `search_api(query="critical depth", limit=10, offset=0)` | Find documented Python exports by name or words in their documentation. |
+| `describe_api(name)` | Read the static signature and docstring for an exact search hit. |
 
 From the shell, use `ryan-tools search "rainfall depth" --json`, then
 `ryan-tools describe CAPABILITY_ID --json` or `ryan-tools guide CAPABILITY_ID` with the returned ID.
 Use `ryan-tools packages --json` to inspect coverage. CLI workflow discovery still uses `list_workflows` and
 `get_workflow` in MCP with the configured profile.
+
+### Finding a Python call
+
+Start with a curated calculation for units, limits and numerical expectations.
+To compose a workflow, search the installed code from the same environment.
+
+```console
+ryan-tools api search "critical depth" --limit 5 --json
+ryan-tools api describe culvert_solver.calculate_critical_depth --json
+```
+
+Use up to 200 characters and 1–25 matches. Continue with `--offset` and the
+returned `next_offset`. If the full query finds nothing, search can omit
+request words or an example conversion magnitude. Review `omitted_terms`
+and verify the resulting functions apply to the original question. The index reads documented functions and classes and
+resolvable literal `__all__` exports in the five specialist wheels, Ryan Culverts,
+Run HY-8, PyRORB, PyRomb and PMP Toolkit. FFA supports the CLI. Older, editable,
+unreadable, dynamic or oversized sources may yield partial or empty coverage.
+Each wheel contributes at most 512 source files, 8 MiB and 2,048 names.
+Restart the MCP server after changing installed packages. Static descriptions
+can differ from runtime decorators and generated constructors. A null signature
+means the index could not determine it. Use the supported public entry point
+and check dependencies before importing.
+
+Read `qualification` from `describe_capability` or `describe_result`. Its four
+independent fields cover source references, numerical regression, independent
+comparison and native comparison. A publisher declaring `supported` or
+`not_supported` must supply scope and references. Missing evidence is `unknown`.
+Invalid declarations produce `qualification_warning`. A passing synthetic
+regression alone gives no native or project approval. Review `version_warnings`
+for explicit version requirements. Free-text prerequisites and extras still
+require separate checks.
 
 ### Engineering applications
 
@@ -33,6 +67,9 @@ A recipe can still be reviewed if a dependency is missing. Check `missing_packag
 
 | Task | Capability ID | Provider |
 | --- | --- | --- |
+| Compare unit discharge and total flow for critical depth | `crossing.rectangular_critical_depth` | Ryan Crossings and Ryan Culverts |
+| Compare two pipe sizes and retain solver warnings | `crossing.screen_pipe_sizes` | Ryan Tools, Run HY-8, Core, Crossings and Culverts |
+| Verify a local Hydrology Datapack profile | `rainfall.datapack_inventory` | Ryan Tools and PMP Toolkit |
 | Calculate preliminary GSDM rainfall using supplied chart depths | `gsdm.calculate_manual` | PMP Toolkit |
 | Route a synthetic single storm | `rorb.calculate_storm` | PyRORB |
 | Build a CATG and compare two outlet peaks | `rorb.author_route_catg` | Chain-Frost PyRomb wheel and PyRORB |
@@ -42,6 +79,18 @@ For example, run `ryan-tools capabilities RORB --json` and `ryan-tools guide ror
 Use `ryan-tools capabilities --offset 25 --json` if the first page returns `next_offset` of 25.
 Matching uses keywords first, then documented inputs, results and expected values. A match
 does not establish that a method applies to a particular site, event or design decision.
+
+Use `design_crossing` from `ryan_library.orchestrators.culvert` directly for a
+single design flow or several scenarios. Pass a sequence of candidates and
+scenarios with explicit criteria. Read `assessments` even if `recommended`
+is empty. This preserves failures without manually constructing solver adapters.
+
+For the Datapack, pass the extracted `project.json` to the saved inventory
+example and inspect `preburst.json` separately when supplied. The equivalent
+command is `pmp-toolkit data status --config project.json`. Check the pack
+version, manifest hash and declared coverage. Use `pmp-toolkit data sources
+--config project.json --resource RESOURCE_ID` for notices and source records.
+A profile check cannot establish that the data covers a particular site.
 
 ## C/F integration and engineering acceptance
 

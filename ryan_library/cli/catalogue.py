@@ -10,6 +10,7 @@ import shlex
 import subprocess
 from typing import Any
 
+from ..api_index import describe_api, search_api
 from ..capabilities import describe_capability, get_example, list_packages, search_capabilities
 from ..mcp.guides import engineering_guide, start_guide
 from ..mcp.registry import WorkflowRegistry, WorkflowRegistryError
@@ -55,14 +56,20 @@ def _python_guide(topic: str) -> int:
     recipe = get_example(topic)
     print(f"{details['title']} ({details['package']} {details['version']})")
     if details["scope"] == "recipe":
-        print("Inputs and results describe the whole recipe. One component is imported below.")
-    print(f"from {details['module']} import {details['function']}")
+        print("Inputs and results describe the whole recipe. Follow the example below.")
+    else:
+        print(f"from {details['module']} import {details['function']}")
     print("Inputs", json.dumps(details["inputs"], indent=2))
     print("Result", json.dumps(details["result"], indent=2))
     print("Requires", details["requires"], "Native", details["native"])
     if details["missing_packages"]:
         print("Missing packages", details["missing_packages"])
+    if details["version_warnings"]:
+        print("Version warnings", details["version_warnings"])
     print(details["limits"])
+    if "qualification_warning" in details:
+        print(details["qualification_warning"])
+    print("Published evidence", json.dumps(details["qualification"], indent=2))
     if "fixtures" in recipe:
         print("Save the listed CSV files beside the example in a fresh folder.")
         print(json.dumps(recipe["fixtures"], indent=2))
@@ -75,6 +82,16 @@ def main(argv: list[str] | None = None) -> int:
     """Search the same profile-aware catalogue used by MCP."""
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
+    api = actions.add_parser("api", help="Inspect installed Python exports without importing providers.")
+    commands = api.add_subparsers(dest="operation", required=True)
+    search = commands.add_parser("search", help="Search indexed names and documentation.")
+    search.add_argument("terms", nargs="+")
+    search.add_argument("--limit", type=int, default=10)
+    search.add_argument("--offset", type=int, default=0)
+    describe = commands.add_parser("describe", help="Read one fully qualified export.")
+    describe.add_argument("name")
+    for command_parser in (search, describe):
+        command_parser.add_argument("--json", action="store_true", help="Emit JSON (default).")
     guide = actions.add_parser("guide", help="Read packaged guidance offline.")
     guide.add_argument("topic", help="start, engineering, search term or capability ID", default="start", nargs="?")
     packages = actions.add_parser("packages", help="Inspect installed specialist catalogue versions.")
@@ -100,6 +117,14 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    if args.action == "api":
+        response = (
+            describe_api(args.name)
+            if args.operation == "describe"
+            else search_api(" ".join(args.terms), limit=args.limit, offset=args.offset)
+        )
+        print(json.dumps(response, indent=2))
+        return int("error" in response)
     if args.action == "guide":
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_ .-]*", args.topic):
             parser.error("Expected a guide topic or capability ID.")

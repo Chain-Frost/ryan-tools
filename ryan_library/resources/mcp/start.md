@@ -47,7 +47,17 @@ whole example and the named callable is one component. For `api`, use the named
 callable directly. For an exact signature, inspect the installed callable with
 `inspect.signature` in your Python environment after checking its dependencies.
 
-The Ryan Tools wheel also includes six cross-package examples. Try
+For lower-level Python calls, use `search_api(query="critical depth")` and
+`describe_api(name=...)` with an exact name returned by search. CLI equivalents
+are `ryan-tools api search "critical depth"` and
+`ryan-tools api describe culvert_solver.calculate_critical_depth`. Check `omitted_terms` on a partial match. Static signatures
+can omit runtime-generated constructors. See `qualification` on a capability for
+the declared evidence and scope. Unknown means no usable evidence was supplied.
+Review `version_warnings` even when no packages are missing.
+
+The Ryan Tools wheel includes cross-package examples. Use
+`ryan-tools guide crossing.screen_pipe_sizes` to compare alternatives or
+`ryan-tools guide rainfall.datapack_inventory` to inspect a local dataset. Try
 `ryan-tools guide tuflow.critical_event_report`, `regional.catchment_flow`,
 `frequency.compare_regional` or `rainfall.check_storm_export`. The last two require
 separately installed applications for execution. For `rainfall.ifd_to_tuflow` and

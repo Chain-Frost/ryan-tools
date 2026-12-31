@@ -84,7 +84,8 @@
       "PMP",
       "storm export",
       "RORB",
-      "storm volume"
+      "storm volume",
+      "PMP storm transfer"
     ],
     "inputs": {
       "area": "1 km² synthetic subarea.",
@@ -97,7 +98,8 @@
     "limits": "Checks transport only. No loss calculation or PMP probability is inferred.",
     "expected": "5,000 m³ of gross rainfall and three unchanged intervals.",
     "requires": [
-      "pmp-toolkit[models]"
+      "pmp-toolkit[models]",
+      "pyrorb>=26.11.30.1"
     ],
     "native": false,
     "example": "check_storm_export.py"
@@ -129,7 +131,16 @@
     ],
     "native": false,
     "example": "ifd_to_tuflow_storm.py",
-    "fixture": "synthetic_ifd.csv"
+    "fixture": "synthetic_ifd.csv",
+    "qualification": {
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Synthetic IFD intensity, interval depths, event provenance and gross rainfall volume only.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/6ca855c6280024957cc438cc3b4777c72293d550/tests/test_workflow_exchanges.py"
+        ]
+      }
+    }
   },
   {
     "id": "crossing.tuflow_tailwater",
@@ -140,7 +151,8 @@
       "culvert headwater",
       "TUFLOW crossing",
       "PO flow",
-      "tailwater elevation"
+      "tailwater elevation",
+      "TUFLOW coincident tailwater assessment"
     ],
     "inputs": {
       "series": "Synchronous model hours, signed flow in m³/s and downstream water level in m AHD.",
@@ -155,6 +167,100 @@
     "requires": [],
     "native": false,
     "example": "tuflow_to_crossing.py",
-    "fixture": "Demo_01p_0060m_TP01_PO.csv"
+    "fixture": "Demo_01p_0060m_TP01_PO.csv",
+    "qualification": {
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Synthetic peak coincidence, source identity, discharge and headwater regression only.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/6ca855c6280024957cc438cc3b4777c72293d550/tests/test_workflow_exchanges.py"
+        ]
+      }
+    }
+  },
+  {
+    "id": "crossing.screen_pipe_sizes",
+    "module": "ryan_library.orchestrators.culvert",
+    "function": "design_crossing",
+    "title": "Screen pipe sizes against a headwater limit using an HY-8 design flow",
+    "keywords": [
+      "screen pipe sizes",
+      "compare culvert alternatives",
+      "HY-8 flow units",
+      "culvert sizing"
+    ],
+    "inputs": {
+      "flow": "35 ft³/s from an English-unit HY-8 design input, converted to m³/s.",
+      "geometry": "600 and 1200 mm pipes, 40 m long. Tailwater 9.9 m and headwater limit 11 m on one datum."
+    },
+    "result": {
+      "assessments": "Ranked alternatives, calculated headwater elevations in m, failure reasons and solver warnings."
+    },
+    "limits": "One synthetic flow and one criterion. Review the high-head warning on the smaller pipe. No HY-8 executable, hydraulic parity or site approval is implied.",
+    "expected": "1200 mm passes at 10.763 m. 600 mm fails at 12.074 m with a high-head extension warning.",
+    "requires": [
+      "run-hy8",
+      "ryan-culverts",
+      "ryan-crossings",
+      "ryan-core"
+    ],
+    "native": false,
+    "example": "screen_pipe_sizes.py"
+  },
+  {
+    "id": "rainfall.datapack_inventory",
+    "module": "pmp_toolkit.cli",
+    "function": "main",
+    "title": "Verify installed Hydrology Datapack resources and inspect dataset coverage",
+    "keywords": [
+      "datapack",
+      "dataset inventory",
+      "rainfall data version",
+      "coverage",
+      "project.json",
+      "preburst.json"
+    ],
+    "inputs": {
+      "config": "Path to a trusted project.json or preburst.json for an installed profile."
+    },
+    "result": {
+      "profiles": "Pack versions, manifest hashes and per-resource metadata, including declared coverage where supplied."
+    },
+    "limits": "Checks local identity and integrity only. Verify spatial coverage, limitations and data currency for the site separately. No automatic downloads.",
+    "expected": "JSON status verified with the configured profiles, or a nonzero exit for an invalid installation.",
+    "requires": [
+      "pmp-toolkit",
+      "Hydrology Datapack installed separately"
+    ],
+    "native": false,
+    "example": "datapack_inventory.py"
+  },
+  {
+    "id": "crossing.rectangular_critical_depth",
+    "module": "ryan_crossings.functions.floodway",
+    "function": "rectangular_critical_depth",
+    "title": "Compare critical depth in a rectangular channel and a box barrel",
+    "keywords": [
+      "critical depth",
+      "rectangular floodway",
+      "calculate critical depth for a simple rectangular channel",
+      "box culvert",
+      "unit discharge"
+    ],
+    "inputs": {
+      "flow": "6 m³/s through one 2 m wide opening, equivalent to 3 m²/s per unit width.",
+      "section": "Rectangular open section and 4 m high box on the same invert."
+    },
+    "result": {
+      "depth": "Critical depth in metres above invert, checked against the free-surface box calculation."
+    },
+    "limits": "The water surface must be below the soffit. The two paths can use the same analytical equation. Agreement gives no independent hydraulic or native qualification.",
+    "expected": "Critical depth 0.971793 m, distinct from headwater elevation.",
+    "requires": [
+      "ryan-crossings",
+      "ryan-culverts"
+    ],
+    "native": false,
+    "example": "rectangular_critical_depth.py"
   }
 ]
