@@ -34,6 +34,25 @@ Keep result types specific to the calculation. There is no repository-wide resul
 3. Keep equations and lookup tables in their owning library. Orchestrators coordinate steps. Wrappers expose settings. Reports read saved results without recalculating engineering values. A separate implementation is appropriate for an independent test oracle.
 4. Distinguish provider results from local calculations. Preserve the provider label, model or dataset version when supplied, and any transformations. Never infer a model version from the date or a filename. Keep private inputs and raw responses in the authorised environment.
 
+## Austroads drainage sources
+
+Use the three drainage parts of the Austroads *Guide to Road Design* together. Record the
+publication number, edition, applicable jurisdictional supplement and exact clause, figure or
+worked example used in the calculation. The publisher links can move to newer editions.
+
+| Guide and edition | Where to look |
+| --- | --- |
+| [Part 5, AGRD05-25](https://austroads.gov.au/publications/road-design/agrd05), ed. 4.1, 30 July 2025 | General drainage and hydrology. Check erosion and scour (§3.6), flood immunity and freeboard (§§4.4–4.6), and hydrology (§6). |
+| [Part 5A, AGRD05A-24](https://austroads.gov.au/publications/road-design/agrd05a), ed. 2.2, 23 December 2024 | Road surface drainage (§3), drainage outfalls (§6.2.2), starting hydraulic grade line and tailwater (§6.6.3), basins (§7) and subsurface drainage (§8). |
+| [Part 5B, AGRD05B-23](https://austroads.gov.au/publications/road-design/agrd05b), ed. 1.2, 30 January 2023 | Channels (§2), culvert outlet protection (§3.13 and worked example §3.15.2), floodway closure (§4.4) and crossing protection examples (§4.7). |
+
+For an outlet review, trace the adopted event and discharge through the receiving-water
+conditions to the protection check. Record how the barrel arrangement, tailwater and
+downstream exposure affect applicability. The [multi-pipe lookup evidence](../ryan_library/functions/data/README.md)
+identifies the workbook interpretation of Part 5B Figure 3.17 and the unresolved limits.
+These references identify relevant guidance. Numerical verification requires a separate
+comparison against the cited source.
+
 ## Check the PMP Toolkit handoff
 
 | Exchange field | Effective unit | Examples of declared alternatives |

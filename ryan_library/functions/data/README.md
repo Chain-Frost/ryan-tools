@@ -41,6 +41,9 @@ governing event from the floodway assessment with the result.
 
 ## Evidence for a design review
 
+See the [Austroads drainage sources](../../../docs/ENGINEERING_CALCULATION_STANDARD.md#austroads-drainage-sources)
+for the hydrology, outfall and tailwater checks that precede outlet sizing.
+
 [Austroads AGRD05B-23, edition 1.2](https://austroads.gov.au/publications/road-design/agrd05b)
 is the publication cited by the workbook. The bundled lookup is a secondary transcription.
 The K15 correction is an interpretation of the worksheet. Confirm the velocity breaks,
