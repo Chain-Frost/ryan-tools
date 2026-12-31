@@ -138,6 +138,8 @@ def _check_installed_keyword_discovery() -> None:
 def _check_installed_recipes() -> None:
     """Find packaged workflows by task and verify their contracts outside the checkout."""
     targets = {
+        "screen pipe sizes": "crossing.screen_pipe_sizes",
+        "dataset inventory": "rainfall.datapack_inventory",
         "critical duration": "tuflow.critical_event_report",
         "identify a critical duration": "tuflow.critical_event_report",
         "catchment characteristics": "regional.catchment_flow",

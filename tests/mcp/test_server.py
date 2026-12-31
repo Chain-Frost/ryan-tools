@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
-from ryan_library import capabilities
+from ryan_library import api_index, capabilities
 from ryan_library.mcp import server
 from ryan_library.mcp.server import (
     MAX_COLLECTION_FILES,
@@ -71,6 +71,8 @@ def test_registered_capability_tools_share_catalogue_responses() -> None:
         ("get_example", {"capability_id": missing_id}, capabilities.get_example(missing_id)),
         ("describe_result", {"capability_id": missing_id}, capabilities.describe_result(missing_id)),
         ("list_packages", {}, capabilities.list_packages()),
+        ("search_api", {"query": "flow", "limit": 1}, api_index.search_api("flow", limit=1)),
+        ("describe_api", {"name": "unknown.example"}, api_index.describe_api("unknown.example")),
     )
 
     async def exercise() -> None:
@@ -95,6 +97,8 @@ def test_registered_capability_search_rejects_coerced_limits(invalid: object) ->
     async def exercise() -> None:
         with pytest.raises(exceptions.ToolError, match="limit"):
             await mcp.call_tool("search_capabilities", {"limit": invalid})
+        with pytest.raises(exceptions.ToolError, match="limit"):
+            await mcp.call_tool("search_api", {"query": "flow", "limit": invalid})
 
     asyncio.run(exercise())
 
@@ -437,3 +441,17 @@ def test_processor_metadata_distinguishes_expected_and_declared_units(tmp_path: 
     assert po_metadata["expected_measurement_units"]["H"] == "m"
     assert po_metadata["expected_measurement_units"]["Q"] == "m³/s"
     assert po_metadata["measurement_unit_columns"] == ["Value", "AbsValue"]
+
+
+def test_api_cli_uses_same_search_and_exact_lookup(capsys: pytest.CaptureFixture[str]) -> None:
+    from ryan_library.cli.catalogue import main
+
+    assert main(["api", "search", "flow", "--limit", "1", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data == api_index.search_api("flow", limit=1)
+    if data["matches"]:
+        name = data["matches"][0]["name"]
+        assert main(["api", "describe", name]) == 0
+        assert json.loads(capsys.readouterr().out) == api_index.describe_api(name)
+    assert main(["api", "search", "flow", "--limit", "26"]) == 1
+    assert "error" in json.loads(capsys.readouterr().out)

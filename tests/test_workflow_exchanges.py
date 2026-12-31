@@ -9,6 +9,7 @@ import pytest
 
 from examples.engineering.ifd_to_tuflow_storm import EVENT, export_storm, read_rainfall
 from examples.engineering.ifd_to_tuflow_storm import SOURCE as SYNTHETIC_IFD
+from examples.engineering.screen_pipe_sizes import screen_sizes
 from examples.engineering.tuflow_to_crossing import SOURCE as SYNTHETIC_PO
 from examples.engineering.tuflow_to_crossing import assess_crossing
 
@@ -52,3 +53,17 @@ def test_crossing_rejects_missing_level_at_peak(tmp_path: Path) -> None:
     incomplete.write_text(source.replace("0.25,6,10.2", "0.25,6,-99999"), encoding="utf-8")
     with pytest.raises(ValueError, match="downstream level observed at the discharge peak"):
         assess_crossing(incomplete)
+
+
+def test_english_design_flow_retains_failed_option_and_high_head_warning() -> None:
+    result = screen_sizes()
+    selected, rejected = result.assessments
+    assert result.recommended is selected
+    assert selected.candidate.name == "1200 mm"
+    assert rejected.candidate.name == "600 mm"
+    assert not rejected.passed
+    good, bad = selected.scenario_results[0], rejected.scenario_results[0]
+    assert good.hydraulic_result.total_discharge == pytest.approx(35 * 0.3048**3)
+    assert good.hydraulic_result.headwater_elevation == pytest.approx(10.763, abs=0.001)
+    assert bad.hydraulic_result.headwater_elevation == pytest.approx(12.074, abs=0.001)
+    assert "inlet_control_high_head_extension" in bad.warning_codes

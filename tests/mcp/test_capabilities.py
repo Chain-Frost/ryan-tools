@@ -19,7 +19,7 @@ def _install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             return tmp_path / path
 
     def installed(name: str) -> Wheel:
-        if name in {"ryan-spatial", "pyromb", "pyrorb", "ffa-toolkit", "pmp-toolkit"}:
+        if name in {"ryan-spatial", "pyromb", "pyrorb", "ffa-toolkit", "pmp-toolkit", "ryan-culverts", "run-hy8"}:
             raise PackageNotFoundError(name)
         return Wheel()
 
@@ -55,7 +55,12 @@ def test_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pyte
     assert matches[0]["version"] == "1.2.3"
     assert "example" not in matches[0]
     assert main(["describe", key, "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["inputs"] == {"value": "Flow in cfs"}
+    details = json.loads(capsys.readouterr().out)
+    assert details["inputs"] == {"value": "Flow in cfs"}
+    assert details["qualification"] == {
+        axis: {"status": "unknown", "scope": None, "references": []}
+        for axis in ("source_reference", "numerical_regression", "independent_comparison", "native_comparison")
+    }
     assert main(["guide", key]) == 0
     assert "never execute" in capsys.readouterr().out
     assert capabilities.describe_result(key)["result"] == {"return": "Flow in m³/s"}
@@ -125,6 +130,110 @@ def test_application_import_roots_and_pagination(
 def test_unavailable_prerequisites(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = _install(tmp_path, monkeypatch)
     (record,) = json.loads(path.read_text(encoding="utf-8"))
-    record["requires"] = ["pmp-toolkit[models]", "ffa-toolkit (ffa CLI)"]
+    record["requires"] = ["pmp-toolkit[models]", "ffa-toolkit (ffa CLI)", "ryan-culverts", "run-hy8"]
     path.write_text(json.dumps([record]), encoding="utf-8")
-    assert capabilities.get_example(record["id"])["missing_packages"] == ["ffa-toolkit", "pmp-toolkit"]
+    assert capabilities.get_example(record["id"])["missing_packages"] == [
+        "ffa-toolkit",
+        "pmp-toolkit",
+        "run-hy8",
+        "ryan-culverts",
+    ]
+
+
+def test_published_qualification(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _install(tmp_path, monkeypatch)
+    (record,) = json.loads(path.read_text(encoding="utf-8"))
+    published = {
+        "numerical_regression": {
+            "status": "supported",
+            "scope": "Synthetic compatible discharge units",
+            "references": ["tests/test_units.py"],
+        },
+        "native_comparison": {
+            "status": "not_supported",
+            "scope": "Comparison with a particular native result",
+            "references": ["docs/qualification.md#native-comparison"],
+        },
+    }
+    record["qualification"] = published
+    path.write_text(json.dumps([record]), encoding="utf-8")
+    details = capabilities.describe_capability(record["id"])
+    result = capabilities.describe_result(record["id"])
+    expected: dict[str, object] = {
+        **published,
+        "source_reference": {"status": "unknown", "scope": None, "references": []},
+        "independent_comparison": {"status": "unknown", "scope": None, "references": []},
+    }
+    assert details["qualification"] == result["qualification"] == expected
+    assert result["result"] == {"return": "Flow in m³/s"}
+    assert "qualification" not in capabilities.get_example(record["id"])
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        None,
+        {"native_comparison": True},
+        {"numerical_regression": {"status": "supported", "scope": "Synthetic cases", "references": []}},
+        {"native_comparison": {"status": "not_supported", "scope": " ", "references": ["report.md"]}},
+        {"other": {"status": "unknown"}},
+    ],
+)
+def test_invalid_qualification_retains_discovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, malformed: object
+) -> None:
+    path = _install(tmp_path, monkeypatch)
+    (record,) = json.loads(path.read_text(encoding="utf-8"))
+    record["qualification"] = malformed
+    path.write_text(json.dumps([record]), encoding="utf-8")
+    details = capabilities.describe_capability(record["id"])
+    qualification = cast("dict[str, dict[str, object]]", details["qualification"])
+    assert all(item["status"] == "unknown" for item in qualification.values())
+    assert "qualification_warning" in details
+    assert capabilities.search_capabilities()["total"] == 1
+
+
+def test_hydraulic_provider_catalogues(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _install(tmp_path, monkeypatch)
+    (record,) = json.loads(path.read_text(encoding="utf-8"))
+    providers = {"ryan-culverts": ("culvert_solver", "culvert.solve"), "run-hy8": ("run_hy8", "hy8.run")}
+    original = capabilities.distribution
+
+    def installed(name: str) -> Any:
+        return original("ryan-core" if name in providers else name)
+
+    monkeypatch.setattr(capabilities, "distribution", installed)
+    packages = cast("list[dict[str, object]]", capabilities.list_packages()["packages"])
+    for status in packages:
+        if status["package"] in providers:
+            assert status["version"] == "1.2.3"
+            assert status["count"] == 0
+            assert status["status"] == "no_catalogue"
+            assert "warning" not in status
+
+    for root, key in providers.values():
+        folder = tmp_path / root
+        folder.mkdir()
+        entry = {**record, "id": key, "module": f"{root}.not_imported"}
+        (folder / "capabilities.json").write_text(json.dumps([entry]), encoding="utf-8")
+    for package, (_, key) in providers.items():
+        assert capabilities.describe_capability(key)["package"] == package
+
+
+def test_provider_version_warning_survives_discovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _install(tmp_path, monkeypatch)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record[0]["requires"] = ["ryan-core>=2", "ryan-hydrology>=1", "pyrorb>=26.11.30.1"]
+    path.write_text(json.dumps(record), encoding="utf-8")
+    key = "units.convert_value"
+    details = capabilities.describe_capability(key)
+    assert details["missing_packages"] == ["pyrorb"]
+    assert details["version_warnings"] == [
+        "Requires ryan-core>=2. Found 1.2.3.",
+        "Check requirement separately: pyrorb>=26.11.30.1.",
+    ]
+    assert capabilities.get_example(key)["version_warnings"] == details["version_warnings"]
+    assert main(["guide", key]) == 0
+    assert "Requires ryan-core>=2. Found 1.2.3." in capsys.readouterr().out

@@ -26,7 +26,7 @@ else:
 
 from ryan_tuflow.functions.tuflow.tuflow_common import _result_status  # pyright: ignore[reportPrivateUsage]
 
-from .. import capabilities
+from .. import api_index, capabilities
 from ..classes.suffixes_and_dtypes import Config
 from ..classes.tuflow_string_classes import TuflowStringParser
 from ..processors.tuflow.base_processor import BaseProcessor
@@ -70,7 +70,7 @@ if MCPServer is not None:
         instructions=(
             "Call check_repo_health() for the active source and read ryan-tools://guidance/start for documentation. "
             "For installed Python APIs, use search_capabilities, then describe_capability, get_example, "
-            "or describe_result with a returned ID. Use list_packages to check installed catalogue coverage. "
+            "or describe_result with a returned ID. Use search_api and describe_api for lower-level Python exports. Use list_packages for versions. "
             "For CLI workflow discovery, start with list_workflows(overview=True) for compact domain counts when "
             "the domain is unclear. Use list_workflows(domain='gdal', query='crop') to narrow "
             "results and follow next_offset for more pages. Call get_workflow('clip_rasters_to_polygon') for selected "
@@ -384,6 +384,15 @@ def inspect_raster_metadata(raster_path: str) -> dict[str, Any]:
         return {"file_name": path.name, "error": str(error)}
 
 
+def search_api(
+    query: Annotated[str, _strict_validation],
+    limit: Annotated[int, _strict_validation] = 10,
+    offset: Annotated[int, _strict_validation] = 0,
+) -> dict[str, object]:
+    """Search public Python exports statically. Check engineering suitability separately."""
+    return api_index.search_api(query=query, limit=limit, offset=offset)
+
+
 def search_capabilities(
     query: Annotated[str, _strict_validation] = "",
     limit: Annotated[int, _strict_validation] = 10,
@@ -558,6 +567,8 @@ if mcp is not None:
     mcp.tool()(check_repo_health)
     mcp.tool()(list_workflows)
     mcp.tool()(get_workflow)
+    mcp.tool()(search_api)
+    mcp.tool()(api_index.describe_api)
     mcp.tool()(search_capabilities)
     mcp.tool()(capabilities.describe_capability)
     mcp.tool()(capabilities.get_example)
