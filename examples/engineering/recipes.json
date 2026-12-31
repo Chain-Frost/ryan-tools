@@ -84,7 +84,8 @@
       "PMP",
       "storm export",
       "RORB",
-      "storm volume"
+      "storm volume",
+      "PMP storm transfer"
     ],
     "inputs": {
       "area": "1 km² synthetic subarea.",
@@ -150,7 +151,8 @@
       "culvert headwater",
       "TUFLOW crossing",
       "PO flow",
-      "tailwater elevation"
+      "tailwater elevation",
+      "TUFLOW coincident tailwater assessment"
     ],
     "inputs": {
       "series": "Synchronous model hours, signed flow in m³/s and downstream water level in m AHD.",
@@ -232,5 +234,33 @@
     ],
     "native": false,
     "example": "datapack_inventory.py"
+  },
+  {
+    "id": "crossing.rectangular_critical_depth",
+    "module": "ryan_crossings.functions.floodway",
+    "function": "rectangular_critical_depth",
+    "title": "Compare critical depth in a rectangular channel and a box barrel",
+    "keywords": [
+      "critical depth",
+      "rectangular floodway",
+      "calculate critical depth for a simple rectangular channel",
+      "box culvert",
+      "unit discharge"
+    ],
+    "inputs": {
+      "flow": "6 m³/s through one 2 m wide opening, equivalent to 3 m²/s per unit width.",
+      "section": "Rectangular open section and 4 m high box on the same invert."
+    },
+    "result": {
+      "depth": "Critical depth in metres above invert, checked against the free-surface box calculation."
+    },
+    "limits": "The water surface must be below the soffit. The two paths can use the same analytical equation. Agreement gives no independent hydraulic or native qualification.",
+    "expected": "Critical depth 0.971793 m, distinct from headwater elevation.",
+    "requires": [
+      "ryan-crossings",
+      "ryan-culverts"
+    ],
+    "native": false,
+    "example": "rectangular_critical_depth.py"
   }
 ]

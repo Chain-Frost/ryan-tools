@@ -50,7 +50,7 @@ callable directly. For an exact signature, inspect the installed callable with
 For lower-level Python calls, use `search_api(query="critical depth")` and
 `describe_api(name=...)` with an exact name returned by search. CLI equivalents
 are `ryan-tools api search "critical depth"` and
-`ryan-tools api describe culvert_solver.calculate_critical_depth`. Static signatures
+`ryan-tools api describe culvert_solver.calculate_critical_depth`. Check `omitted_terms` on a partial match. Static signatures
 can omit runtime-generated constructors. See `qualification` on a capability for
 the declared evidence and scope. Unknown means no usable evidence was supplied.
 Review `version_warnings` even when no packages are missing.

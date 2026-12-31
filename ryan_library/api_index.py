@@ -252,6 +252,22 @@ def _rank(entry: _Export, query: str, terms: set[str]) -> int | None:
     return None
 
 
+def _search_terms(query: str) -> set[str]:
+    # Treat an example magnitude as a value only in an explicit conversion request.
+    # Keep numbers in identifiers and all unrecognised engineering qualifiers.
+    request = re.sub(r"^convert\s+[+-]?\d+(?:\.\d+)?\s+", "", query.strip(), flags=re.IGNORECASE)
+    request = re.sub(r"\brectangular channel\b", "rectangular", request, flags=re.IGNORECASE)
+    return _words(request) - {"calculate", "for", "a", "an", "the", "simple", "to"}
+
+
+def _matches(query: str, terms: set[str]) -> list[tuple[int, str, _Export]]:
+    return [
+        (rank, name, entry)
+        for name, entry in _index().items()
+        if (rank := _rank(entry, query.strip().casefold(), terms)) is not None
+    ]
+
+
 def search_api(query: str, limit: int = 10, offset: int = 0) -> dict[str, object]:
     """Search indexed Python functions and classes by qualified name or documentation."""
     if type(query) is not str or len(query) > _MAX_QUERY or not (terms := _words(query)):
@@ -261,15 +277,18 @@ def search_api(query: str, limit: int = 10, offset: int = 0) -> dict[str, object
     if type(offset) is not int or offset < 0:
         return {"error": "Use a nonnegative integer offset."}
 
-    ranked = [
-        (rank, name, entry)
-        for name, entry in _index().items()
-        if (rank := _rank(entry, query.strip().casefold(), terms)) is not None
-    ]
+    ranked = _matches(query, terms)
+    omitted: list[str] = []
+    if not ranked:
+        focused = _search_terms(query)
+        if len(focused) >= 2 and focused < terms:
+            ranked = _matches(query, focused)
+            omitted = sorted(terms - focused)
     ranked.sort(key=lambda item: (item[0], item[1].count("."), item[1]))
     end = offset + limit
     return {
         "query": query,
+        "omitted_terms": omitted,
         "limit": limit,
         "offset": offset,
         "matches": [entry.summary() for _, _, entry in ranked[offset:end]],

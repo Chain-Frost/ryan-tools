@@ -152,3 +152,27 @@ def test_validation_and_missing_wheels(wheel: Path) -> None:
     (wheel / "ryan_core-1.2.3.dist-info" / "WHEEL").unlink()
     _write_wheel(wheel, {"ryan_core/__init__.py": 'def depth():\n    """A documented function."""\n'})
     assert api_index.search_api("depth")["matches"] == []
+
+
+def test_task_search_reports_omissions_and_preserves_engineering_terms(wheel: Path) -> None:
+    _write_wheel(
+        wheel,
+        {
+            "ryan_core/__init__.py": '''
+def rectangular_critical_depth():
+    """Compute critical depth for a rectangular section."""
+
+def cfs_to_cms():
+    """Convert cubic feet per second into cubic metres per second."""
+'''
+        },
+    )
+    depth = api_index.search_api("calculate critical depth for a simple rectangular channel")
+    assert depth["total"] == 1
+    assert depth["omitted_terms"] == ["a", "calculate", "channel", "for", "simple"]
+    flow = api_index.search_api("convert 35 cfs to cubic metres per second")
+    assert flow["total"] == 1
+    assert flow["omitted_terms"] == ["35", "convert", "to"]
+    assert api_index.search_api("rectangular critical depth")["omitted_terms"] == []
+    assert api_index.search_api("calculate submerged critical depth")["total"] == 0
+    assert api_index.search_api("calculate critical depth 2020")["total"] == 0

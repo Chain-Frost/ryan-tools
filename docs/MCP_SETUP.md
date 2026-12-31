@@ -36,7 +36,9 @@ ryan-tools api describe culvert_solver.calculate_critical_depth --json
 ```
 
 Use up to 200 characters and 1–25 matches. Continue with `--offset` and the
-returned `next_offset`. The index reads documented functions and classes and
+returned `next_offset`. If the full query finds nothing, search can omit
+request words or an example conversion magnitude. Review `omitted_terms`
+and verify the resulting functions apply to the original question. The index reads documented functions and classes and
 resolvable literal `__all__` exports in the five specialist wheels, Ryan Culverts,
 Run HY-8, PyRORB, PyRomb and PMP Toolkit. FFA supports the CLI. Older, editable,
 unreadable, dynamic or oversized sources may yield partial or empty coverage.
@@ -65,6 +67,7 @@ A recipe can still be reviewed if a dependency is missing. Check `missing_packag
 
 | Task | Capability ID | Provider |
 | --- | --- | --- |
+| Compare unit discharge and total flow for critical depth | `crossing.rectangular_critical_depth` | Ryan Crossings and Ryan Culverts |
 | Compare two pipe sizes and retain solver warnings | `crossing.screen_pipe_sizes` | Ryan Tools, Run HY-8, Core, Crossings and Culverts |
 | Verify a local Hydrology Datapack profile | `rainfall.datapack_inventory` | Ryan Tools and PMP Toolkit |
 | Calculate preliminary GSDM rainfall using supplied chart depths | `gsdm.calculate_manual` | PMP Toolkit |

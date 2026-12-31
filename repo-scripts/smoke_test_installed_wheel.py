@@ -139,6 +139,9 @@ def _check_installed_recipes() -> None:
     """Find packaged workflows by task and verify their contracts outside the checkout."""
     targets = {
         "screen pipe sizes": "crossing.screen_pipe_sizes",
+        "PMP storm transfer": "rainfall.check_storm_export",
+        "TUFLOW coincident tailwater assessment": "crossing.tuflow_tailwater",
+        "rectangular floodway": "crossing.rectangular_critical_depth",
         "dataset inventory": "rainfall.datapack_inventory",
         "critical duration": "tuflow.critical_event_report",
         "identify a critical duration": "tuflow.critical_event_report",

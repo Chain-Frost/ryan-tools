@@ -105,7 +105,7 @@ def _capability(entry: _Record, package: str, version: str) -> _Record:
 def _read(package: str) -> tuple[_Record, list[_Record]]:
     info: _Record = {"package": package, "version": None, "count": 0}
     root = PROVIDER_ROOTS[package]
-    roots = (root, "ryan_hydrology", "pyrorb", "pmp_toolkit") if package == "ryan-tools" else (root,)
+    roots = (root, "ryan_hydrology", "ryan_crossings", "pyrorb", "pmp_toolkit") if package == "ryan-tools" else (root,)
     try:
         dist = distribution(package)
         info["version"] = dist.version

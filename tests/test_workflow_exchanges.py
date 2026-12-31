@@ -9,6 +9,7 @@ import pytest
 
 from examples.engineering.ifd_to_tuflow_storm import EVENT, export_storm, read_rainfall
 from examples.engineering.ifd_to_tuflow_storm import SOURCE as SYNTHETIC_IFD
+from examples.engineering.rectangular_critical_depth import compare_depths
 from examples.engineering.screen_pipe_sizes import screen_sizes
 from examples.engineering.tuflow_to_crossing import SOURCE as SYNTHETIC_PO
 from examples.engineering.tuflow_to_crossing import assess_crossing
@@ -67,3 +68,7 @@ def test_english_design_flow_retains_failed_option_and_high_head_warning() -> No
     assert good.hydraulic_result.headwater_elevation == pytest.approx(10.763, abs=0.001)
     assert bad.hydraulic_result.headwater_elevation == pytest.approx(12.074, abs=0.001)
     assert "inlet_control_high_head_extension" in bad.warning_codes
+
+
+def test_rectangular_critical_depth_uses_flow_per_unit_width() -> None:
+    assert compare_depths() == pytest.approx((6**2 / (2**2 * 9.80665)) ** (1 / 3))
