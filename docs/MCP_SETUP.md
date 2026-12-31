@@ -12,6 +12,7 @@ For the published applications and Ryan Tools discovery, run these commands outs
 ```console
 python -m pip install "ryan-tools[mcp]" pmp-toolkit ffa-toolkit
 python -m pip check
+ryan-tools health --json
 ryan-tools packages --json
 ryan-tools guide
 ```

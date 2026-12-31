@@ -2,7 +2,7 @@
 
 Start with the task and the installed version. Discovery is read-only.
 
-1. Call `check_repo_health()` once per environment. Record the version, profile and
+1. Use MCP `check_repo_health()` or run `ryan-tools health --json` once per environment. Record the version, profile and
    active script source. A checkout can override installed scripts. Availability
    only confirms an entry point. Check binaries and licences separately.
 2. For an unfamiliar task, call `list_workflows(overview=True)`. Otherwise search

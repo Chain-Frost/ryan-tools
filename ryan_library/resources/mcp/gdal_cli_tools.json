@@ -225,7 +225,7 @@
     {
       "id": "clip_rasters_to_polygon",
       "requires_osgeo": true,
-      "keywords": ["crop", "cropping"],
+      "keywords": ["crop", "cropping", "polygon raster clipping"],
       "script": "gdalwarp_clip_to_polygon.py",
       "purpose": "Clip TIFF rasters using source CRS metadata, an independent target CRS and owned no-clobber staging. Preflight all batch destinations; overwrite is explicit.",
       "mutation": "creates_outputs",
