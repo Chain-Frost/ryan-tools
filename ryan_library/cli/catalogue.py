@@ -82,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
     """Search the same profile-aware catalogue used by MCP."""
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
+    health = actions.add_parser("health", help="Report interpreter, active profile, script source and workflow counts.")
+    health.add_argument("--json", action="store_true", help="Emit JSON (default).")
     api = actions.add_parser("api", help="Inspect installed Python exports without importing providers.")
     commands = api.add_subparsers(dest="operation", required=True)
     search = commands.add_parser("search", help="Search indexed names and documentation.")
@@ -117,6 +119,12 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    if args.action == "health":
+        # Keep the SDK and processor imports off the lightweight catalogue path.
+        from ..mcp.server import check_repo_health
+
+        print(json.dumps(check_repo_health(), indent=2))
+        return 0
     if args.action == "api":
         response = (
             describe_api(args.name)

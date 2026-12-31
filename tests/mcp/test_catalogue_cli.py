@@ -36,3 +36,11 @@ def test_installed_guide(capsys: pytest.CaptureFixture[str], topic: str) -> None
 def test_guide_rejects_arbitrary_paths() -> None:
     with pytest.raises(SystemExit, match="2"):
         main(["guide", "../README.md"])
+
+
+def test_health_reports_entry_point_scope(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["health", "--json"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["workflow_availability_scope"] == "entry_point_only"
+    assert result["workflow_count_visible"] <= result["workflow_count_total"]
+    assert result["python_executable"]

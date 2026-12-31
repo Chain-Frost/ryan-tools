@@ -406,3 +406,10 @@ def test_windows_copy_preserves_read_only_attribute(tmp_path: Path, overwrite: b
         source.chmod(stat.S_IWRITE | stat.S_IREAD)
         if target.exists():
             target.chmod(stat.S_IWRITE | stat.S_IREAD)
+
+
+def test_filter_copyable_paths(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["list", "FILE-management", "inventory"]) == 0
+    assert capsys.readouterr().out.strip() == "file-management-python/file_inventory.py"
+    assert main(["list", "python-not-polished"]) == 0
+    assert not capsys.readouterr().out

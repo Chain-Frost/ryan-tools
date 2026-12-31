@@ -5,6 +5,56 @@ APIs and a staged catalogue of repository CLI workflows. The MCP server discover
 arrays for the agent to run through its normal shell. Before running a script, review its current `--help`, input and
 output paths, mutation metadata and approval requirements.
 
+## Choose an installation
+
+For the published applications and Ryan Tools discovery, run these commands outside any checkout.
+
+```console
+python -m pip install "ryan-tools[mcp]" pmp-toolkit ffa-toolkit
+python -m pip check
+ryan-tools health --json
+ryan-tools packages --json
+ryan-tools guide
+```
+
+Use the owner package alone for a focused Python calculation. In a Linux Python 3.11
+resolution on 31 December 2026, base Ryan Core required 6 distributions, FFA 12,
+PMP 27, Ryan Tools 89 and the command above 128. These are observations, not
+requirements. Compare fresh installations on the target platform before removing
+dependencies. The complete environment included approximately 589 MB of VTK and
+192 MB of PyArrow files. Optional GIS, reporting and model features may require
+extras. Keep the [Datapack](https://github.com/Chain-Frost/hydrology-datapack/releases/latest)
+separate. Use its verified configuration path when following the inventory recipe.
+
+For general utilities, `ryan-scripts list file-management` and `ryan-scripts list word`
+filter the copyable paths independently of the active MCP profile. They confer
+no execution permission. See the [script guide](../ryan-scripts/README.md) for
+maintained, project-specific and historical categories. In workflow details,
+`missing` means a declared prerequisite was absent. A discoverable `osgeo`
+module remains `not_verified` until native dependencies are tested separately.
+
+## Repeatable agent trial
+
+Use a fresh interpreter and working directory. Record installed versions, profile,
+and `check_repo_health()` output. Give a fresh agent the task and available entry
+points without an answer key, package IDs, repository access or previous attempts.
+Use synthetic inputs, change values between trials and retain the prompts for replay.
+
+1. Ask for a flow conversion, an annual versus partial-series probability and a
+   storm transfer with a dry interval. Include a task to locate a non-engineering
+   utility without modifying files and a task with a missing native prerequisite.
+2. Record first searches, rank, reformulations, execution errors, outputs, units,
+   evidence limits and whether the agent asked for missing inputs. Inspect example
+   text before execution. Use disposable output paths and no external solvers.
+3. Independently check flow using the cubic foot conversion, distinguish annual
+   and partial-series bases, compare each rainfall increment and integrate volume.
+   Reject unsupported native or site-specific claims. Report task accuracy and
+   first-search accuracy separately. Keep paid agent runs outside CI.
+
+The Installed engineering packages workflow checks published metadata and runs
+reviewed exchange examples on Windows. Use its manual dispatch after releases.
+CI does not execute arbitrary text supplied by an installed catalogue.
+
 ## Installed engineering API catalogue
 
 These tools inspect installed metadata or wheel source and are available under every MCP profile.
@@ -311,7 +361,7 @@ or that its CLI works; verify those in the real application environment before r
 2. Install the MCP extra:
 
    ```bat
-   python -m pip install ".[mcp]"
+   python -m pip install "ryan-tools[mcp]"
    ```
 
 ## Install both MCP servers

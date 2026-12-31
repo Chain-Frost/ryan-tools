@@ -449,6 +449,7 @@ def test_gdal_and_generic_keyword_discovery_preserves_canonical_ids() -> None:
     expected_queries = (
         ("gdal", "CrOp", "clip_rasters_to_polygon"),
         ("GDAL", "CROPPING", "clip_rasters_to_polygon"),
+        ("gdal", "polygon raster clipping", "clip_rasters_to_polygon"),
         ("gdal", "pyramids", "build_external_overviews"),
         ("tuflow", "LoGs", "tuflow_log_summary"),
     )
@@ -468,7 +469,7 @@ def test_gdal_and_generic_keyword_discovery_preserves_canonical_ids() -> None:
     assert "error" in registry.get_workflow("crop")
 
     detail = registry.get_workflow("clip_rasters_to_polygon")
-    assert detail["keywords"] == ["crop", "cropping"]
+    assert detail["keywords"] == ["crop", "cropping", "polygon raster clipping"]
     assert detail["metadata"].get("keywords") is None
     assert registry.get_workflow("build_external_overviews")["keywords"] == ["pyramids"]
     assert registry.get_workflow("tuflow_log_summary")["keywords"] == ["logs"]
@@ -481,6 +482,7 @@ def test_gdal_and_generic_keyword_discovery_preserves_canonical_ids() -> None:
     assert next(item for item in full["workflows"] if item["id"] == "clip_rasters_to_polygon")["keywords"] == [
         "crop",
         "cropping",
+        "polygon raster clipping",
     ]
 
 
@@ -530,3 +532,20 @@ def test_registry_overview_filters_query_domain_and_availability_before_counting
     unknown = registry.list_workflows(query="not-found-anywhere-xyz", overview=True, include_unavailable=True)
     assert unknown["workflow_count"] == 0
     assert unknown["domain_overview"] == []
+
+
+def test_gdal_help_requires_bindings(monkeypatch: pytest.MonkeyPatch) -> None:
+    registry = WorkflowRegistry(configured_profile="create", repository_root=PROJECT_ROOT)
+
+    def probe(_name: str) -> object | None:
+        return binding
+
+    binding: object | None = None
+    monkeypatch.setattr(registry_module, "find_spec", probe)
+    clip = registry.get_workflow("clip_rasters_to_polygon")
+    assert clip["available"]
+    assert clip["external_prerequisites"]["status"] == "missing"
+    assert "osgeo" in clip["external_prerequisites"]["note"]
+    assert registry.get_workflow("calculate_stage_storage")["external_prerequisites"]["status"] != "missing"
+    binding = object()
+    assert registry.get_workflow("clip_rasters_to_polygon")["external_prerequisites"]["status"] == "not_verified"

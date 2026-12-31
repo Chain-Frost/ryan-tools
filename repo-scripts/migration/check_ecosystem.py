@@ -115,6 +115,27 @@ def check_batch_validation() -> dict[str, object]:
     return {"valid_exit": valid[0], "invalid_exit": invalid[0], "errors": invalid[1]}
 
 
+def check_discovery() -> dict[str, int]:
+    """Read published contracts outside the checkout without executing provider-supplied text."""
+    catalogue = import_module("ryan_library.capabilities")
+    server = import_module("ryan_library.mcp.server")
+    if server.mcp is None or server.check_repo_health()["repository_root"] is not None:
+        msg = "Expected an installed MCP server outside a checkout"
+        raise RuntimeError(msg)
+    inventory = catalogue.list_packages()
+    counts = {item["package"]: item["count"] for item in inventory["packages"] if item["count"]}
+    missing = (REQUIRED | {"pmp-toolkit", "ffa-toolkit"}) - {"pytuflow"} - counts.keys()
+    if missing or inventory["warnings"]:
+        msg = f"Missing catalogues {sorted(missing)} or invalid metadata {inventory['warnings']}"
+        raise RuntimeError(msg)
+    for key in ("frequency.compare_regional", "rainfall.check_storm_export", "gsdm.calculate_manual"):
+        recipe = catalogue.get_example(key)
+        if not recipe.get("example") or recipe["missing_packages"] or recipe["version_warnings"]:
+            msg = f"Unavailable installed example {key}"
+            raise RuntimeError(msg)
+    return counts
+
+
 def check_installation(route: str) -> dict[str, object]:
     """Exercise the installed packages and record reader capabilities."""
     report = inventory()
@@ -139,6 +160,8 @@ def check_installation(route: str) -> dict[str, object]:
     else:
         status = compatibility.check_validation_capabilities()
     report["preflight"] = check_batch_validation() if status.available else None
+    if route == "pip":
+        report["discovery"] = check_discovery()
     report["route"] = route
     report["batch_validation"] = {"available": status.available, "diagnostic": status.message}
     return report

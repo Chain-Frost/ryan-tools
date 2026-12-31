@@ -10,6 +10,8 @@ on:
       - 'repo-scripts/pytuflow-requirement.txt'
       - 'pyproject.toml'
       - 'examples/engineering/**'
+      - 'ryan_library/capabilities.py'
+      - 'ryan_library/mcp/server.py'
   workflow_dispatch:
 
 permissions:
@@ -35,7 +37,7 @@ jobs:
             repo-scripts/pytuflow-requirement.txt
       - name: Install published Ryan Tools with the index reader
         if: matrix.route == 'pip'
-        run: python -m pip install ryan-tools
+        run: python -m pip install "ryan-tools[mcp]" pmp-toolkit ffa-toolkit
       - name: Build and install the checkout with the verified repository reader
         if: matrix.route == 'repository'
         shell: bash
@@ -68,11 +70,10 @@ jobs:
           python -X utf8 -I examples/engineering/tuflow_to_crossing.py
           python -X utf8 -I examples/engineering/catchment_to_regional_flow.py
           python -X utf8 -I examples/engineering/tuflow_critical_event_report.py
-      - name: Compare FFA Toolkit estimates with the regional control
+      - name: Check FFA regional comparison and PMP storm transfer to PyRORB
         if: matrix.route == 'pip'
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install --pre ffa-toolkit
-          python -m pip check
+          python -X utf8 -I examples/engineering/check_storm_export.py
           python -X utf8 -I examples/engineering/compare_frequency.py

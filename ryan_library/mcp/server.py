@@ -605,7 +605,7 @@ def main() -> None:
         mcp.run()
         return
 
-    print("mcp package is not installed. Install with: pip install .[mcp]", file=sys.stderr)
+    print('mcp package is not installed. Install with: python -m pip install "ryan-tools[mcp]"', file=sys.stderr)
     raise SystemExit(1)
 
 

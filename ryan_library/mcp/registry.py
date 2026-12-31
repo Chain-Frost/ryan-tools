@@ -171,6 +171,8 @@ def _load_gdal_workflows() -> list[WorkflowSpec]:
             "agent_guidance": agent_guidance,
             "scenario_program": script_name,
         }
+        if raw_tool.get("requires_osgeo") is True:
+            metadata["requires_osgeo"] = True
         external_program: Any = raw_tool.get("external_program")
         if isinstance(external_program, str) and external_program.strip():
             metadata["external_program"] = external_program
@@ -386,6 +388,17 @@ class WorkflowRegistry:
     @staticmethod
     def _external_prerequisites(workflow: WorkflowSpec) -> dict[str, Any]:
         """Describe declared external execution without guessing binary availability."""
+        if workflow.metadata.get("requires_osgeo"):
+            found = find_spec("osgeo") is not None
+            return {
+                "status": "not_verified" if found else "missing",
+                "declared_program": "GDAL (osgeo)",
+                "note": (
+                    "osgeo was found. Verify the native GDAL library and required drivers before use."
+                    if found
+                    else "Use a Python environment with matching native GDAL and osgeo bindings before running help."
+                ),
+            }
         program = workflow.metadata.get("external_program")
         if isinstance(program, str) and program.strip():
             return {

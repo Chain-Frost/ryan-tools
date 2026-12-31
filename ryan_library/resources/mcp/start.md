@@ -2,7 +2,7 @@
 
 Start with the task and the installed version. Discovery is read-only.
 
-1. Call `check_repo_health()` once per environment. Record the version, profile and
+1. Use MCP `check_repo_health()` or run `ryan-tools health --json` once per environment. Record the version, profile and
    active script source. A checkout can override installed scripts. Availability
    only confirms an entry point. Check binaries and licences separately.
 2. For an unfamiliar task, call `list_workflows(overview=True)`. Otherwise search
@@ -19,6 +19,23 @@ Start with the task and the installed version. Discovery is read-only.
 The discovery server returns command arguments. Any execution is separate. Use
 a fresh output directory and review a dry run where available. A successful process
 exit does not establish that an engineering result is fit for its intended use.
+
+## Files, archives and document utilities
+
+Use `ryan-scripts list` in the shell for the separate, copyable script inventory.
+Filter relative paths with `ryan-scripts list archive`, `ryan-scripts list file inventory`
+or `ryan-scripts list word`. Preview a copy with
+`ryan-scripts copy file-management-python/file_inventory.py . --dry-run`.
+Listing does not grant permission to copy or execute. Some project-specific
+and historical source scripts are excluded from the installed wheel.
+
+For GDAL workflows check `external_prerequisites` before invoking help. A missing
+`osgeo` binding requires a compatible GIS Python environment. A detected binding
+still requires checking native drivers. For an application missing from
+`ryan-tools packages --json`, install the requested package in this interpreter.
+The complete discovery command is
+`python -m pip install "ryan-tools[mcp]" pmp-toolkit ffa-toolkit`.
+Install the Hydrology Datapack separately for data-backed calculations.
 
 ## Python calculations
 

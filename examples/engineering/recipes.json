@@ -21,7 +21,16 @@
     "expected": "60 min, 30 m³/s mean, TP03 at −20 m³/s signed discharge.",
     "requires": [],
     "native": false,
-    "example": "tuflow_critical_event_report.py"
+    "example": "tuflow_critical_event_report.py",
+    "qualification": {
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Synthetic regression only. 60 min, 30 m³/s mean, TP03 at −20 m³/s signed discharge.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/42328cfffac3c01a1b769afad36b6f3a26e0044e/examples/engineering/tuflow_critical_event_report.py"
+        ]
+      }
+    }
   },
   {
     "id": "regional.catchment_flow",
@@ -46,7 +55,16 @@
     "expected": "1,000 km², Q20 686.743 m³/s and Q100 2,080.832 m³/s.",
     "requires": [],
     "native": false,
-    "example": "catchment_to_regional_flow.py"
+    "example": "catchment_to_regional_flow.py",
+    "qualification": {
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Synthetic regression only. 1,000 km², Q20 686.743 m³/s and Q100 2,080.832 m³/s.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/42328cfffac3c01a1b769afad36b6f3a26e0044e/examples/engineering/catchment_to_regional_flow.py"
+        ]
+      }
+    }
   },
   {
     "id": "frequency.compare_regional",
@@ -72,7 +90,16 @@
       "ffa-toolkit (ffa CLI)"
     ],
     "native": false,
-    "example": "compare_frequency.py"
+    "example": "compare_frequency.py",
+    "qualification": {
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Synthetic regression only. 1% AEP fitted 21.675 m³/s versus regional 22.000 m³/s.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/42328cfffac3c01a1b769afad36b6f3a26e0044e/examples/engineering/compare_frequency.py"
+        ]
+      }
+    }
   },
   {
     "id": "rainfall.check_storm_export",
@@ -85,24 +112,35 @@
       "storm export",
       "RORB",
       "storm volume",
+      "rainfall transfer to runoff model",
+      "five-minute increments",
       "PMP storm transfer"
     ],
     "inputs": {
-      "area": "1 km² synthetic subarea.",
-      "rainfall": "Interval depths 2, 0 and 3 mm at five-minute intervals."
+      "area": "Synthetic subareas of 1 and 2.4 km², tested separately.",
+      "rainfall": "Five-minute increments in mm of (2, 0, 3) and (4.25, 0, 5, 3.25)."
     },
     "result": {
       "volume": "Gross rainfall volume (m³).",
       "window": "Storm intervals and calculation increments."
     },
     "limits": "Checks transport only. No loss calculation or PMP probability is inferred.",
-    "expected": "5,000 m³ of gross rainfall and three unchanged intervals.",
+    "expected": "5,000 and 30,000 m³ of gross rainfall. Both dry intervals and all increments are preserved.",
     "requires": [
       "pmp-toolkit[models]",
       "pyrorb>=26.11.30.1"
     ],
     "native": false,
-    "example": "check_storm_export.py"
+    "example": "check_storm_export.py",
+    "qualification": {
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Synthetic regression only. 5,000 m³ of gross rainfall and three unchanged intervals.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/42328cfffac3c01a1b769afad36b6f3a26e0044e/examples/engineering/check_storm_export.py"
+        ]
+      }
+    }
   },
   {
     "id": "rainfall.ifd_to_tuflow",
@@ -114,7 +152,8 @@
       "rainfall intensity",
       "BoM IFD",
       "model rainfall",
-      "TUFLOW storm"
+      "TUFLOW storm",
+      "design storm for TUFLOW"
     ],
     "inputs": {
       "ifd": "Synthetic point intensities in mm/h for 15, 30 and 60 minutes at 1% AEP.",
@@ -205,7 +244,16 @@
       "ryan-core"
     ],
     "native": false,
-    "example": "screen_pipe_sizes.py"
+    "example": "screen_pipe_sizes.py",
+    "qualification": {
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Synthetic regression only. 1200 mm passes at 10.763 m. 600 mm fails at 12.074 m with a high-head extension warning.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/42328cfffac3c01a1b769afad36b6f3a26e0044e/tests/test_workflow_exchanges.py"
+        ]
+      }
+    }
   },
   {
     "id": "rainfall.datapack_inventory",
@@ -261,6 +309,15 @@
       "ryan-culverts"
     ],
     "native": false,
-    "example": "rectangular_critical_depth.py"
+    "example": "rectangular_critical_depth.py",
+    "qualification": {
+      "numerical_regression": {
+        "status": "supported",
+        "scope": "Synthetic regression only. Critical depth 0.971793 m, distinct from headwater elevation.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/42328cfffac3c01a1b769afad36b6f3a26e0044e/tests/test_workflow_exchanges.py"
+        ]
+      }
+    }
   }
 ]

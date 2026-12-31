@@ -237,3 +237,25 @@ def test_provider_version_warning_survives_discovery(
     assert capabilities.get_example(key)["version_warnings"] == details["version_warnings"]
     assert main(["guide", key]) == 0
     assert "Requires ryan-core>=2. Found 1.2.3." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("query", "keyword"),
+    [
+        ("calculate culvert headwater", "culvert headwater"),
+        ("size a culvert", "culvert sizing"),
+        ("convert cfs to m3/s", "convert cfs m³/s"),
+        ("100-year return period", "ARI"),
+        ("avoid double counting climate change", "double counting climate"),
+        ("failed simulation", "failed run"),
+    ],
+)
+def test_task_language(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, query: str, keyword: str) -> None:
+    path = _install(tmp_path, monkeypatch)
+    (record,) = json.loads(path.read_text(encoding="utf-8"))
+    target = {**record, "id": "demo.target", "keywords": [keyword]}
+    other = {**record, "keywords": ["calculate critical depth", "box culvert"], "expected": "headwater"}
+    path.write_text(json.dumps([other, target]), encoding="utf-8")
+    matches = cast("list[dict[str, str]]", capabilities.search_capabilities(query)["matches"])
+    assert matches[0]["id"] == "demo.target"
+    assert capabilities.search_capabilities(query + " 98765")["total"] == 0
