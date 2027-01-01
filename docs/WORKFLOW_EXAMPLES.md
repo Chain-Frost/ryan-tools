@@ -174,6 +174,32 @@ executable. The rainfall control demonstrates event resolution, timing and mass 
 The crossing control checks one steady hydraulic boundary at a selected timestep. A project assessment can also
 require review of other timesteps, events, flow directions and tailwater boundary conditions.
 
+### Independent exchange checks
+
+These checks establish [V2 arithmetic](ENGINEERING_CALCULATION_STANDARD.md#verification-evidence)
+for the cases below. Each addresses a different question from a regression against a previous run.
+The tests use synthetic inputs. Native model comparisons and site acceptance remain separate.
+
+| Check | Independent calculation and acceptance |
+| --- | --- |
+| [Pilbara flow](../tests/test_regional_exchange_evidence.py) | The 40 cells give 1,000 km² and the profile rises 110 m in 55 km. With [Flavell (2012)](https://doi.org/10.7158/W11-865.2012.16.1) §4.1.4, Eq. 5 controls over Eq. 4. Table 3 gives the Q100 multiplier 3.03. Q20 and Q100 must match 686.743 and 2,080.832 m³/s within half the printed increment of 0.001 m³/s. The test uses unrounded references. Retain `CALCULATED_REVIEW` and the [regional review](https://github.com/Chain-Frost/ryan-hydrology/issues/36). |
+| [IFD to rainfall boundary](../tests/test_storm_exchange_evidence.py) | Derive cumulative depths from the source intensities with rational arithmetic. Check the 1% event at all three anchor durations. For the synthetic 2% event apply a 0.75 areal factor, interpolate at 20 and 40 minutes, reverse the increments and add a 2 mm preburst. Across 2.4 km² the gross 40,800 m³ less 13,440 m³ of losses leaves 27,360 m³. Read both files separately. Allow 1e-12 h or mm and 1e-8 m³ for decimal conversion and CSV parsing. |
+| [Gross storm to PyRORB](../examples/engineering/check_storm_export.py) | Each mm over 2.4 km² is 2,400 m³. The four bins must carry exactly 10,200, 0, 12,000 and 7,800 m³. Verify the start, interval counts and dry gap as well as the total. The [export contract](https://github.com/Chain-Frost/pmp-toolkit/blob/84d234e4d932599d35f2269ff06df206e0edef08/docs/MODEL_EXPORTS.md) allows 1 µs of clock drift across 200 five-minute steps. This checks transport only. |
+| [Rectangular critical depth](../tests/test_culvert_exchange_evidence.py) | Minimise specific energy `y + (Q/(b y))²/(2g)` below the 4 m soffit with Q = 6 m³/s and b = 2 m. The minimum must agree with the reported depth within 1e-7 m, allowing for the flat objective near the minimum. |
+| [Drowned crossing](../tests/test_culvert_exchange_evidence.py) | Use the first tied positive peak and the simultaneous downstream level. Check each head loss and upstream elevation within 1e-9 m for algebraic roundoff under full outlet control. The ordinary 10.2 m AHD tailwater example remains a regression. |
+
+The hydraulic controls use [FHWA HDS-5, third edition](https://www.fhwa.dot.gov/engineering/hydraulics/pubs/12026/hif12026.pdf),
+Eq. 1.1 and §3.1.4, Eqs. 3.2 through 3.4d, with standard gravity 9.80665 m/s².
+For three identical 1.2 m concrete pipes at 6 m³/s, each barrel conveys 2 m³/s.
+The hydraulic radius is 0.3 m. Table C.2 gives an entrance coefficient of 0.5 for
+the square-edged headwall. The receiving pool has negligible velocity.
+For 40 m length and Manning n = 0.013, use SI conveyance with the full 2/3
+exponent instead of the rounded friction constants printed in Eq. 3.4b.
+The entrance, friction and exit heads are 0.079721, 0.105262 and 0.159443 m.
+Adding the unrounded losses to 13 m AHD gives 13.344426 m AHD upstream.
+The check assumes uniform approach and equal sharing. It excludes partial flow,
+transitions, inlet control, unequal barrels and overtopping.
+
 ## Excel and QGIS resources
 
 The resource submodules contain project templates and application assets:
