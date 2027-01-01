@@ -91,10 +91,54 @@ def test_copy_refuses_unlisted_scripts_and_nonexistent_directory(tmp_path: Path)
 
 def test_cli_list_and_copy_dry_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["list"]) == 0
-    assert "culvert.py" in capsys.readouterr().out
+    assert capsys.readouterr().out.splitlines() == list(available_wrappers())
     assert main(["copy", "culvert.py", str(tmp_path), "--dry-run"]) == 0
     assert not (tmp_path / "culvert.py").exists()
     assert "Would copy to:" in capsys.readouterr().out
+
+
+def test_cli_categories_partition_the_copyable_scripts(capsys: pytest.CaptureFixture[str]) -> None:
+    examples = {
+        "document-processing": "docx-python/word_style_audit.py",
+        "file-management": "file-management-python/file_inventory.py",
+        "gis": "other/audit_qgis_projects.py",
+        "hydraulics": "culvert.py",
+        "hydrology": "hydrology-python/screen_rainfall_losses.py",
+        "model-automation": "TUFLOW-python/model_management/run_tuflow_simulations.py",
+        "other-utilities": "misc-python/remove_excel_protection.py",
+    }
+    assert main(["list", "--categories"]) == 0
+    assert capsys.readouterr().out.splitlines() == sorted(examples)
+    categorized: list[str] = []
+    for category, example in examples.items():
+        assert main(["list", "--category", category]) == 0
+        paths = capsys.readouterr().out.splitlines()
+        assert example in paths
+        assert paths == sorted(paths)
+        categorized.extend(paths)
+    assert sorted(categorized) == list(available_wrappers())
+
+
+def test_cli_category_filter_combines_with_path_terms(capsys: pytest.CaptureFixture[str]) -> None:
+    terms = ["TUFLOW-python", "RaStEr"]
+    assert main(["list", *terms]) == 0
+    all_matches = capsys.readouterr().out.splitlines()
+    assert "TUFLOW-python/raster_processing/calculate_raster_differences.py" in all_matches
+    assert "TUFLOW-python/raster_processing/run_asc_to_asc_mean_then_maximum.py" in all_matches
+
+    assert main(["list", "--category", "gis", *terms]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "TUFLOW-python/model_management/verify_converted_tuflow_rasters.py",
+        "TUFLOW-python/raster_processing/calculate_raster_differences.py",
+        "TUFLOW-python/raster_processing/mask_velocity_by_depth.py",
+    ]
+
+
+def test_cli_rejects_unknown_category(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as error:
+        main(["list", "--category", "unknown"])
+    assert error.value.code == 2
+    assert "Unknown category 'unknown'" in capsys.readouterr().err
 
 
 def test_overwrite_replaces_swapped_symlink_without_writing_its_target(

@@ -23,6 +23,14 @@
     "native": false,
     "example": "tuflow_critical_event_report.py",
     "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "Worked selection rule for duration means of absolute peaks in m³/s and signed representative discharge. The ensemble statistic is a project choice.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/f73f4d45d90669a184ab48993fcc31d5724ad3d5/docs/WORKFLOW_EXAMPLES.md#L165-L167",
+          "https://github.com/Chain-Frost/ryan-tools/blob/f73f4d45d90669a184ab48993fcc31d5724ad3d5/ryan_library/functions/tuflow/pomm_report.py#L151-L166"
+        ]
+      },
       "numerical_regression": {
         "status": "supported",
         "scope": "Synthetic regression only. 60 min, 30 m³/s mean, TP03 at −20 m³/s signed discharge.",
@@ -51,12 +59,21 @@
       "area": "Contributing area (km²).",
       "flow": "Review-stage Q20 and Q100 in m³/s at source ARIs."
     },
-    "limits": "Check CRS, outlet, connectivity, rainfall and applicability to the region. Estimates require engineering review.",
+    "limits": "CALCULATED_REVIEW only. Independent validation outstanding. Check CRS, outlet, connectivity, rainfall and regional applicability before engineering review.",
     "expected": "1,000 km², Q20 686.743 m³/s and Q100 2,080.832 m³/s.",
     "requires": [],
     "native": false,
     "example": "catchment_to_regional_flow.py",
     "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "Flavell (2012), equations 1–7 and Table 3. Pilbara 2000 comparison only, using km² and m/km for source-ARI discharges in m³/s. Independent validation remains outstanding.",
+        "references": [
+          "https://doi.org/10.7158/W11-865.2012.16.1",
+          "https://github.com/Chain-Frost/ryan-tools/blob/f73f4d45d90669a184ab48993fcc31d5724ad3d5/docs/methods/regional-reference.md#flavell_pilbara_2000",
+          "https://github.com/Chain-Frost/ryan-tools/blob/f73f4d45d90669a184ab48993fcc31d5724ad3d5/ryan_library/functions/hydrology/profiles.py"
+        ]
+      },
       "numerical_regression": {
         "status": "supported",
         "scope": "Synthetic regression only. 1,000 km², Q20 686.743 m³/s and Q100 2,080.832 m³/s.",
@@ -92,6 +109,14 @@
     "native": false,
     "example": "compare_frequency.py",
     "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "Fixed-h GEV fit and selection of the deterministic fitted quantile at 1% AEP in m³/s. The regional comparator is artificial.",
+        "references": [
+          "https://github.com/Chain-Frost/ffa-toolkit/blob/f11d7bfa06ae825e34f74d2d2e90116d604953e2/docs/wp04-fixed-h-gev-evidence.md",
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/3d7d7ccdbb8def44a11ffba31a5b3e5345a66f60/src/ryan_hydrology/functions/hydrology/ffa_exchange.py"
+        ]
+      },
       "numerical_regression": {
         "status": "supported",
         "scope": "Synthetic regression only. 1% AEP fitted 21.675 m³/s versus regional 22.000 m³/s.",
@@ -133,6 +158,14 @@
     "native": false,
     "example": "check_storm_export.py",
     "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "Direct-depth STM exchange of gross interval mm, including dry intervals. Area in km² times depth in mm times 1,000 gives volume in m³. No runoff or loss model.",
+        "references": [
+          "https://github.com/Chain-Frost/pmp-toolkit/blob/84d234e4d932599d35f2269ff06df206e0edef08/docs/MODEL_EXPORTS.md",
+          "https://github.com/Chain-Frost/ryan-tools/blob/f73f4d45d90669a184ab48993fcc31d5724ad3d5/examples/engineering/check_storm_export.py"
+        ]
+      },
       "numerical_regression": {
         "status": "supported",
         "scope": "Synthetic regression only. 5,000 m³ of gross rainfall and three unchanged intervals.",
@@ -172,6 +205,14 @@
     "example": "ifd_to_tuflow_storm.py",
     "fixture": "synthetic_ifd.csv",
     "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "IFD intensity in mm/h times source duration in hours gives depth in mm. Bundle provenance and gross volume only. Front loading is a synthetic choice.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/f73f4d45d90669a184ab48993fcc31d5724ad3d5/docs/WORKFLOW_EXAMPLES.md#L165-L167",
+          "https://github.com/Chain-Frost/ryan-hydrology/blob/3d7d7ccdbb8def44a11ffba31a5b3e5345a66f60/docs/nested-storm-provenance.md"
+        ]
+      },
       "numerical_regression": {
         "status": "supported",
         "scope": "Synthetic IFD intensity, interval depths, event provenance and gross rainfall volume only.",
@@ -208,6 +249,14 @@
     "example": "tuflow_to_crossing.py",
     "fixture": "Demo_01p_0060m_TP01_PO.csv",
     "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "Coincident forward peak in m³/s and downstream elevation in m AHD. HDS-5 inlet and outlet control apply only to the selected steady calculation.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/f73f4d45d90669a184ab48993fcc31d5724ad3d5/docs/WORKFLOW_EXAMPLES.md#L165-L167",
+          "https://github.com/Chain-Frost/ryan-culverts/blob/39c110626ea95854ed3dcc12933f94cba0c499ae/docs/computational_basis.md"
+        ]
+      },
       "numerical_regression": {
         "status": "supported",
         "scope": "Synthetic peak coincidence, source identity, discharge and headwater regression only.",
@@ -246,6 +295,14 @@
     "native": false,
     "example": "screen_pipe_sizes.py",
     "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "Convert design ft³/s to m³/s and compare unrounded headwater in metres against an inclusive project limit. HDS-5 control equations remain subject to solver warnings.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-crossings/blob/c8bcd6cc55f1c568bff05752be8ee2985f188ca8/ENGINEERING_EVIDENCE.md#rcx-01-design-limits-and-solver-status",
+          "https://github.com/Chain-Frost/ryan-culverts/blob/39c110626ea95854ed3dcc12933f94cba0c499ae/docs/computational_basis.md"
+        ]
+      },
       "numerical_regression": {
         "status": "supported",
         "scope": "Synthetic regression only. 1200 mm passes at 10.763 m. 600 mm fails at 12.074 m with a high-head extension warning.",
@@ -281,7 +338,31 @@
       "Hydrology Datapack installed separately"
     ],
     "native": false,
-    "example": "datapack_inventory.py"
+    "example": "datapack_inventory.py",
+    "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "Offline data status with config-relative paths, trusted index digests, profile admission and nonzero error exits. Declared coverage alone cannot establish site suitability.",
+        "references": [
+          "https://github.com/Chain-Frost/pmp-toolkit/blob/84d234e4d932599d35f2269ff06df206e0edef08/docs/CLI.md#L48-L60",
+          "https://github.com/Chain-Frost/pmp-toolkit/blob/84d234e4d932599d35f2269ff06df206e0edef08/tests/test_cli_data.py"
+        ]
+      },
+      "numerical_regression": {
+        "status": "not_applicable",
+        "scope": "The inventory checks profile identities and digests without computing a hydrologic quantity.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/f73f4d45d90669a184ab48993fcc31d5724ad3d5/examples/engineering/datapack_inventory.py"
+        ]
+      },
+      "native_comparison": {
+        "status": "not_applicable",
+        "scope": "Profile inspection has no native hydraulic solver counterpart.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/f73f4d45d90669a184ab48993fcc31d5724ad3d5/examples/engineering/datapack_inventory.py"
+        ]
+      }
+    }
   },
   {
     "id": "crossing.rectangular_critical_depth",
@@ -311,6 +392,14 @@
     "native": false,
     "example": "rectangular_critical_depth.py",
     "qualification": {
+      "source_reference": {
+        "status": "supported",
+        "scope": "FHWA HDS-5 third edition, Eq. 1.1. Free-surface rectangular critical depth in m from unit discharge in m²/s. Both paths can use the same equation.",
+        "references": [
+          "https://www.fhwa.dot.gov/engineering/hydraulics/pubs/12026/hif12026.pdf",
+          "https://github.com/Chain-Frost/ryan-culverts/blob/39c110626ea95854ed3dcc12933f94cba0c499ae/src/culvert_solver/references/evidence.py"
+        ]
+      },
       "numerical_regression": {
         "status": "supported",
         "scope": "Synthetic regression only. Critical depth 0.971793 m, distinct from headwater elevation.",

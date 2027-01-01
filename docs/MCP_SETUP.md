@@ -100,8 +100,19 @@ and check dependencies before importing.
 
 Read `qualification` from `describe_capability` or `describe_result`. Its four
 independent fields cover source references, numerical regression, independent
-comparison and native comparison. A publisher declaring `supported` or
-`not_supported` must supply scope and references. Missing evidence is `unknown`.
+comparison and native comparison. Interpret each field separately.
+
+| Status | Interpretation |
+| --- | --- |
+| `supported` | The cited evidence supports the stated scope only. |
+| `not_supported` | The publisher explicitly identifies a limitation or unsupported claim. |
+| `not_applicable` | The check has no meaningful target in this scope, e.g. a hydraulic solver comparison for a file inventory. |
+| `unknown` | No usable declaration. Keep the question open. |
+
+Each status except `unknown` requires a scope and references. Neither an
+inapplicable check nor missing evidence counts as a pass. Older readers may
+report a qualification warning for a newer status. Upgrade Ryan Tools and
+restart the server before interpreting those records.
 Invalid declarations produce `qualification_warning`. A passing synthetic
 regression alone gives no native or project approval. Review `version_warnings`
 for explicit version requirements. Free-text prerequisites and extras still

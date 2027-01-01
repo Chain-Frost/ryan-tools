@@ -77,7 +77,7 @@ def _qualification(value: object) -> dict[str, _Record] | None:
         if status == "unknown" and scope is None and references == []:
             result[axis] = {"status": "unknown", "scope": None, "references": []}
         elif (
-            status in ("supported", "not_supported")
+            status in ("supported", "not_supported", "not_applicable")
             and isinstance(scope, str)
             and scope.strip()
             and references

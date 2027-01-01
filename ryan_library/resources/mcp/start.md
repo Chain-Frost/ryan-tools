@@ -23,6 +23,8 @@ exit does not establish that an engineering result is fit for its intended use.
 ## Files, archives and document utilities
 
 Use `ryan-scripts list` in the shell for the separate, copyable script inventory.
+Browse with `ryan-scripts list --categories` and narrow the results with
+`ryan-scripts list --category file-management archive`.
 Filter relative paths with `ryan-scripts list archive`, `ryan-scripts list file inventory`
 or `ryan-scripts list word`. Preview a copy with
 `ryan-scripts copy file-management-python/file_inventory.py . --dry-run`.
@@ -69,7 +71,10 @@ For lower-level Python calls, use `search_api(query="critical depth")` and
 are `ryan-tools api search "critical depth"` and
 `ryan-tools api describe culvert_solver.calculate_critical_depth`. Check `omitted_terms` on a partial match. Static signatures
 can omit runtime-generated constructors. See `qualification` on a capability for
-the declared evidence and scope. Unknown means no usable evidence was supplied.
+the declared evidence and scope. Read each axis separately. `unknown` means no usable
+evidence was supplied, `not_supported` marks an explicit limitation and
+`not_applicable` explains why a check does not apply. Only `supported` gives
+positive evidence within its stated scope. Keep regional review holds in force.
 Review `version_warnings` even when no packages are missing.
 
 The Ryan Tools wheel includes cross-package examples. Use

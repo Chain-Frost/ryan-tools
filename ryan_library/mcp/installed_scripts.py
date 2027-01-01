@@ -15,8 +15,7 @@ from pathlib import Path
 from typing import cast
 
 
-def installed_files() -> tuple[str, ...]:
-    """Return the reviewed wheel manifest without scanning unmaintained scripts."""
+def _installed_script_manifest() -> dict[str, object]:
     resource = files("ryan_library.resources.mcp").joinpath("installed_scripts.json")
     raw: object = json.loads(resource.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
@@ -26,6 +25,12 @@ def installed_files() -> tuple[str, ...]:
     if metadata.get("schema_version") != 1:
         msg = "Unsupported installed script manifest version."
         raise ValueError(msg)
+    return metadata
+
+
+def installed_files() -> tuple[str, ...]:
+    """Return the reviewed wheel manifest without scanning unmaintained scripts."""
+    metadata = _installed_script_manifest()
     raw_entries: object = metadata.get("installed_files")
     entries = cast("list[object]", raw_entries) if isinstance(raw_entries, list) else []
     if not entries or not all(isinstance(item, str) for item in entries):
@@ -41,6 +46,20 @@ def available_wrappers() -> tuple[str, ...]:
         for item in installed_files()
         if Path(item).suffix.casefold() in {".py", ".bat", ".ps1"} and Path(item).name != "__init__.py"
     )
+
+
+def _script_categories(scripts: tuple[str, ...]) -> dict[str, str]:
+    raw_categories = _installed_script_manifest().get("script_categories")
+    if not isinstance(raw_categories, dict) or not raw_categories:
+        msg = "Invalid installed script categories."
+        raise ValueError(msg)
+    categories = cast("dict[str, object]", raw_categories)
+    if categories.keys() != set(scripts) or not all(
+        isinstance(category, str) and category for category in categories.values()
+    ):
+        msg = "Installed script categories must assign every copyable script to a category."
+        raise ValueError(msg)
+    return cast("dict[str, str]", categories)
 
 
 def _copy_new_wrapper(source: Path, target: Path) -> None:
@@ -193,6 +212,9 @@ def main(argv: list[str] | None = None) -> int:
     actions = parser.add_subparsers(dest="action", required=True)
     listing = actions.add_parser("list", help="List installed copyable scripts.")
     listing.add_argument("terms", nargs="*", help="Match all terms in the relative script path, ignoring case.")
+    category_options = listing.add_mutually_exclusive_group()
+    category_options.add_argument("--categories", action="store_true", help="List category names.")
+    category_options.add_argument("--category", help="Filter scripts by a category shown by --categories.")
     copier = actions.add_parser("copy", help="Copy one original script; does not execute it.")
     copier.add_argument("script", help="Exact script path shown by the list command.")
     copier.add_argument("destination", type=Path, help="Existing project directory.")
@@ -200,7 +222,21 @@ def main(argv: list[str] | None = None) -> int:
     copier.add_argument("--dry-run", action="store_true", help="Preview without writing.")
     args = parser.parse_args(argv)
     if args.action == "list":
-        for item in available_wrappers():
+        scripts = available_wrappers()
+        if args.categories or args.category is not None:
+            categories = _script_categories(scripts)
+            category_names = sorted(set(categories.values()))
+            if args.categories:
+                if args.terms:
+                    listing.error("--categories cannot be combined with path search terms.")
+                for category in category_names:
+                    print(category)
+                return 0
+            category = cast("str", args.category)
+            if category not in category_names:
+                listing.error(f"Unknown category {category!r}. Choose from {', '.join(category_names)}.")
+            scripts = tuple(item for item in scripts if categories.get(item) == category)
+        for item in scripts:
             if all(term.casefold() in item.casefold() for term in args.terms):
                 print(item)
         return 0

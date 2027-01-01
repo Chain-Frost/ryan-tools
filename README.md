@@ -31,7 +31,7 @@ ryan-tools packages --json
 
 | Command | What it lists |
 | --- | --- |
-| `ryan-scripts list` | Reviewed scripts shipped for copying, including Word, file inventories and archives. Filter by path with `ryan-scripts list archive`. |
+| `ryan-scripts list` | Reviewed scripts shipped for copying, including Word, file inventories and archives. Browse with `ryan-scripts list --categories`, filter with `ryan-scripts list --category file-management` or search paths with `ryan-scripts list archive`. |
 | `ryan-tools list` | Curated CLI workflows visible under the active profile, with separate help and prerequisite checks. |
 | `ryan-tools capabilities "size a culvert"` | Installed calculation contracts and worked examples. |
 | `ryan-tools api search parse_catg` | Indexed Python exports, including APIs without a worked example. |
