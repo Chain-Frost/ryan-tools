@@ -59,7 +59,7 @@
       "area": "Contributing area (km²).",
       "flow": "Review-stage Q20 and Q100 in m³/s at source ARIs."
     },
-    "limits": "CALCULATED_REVIEW only. Independent validation outstanding. Check CRS, outlet, connectivity, rainfall and regional applicability before engineering review.",
+    "limits": "CALCULATED_REVIEW only. Broader regional validation outstanding. Check CRS, outlet, connectivity, rainfall and regional applicability before engineering review.",
     "expected": "1,000 km², Q20 686.743 m³/s and Q100 2,080.832 m³/s.",
     "requires": [],
     "native": false,
@@ -67,7 +67,7 @@
     "qualification": {
       "source_reference": {
         "status": "supported",
-        "scope": "Flavell (2012), equations 1–7 and Table 3. Pilbara 2000 comparison only, using km² and m/km for source-ARI discharges in m³/s. Independent validation remains outstanding.",
+        "scope": "Flavell (2012), equations 1–7 and Table 3. Pilbara 2000 comparison only, using km² and m/km for source-ARI discharges in m³/s. Regional applicability requires review.",
         "references": [
           "https://doi.org/10.7158/W11-865.2012.16.1",
           "https://github.com/Chain-Frost/ryan-tools/blob/f73f4d45d90669a184ab48993fcc31d5724ad3d5/docs/methods/regional-reference.md#flavell_pilbara_2000",
@@ -79,6 +79,14 @@
         "scope": "Synthetic regression only. 1,000 km², Q20 686.743 m³/s and Q100 2,080.832 m³/s.",
         "references": [
           "https://github.com/Chain-Frost/ryan-tools/blob/42328cfffac3c01a1b769afad36b6f3a26e0044e/examples/engineering/catchment_to_regional_flow.py"
+        ]
+      },
+      "independent_comparison": {
+        "status": "supported",
+        "scope": "V2 arithmetic for one synthetic Pilbara 2000 case at 1,000 km² and 2 m/km. Displayed Q20 and Q100 at source ARIs within 0.0005 m³/s of independent substitution. Retain CALCULATED_REVIEW. Other branches and site applicability remain unverified.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/e40276998b315c4a8232d79c35b0d49f5db4d3e8/tests/test_regional_exchange_evidence.py",
+          "https://github.com/Chain-Frost/ryan-tools/blob/e40276998b315c4a8232d79c35b0d49f5db4d3e8/docs/WORKFLOW_EXAMPLES.md#independent-exchange-checks"
         ]
       }
     }
@@ -168,9 +176,17 @@
       },
       "numerical_regression": {
         "status": "supported",
-        "scope": "Synthetic regression only. 5,000 m³ of gross rainfall and three unchanged intervals.",
+        "scope": "Synthetic gross rainfall totals of 5,000 and 30,000 m³ with three and four intervals respectively.",
         "references": [
-          "https://github.com/Chain-Frost/ryan-tools/blob/42328cfffac3c01a1b769afad36b6f3a26e0044e/examples/engineering/check_storm_export.py"
+          "https://github.com/Chain-Frost/ryan-tools/blob/e40276998b315c4a8232d79c35b0d49f5db4d3e8/examples/engineering/check_storm_export.py"
+        ]
+      },
+      "independent_comparison": {
+        "status": "supported",
+        "scope": "V2 dimensional checks of interval volumes in m³, including the dry bin, and elapsed time within 1 µs over 200 steps. Direct gross rainfall only. No independent PMP or routing calculation.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/e40276998b315c4a8232d79c35b0d49f5db4d3e8/examples/engineering/check_storm_export.py",
+          "https://github.com/Chain-Frost/ryan-tools/blob/e40276998b315c4a8232d79c35b0d49f5db4d3e8/docs/WORKFLOW_EXAMPLES.md#independent-exchange-checks"
         ]
       }
     }
@@ -219,6 +235,14 @@
         "references": [
           "https://github.com/Chain-Frost/ryan-tools/blob/6ca855c6280024957cc438cc3b4777c72293d550/tests/test_workflow_exchanges.py"
         ]
+      },
+      "independent_comparison": {
+        "status": "supported",
+        "scope": "V2 arithmetic and PyTUFLOW readback for two synthetic events. Anchor depths, event clocks, preburst, fractional losses and gross versus excess volume in m³. No native solver or rainfall method qualification.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/e40276998b315c4a8232d79c35b0d49f5db4d3e8/tests/test_storm_exchange_evidence.py",
+          "https://github.com/Chain-Frost/ryan-tools/blob/e40276998b315c4a8232d79c35b0d49f5db4d3e8/docs/WORKFLOW_EXAMPLES.md#independent-exchange-checks"
+        ]
       }
     }
   },
@@ -262,6 +286,14 @@
         "scope": "Synthetic peak coincidence, source identity, discharge and headwater regression only.",
         "references": [
           "https://github.com/Chain-Frost/ryan-tools/blob/6ca855c6280024957cc438cc3b4777c72293d550/tests/test_workflow_exchanges.py"
+        ]
+      },
+      "independent_comparison": {
+        "status": "supported",
+        "scope": "V2 full outlet control for synthetic drowned variants only. Equal split across three 1.2 m pipes, coincident tailwater, entrance, friction and exit losses and headwater within 1e-9 m. The original 10.2 m AHD case remains regression only.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/e40276998b315c4a8232d79c35b0d49f5db4d3e8/tests/test_culvert_exchange_evidence.py",
+          "https://github.com/Chain-Frost/ryan-tools/blob/e40276998b315c4a8232d79c35b0d49f5db4d3e8/docs/WORKFLOW_EXAMPLES.md#independent-exchange-checks"
         ]
       }
     }
@@ -405,6 +437,14 @@
         "scope": "Synthetic regression only. Critical depth 0.971793 m, distinct from headwater elevation.",
         "references": [
           "https://github.com/Chain-Frost/ryan-tools/blob/42328cfffac3c01a1b769afad36b6f3a26e0044e/tests/test_workflow_exchanges.py"
+        ]
+      },
+      "independent_comparison": {
+        "status": "supported",
+        "scope": "V2 independent specific-energy minimisation for 6 m³/s in a 2 m wide free-surface rectangle, within 1e-7 m. Shared analytical code alone would not qualify as an independent check.",
+        "references": [
+          "https://github.com/Chain-Frost/ryan-tools/blob/e40276998b315c4a8232d79c35b0d49f5db4d3e8/tests/test_culvert_exchange_evidence.py",
+          "https://github.com/Chain-Frost/ryan-tools/blob/e40276998b315c4a8232d79c35b0d49f5db4d3e8/docs/WORKFLOW_EXAMPLES.md#independent-exchange-checks"
         ]
       }
     }
