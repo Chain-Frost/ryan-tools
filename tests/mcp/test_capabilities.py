@@ -144,6 +144,11 @@ def test_published_qualification(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     path = _install(tmp_path, monkeypatch)
     (record,) = json.loads(path.read_text(encoding="utf-8"))
     published = {
+        "independent_comparison": {
+            "status": "not_applicable",
+            "scope": "This example only reads a unit label.",
+            "references": ["docs/units.md"],
+        },
         "numerical_regression": {
             "status": "supported",
             "scope": "Synthetic compatible discharge units",
@@ -162,7 +167,6 @@ def test_published_qualification(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     expected: dict[str, object] = {
         **published,
         "source_reference": {"status": "unknown", "scope": None, "references": []},
-        "independent_comparison": {"status": "unknown", "scope": None, "references": []},
     }
     assert details["qualification"] == result["qualification"] == expected
     assert result["result"] == {"return": "Flow in m³/s"}
@@ -176,6 +180,8 @@ def test_published_qualification(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         {"native_comparison": True},
         {"numerical_regression": {"status": "supported", "scope": "Synthetic cases", "references": []}},
         {"native_comparison": {"status": "not_supported", "scope": " ", "references": ["report.md"]}},
+        {"native_comparison": {"status": "not_applicable", "scope": "Metadata only"}},
+        {"native_comparison": {"status": "not_applicable", "references": ["docs/parser.md"]}},
         {"other": {"status": "unknown"}},
     ],
 )
@@ -259,3 +265,20 @@ def test_task_language(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, query: s
     matches = cast("list[dict[str, str]]", capabilities.search_capabilities(query)["matches"])
     assert matches[0]["id"] == "demo.target"
     assert capabilities.search_capabilities(query + " 98765")["total"] == 0
+
+
+def test_exchange_evidence_from_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _install(tmp_path, monkeypatch).parent.parent
+    manifest = Path(__file__).resolve().parents[2] / "examples" / "engineering" / "recipes.json"
+    folder = root / "ryan_library"
+    folder.mkdir()
+    (folder / "capabilities.json").write_bytes(manifest.read_bytes())
+    for recipe in json.loads(manifest.read_text(encoding="utf-8")):
+        details = capabilities.describe_result(recipe["id"])
+        assert "qualification_warning" not in details
+        axes = cast("dict[str, dict[str, object]]", details["qualification"])
+        assert axes["source_reference"]["status"] == "supported"
+        if recipe["id"] == "rainfall.datapack_inventory":
+            assert axes["numerical_regression"]["status"] == "not_applicable"
+            assert axes["native_comparison"]["status"] == "not_applicable"
+            assert axes["independent_comparison"]["status"] == "unknown"

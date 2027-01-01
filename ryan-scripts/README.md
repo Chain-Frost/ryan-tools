@@ -379,6 +379,8 @@ ryan-tools list --domain tuflow
 ryan-tools search culvert maximums
 ryan-tools describe tuflow_culvert_maximums --json
 ryan-scripts list
+ryan-scripts list --categories
+ryan-scripts list --category file-management archive
 ryan-scripts copy file-management-python/archive_compress_folder.py . --dry-run
 ryan-scripts copy file-management-python/archive_compress_folder.py .
 ```
@@ -388,6 +390,22 @@ Search matches every supplied word. Use the ID in the first column with `describ
 inspect prerequisites, commands and output effects. All three actions support `--json`.
 An available entry point can still require external software. Use `ryan-scripts list`
 for exact copy paths, including selected scripts outside the workflow catalogue.
+
+Use `ryan-scripts list --categories` to discover the available categories. With or without
+`--category`, the script listing prints one exact relative path per line and matches every
+supplied search term against the path, ignoring case.
+
+| Category | Example tasks |
+| --- | --- |
+| `document-processing` | Audit Word document styles. |
+| `file-management` | Create file inventories, compress archives and extract archive contents. |
+| `gis` | Audit QGIS projects, process vector and raster data, and verify raster conversions. |
+| `hydrology` | Screen rainfall losses, convert RORB rainfall inputs and analyse RORB hydrographs. |
+| `hydraulics` | Evaluate culverts and floodways, analyse TUFLOW results, and calculate stage-storage curves. |
+| `model-automation` | Initialise, validate and run TUFLOW models, manage their files, and report on simulation logs. |
+| `other-utilities` | Prepare editable copies of protected Excel workbooks. |
+
+Assign each copyable script to one category in `script_categories` when updating the wheel allowlist.
 
 The destination must already exist. An existing file is protected unless `--overwrite` is explicitly provided.
 Replacement uses an atomic destination-directory staging file so a symlink swapped into the
