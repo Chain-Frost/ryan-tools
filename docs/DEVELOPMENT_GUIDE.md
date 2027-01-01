@@ -368,6 +368,61 @@ plugin for the owner-selected paths.
 - Configuration registries and schemas are sources of truth. Update the registry and its consumers together rather
   than hard-coding a second list in a wrapper.
 
+## Repository protection across the Ryan ecosystem
+
+Use this baseline for maintained development branches. Before changing a repository, inspect its default branch,
+effective rules, classic protection, merge options and release workflow. Record the current rule IDs and settings
+so that you can restore them. Preserve unrelated controls and update existing rules in place where possible.
+
+### Development branches
+
+- Target the default branch. Require a pull request, resolved conversations, linear history and squash merging.
+  Disable merge commits and rebase merges at repository level. Block creation, deletion and force pushes for the
+  protected ref. Leave ordinary updates available through compliant PRs.
+- Set required GitHub approvals to zero. Disable stale dismissal, code-owner approval, last-push approval and extra
+  approval for unattributed changes. Record independent review evidence in the PR. Keep the bypass list empty.
+- Enabling auto-merge at repository level only makes the feature available. Obtain merge authority before scheduling
+  or performing a merge. Preserve project-specific engineering holds.
+- Require up-to-date branches and bind required checks to GitHub Actions (app ID `15368`). Verify exact job names
+  on successful PR runs. A required workflow must report on every applicable PR. Avoid global requirements for
+  path-filtered workflows, manual checks and opt-in matrices.
+- Prefer a stable aggregate when it checks every prerequisite and propagates failures and cancellations. Test both
+  a normal change and a permitted reduced-scope change. Coordinate check renames with ruleset changes before
+  retiring old names. For data-only repositories without a reliable PR check, retain the PR and history rules.
+
+### Release tags and exceptions
+
+Protect `v*` from updates, deletion and force pushes without a routine bypass. Allow the publisher to create a
+new tag at the verified commit. Preserve any existing tag-specific checks and compare them with successful **push**
+jobs. Ryan Culverts includes Python 3.14 in its release wheel job names and omits it on PRs.
+
+Check publisher assertions before changing rule IDs, targets or workflow names. Hydrology Datapack checks the
+literal `refs/heads/main` target. PMP Toolkit and Hydrology Datapack check specific tag rule IDs. Leave disabled
+tag-creation restrictions disabled. Tag protection alone does not establish release asset immutability.
+
+For upstream mirrors, preserve exact upstream commit ancestry and the authorised fast-forward path. Protect against
+deletion and force pushes separately. Apply normal PR controls to downstream development branches. Keep private
+repositories private if their current plan prevents ruleset enforcement.
+
+### Verification
+
+Use read-only queries such as the following for each repository. Check every active rule's target and bypass list,
+including tag rules. Classic branch protection can coexist with rulesets. Verify equivalent effective enforcement
+before removing a superseded classic rule.
+
+```sh
+repo=Chain-Frost/ryan-tools
+branch=$(gh api "repos/$repo" --jq .default_branch)
+gh api "repos/$repo" --jq '[.allow_squash_merge, .allow_merge_commit, .allow_rebase_merge, .allow_auto_merge]'
+gh api "repos/$repo/branches/$branch" --jq '[.protected, .commit.sha]'
+gh api "repos/$repo/rules/branches/$branch"
+gh api "repos/$repo/rulesets" --paginate --jq '.[].id' |
+  while read -r id; do gh api "repos/$repo/rulesets/$id"; done
+```
+
+Record the effective rules and final check results in the coordinating issue. Verify the next authorised publication
+against its source SHA and tag. Do not create a release or push to a protected branch solely to test enforcement.
+
 ## Ongoing work and status records
 
 Use [work tracking](WORK_TRACKING.md) for ongoing coordination. GitHub issues own outstanding scope and acceptance;
