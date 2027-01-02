@@ -186,7 +186,7 @@ The tests use synthetic inputs. Native model comparisons and site acceptance rem
 | [IFD to rainfall boundary](../tests/test_storm_exchange_evidence.py) | Derive cumulative depths from the source intensities with rational arithmetic. Check the 1% event at all three anchor durations. For the synthetic 2% event apply a 0.75 areal factor, interpolate at 20 and 40 minutes, reverse the increments and add a 2 mm preburst. Across 2.4 km² the gross 40,800 m³ less 13,440 m³ of losses leaves 27,360 m³. Read both files separately. Allow 1e-12 h or mm and 1e-8 m³ for decimal conversion and CSV parsing. |
 | [Gross storm to PyRORB](../examples/engineering/check_storm_export.py) | Each mm over 2.4 km² is 2,400 m³. The four bins must carry exactly 10,200, 0, 12,000 and 7,800 m³. Verify the start, interval counts and dry gap as well as the total. The [export contract](https://github.com/Chain-Frost/pmp-toolkit/blob/84d234e4d932599d35f2269ff06df206e0edef08/docs/MODEL_EXPORTS.md) allows 1 µs of clock drift across 200 five-minute steps. This checks transport only. |
 | [Rectangular critical depth](../tests/test_culvert_exchange_evidence.py) | Minimise specific energy `y + (Q/(b y))²/(2g)` below the 4 m soffit with Q = 6 m³/s and b = 2 m. The minimum must agree with the reported depth within 1e-7 m, allowing for the flat objective near the minimum. |
-| [Drowned crossing](../tests/test_culvert_exchange_evidence.py) | Use the first tied positive peak and the simultaneous downstream level. Check each head loss and upstream elevation within 1e-9 m for algebraic roundoff under full outlet control. The ordinary 10.2 m AHD tailwater example remains a regression. |
+| [Drowned crossing](../tests/test_culvert_exchange_evidence.py) | Use the first tied positive peak and the simultaneous downstream level. Check each head loss and upstream elevation within 1e-9 m for algebraic roundoff under full outlet control. The separate inlet-control check below covers the original event. |
 
 The hydraulic controls use [FHWA HDS-5, third edition](https://www.fhwa.dot.gov/engineering/hydraulics/pubs/12026/hif12026.pdf),
 Eq. 1.1 and §3.1.4, Eqs. 3.2 through 3.4d, with standard gravity 9.80665 m/s².
@@ -199,6 +199,66 @@ The entrance, friction and exit heads are 0.079721, 0.105262 and 0.159443 m.
 Adding the unrounded losses to 13 m AHD gives 13.344426 m AHD upstream.
 The check assumes uniform approach and equal sharing. It excludes partial flow,
 transitions, inlet control, unequal barrels and overtopping.
+
+#### Partial flow and the control switch
+
+The [partial-flow checks](../tests/test_partial_flow_exchange.py) use the same three pipes,
+with 0.5 m fall in 40 m. For the original 6 m³/s at 10.2 m AHD tailwater, solve
+`Fr² = Q² T / (g A³) = 1` with the **per-pipe** flow of 2 m³/s, wetted area A
+and surface width T. Critical depth is 0.778130 m. HDS-5 Appendix A Eq. A.1,
+Table A.1 chart 1 scale 1, gives 11.209767 m AHD inlet headwater. The SI
+flow parameter uses 1.811, the full circular area and the square root of the
+diameter. The comparison allows 1e-6 m for the critical-depth root.
+It does not establish the hydraulic jump location.
+
+At a tailwater of 10.6 m AHD the outlet depth is 1.1 m. Integrate
+`dx/dy = (1 − Fr²)/(S₀ − Sf)` to that depth by adaptive quadrature.
+Here S₀ is 0.0125 and Sf is the SI Manning slope from the wetted circular
+segment. Solve for the inlet depth that gives 40 m, then add the inlet
+invert and 1.5 velocity heads. This checks the direct-step profile using
+a separate numerical method. At 1.25, 1.5 and 1.8 m³/s total the absolute
+head errors are below 0.007 mm against a 0.1 mm discretisation tolerance.
+
+When the inlet just reaches critical depth, the integrated length gives
+a limiting total flow of 2.38240307 m³/s. The two calculations on either
+side have different control assumptions. Both return
+`control_transition_unresolved` with Ryan Culverts 26.12.31.3.
+
+| Total flow (m³/s) | Reported branch | Reported head (m AHD) | Independent branch calculation (m AHD) |
+| ---: | --- | ---: | ---: |
+| 2.37740307 | S1 outlet control | 10.744448 | 10.744549 |
+| 2.38740307 | Inlet control with internal jump | 10.669337 | 10.669337 |
+
+At the lower flow the 50-step head misses the ordinary 0.1 mm tolerance
+by about 0.00058 mm. The 200- and 800-step errors fall to 0.00643 and
+0.00041 mm. Refinement still leaves about 75 mm between the two branch
+results. **Do not interpolate capacity across this interval or adopt either
+branch from this check.** Physical selection remains open in
+[Ryan Culverts #50](https://github.com/Chain-Frost/ryan-culverts/issues/50).
+The [solver basis](https://github.com/Chain-Frost/ryan-culverts/blob/15ab1976f207fd93245f0f9ab75d03b341a307b2/docs/computational_basis.md#steep-control-transitions)
+describes the overlap screening.
+
+#### Regional branches and frequency estimates
+
+The [second Pilbara case](../tests/test_regional_exchange_evidence.py) uses
+500 km², 52.5 km and 4 m/km. Flavell Eq. 4 gives 433.714 m³/s and exceeds
+Eq. 5 at 407.590 m³/s, reversing the choice in the 1,000 km² case.
+Log-log interpolation between the 100 and 1,000 km² nodes gives Q50
+808.793 and Q100 1,292.866 m³/s. The test compares all six source ARIs
+with independent substitution at 1e-11 relative tolerance for coordinate
+and floating-point evaluation. Both examples remain comparison-only.
+
+The [FFA exchange](../examples/engineering/compare_frequency.py) fixes the
+L-moment order at H = 0 and estimates the GEV shape. It independently
+computes unbiased probability-weighted moments from the ten ranked annual
+maxima, solves for shape by bisection, then uses SciPy survival quantiles.
+See the [FFA method notes](https://github.com/Chain-Frost/ffa-toolkit/blob/99667d82b3bc05690a2a16851ffa83dad967a894/docs/wp04-fixed-h-gev-evidence.md).
+At 50%, 20%, 10% and 1% AEP the flows are 14.486929, 17.314426,
+18.743918 and 21.675207 m³/s. Both the source and converted values must
+agree with the unrounded reference within 1e-8 relative error, allowing
+for the different numerical inversions. The 1% estimate extrapolates beyond
+the sample. The artificial 22 m³/s regional comparator provides no evidence
+for selecting a distribution or adopting a design discharge.
 
 ## Excel and QGIS resources
 
